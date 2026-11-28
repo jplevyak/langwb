@@ -3126,15 +3126,17 @@ bool Workbench::import_module_file(
       prims_.register_adt(std::move(adt));
     }
     for (const auto &name : mod.exported_def_names) {
+      auto re = mod.reexported_from.find(name);
+      const std::string &origin = re != mod.reexported_from.end() ? re->second : mod.path;
       auto prev = imported_val_sources.find(name);
-      if (prev != imported_val_sources.end() && prev->second != mod.path) {
+      if (prev != imported_val_sources.end() && prev->second != origin) {
         diag::emitf(diag::Severity::Warning, "workbench", diag::SourceRange{},
                      "ambiguous import of '%s' (already imported from '%s', "
                      "shadowed by '%s')\n",
                      name.c_str(), fs::path(prev->second).filename().c_str(),
-                     fs::path(mod.path).filename().c_str());
+                     fs::path(origin).filename().c_str());
       }
-      imported_val_sources[name] = mod.path;
+      imported_val_sources[name] = origin;
       out_stmts.push_back(make_import_alias_def(name, importer_scope, mod.mod_scope));
     }
     return true;
@@ -3464,6 +3466,17 @@ bool Workbench::import_module_file(
       if (b && b->is_terminal && mod.exported_names.count(b->text)) {
         mod.exported_def_names.insert(b->text);
       }
+    }
+  }
+
+  // An exported name the module imported (a value of another module) is
+  // re-exported: the import bound it in this module's scope, and importers
+  // alias that binding as they alias the module's own `def`s.
+  for (const auto &exp_name : mod.exported_names) {
+    if (mod.exported_def_names.count(exp_name)) continue;
+    if (auto it = mod_imported_vals.find(exp_name); it != mod_imported_vals.end()) {
+      mod.exported_def_names.insert(exp_name);
+      mod.reexported_from[exp_name] = it->second;
     }
   }
 

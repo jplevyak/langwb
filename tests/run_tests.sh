@@ -3178,6 +3178,25 @@ expect_error "s125_ctor_hint_two_hops" "import \"$S125/hop2.ml\"; Som(1)" \
 printf 'import "b2.ml";\ndef w2 = fn(x) => wrap(x);\nexport w2, Opt;\n' > "$S125/hop2_ok.ml"
 expect_eval "s125_ctor_reexported_two_hops" \
   "import \"$S125/hop2_ok.ml\"; match w2(4) { Som(v) => v, Non => 0 }" "4"
+# Re-exporting an imported function (Step 12.5 §5, C6): `export inc;` in a
+# module that imported `inc` passes it on, over any number of hops, and
+# importing it both directly and through the re-export is not ambiguous.
+mkdir -p "$S125/rex"
+printf 'def inc = fn(x) => x + 1;\nexport inc;\n' > "$S125/rex/a.ml"
+printf 'import "a.ml";\ndef twice = fn(x) => inc(inc(x));\nexport twice, inc;\n' > "$S125/rex/b.ml"
+printf 'import "b.ml";\ndef t3 = fn(x) => twice(inc(x));\nexport t3, inc;\n' > "$S125/rex/d.ml"
+printf 'def inc = fn(x) => x + 100;\nexport inc;\n' > "$S125/rex/other.ml"
+expect_eval "s125_reexport_function" "import \"$S125/rex/b.ml\"; twice(1) + inc(10)" "14"
+expect_eval "s125_reexport_function_two_hops" "import \"$S125/rex/d.ml\"; t3(0) + inc(0)" "4"
+fl20_check "s125_reexport_and_direct_import_not_ambiguous" "5" \
+  "$LANGWB_ABS" -e "import \"$S125/rex/a.ml\"; import \"$S125/rex/b.ml\"; inc(1) + twice(1)"
+fl20_check "s125_reexport_still_ambiguous_with_another_def" \
+  "$(printf '%s\n' "langwb: warning: ambiguous import of 'inc' (already imported from 'a.ml', shadowed by 'other.ml')" '101')" \
+  "$LANGWB_ABS" -e "import \"$S125/rex/b.ml\"; import \"$S125/rex/other.ml\"; inc(1)"
+printf 'import "a.ml";\nexport nope;\n' > "$S125/rex/bad.ml"
+fl20_check "s125_export_of_unknown_name_warns" \
+  "$(printf '%s\n' "langwb: warning: 'nope' exported from 'bad.ml' is not defined" '2')" \
+  "$LANGWB_ABS" -e "import \"$S125/rex/bad.ml\"; 2"
 # A module that declares only a type, and an entry that is one expression:
 # definition on its pattern constructor is still the declaration (review
 # 2026-11-28 §1.1: the single-expression path left the entry scope unset).

@@ -259,6 +259,10 @@ class Workbench {
     macro::MacroExpander stage0_exports;
     std::unordered_map<std::string, SyntaxExtDelta> syntax_ext_exports;
     std::unordered_set<std::string> exported_def_names;
+    // Exported names the module imported rather than defined (re-exports),
+    // with the module that defines each: importing it both ways is not an
+    // ambiguity.
+    std::unordered_map<std::string, std::string> reexported_from;
     std::vector<ifa_bridge::AdtDef> adt_defs;
     // Constructors an importer of this module can name (FL-15): the
     // module's own exported ones and the imported ones it re-exports.
