@@ -49,6 +49,7 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
                       const syntax::SyntaxObj *root);
   int64_t insert_node(const char *stage, int64_t step_id, int64_t module_id,
                       const syntax::SyntaxObj *n, int64_t parent, int child_index);
+  void write_cache_keys(const Compilation &c);
   int64_t current_module() const { return modules_.empty() ? -1 : modules_.back(); }
 
   explore::RecordDb &db_;

@@ -1,6 +1,7 @@
 #include "workbench/sqlite_recorder.h"
 
 #include <ctime>
+#include <functional>
 
 namespace langwb {
 
@@ -222,7 +223,61 @@ void SqliteRecorder::final_program(const Compilation &c) {
   if (c.final_program) insert_tree("final", -1, -1, c.final_program);
 }
 
+namespace {
+
+uint64_t fnv1a(std::string_view s, uint64_t h = 1469598103934665603ULL) {
+  for (unsigned char ch : s) {
+    h ^= ch;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+}  // namespace
+
+// Each module's cache key (§0 decision 2): a hash of its text, its
+// language's key and its imports' keys, in order. Recorded, not used. A
+// module whose text the record lacks (a cached language), or that depends on
+// one, has none.
+void SqliteRecorder::write_cache_keys(const Compilation &c) {
+  std::vector<int> state(c.modules.size(), 0);  // 0 new, 1 visiting, 2 done
+  std::vector<std::string> key(c.modules.size());
+  std::function<const std::string &(int)> visit = [&](int id) -> const std::string & {
+    size_t i = static_cast<size_t>(id);
+    if (state[i]) return key[i];  // done, or a cycle (no key)
+    state[i] = 1;
+    const CompiledModule &m = c.modules[i];
+    if (m.cached) {
+      state[i] = 2;
+      return key[i];
+    }
+    uint64_t h = fnv1a(m.source);
+    bool known = true;
+    for (const CompiledForm &f : m.forms) {
+      if ((f.kind != CompiledForm::Kind::Import && f.kind != CompiledForm::Kind::Lang) || f.imported < 0) continue;
+      const std::string &dep = visit(f.imported);
+      if (dep.empty()) known = false;
+      h = fnv1a(f.kind == CompiledForm::Kind::Lang ? "lang:" : "import:", h);
+      h = fnv1a(dep, h);
+    }
+    if (known) {
+      char buf[17];
+      std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+      key[i] = buf;
+    }
+    state[i] = 2;
+    return key[i];
+  };
+  auto stmt = db_.prepare("UPDATE module SET cache_key = ? WHERE id = ?");
+  for (size_t i = 0; i < c.modules.size(); ++i) {
+    const std::string &k = visit(static_cast<int>(i));
+    if (k.empty()) stmt.bind_null(1); else stmt.bind(1, k);
+    stmt.bind(2, static_cast<int64_t>(i)).run();
+  }
+}
+
 void SqliteRecorder::compilation_end(const Compilation &c) {
+  write_cache_keys(c);
   auto scope_stmt = db_.prepare("INSERT INTO scope (id, kind, step_id) VALUES (?, ?, ?)");
   for (syntax::ScopeId id : scope_order_) {
     const Scope &s = scopes_[id];

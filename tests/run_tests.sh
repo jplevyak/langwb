@@ -3383,6 +3383,22 @@ fl20_check "s13_serve_record" "$(printf '%s\n' 'True' '/ 200 text/html True' 'da
   'ifa/run-0.html 200 text/html True' 'nope.js 404')" \
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_srv' -e 'def f = fn(x) => x + 1; f(2)' >/dev/null 2>&1 &&
     python3 -I '$S13/check_serve.py' '$LANGWB_ABS' '$S13/export_srv/record.db' '$S13/export_srv'"
+# Module cache keys (§0): a module's key changes with its text or an
+# import's key, and nothing else's does. A diamond (entry -> b, c -> a);
+# then c's text changes.
+mkdir -p "$S13/ck"
+printf 'def a1 = 1;\nexport a1;\n' > "$S13/ck/d_a.ml"
+printf 'import "d_a.ml";\ndef b1 = a1 + 1;\nexport b1;\n' > "$S13/ck/d_b.ml"
+printf 'import "d_a.ml";\ndef c1 = a1 + 2;\nexport c1;\n' > "$S13/ck/d_c.ml"
+printf 'import "d_b.ml";\nimport "d_c.ml";\nb1 + c1\n' > "$S13/ck/entry.ml"
+fl20_check "s13_record_cache_keys" "$(printf '%s\n' 'entry.ml|changed' 'd_b.ml|same' 'd_a.ml|same' 'd_c.ml|changed')" \
+  bash -c "cd '$S13/ck' && '$LANGWB_ABS' explore --record k1.db entry.ml >/dev/null 2>&1 &&
+    printf 'import \"d_a.ml\";\ndef c1 = a1 + 3;\nexport c1;\n' > d_c.ml &&
+    '$LANGWB_ABS' explore --record k2.db entry.ml >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --query \"attach 'k2.db' as k2;
+      select replace(m.path, rtrim(m.path, replace(m.path, '/', '')), ''),
+        case when m.cache_key = n.cache_key then 'same' else 'changed' end
+      from module m join k2.module n on n.id = m.id where length(m.cache_key) = 16 order by m.id\" k1.db"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"
