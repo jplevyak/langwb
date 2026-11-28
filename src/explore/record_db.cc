@@ -11,7 +11,7 @@ namespace {
 const char *kNeutralSchema = R"SQL(
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE module (id INTEGER PRIMARY KEY, path TEXT, lang TEXT, scope_id INTEGER,
-                     cache_key TEXT);
+                     cached INTEGER, cache_key TEXT);
 CREATE TABLE module_import (importer_id INTEGER, imported_id INTEGER, seq INTEGER);
 CREATE TABLE source (module_id INTEGER PRIMARY KEY, text TEXT);
 CREATE TABLE diagnostic (id INTEGER PRIMARY KEY, severity TEXT, code TEXT, file TEXT,
@@ -47,7 +47,7 @@ bool RecordDb::create(const std::string &path, std::string *err) {
   if (!exec(kNeutralSchema, err)) return false;
   if (!exec("BEGIN", err)) return false;
   meta_ = prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
-  module_ = prepare("INSERT INTO module (id, path, lang, scope_id) VALUES (?, ?, ?, ?)");
+  module_ = prepare("INSERT INTO module (id, path, lang, scope_id, cached) VALUES (?, ?, ?, ?, ?)");
   module_import_ =
       prepare("INSERT INTO module_import (importer_id, imported_id, seq) VALUES (?, ?, ?)");
   source_ = prepare("INSERT INTO source (module_id, text) VALUES (?, ?)");
@@ -132,8 +132,9 @@ void RecordDb::set_meta(std::string_view key, std::string_view value) {
 }
 
 void RecordDb::add_module(int64_t id, std::string_view path, std::string_view lang,
-                          int64_t scope_id) {
-  module_.bind(1, id).bind(2, path).bind(3, lang).bind_id(4, scope_id).run();
+                          int64_t scope_id, bool cached) {
+  module_.bind(1, id).bind(2, path).bind(3, lang).bind_id(4, scope_id);
+  module_.bind(5, int64_t{cached ? 1 : 0}).run();
 }
 
 void RecordDb::add_module_import(int64_t importer, int64_t imported, int64_t seq) {

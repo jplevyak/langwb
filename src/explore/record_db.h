@@ -58,7 +58,9 @@ class RecordDb {
 
   // Neutral rows.
   void set_meta(std::string_view key, std::string_view value);
-  void add_module(int64_t id, std::string_view path, std::string_view lang, int64_t scope_id);
+  // `cached`: the front end reused what an earlier compilation read (no source).
+  void add_module(int64_t id, std::string_view path, std::string_view lang, int64_t scope_id,
+                  bool cached = false);
   void add_module_import(int64_t importer, int64_t imported, int64_t seq);
   void add_source(int64_t module_id, std::string_view text);
   void add_diagnostic(std::string_view severity, std::string_view code, std::string_view file,

@@ -337,8 +337,17 @@ class Workbench {
   // Re-registers `lang_macro_regs_` wrapped with `decl_scope_` (a module
   // started from a workbench with a loaded language).
   void rescope_lang_macros();
+  // `out_module_id`, during an evaluation: the language's module in its
+  // `Compilation` (recorded as `cached` when the snapshot already existed).
   std::shared_ptr<Workbench> lang_snapshot(std::string_view lang_name,
-                                           const std::vector<std::string> &search_paths) const;
+                                           const std::vector<std::string> &search_paths,
+                                           int *out_module_id = nullptr) const;
+  // Applies one declaration as `parse_and_apply_decl_prefix` does; with
+  // `changes`, also returns the grammar changes it made.
+  bool apply_decl_form(std::string_view src, size_t *out_consumed, int line, int col,
+                       std::vector<CompiledForm::GrammarChange> *changes);
+  // Set by `load_lang` while recording: the loaded language's module id.
+  int lang_module_id_ = -1;
 };
 
 struct LspOptions {

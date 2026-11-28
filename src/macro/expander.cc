@@ -390,8 +390,13 @@ syntax::SyntaxObj *MacroExpander::expand_node(
         raw.remove_suffix(1);
       }
       if (ext_id) {
-        return using_syntax_handler_(ext_id->text, raw, node->scopes, scopes, attrs, depth + 1,
-                                     max_depth, lexical_env, node->children[bodyi]);
+        // The handler parses the body with the extension's grammar and expands
+        // it: one step whose result is the expanded body, so the macro steps
+        // inside it are its children (Step 13 R3).
+        StepRecord step(scopes, phase_, "region", ext_id->text, node, 0);
+        return step.rewrote(using_syntax_handler_(ext_id->text, raw, node->scopes, scopes, attrs,
+                                                  depth + 1, max_depth, lexical_env,
+                                                  node->children[bodyi]));
       }
     }
   }

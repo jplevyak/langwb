@@ -54,6 +54,7 @@ const char *kind_name(CompiledForm::Kind k) {
     case CompiledForm::Kind::Decl: return "decl";
     case CompiledForm::Kind::Stmt: return "stmt";
     case CompiledForm::Kind::Expr: return "expr";
+    case CompiledForm::Kind::Lang: return "lang";
   }
   return "?";
 }
@@ -108,14 +109,17 @@ void TraceRecorder::compilation_begin(const Compilation &) { std::fprintf(fp_, "
 
 void TraceRecorder::module_begin(const Compilation &c, int id) {
   const CompiledModule &m = c.module(id);
-  std::fprintf(fp_, "module %d %s lang=%s scope=%u source_bytes=%zu\n", id,
+  std::fprintf(fp_, "module %d %s lang=%s scope=%u source_bytes=%zu%s\n", id,
                shown_path(m.path).c_str(), m.lang.empty() ? "-" : m.lang.c_str(), m.scope,
-               m.source.size());
+               m.source.size(), m.cached ? " cached" : "");
 }
 
 void TraceRecorder::form(const Compilation &, int id, const CompiledForm &f) {
   std::fprintf(fp_, "  form %d %s %d:%d", id, kind_name(f.kind), f.line, f.col);
-  if (f.kind == CompiledForm::Kind::Import) std::fprintf(fp_, " -> module %d", f.imported);
+  if (f.kind == CompiledForm::Kind::Import || f.kind == CompiledForm::Kind::Lang) {
+    std::fprintf(fp_, " -> module %d", f.imported);
+  }
+  if (!f.grammar.empty()) std::fprintf(fp_, " grammar=%zu", f.grammar.size());
   if (f.cst) std::fprintf(fp_, " cst=%s/%zu", f.cst->symbol.c_str(), count_cst(f.cst));
   if (f.stage0) std::fprintf(fp_, " stage0=%s/%zu", f.stage0->symbol.c_str(), count_nodes(f.stage0));
   std::fprintf(fp_, " \"%s\"\n", first_line(f.text, 40).c_str());

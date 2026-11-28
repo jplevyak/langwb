@@ -29,7 +29,9 @@ class CompileRecorder;
 
 // One top-level form of a module, in source order.
 struct CompiledForm {
-  enum class Kind { Import, Decl, Stmt, Expr };
+  // Lang: the module's `#lang` (a `.lang`'s parent language), `imported`
+  // being the language's module.
+  enum class Kind { Import, Decl, Stmt, Expr, Lang };
   Kind kind = Kind::Stmt;
   int line = 0;  // where the form starts (1-based line, 0-based column)
   int col = 0;
@@ -40,8 +42,15 @@ struct CompiledForm {
   syntax::SyntaxObj *parsed = nullptr;
   // Stmt / Expr: the form after Stage 0 (Expr: also the module_begin hook).
   syntax::SyntaxObj *stage0 = nullptr;
-  // Import: the imported module's id.
+  // Import / Lang: the imported module's id.
   int imported = -1;
+  // Decl, while recording: the grammar changes it made.
+  struct GrammarChange {
+    std::string op;  // "add", "clear" or "reserve"
+    std::string production;
+    std::string rhs;  // "add": the rule; "reserve": the word
+  };
+  std::vector<GrammarChange> grammar;
 };
 
 struct CompiledModule {
@@ -50,6 +59,9 @@ struct CompiledModule {
   std::string lang;    // its `#lang`, or empty
   std::string source;  // while recording only
   syntax::ScopeId scope = 0;
+  // A `.lang` this process had already loaded (a cached snapshot): its
+  // source and declarations were recorded by the evaluation that read it.
+  bool cached = false;
   std::vector<CompiledForm, parse::GcAlloc<CompiledForm>> forms;
   bool ok = false;
 };

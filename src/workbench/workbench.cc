@@ -457,7 +457,8 @@ std::string find_lang_file(std::string_view lang_name, const std::vector<std::st
 }  // namespace
 
 std::shared_ptr<Workbench> Workbench::lang_snapshot(
-    std::string_view lang_name, const std::vector<std::string> &search_paths) const {
+    std::string_view lang_name, const std::vector<std::string> &search_paths,
+    int *out_module_id) const {
   const Workbench &base = lang_base_ ? *lang_base_ : *this;
   std::string path = find_lang_file(lang_name, search_paths);
   if (!path.empty()) {
@@ -465,12 +466,36 @@ std::shared_ptr<Workbench> Workbench::lang_snapshot(
     std::string key = std::filesystem::weakly_canonical(path, ec).string();
     if (ec || key.empty()) key = path;
     if (auto it = base.lang_snapshots_.find(key); it != base.lang_snapshots_.end()) {
+      if (Compilation *comp = compilation_) {
+        // Loaded earlier in this evaluation: the same module. Earlier in this
+        // process: a module row without source or forms.
+        for (const CompiledModule &m : comp->modules) {
+          if (m.path == key && !m.cached) {
+            if (out_module_id) *out_module_id = m.id;
+            return it->second;
+          }
+        }
+        int id = comp->add_module(key, "", 0);
+        comp->module(id).cached = true;
+        comp->module(id).ok = true;
+        if (comp->recorder) {
+          comp->recorder->module_begin(*comp, id);
+          comp->recorder->module_end(*comp, id);
+        }
+        if (out_module_id) *out_module_id = id;
+      }
       return it->second;
     }
     std::shared_ptr<Workbench> snap(new Workbench(base, /*share_cache=*/true));
     snap->lang_search_paths_ = search_paths;
     snap->prims_.clear_adts();  // the snapshot holds only the language's own ADTs
-    if (!snap->load_lang(lang_name)) return nullptr;
+    // The snapshot outlives this evaluation: it records into it only while loading.
+    snap->compilation_ = compilation_;
+    bool loaded = snap->load_lang(lang_name);
+    snap->compilation_ = nullptr;
+    if (out_module_id) *out_module_id = snap->lang_module_id_;
+    snap->lang_module_id_ = -1;
+    if (!loaded) return nullptr;
     base.lang_snapshots_[key] = snap;
     return snap;
   }
@@ -511,8 +536,36 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
 
   std::string_view sv(raw);
   std::string parent_lang;
-  if (extract_lang_header(sv, &parent_lang)) {
+  bool has_parent = extract_lang_header(sv, &parent_lang);
+  // During an evaluation, the `.lang` is one of its modules.
+  Compilation *comp = compilation_;
+  int lang_id = -1;
+  if (comp) {
+    std::error_code ec;
+    std::string canon = std::filesystem::weakly_canonical(found_path, ec).string();
+    lang_id = comp->add_module(ec || canon.empty() ? found_path : canon, parent_lang, 0);
+    if (comp->recording()) comp->module(lang_id).source = raw;
+    if (comp->recorder) comp->recorder->module_begin(*comp, lang_id);
+  }
+  struct LangRecordGuard {
+    Compilation *comp;
+    int id;
+    bool ok = false;
+    ~LangRecordGuard() {
+      if (!comp || id < 0) return;
+      comp->module(id).ok = ok;
+      if (comp->recorder) comp->recorder->module_end(*comp, id);
+    }
+  } lang_guard{comp, lang_id};
+  if (has_parent) {
+    lang_module_id_ = -1;
     if (!load_lang(parent_lang, depth + 1)) return false;
+    if (comp) {
+      CompiledForm &f = comp->add_form(lang_id, CompiledForm::Kind::Lang, 1, 0,
+                                       "#lang " + parent_lang);
+      f.imported = lang_module_id_;
+      if (comp->recorder) comp->recorder->form(*comp, lang_id, f);
+    }
   }
 
   // Diagnostics about the language's declarations name the `.lang` file and
@@ -540,15 +593,51 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   } depth_guard{loading_lang_depth_, cur_file_, saved_file};
   while (!rest.empty()) {
     size_t consumed = 0;
-    if (!parse_and_apply_decl_prefix(rest, &consumed, cur_line, cur_col) || consumed == 0) {
+    std::vector<CompiledForm::GrammarChange> changes;
+    if (!apply_decl_form(rest, &consumed, cur_line, cur_col,
+                         comp && comp->recording() ? &changes : nullptr) ||
+        consumed == 0) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "invalid declaration in '%s' near '%.*s'\n", found_path.c_str(),
                    static_cast<int>(std::min<size_t>(rest.size(), 60)), rest.data());
       return false;
     }
+    if (comp) {
+      CompiledForm &f = comp->add_form(lang_id, CompiledForm::Kind::Decl, cur_line, cur_col,
+                                       rest.substr(0, consumed));
+      f.grammar = std::move(changes);
+      if (comp->recorder) comp->recorder->form(*comp, lang_id, f);
+    }
     advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
     rest = skip_ws_tracking(rest.substr(consumed), cur_line, cur_col);
   }
+  lang_guard.ok = true;
+  lang_module_id_ = lang_id;
   return true;
+}
+
+bool Workbench::apply_decl_form(std::string_view src, size_t *out_consumed, int line, int col,
+                                std::vector<CompiledForm::GrammarChange> *changes) {
+  if (!changes) return parse_and_apply_decl_prefix(src, out_consumed, line, col);
+  // Collect the declaration's grammar operations, in addition to whoever
+  // already collects them (an imported module's exports).
+  std::vector<GrammarOp> local;
+  std::vector<GrammarOp> *outer = recording_gram_ops_;
+  const size_t before = outer ? outer->size() : 0;
+  if (!outer) recording_gram_ops_ = &local;
+  bool ok = parse_and_apply_decl_prefix(src, out_consumed, line, col);
+  if (!outer) recording_gram_ops_ = nullptr;
+  const std::vector<GrammarOp> &ops = outer ? *outer : local;
+  for (size_t i = outer ? before : 0; i < ops.size(); ++i) {
+    const GrammarOp &op = ops[i];
+    if (!op.reserve.empty()) {
+      changes->push_back({"reserve", "", op.reserve});
+    } else if (op.clear) {
+      changes->push_back({"clear", op.prod, ""});
+    } else {
+      changes->push_back({"add", op.prod, op.rhs});
+    }
+  }
+  return ok;
 }
 
 namespace {
@@ -3118,8 +3207,15 @@ bool Workbench::import_module_file(
       with_source_dir(lang_search_paths_, fs::path(found_path).parent_path().string());
   std::shared_ptr<Workbench> mod_lang;
   if (mod_has_lang) {
-    mod_lang = lang_snapshot(mod_lang_name, mod_search_paths);
+    int lang_id = -1;
+    mod_lang = lang_snapshot(mod_lang_name, mod_search_paths, &lang_id);
     if (!mod_lang) return false;
+    if (comp) {
+      CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Lang, 1, 0,
+                                       "#lang " + mod_lang_name);
+      f.imported = lang_id;
+      if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
+    }
   }
   const Workbench &base = lang_base_ ? *lang_base_ : *this;
   std::shared_ptr<Workbench> mod_wb_owner(
@@ -3204,7 +3300,9 @@ bool Workbench::import_module_file(
     if (decl_gram->parse_prefix(rest, &head_probe, "decl", /*quiet=*/true) && head_probe > 0) {
       size_t consumed = 0;
       std::size_t errors_before = diag::error_count();
-      if (!mod_wb.parse_and_apply_decl_prefix(rest, &consumed, cur_line, cur_col) ||
+      std::vector<CompiledForm::GrammarChange> changes;
+      if (!mod_wb.apply_decl_form(rest, &consumed, cur_line, cur_col,
+                                  comp && comp->recording() ? &changes : nullptr) ||
           consumed == 0) {
         if (diag::error_count() != errors_before) return false;  // already reported
         std::string snip = single_line_snippet(rest, 60);
@@ -3215,6 +3313,7 @@ bool Workbench::import_module_file(
       if (comp) {
         CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Decl, cur_line, cur_col,
                                          rest.substr(0, consumed));
+        f.grammar = std::move(changes);
         if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
       }
       advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
@@ -3439,10 +3538,20 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       session_paths = with_source_dir(
           session_paths, std::filesystem::path(opts.source_path).parent_path().string());
     }
+    // The entry is module 0: it begins before its language is loaded (which
+    // does not use this allocator).
+    syntax::ScopeAllocator scopes;
+    scopes.set_observer(comp.expansion_observer());
+    syntax::ScopeId mod_scope = scopes.fresh(syntax::ScopeKind::Module);
+    begin_entry(mod_scope, lang_name);
     std::shared_ptr<Workbench> session_lang;
     if (has_lang) {
-      session_lang = lang_snapshot(lang_name, session_paths);
+      int lang_id = -1;
+      session_lang = lang_snapshot(lang_name, session_paths, &lang_id);
       if (!session_lang) return false;
+      CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Lang, 1, 0, "#lang " + lang_name);
+      f.imported = lang_id;
+      if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
     Workbench session(session_lang ? *session_lang : *this, /*share_cache=*/true);
     session.lang_search_paths_ = std::move(session_paths);
@@ -3459,11 +3568,6 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     }
     auto decl_gram = session.compiled_decl_grammar();
     if (!decl_gram) return false;
-
-    syntax::ScopeAllocator scopes;
-    scopes.set_observer(comp.expansion_observer());
-    syntax::ScopeId mod_scope = scopes.fresh(syntax::ScopeKind::Module);
-    begin_entry(mod_scope, lang_name);
     // Imported modules' statements and this module's `import_alias`
     // definitions, in import order, kept apart from the entry module's own
     // forms: `module_begin` wraps only the latter (FL-18), and every import
@@ -3522,7 +3626,9 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       if (decl_gram->parse_prefix(rest, &head_probe, "decl", /*quiet=*/true) && head_probe > 0) {
         size_t consumed = 0;
         std::size_t errors_before = diag::error_count();
-        if (!session.parse_and_apply_decl_prefix(rest, &consumed, cur_line, cur_col) ||
+        std::vector<CompiledForm::GrammarChange> changes;
+        if (!session.apply_decl_form(rest, &consumed, cur_line, cur_col,
+                                     comp.recording() ? &changes : nullptr) ||
             consumed == 0) {
           if (diag::error_count() != errors_before) return false;  // already reported
           std::string snip = single_line_snippet(rest, 60);
@@ -3532,6 +3638,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
         }
         CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Decl, cur_line, cur_col,
                                         rest.substr(0, consumed));
+        f.grammar = std::move(changes);
         if (comp.recorder) comp.recorder->form(comp, 0, f);
         advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
         rest = skip_ws_tracking(rest.substr(consumed), cur_line, cur_col);

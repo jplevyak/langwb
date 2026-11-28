@@ -3235,9 +3235,9 @@ fl20_check "s13_record_nested_step" "$(printf '%s\n' '1|outer|' '2|inner|1')" \
   -e 'macro inner => stx_parse("expr", "40"); macro outer => let e = stx_local_expand(stx_arg(stx_call(), 0)) in stx_splice(stx_parse("expr", "__e__ + 2"), "__e__", e); outer(inner())'
 # MLite: `case` is a form macro step after the language's module_begin hook.
 fl20_check "s13_record_mlite_case" "$(printf '%s\n' 'hook|module_begin|rewrote' 'form|case_expr|rewrote' \
-  '0|decl|type O = N | S(v);' '0|expr|case S(4) of S(v) => v | N => 0 end')" \
+  '0|lang|#lang mlite' '0|decl|type O = N | S(v);' '0|expr|case S(4) of S(v) => v | N => 0 end')" \
   s13_rq "$S13/case.db" "select kind, macro, outcome from expansion_step order by id;
-    select module_id, kind, text from form order by module_id, form_index" \
+    select module_id, kind, text from form where module_id = 0 order by form_index" \
   -e "$(printf '#lang mlite\ntype O = N | S(v);\ncase S(4) of S(v) => v | N => 0 end')"
 # Modules and import edges: a diamond records both edges to the shared module.
 printf 'def a1 = 1;\nexport a1;\n' > "$S13/d_a.ml"
@@ -3258,6 +3258,24 @@ fl20_check "s13_record_failed_evaluation" "$(printf '%s\n' "error|type|1|19|inva
   s13_rq "$S13/fail.db" "select severity, code, line, col, message, notes is not null from diagnostic;
     select value from meta where key = 'result'" \
   -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })'
+# A `.lang` is a module of the evaluation: its source, its declarations (with
+# the grammar rules each adds), and the `#lang` edge to it.
+printf 'grammar expr += twice_e;\ngrammar twice_e : "twice" expr;\nsyntax_rule form twice_e(_, $x:expr) => "($x * 2)";\n' > "$S13/twice.lang"
+printf '#lang twice\ntwice 21\n' > "$S13/use_twice.ml"
+fl20_check "s13_record_lang_module" "$(printf '%s\n' '0|lang|1' '1|3|1' \
+  'add|expr|twice_e' 'add|twice_e|"twice" expr' 'form|twice_e|rewrote')" \
+  s13_rq "$S13/lang.db" "select module_id, kind, imported_id from form where kind = 'lang';
+    select m.id, count(f.form_index), length(s.text) > 0 from module m join form f on f.module_id = m.id
+      join source s on s.module_id = m.id where m.id = 1 group by m.id;
+    select op, production, rhs from grammar_rule where module_id = 1 order by form_index;
+    select kind, macro, outcome from expansion_step" \
+  "$S13/use_twice.ml"
+# `using syntax ... in { }` is one step, and the macro steps in its body are
+# its children.
+fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2|form|op_e|1')" \
+  s13_rq "$S13/region.db" "select id, kind, macro, parent_step, intro_scope from expansion_step where id = 1;
+    select id, kind, macro, parent_step from expansion_step where id = 2" \
+  -e 'syntax_ext ext { grammar { expr += op_e core(passthrough); op_e : "op" expr; }; syntax_rule form op_e(_, $x:expr) => "($x + 1)"; }; using syntax ext in { op 41 }'
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

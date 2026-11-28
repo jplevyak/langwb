@@ -1,5 +1,41 @@
 begin
 module 0 examples/mlite/graph_cycle.mlite lang=mlite scope=1 source_bytes=1577
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17477
+  form 1 decl 20:0 grammar=53 "grammar { ..."
+  form 1 decl 59:0 grammar=14 "grammar { ..."
+  form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => str_c..."
+  form 1 decl 79:0 "for_syntax case_q => fn (s) => cat3("\""..."
+  form 1 decl 83:0 "for_syntax case_at => fn (tmpl, loc) => ..."
+  form 1 decl 86:0 "for_syntax case_count_vars => fn (pv) => ..."
+  form 1 decl 89:0 "for_syntax case_shown_vars => fn (pv) => ..."
+  form 1 decl 96:0 "for_syntax case_bind_vars => fn (pv, cto..."
+  form 1 decl 114:0 "for_syntax case_arm_lower => fn (arm, ac..."
+  form 1 decl 158:0 "for_syntax case_fold => fn (n, i, acc) =..."
+  form 1 decl 164:0 "form_macro case_expr => ..."
+  form 1 decl 179:0 grammar=25 "grammar { ..."
+  form 1 decl 206:0 "for_syntax bool_op => fn (tmpl, a, b, wh..."
+  form 1 decl 210:0 "for_syntax bool_test => fn (b, what) => ..."
+  form 1 decl 212:0 "form_macro or_e => ..."
+  form 1 decl 217:0 "form_macro and_e => ..."
+  form 1 decl 222:0 "form_macro not_e => ..."
+  form 1 decl 226:0 "syntax_rule form neg_e(_, $a:expr) => (0..."
+  form 1 decl 231:0 "syntax_rule form for_e(_, $i:ident, _, $..."
+  form 1 decl 237:0 "form_macro pipe_e => ..."
+  form 1 decl 260:0 "for_syntax pow_product => fn (t, n) => ..."
+  form 1 decl 265:0 "stage1_macro fast_pow => ..."
+  form 1 decl 286:0 "for_syntax zero_in_some_contour => fn (d..."
+  form 1 decl 291:0 "check call safe_div => ..."
+  form 1 decl 301:0 "check call assert => ..."
+  form 1 decl 310:0 "prim abs_i c_call "llabs" transfer => ..."
+  form 1 decl 314:0 "prim clock_ticks c_call "clock" transfer..."
+  form 1 decl 315:0 "prim exit_with c_call "exit" transfer =>..."
+  form 1 decl 318:0 "hook module_begin => ..."
+  form 1 decl 326:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
+  form 1 decl 328:0 "syntax_ext power { ..."
+  form 1 decl 341:0 grammar=8 "grammar { ..."
+  form 1 decl 353:0 "syntax_rule form unless_e(_, $c:expr, _,..."
+end module 1 ok forms=33
+  form 0 lang 1:0 -> module 1 "#lang mlite"
   form 0 decl 5:0 "type List = Nil | Cons(head, tail);"
   form 0 decl 8:0 "type Link = NoLink | Link(node);"
   form 0 stmt 9:0 cst=stmt/21 stage0=stmt/21 "val a = { name: "a", next: NoLink }"
@@ -27,5 +63,5 @@ module 0 examples/mlite/graph_cycle.mlite lang=mlite scope=1 source_bytes=1577
   form 0 stmt 51:0 cst=stmt/44 stage0=stmt/44 "len(ints) * 10 + len(strs) + len(mixed) ..."
 stage0 expr/763
 final expr/742
-end module 0 ok forms=25
-end ok modules=1
+end module 0 ok forms=26
+end ok modules=2

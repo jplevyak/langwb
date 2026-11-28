@@ -10,6 +10,8 @@ const char *kLangwbSchema = R"SQL(
 CREATE TABLE form (module_id INTEGER, form_index INTEGER, kind TEXT, line INTEGER,
                    col INTEGER, text TEXT, parsed_occ INTEGER, amb_count INTEGER,
                    imported_id INTEGER);
+CREATE TABLE grammar_rule (module_id INTEGER, form_index INTEGER, op TEXT, production TEXT,
+                           rhs TEXT);
 CREATE TABLE node (occ_id INTEGER PRIMARY KEY, syntax_id INTEGER, stage TEXT,
                    step_id INTEGER, module_id INTEGER, kind TEXT, symbol TEXT, text TEXT,
                    file TEXT, line INTEGER, col INTEGER, end_line INTEGER, end_col INTEGER,
@@ -41,6 +43,7 @@ const char *form_kind(CompiledForm::Kind k) {
     case CompiledForm::Kind::Decl: return "decl";
     case CompiledForm::Kind::Stmt: return "stmt";
     case CompiledForm::Kind::Expr: return "expr";
+    case CompiledForm::Kind::Lang: return "lang";
   }
   return "?";
 }
@@ -122,6 +125,8 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
   step_ = db_.prepare(
       "INSERT INTO expansion_step (id, phase, kind, macro, outcome, before_occ, after_occ, "
       "intro_scope, def_scope, parent_step, module_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  grammar_ = db_.prepare(
+      "INSERT INTO grammar_rule (module_id, form_index, op, production, rhs) VALUES (?, ?, ?, ?, ?)");
   amb_ = db_.prepare(
       "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome) VALUES (?, ?, ?, ?)");
 }
@@ -136,8 +141,8 @@ void SqliteRecorder::compilation_begin(const Compilation &) {
 
 void SqliteRecorder::module_begin(const Compilation &c, int id) {
   const CompiledModule &m = c.module(id);
-  db_.add_module(id, m.path, m.lang, m.scope == 0 ? -1 : static_cast<int64_t>(m.scope));
-  db_.add_source(id, m.source);
+  db_.add_module(id, m.path, m.lang, m.scope == 0 ? -1 : static_cast<int64_t>(m.scope), m.cached);
+  if (!m.cached) db_.add_source(id, m.source);
   modules_.push_back(id);
 }
 
@@ -152,6 +157,10 @@ void SqliteRecorder::form(const Compilation &c, int id, const CompiledForm &f) {
   form_.run();
   if (f.kind == CompiledForm::Kind::Import && f.imported >= 0) {
     db_.add_module_import(id, f.imported, index);
+  }
+  for (const CompiledForm::GrammarChange &g : f.grammar) {
+    grammar_.bind(1, static_cast<int64_t>(id)).bind(2, index).bind(3, g.op);
+    grammar_.bind(4, g.production).bind(5, g.rhs).run();
   }
 }
 
@@ -238,7 +247,8 @@ void SqliteRecorder::step_end(uint32_t id, Outcome outcome, syntax::SyntaxObj *r
   s.call_ids.clear();
   step_.bind(1, static_cast<int64_t>(id)).bind(2, static_cast<int64_t>(s.phase)).bind(3, s.kind);
   step_.bind(4, s.name).bind(5, outcome_name(outcome)).bind_id(6, s.before_occ);
-  step_.bind_id(7, after_occ).bind(8, static_cast<int64_t>(s.intro));
+  step_.bind_id(7, after_occ);
+  if (s.intro) step_.bind(8, static_cast<int64_t>(s.intro)); else step_.bind_null(8);
   if (s.def_scope) step_.bind(9, static_cast<int64_t>(s.def_scope)); else step_.bind_null(9);
   step_.bind_id(10, s.parent).bind_id(11, s.module);
   step_.run();
