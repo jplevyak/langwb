@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: in progress. M0–M2 done (§7); decisions in §6.**
+> **Status: in progress. M0–M3 done (§7); decisions in §6.**
 
 ---
 
@@ -175,10 +175,11 @@ Each item is a separate commit. Items R1 and R2 change no output.
     treat everything as live, and langwb's error paths must capture the run
     before their `ifa_reset()`. Otherwise `explore` shows nothing for exactly
     the programs it is most needed for.
-  - **Keyframes.** Every *K*th recorded pass is a full-state keyframe
-    (§3 `analysis_pass`), so the explorer can seek without replaying every
-    delta.
-  - **Recording mode and reset.** `ifa_explorer_set_mode(off | final_state |
+  - **Keyframes.** *Not done (M3):* a keyframe is formatted from the
+    run's final state, so periodic ones need snapshots while recording;
+    the server serves passes 1..*N* as a range instead.
+  - **Recording mode and reset.** (Built as `ifa_explorer_enable(bool)`:
+    every run keeps all its passes, see M3.) `ifa_explorer_set_mode(off | final_state |
     all_passes)` enables `fa_events` and `inline_events` itself (today
     callers must remember `fa_events_enable()`), and `ifa_reset()` clears the
     recorder and both sidecars, so a run that is not captured cannot leak
@@ -233,10 +234,10 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
 | `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook / region: a `using syntax ... in { }` body), `macro` (for a region: the extension), `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
-| `analysis_run` | `id`, `purpose`, `module_id`, `outcome` (ok / failed / pass cap), `passes`, `summary_json` (IFA's explorer data without the passes) |
-| `analysis_pass` | `run_id`, `pass`, `keyframe`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`; R4 emits a keyframe every *K* passes (*K* = 16 to start), and the server returns pass *N* together with the deltas from its keyframe, so a jump costs at most *K* rows, live or exported. A run that keeps only its final state stores that pass as a keyframe, as `html.cc` already does for a `summary_only` last pass. |
-| `attr` | `run_id`, `syntax_id`, `types`, `constant`, `binder` |
-| `clone_decision` | `id`, `function`, `candidate`, `outcome`, `reason`, `probe_run_id` |
+| `analysis_run` | `id` (in order), `purpose` (R5), `outcome` (ok / failed / pass-cap), `passes`, `ms`, `module_id` (the module being read when it ran: a `.lang`'s macro JITs belong to the `.lang`), `liveness_computed` (0: the run failed before liveness, and its data counts everything as live), `summary_json` (IFA's explorer document without its passes), `codegen` (the LLVM IR generated from it) |
+| `analysis_pass` | `run_id`, `pass`, `summary_only`, `keyframe`, `summary_json`, `delta_json` (one row per pass, so a run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`, and the server returns passes 1..*N* as one range to show pass *N* (M3 decision, below). |
+| `attr` | `run_id`, `syntax_id`, `types` (JSON), `constant`, `monomorphic`, `fields` (JSON), `contours`, `binder` (the reference's binder's `syntax_id`), for the runs Stage 1 uses (`stage0`, `clone-round`) and `inspect` |
+| `clone_decision` | `id`, `strategy` (value-split-{let,record,def}, contour-{let,record,def}), `function`, `call_sites`, `groups`, `redirected`, `outcome` (cloned / declined), `reason`, `keys` (the value-split tuples, JSON), `clone_names` (JSON), `probe_run_id` (the run whose attributes it used) |
 | `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `end_line`, `end_col`, `message`, `notes` (JSON) |
 
 **IFA data stays in IFA's own JSON (`analysis_run.summary_json` and
@@ -264,7 +265,7 @@ Each milestone is in the style of Step 12:
 | **M0** ✅ | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
 | **M1** ✅ | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
 | **M2** ✅ | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
-| **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
+| **M3** ✅ | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
 |  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from_occ` links. |  |
@@ -600,3 +601,75 @@ that is not needed for Step 13.
     records in 0.98–1.02 s (plain 0.94–0.97 s), 2.2 MB.
 - **Not recorded yet.** Analysis runs, attributes, clone decisions and
   Tier-3 `Amb` resolution are M3.
+
+### M3 — IFA runs and Stage 1 (2026-11-28)
+
+- **R4, in `ifa/`** (two commits, for `git subtree push`):
+  `ifa_explorer_data(fa, sources, cg_lang, cg_lines)` returns the
+  explorer's document without its passes, plus the passes in order.
+  `ifa_explorer_enable` turns recording on with the FA and inlining
+  sidecars, and `ifa_reset` clears what was recorded. A run that failed
+  before `mark_live_code` (new `ifa_live_marked`) counts everything
+  recorded as live instead of showing nothing. `dump_html` shares the
+  builder (`build_explorer_json`) and its output is byte-identical
+  (checked on ifa's own tests). New `ifa-test` phase `explorer`.
+  `COMMON.md` §12 documents it.
+- **R5.** Every `ifa_analyze` goes through `run_ifa_analyze` and every
+  `ifa_reset` in `bridge.cc` through `end_ifa_run`, which hands the run to
+  the observer `eval_impl` installs (`Compilation::runs`). While
+  recording it also takes IFA's explorer data and the generated IR: JIT
+  runs print to a memory stream instead of `/dev/null`, and AOT reads its
+  `.ll` back. Purposes come from `ScopedAnalysisPurpose`:
+  `form-macro-jit` / `macro-jit` / `hook-jit` / `check-jit <name>`,
+  `prim-transfer <name>`, `comptime`, `stage0`, `clone-round <n>`,
+  `amb-probe <amb>:<alt>`, `inspect`, and `final` / `aot` by default.
+- **Stage 1.** All six cloning sites in `contour_clone.cc` record their
+  decision, cloned or declined with a reason (no constant tuple, one
+  tuple for every call site, contours that expand alike, a contour that
+  failed to expand, no call site reaching a single group). Stage-1
+  rewrites were already phase-1 steps (M2), and the `final` tree is the
+  program after Stage 1.
+- **Tier 3.** Each probe of an `Amb` alternative is a run, with an
+  `amb_resolution` row: valid, or invalid with the type error that
+  rejected it (probes collect their diagnostics instead of discarding
+  them; they are still not reported).
+- **Decisions made while building it.**
+  - *All passes of all runs are kept.* §2 R5 planned to keep passes only
+    for some runs; at today's sizes the record holds every pass of every
+    run in at most 7 MB (`expr_eval.mlite`), so there is no flag.
+  - *No periodic keyframes.* A keyframe is formatted from IFA's state at
+    the end of the run, so one every *K* passes would need snapshots taken
+    while recording. The server returns passes 1..*N* as one range
+    instead, as the review suggested; with at most 10 passes per run today
+    that is small. Snapshots can come if a run gets long again.
+  - *Source files come from the record.* `ifa_explorer_data` can embed
+    every source file, but the record already has them (`source`), so
+    langwb passes none; each function's `filename` names its file
+    (`list.mlite` for `fold_l`). The explorer's file selector is M4.
+- **Acceptance.**
+  - `wordcount.mlite` records 11 labelled runs in a fresh process, 9 of
+    them `mlite.lang`'s macros and transfer functions. The final run
+    holds 13 IFA clones of `fold_l` (from `list.mlite`), and Stage 1's
+    decision for it is `contour-def`, declined: its contours expand
+    alike. Issue 214 is fixed (10 passes, not 101), so the oscillating
+    edge it was about no longer exists; its passes are rows of
+    `analysis_pass`.
+  - A type error's run records 2 functions, its AVars and 3 passes (it
+    recorded 0 AVars before R4).
+  - New tests: `s13_record_runs_labelled`, `s13_record_passes_and_ir`,
+    `s13_record_failed_run_not_empty`, `s13_record_clone_decisions`
+    (`contour_spec.ml`: `sum_rec` and `pow2` cloned with their tuples and
+    clone names), `s13_record_amb_tier3`. Traces gain `run`, `clone` and
+    `amb-probe` lines (16 trace goldens rewritten; no other output
+    changed). Suite: 597 passed.
+- **Cost and size** (best of 5, seconds; record size; runs / passes /
+  attrs / clone decisions / Tier-3 probes):
+
+  | Example | Plain s | Recording s | Record KB | runs / passes / attrs / clones / probes |
+  |---|---|---|---|---|
+  | `contour_spec.ml` | 0.07 | 0.08 | 332 | 3 / 7 / 89 / 3 / 0 |
+  | `scoped_glr.ml` | 0.24 | 0.24 | 324 | 6 / 12 / 36 / 0 / 4 |
+  | `aot_cli.mlite` | 0.93 | 0.99 | 2292 | 11 / 24 / 295 / 2 / 0 |
+  | `expr_eval.mlite` | 1.37 | 1.50 | 7164 | 13 / 32 / 561 / 5 / 0 |
+  | `graph_cycle.mlite` | 0.66 | 0.69 | 2200 | 8 / 24 / 184 / 1 / 0 |
+  | `wordcount.mlite` | 0.94 | 1.06 | 5084 | 11 / 38 / 419 / 3 / 0 |
