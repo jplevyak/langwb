@@ -994,8 +994,8 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     // this declaration, as an imported module's does (`ImportedModule::owner`).
     std::shared_ptr<Workbench> ext_owner(new Workbench(*this, /*share_cache=*/true));
     Workbench &ext_wb = *ext_owner;
-    ext_wb.stage0_ = macro::MacroExpander{};
     SyntaxExtDelta delta;
+    ext_wb.recording_ext_stage0_ = &delta.stage0_delta;
     delta.owner = ext_owner;
     ext_wb.recording_gram_ops_ = &delta.gram_ops;
     ext_wb.in_syntax_ext_ = true;
@@ -1018,8 +1018,8 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     ext_wb.recording_gram_ops_ = nullptr;
     ext_wb.in_syntax_ext_ = false;
     ext_wb.recording_ext_macros_ = nullptr;
+    ext_wb.recording_ext_stage0_ = nullptr;
     if (!ext_wb.compiled_grammar()) return false;
-    delta.stage0_delta = ext_wb.stage0_;  // its macros expand their bodies with it
     syntax_exts_[id->text] = std::move(delta);
     ++stats_->decls_applied;
     return true;
@@ -2505,6 +2505,13 @@ void Workbench::register_scoped_macro(macro::MacroExpander &target, bool is_form
         LangMacroReg{.is_stage1 = false, .is_form = is_form, .name = name, .fn = fn});
   }
   macro::MacroFn scoped_fn = macro::MacroExpander::with_def_scope(std::move(fn), decl_scope_);
+  if (recording_ext_stage0_ && &target == &stage0_) {
+    if (is_form) {
+      recording_ext_stage0_->register_form_macro(name, scoped_fn);
+    } else {
+      recording_ext_stage0_->register_call_macro(name, scoped_fn);
+    }
+  }
   if (is_form) {
     target.register_form_macro(std::move(name), std::move(scoped_fn));
   } else {
@@ -2605,22 +2612,27 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
   };
 
   if (hook_kind == "module_begin") {
+    if (recording_ext_stage0_) recording_ext_stage0_->set_module_begin_hook(fn);
     stage0_.set_module_begin_hook(std::move(fn));
     return true;
   }
   if (hook_kind == "datum") {
+    if (recording_ext_stage0_) recording_ext_stage0_->set_datum_hook(fn);
     stage0_.set_datum_hook(std::move(fn));
     return true;
   }
   if (hook_kind == "app") {
+    if (recording_ext_stage0_) recording_ext_stage0_->set_app_hook(fn);
     stage0_.set_app_hook(std::move(fn));
     return true;
   }
   if (hook_kind == "field") {
+    if (recording_ext_stage0_) recording_ext_stage0_->set_field_hook(fn);
     stage0_.set_field_hook(std::move(fn));
     return true;
   }
   if (hook_kind == "record") {
+    if (recording_ext_stage0_) recording_ext_stage0_->set_record_hook(fn);
     stage0_.set_record_hook(std::move(fn));
     return true;
   }

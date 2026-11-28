@@ -3193,6 +3193,10 @@ printf 'type Opt2 = Non2 | Som2(v);\nexport Opt2;\n' > "$S125/types_only.ml"
 printf 'import "types_only.ml";\nmatch Som2(4) { Som2(v) => v, Non2 => 0 }\n' > "$S125/lsp_types_only.ml"
 lsp_expect "s125_lsp_ctor_from_types_only_module" "$S125/lsp_types_only.ml" \
   '[["d",1,16]]' "$(printf 'DIAG \nD 0:19 types_only.ml')"
+# A procedural macro in a `syntax_ext` expands its body with the outer
+# macros, here the quasiquote (review 2026-11-28 §1.2).
+expect_eval "syntax_ext_procedural_macro_uses_outer_macros" \
+  'syntax_ext dbl { macro twice_x => let a = stx_arg(stx_call(), 0) in stx_splice(`[expr | __x__ + __x__], "__x__", a); }; using syntax dbl in { twice_x(21) }' "42"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

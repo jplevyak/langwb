@@ -271,6 +271,10 @@ class Workbench {
   std::vector<GrammarOp> *recording_gram_ops_ = nullptr;
   bool in_syntax_ext_ = false;
   std::vector<LangMacroReg> *recording_ext_macros_ = nullptr;
+  // While a `syntax_ext` body is applied: its Stage-0 macros and hooks, which are
+  // also registered on `stage0_` (kept whole so their Phase-1 bodies can use the
+  // outer macros), go here too and become `SyntaxExtDelta::stage0_delta`.
+  macro::MacroExpander *recording_ext_stage0_ = nullptr;
   // Nesting depth of `load_lang` calls currently applying declarations.
   int loading_lang_depth_ = 0;
   // Source position where the declaration being applied starts (its CST's
