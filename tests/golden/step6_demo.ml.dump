@@ -1,0 +1,467 @@
+=== CST ===
+expr "rec list_sum = fn(xs) =>
+  match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  } in
+let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" (1:0)
+  rec "rec" (1:0)
+  [a-zA-Z_][a-zA-Z0-9_]* "list_sum" (1:4)
+  = "=" (1:13)
+  expr "fn(xs) =>
+  match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  }" (1:15)
+    fn "fn" (1:15)
+    ( "(" (1:17)
+    params "xs" (1:18)
+      [a-zA-Z_][a-zA-Z0-9_]* "xs" (1:18)
+      params__15 "" (1:20)
+    ) ")" (1:20)
+    => "=>" (1:22)
+    expr "match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  }" (2:2)
+      match_expr "match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  }" (2:2)
+        match "match" (2:2)
+        expr "xs" (2:8)
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" (2:8)
+        { "{" (2:11)
+        match_arms "[] => 0,
+    [h | t] => h + list_sum(t)" (3:4)
+          match_arm "[] => 0" (3:4)
+            match_pat "[]" (3:4)
+              [ "[" (3:4)
+              ] "]" (3:5)
+            => "=>" (3:7)
+            expr "0" (3:10)
+              [0-9]+ "0" (3:10)
+          match_arms__34 ",
+    [h | t] => h + list_sum(t)" (3:11)
+            match_arms__33 ",
+    [h | t] => h + list_sum(t)" (3:11)
+              , "," (3:11)
+              match_arm "[h | t] => h + list_sum(t)" (4:4)
+                match_pat "[h | t]" (4:4)
+                  [ "[" (4:4)
+                  [a-zA-Z_][a-zA-Z0-9_]* "h" (4:5)
+                  | "|" (4:7)
+                  [a-zA-Z_][a-zA-Z0-9_]* "t" (4:9)
+                  ] "]" (4:10)
+                => "=>" (4:12)
+                expr "h + list_sum(t)" (4:15)
+                  expr "h" (4:15)
+                    [a-zA-Z_][a-zA-Z0-9_]* "h" (4:15)
+                  + "+" (4:17)
+                  expr "list_sum(t)" (4:19)
+                    expr "list_sum" (4:19)
+                      [a-zA-Z_][a-zA-Z0-9_]* "list_sum" (4:19)
+                    ( "(" (4:27)
+                    args "t" (4:28)
+                      expr "t" (4:28)
+                        [a-zA-Z_][a-zA-Z0-9_]* "t" (4:28)
+                      args__12 "" (4:29)
+                    ) ")" (4:29)
+        } "}" (5:2)
+  in "in" (5:4)
+  expr "let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" (6:0)
+    let "let" (6:0)
+    [a-zA-Z_][a-zA-Z0-9_]* "rec_total" (6:4)
+    = "=" (6:14)
+    expr "qq_sum_fields({ a: 10, b: 12 })" (6:16)
+      expr "qq_sum_fields" (6:16)
+        [a-zA-Z_][a-zA-Z0-9_]* "qq_sum_fields" (6:16)
+      ( "(" (6:29)
+      args "{ a: 10, b: 12 }" (6:30)
+        expr "{ a: 10, b: 12 }" (6:30)
+          { "{" (6:30)
+          fields "a: 10, b: 12" (6:32)
+            field_init "a: 10" (6:32)
+              [a-zA-Z_][a-zA-Z0-9_]* "a" (6:32)
+              : ":" (6:33)
+              expr "10" (6:35)
+                [0-9]+ "10" (6:35)
+            fields__18 ", b: 12" (6:37)
+              fields__17 ", b: 12" (6:37)
+                , "," (6:37)
+                field_init "b: 12" (6:39)
+                  [a-zA-Z_][a-zA-Z0-9_]* "b" (6:39)
+                  : ":" (6:40)
+                  expr "12" (6:42)
+                    [0-9]+ "12" (6:42)
+          } "}" (6:45)
+        args__12 "" (6:46)
+      ) ")" (6:46)
+    in "in" (6:48)
+    expr "let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" (7:0)
+      let "let" (7:0)
+      [a-zA-Z_][a-zA-Z0-9_]* "lst_total" (7:4)
+      = "=" (7:14)
+      expr "list_sum([5, 7, 8])" (7:16)
+        expr "list_sum" (7:16)
+          [a-zA-Z_][a-zA-Z0-9_]* "list_sum" (7:16)
+        ( "(" (7:24)
+        args "[5, 7, 8]" (7:25)
+          expr "[5, 7, 8]" (7:25)
+            list_lit "[5, 7, 8]" (7:25)
+              [ "[" (7:25)
+              list_lit__27 "5, 7, 8" (7:26)
+                list_elems "5, 7, 8" (7:26)
+                  expr "5" (7:26)
+                    [0-9]+ "5" (7:26)
+                  list_elems__30 ", 7, 8" (7:27)
+                    list_elems__29 ", 7" (7:27)
+                      , "," (7:27)
+                      expr "7" (7:29)
+                        [0-9]+ "7" (7:29)
+                    list_elems__29 ", 8" (7:30)
+                      , "," (7:30)
+                      expr "8" (7:32)
+                        [0-9]+ "8" (7:32)
+              ] "]" (7:33)
+          args__12 "" (7:34)
+        ) ")" (7:34)
+      in "in" (7:36)
+      expr "{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" (8:0)
+        { "{" (8:0)
+        fields "rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total" (8:2)
+          field_init "rec_total: rec_total" (8:2)
+            [a-zA-Z_][a-zA-Z0-9_]* "rec_total" (8:2)
+            : ":" (8:11)
+            expr "rec_total" (8:13)
+              [a-zA-Z_][a-zA-Z0-9_]* "rec_total" (8:13)
+          fields__18 ", lst_total: lst_total, grand: rec_total + lst_total" (8:22)
+            fields__17 ", lst_total: lst_total" (8:22)
+              , "," (8:22)
+              field_init "lst_total: lst_total" (8:24)
+                [a-zA-Z_][a-zA-Z0-9_]* "lst_total" (8:24)
+                : ":" (8:33)
+                expr "lst_total" (8:35)
+                  [a-zA-Z_][a-zA-Z0-9_]* "lst_total" (8:35)
+            fields__17 ", grand: rec_total + lst_total" (8:44)
+              , "," (8:44)
+              field_init "grand: rec_total + lst_total" (8:46)
+                [a-zA-Z_][a-zA-Z0-9_]* "grand" (8:46)
+                : ":" (8:51)
+                expr "rec_total + lst_total" (8:53)
+                  expr "rec_total" (8:53)
+                    [a-zA-Z_][a-zA-Z0-9_]* "rec_total" (8:53)
+                  + "+" (8:63)
+                  expr "lst_total" (8:65)
+                    [a-zA-Z_][a-zA-Z0-9_]* "lst_total" (8:65)
+        } "}" (8:75)
+=== IFA AnalysisAttrs ===
+expr "rec list_sum = fn(xs) =>
+  match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  } in
+let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" [id=192 type=record { rec_total, lst_total, grand } fields={rec_total,lst_total,grand}]
+  [a-zA-Z_][a-zA-Z0-9_]* "list_sum" [id=194 type=__wb_recfn_list_sum_1]
+      [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=200 type=wb_list]
+    expr "match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  }" [id=204 type=int64]
+      expr "let __m__ = __s__ in __body__" [id=405 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=407 type=wb_list]
+        expr "xs" [id=207 type=wb_list]
+        expr "if is_nil(__m__) != 0 then __b__ else __n__" [id=384 type=int64]
+          expr "is_nil(__m__) != 0" [id=386 type=bool]
+            expr "is_nil(__m__)" [id=387 type=int64]
+                expr "__m__" [id=392 type=wb_list]
+            expr "0" [id=397 type=int64 const=0]
+          expr "0" [id=216 type=int64 const=0]
+          expr "if is_nil(__m__) == 0 then let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__ else __n__" [id=335 type=int64]
+            expr "is_nil(__m__) == 0" [id=337 type=bool]
+              expr "is_nil(__m__)" [id=338 type=int64]
+                  expr "__m__" [id=343 type=wb_list]
+              expr "0" [id=348 type=int64 const=0]
+            expr "let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__" [id=351 type=int64]
+              [a-zA-Z_][a-zA-Z0-9_]* "h" [id=224 type=int64]
+              expr "head(__m__)" [id=355 type=int64]
+                  expr "__m__" [id=360 type=wb_list]
+              expr "let __t__ = tail(__m__) in __b__" [id=365 type=int64]
+                [a-zA-Z_][a-zA-Z0-9_]* "t" [id=226 type=wb_list]
+                expr "tail(__m__)" [id=369 type=wb_list]
+                    expr "__m__" [id=374 type=wb_list]
+                expr "h + list_sum(t)" [id=229 type=int64]
+                  expr "h" [id=230 type=int64]
+                  expr "list_sum(t)" [id=233 type=int64]
+                    expr "list_sum" [id=234 type=__wb_recfn_list_sum_1]
+                      expr "t" [id=238 type=wb_list]
+            expr "wb_match_fail()" [id=330 type=int64]
+  expr "let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" [id=244 type=record { rec_total, lst_total, grand } fields={rec_total,lst_total,grand}]
+    [a-zA-Z_][a-zA-Z0-9_]* "rec_total" [id=246 type=int64]
+    expr "qq_sum_fields({ a: 10, b: 12 })" [id=248 type=int64]
+        expr "{ a: 10, b: 12 }" [id=253 type=record { a, b } fields={a,b}]
+              expr "10" [id=259 type=int64 const=10]
+                  expr "12" [id=267 type=int64 const=12]
+    expr "let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" [id=273 type=record { rec_total, lst_total, grand } fields={rec_total,lst_total,grand}]
+      [a-zA-Z_][a-zA-Z0-9_]* "lst_total" [id=275 type=int64]
+      expr "list_sum([5, 7, 8])" [id=277 type=int64]
+        expr "list_sum" [id=278 type=__wb_recfn_list_sum_1]
+          expr "[5, 7, 8]" [id=282 type=wb_list]
+            expr "cons(__h__, __t__)" [id=445 type=wb_list]
+                expr "5" [id=287 type=int64 const=5]
+                    expr "cons(__h__, __t__)" [id=432 type=wb_list]
+                        expr "7" [id=292 type=int64 const=7]
+                            expr "cons(__h__, __t__)" [id=419 type=wb_list]
+                                expr "8" [id=296 type=int64 const=8]
+                                    expr "nil()" [id=414 type=wb_list]
+      expr "{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" [id=302 type=record { rec_total, lst_total, grand } fields={rec_total,lst_total,grand}]
+            expr "rec_total" [id=308 type=int64]
+                expr "lst_total" [id=316 type=int64]
+                expr "rec_total + lst_total" [id=323 type=int64]
+                  expr "rec_total" [id=324 type=int64]
+                  expr "lst_total" [id=327 type=int64]
+=== Expanded SyntaxObj ===
+expr "rec list_sum = fn(xs) =>
+  match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  } in
+let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" {1}
+  rec "rec" {1}
+  [a-zA-Z_][a-zA-Z0-9_]* "list_sum" {1,2}
+  = "=" {1}
+  expr "fn(xs) =>
+  match xs {
+    [] => 0,
+    [h | t] => h + list_sum(t)
+  }" {1,2}
+    fn "fn" {1,2}
+    ( "(" {1,2}
+    params "xs" {1,2,3}
+      [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,2,3}
+      params__15 "" {1,2,3}
+    ) ")" {1,2}
+    => "=>" {1,2}
+    expr "let __m__ = __s__ in __body__" {4}
+      let "let" {4}
+      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+      = "=" {4}
+      expr "xs" {1,2,3}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,2,3}
+      in "in" {4}
+      expr "if is_nil(__m__) != 0 then __b__ else __n__" {4,5}
+        if "if" {4,5}
+        expr "is_nil(__m__) != 0" {4,5}
+          expr "is_nil(__m__)" {4,5}
+            expr "is_nil" {4,5}
+              [a-zA-Z_][a-zA-Z0-9_]* "is_nil" {4,5}
+            ( "(" {4,5}
+            args "__m__" {4,5}
+              expr "__m__" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+              args__12 "" {4,5}
+            ) ")" {4,5}
+          != "!=" {4,5}
+          expr "0" {4,5}
+            [0-9]+ "0" {4,5}
+        then "then" {4,5}
+        expr "0" {1,2,3,5}
+          [0-9]+ "0" {1,2,3,5}
+        else "else" {4,5}
+        expr "if is_nil(__m__) == 0 then let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__ else __n__" {4,5}
+          if "if" {4,5}
+          expr "is_nil(__m__) == 0" {4,5}
+            expr "is_nil(__m__)" {4,5}
+              expr "is_nil" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "is_nil" {4,5}
+              ( "(" {4,5}
+              args "__m__" {4,5}
+                expr "__m__" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                args__12 "" {4,5}
+              ) ")" {4,5}
+            == "==" {4,5}
+            expr "0" {4,5}
+              [0-9]+ "0" {4,5}
+          then "then" {4,5}
+          expr "let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__" {4,5}
+            let "let" {4,5}
+            [a-zA-Z_][a-zA-Z0-9_]* "h" {1,2,3,5,6}
+            = "=" {4,5}
+            expr "head(__m__)" {4,5}
+              expr "head" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "head" {4,5}
+              ( "(" {4,5}
+              args "__m__" {4,5}
+                expr "__m__" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                args__12 "" {4,5}
+              ) ")" {4,5}
+            in "in" {4,5}
+            expr "let __t__ = tail(__m__) in __b__" {4,5,6}
+              let "let" {4,5,6}
+              [a-zA-Z_][a-zA-Z0-9_]* "t" {1,2,3,5,6,7}
+              = "=" {4,5,6}
+              expr "tail(__m__)" {4,5,6}
+                expr "tail" {4,5,6}
+                  [a-zA-Z_][a-zA-Z0-9_]* "tail" {4,5,6}
+                ( "(" {4,5,6}
+                args "__m__" {4,5,6}
+                  expr "__m__" {4,5,6}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5,6}
+                  args__12 "" {4,5,6}
+                ) ")" {4,5,6}
+              in "in" {4,5,6}
+              expr "h + list_sum(t)" {1,2,3,5,6,7}
+                expr "h" {1,2,3,5,6,7}
+                  [a-zA-Z_][a-zA-Z0-9_]* "h" {1,2,3,5,6,7}
+                + "+" {1,2,3,5,6,7}
+                expr "list_sum(t)" {1,2,3,5,6,7}
+                  expr "list_sum" {1,2,3,5,6,7}
+                    [a-zA-Z_][a-zA-Z0-9_]* "list_sum" {1,2,3,5,6,7}
+                  ( "(" {1,2,3,5,6,7}
+                  args "t" {1,2,3,5,6,7}
+                    expr "t" {1,2,3,5,6,7}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {1,2,3,5,6,7}
+                    args__12 "" {1,2,3,5,6,7}
+                  ) ")" {1,2,3,5,6,7}
+          else "else" {4,5}
+          expr "wb_match_fail()" {4,5}
+            expr "wb_match_fail" {4,5}
+              [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {4,5}
+            ( "(" {4,5}
+            ) ")" {4,5}
+  in "in" {1}
+  expr "let rec_total = qq_sum_fields({ a: 10, b: 12 }) in
+let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" {1,2}
+    let "let" {1,2}
+    [a-zA-Z_][a-zA-Z0-9_]* "rec_total" {1,2,8}
+    = "=" {1,2}
+    expr "let r = __wb_qq_3_0__ in __wb_qq_3_1__" {1,11}
+      let "let" {1,11}
+      [a-zA-Z_][a-zA-Z0-9_]* "r" {1,11}
+      = "=" {1,11}
+      expr "{ a: 10, b: 12 }" {1,2}
+        { "{" {1,2}
+        fields "a: 10, b: 12" {1,2}
+          field_init "a: 10" {1,2}
+            [a-zA-Z_][a-zA-Z0-9_]* "a" {1,2}
+            : ":" {1,2}
+            expr "10" {1,2}
+              [0-9]+ "10" {1,2}
+          fields__17 ", b: 12" {1,2}
+            , "," {1,2}
+            field_init "b: 12" {1,2}
+              [a-zA-Z_][a-zA-Z0-9_]* "b" {1,2}
+              : ":" {1,2}
+              expr "12" {1,2}
+                [0-9]+ "12" {1,2}
+        } "}" {1,2}
+      in "in" {1,11}
+      expr "(__wb_qq_2_0__ + __wb_qq_2_1__)" {1,11}
+        ( "(" {1,11}
+        expr "__wb_qq_2_0__ + __wb_qq_2_1__" {1,11}
+          expr "r.__wb_qq_1_0__" {1,11}
+            expr "r" {1,11}
+              [a-zA-Z_][a-zA-Z0-9_]* "r" {1,11}
+            . "." {1,11}
+            [a-zA-Z_][a-zA-Z0-9_]* "a" {1,11}
+          + "+" {1,11}
+          expr "r.__wb_qq_1_0__" {1,11}
+            expr "r" {1,11}
+              [a-zA-Z_][a-zA-Z0-9_]* "r" {1,11}
+            . "." {1,11}
+            [a-zA-Z_][a-zA-Z0-9_]* "b" {1,11}
+        ) ")" {1,11}
+    in "in" {1,2}
+    expr "let lst_total = list_sum([5, 7, 8]) in
+{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" {1,2,8}
+      let "let" {1,2,8}
+      [a-zA-Z_][a-zA-Z0-9_]* "lst_total" {1,2,8,10}
+      = "=" {1,2,8}
+      expr "list_sum([5, 7, 8])" {1,2,8}
+        expr "list_sum" {1,2,8}
+          [a-zA-Z_][a-zA-Z0-9_]* "list_sum" {1,2,8}
+        ( "(" {1,2,8}
+        args "[5, 7, 8]" {1,2,8}
+          expr "cons(__h__, __t__)" {9}
+            expr "cons" {9}
+              [a-zA-Z_][a-zA-Z0-9_]* "cons" {9}
+            ( "(" {9}
+            args "__h__, __t__" {9}
+              expr "5" {1,2,8}
+                [0-9]+ "5" {1,2,8}
+              args__11 ", __t__" {9}
+                , "," {9}
+                expr "cons(__h__, __t__)" {9}
+                  expr "cons" {9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "cons" {9}
+                  ( "(" {9}
+                  args "__h__, __t__" {9}
+                    expr "7" {1,2,8}
+                      [0-9]+ "7" {1,2,8}
+                    args__11 ", __t__" {9}
+                      , "," {9}
+                      expr "cons(__h__, __t__)" {9}
+                        expr "cons" {9}
+                          [a-zA-Z_][a-zA-Z0-9_]* "cons" {9}
+                        ( "(" {9}
+                        args "__h__, __t__" {9}
+                          expr "8" {1,2,8}
+                            [0-9]+ "8" {1,2,8}
+                          args__11 ", __t__" {9}
+                            , "," {9}
+                            expr "nil()" {9}
+                              expr "nil" {9}
+                                [a-zA-Z_][a-zA-Z0-9_]* "nil" {9}
+                              ( "(" {9}
+                              ) ")" {9}
+                        ) ")" {9}
+                  ) ")" {9}
+            ) ")" {9}
+          args__12 "" {1,2,8}
+        ) ")" {1,2,8}
+      in "in" {1,2,8}
+      expr "{ rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total }" {1,2,8,10}
+        { "{" {1,2,8,10}
+        fields "rec_total: rec_total, lst_total: lst_total, grand: rec_total + lst_total" {1,2,8,10}
+          field_init "rec_total: rec_total" {1,2,8,10}
+            [a-zA-Z_][a-zA-Z0-9_]* "rec_total" {1,2,8,10}
+            : ":" {1,2,8,10}
+            expr "rec_total" {1,2,8,10}
+              [a-zA-Z_][a-zA-Z0-9_]* "rec_total" {1,2,8,10}
+          fields__18 ", lst_total: lst_total, grand: rec_total + lst_total" {1,2,8,10}
+            fields__17 ", lst_total: lst_total" {1,2,8,10}
+              , "," {1,2,8,10}
+              field_init "lst_total: lst_total" {1,2,8,10}
+                [a-zA-Z_][a-zA-Z0-9_]* "lst_total" {1,2,8,10}
+                : ":" {1,2,8,10}
+                expr "lst_total" {1,2,8,10}
+                  [a-zA-Z_][a-zA-Z0-9_]* "lst_total" {1,2,8,10}
+            fields__17 ", grand: rec_total + lst_total" {1,2,8,10}
+              , "," {1,2,8,10}
+              field_init "grand: rec_total + lst_total" {1,2,8,10}
+                [a-zA-Z_][a-zA-Z0-9_]* "grand" {1,2,8,10}
+                : ":" {1,2,8,10}
+                expr "rec_total + lst_total" {1,2,8,10}
+                  expr "rec_total" {1,2,8,10}
+                    [a-zA-Z_][a-zA-Z0-9_]* "rec_total" {1,2,8,10}
+                  + "+" {1,2,8,10}
+                  expr "lst_total" {1,2,8,10}
+                    [a-zA-Z_][a-zA-Z0-9_]* "lst_total" {1,2,8,10}
+        } "}" {1,2,8,10}
+{ rec_total: 22, lst_total: 20, grand: 42 }
+exit 0

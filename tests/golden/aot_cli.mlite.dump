@@ -1,0 +1,1375 @@
+=== IFA AnalysisAttrs ===
+program "" [id=4334 type=int64 const=0]
+    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" [id=3036 type=__wb_deffn_fold_l_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3041 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3045 type=int64 ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3048 type=__wb_fn_16|__wb_fn_17 ctr=2]
+      expr "case xs of
+    MNil        => acc
+  | MCons(h, t) => fold_l(t, f(acc, h), f)
+  end" [id=3051 type=int64 ctr=2]
+        expr "let val __m__ = __s__ in __body__ end" [id=3111 type=int64 ctr=2]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3114 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+          expr "xs" [id=3054 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+          expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" [id=3208 type=int64 ctr=2]
+            expr "__wb_is_variant(__m__, "MNil", 0)" [id=3210 type=bool ctr=2]
+                expr "__m__" [id=3215 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+            expr "acc" [id=3063 type=int64 ctr=2]
+            expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(h, t)") then __b__ else __n__" [id=3127 type=int64 ctr=2]
+              expr "__wb_is_variant(__m__, "MCons", 2, "MCons(h, t)")" [id=3129 type=bool const=1 ctr=2]
+                  expr "__m__" [id=3134 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" [id=3182 type=int64 ctr=2]
+                [a-z_][a-zA-Z0-9_]* "t" [id=3079 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                expr "__wb_variant_field(__m__, "MCons", 1)" [id=3187 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                    expr "__m__" [id=3192 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" [id=3156 type=int64 ctr=2]
+                  [a-z_][a-zA-Z0-9_]* "h" [id=3075 type=int64 ctr=2]
+                  expr "__wb_variant_field(__m__, "MCons", 0)" [id=3161 type=int64 ctr=2]
+                      expr "__m__" [id=3166 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                  expr "fold_l(t, f(acc, h), f)" [id=3082 type=int64 ctr=2]
+                    expr "fold_l" [id=3083 type=__wb_deffn_fold_l_1]
+                      expr "t" [id=3087 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                          expr "f(acc, h)" [id=3092 type=int64 ctr=2]
+                            expr "f" [id=3093 type=__wb_fn_16|__wb_fn_17 ctr=2]
+                              expr "acc" [id=3097 type=int64 ctr=2]
+                                  expr "h" [id=3102 type=int64 ctr=2]
+                          expr "f" [id=3107 type=__wb_fn_16|__wb_fn_17 ctr=2]
+              expr "wb_match_fail()" [id=3122]
+    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" [id=3235 type=__wb_deffn_rev_l_2]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3240]
+      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" [id=3244]
+        expr "__f__(__x__, __a__)" [id=3286]
+          expr "fold_l" [id=3251 type=__wb_deffn_fold_l_1]
+            expr "xs" [id=3246]
+                  expr "MNil" [id=3255]
+                      expr "fn (acc, x) => MCons(x, acc)" [id=3260]
+                            [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3265]
+                                [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3269]
+                        expr "MCons(x, acc)" [id=3272]
+                            expr "x" [id=3277]
+                                expr "acc" [id=3282]
+    [a-zA-Z_][a-zA-Z0-9_]* "len_l" [id=3301 type=__wb_deffn_len_l_3]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3306]
+      expr "xs |> fold_l(0, fn (n, _x) => n + 1)" [id=3310]
+        expr "__f__(__x__, __a__)" [id=3346]
+          expr "fold_l" [id=3317 type=__wb_deffn_fold_l_1]
+            expr "xs" [id=3312]
+                  expr "0" [id=3321 type=int64 const=0]
+                      expr "fn (n, _x) => n + 1" [id=3326]
+                            [a-zA-Z_][a-zA-Z0-9_]* "n" [id=3331]
+                                [a-zA-Z_][a-zA-Z0-9_]* "_x" [id=3335]
+                        expr "n + 1" [id=3338]
+                          expr "n" [id=3339]
+                          expr "1" [id=3343 type=int64 const=1]
+    [a-zA-Z_][a-zA-Z0-9_]* "map_l" [id=3361 type=__wb_deffn_map_l_4]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3366]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3370]
+      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" [id=3373]
+        expr "__f__(__x__)" [id=3428]
+          expr "rev_l" [id=3426 type=__wb_deffn_rev_l_2]
+            expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc))" [id=3375]
+              expr "__f__(__x__, __a__)" [id=3437]
+                expr "fold_l" [id=3382 type=__wb_deffn_fold_l_1]
+                  expr "xs" [id=3377]
+                        expr "MNil" [id=3386]
+                            expr "fn (acc, x) => MCons(f(x), acc)" [id=3391]
+                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3396]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3400]
+                              expr "MCons(f(x), acc)" [id=3403]
+                                  expr "f(x)" [id=3408]
+                                    expr "f" [id=3409]
+                                      expr "x" [id=3413]
+                                      expr "acc" [id=3420]
+    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" [id=3452 type=__wb_deffn_filter_l_5]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3457]
+              [a-zA-Z_][a-zA-Z0-9_]* "p" [id=3461]
+      expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" [id=3464]
+        expr "__f__(__x__)" [id=3527]
+          expr "rev_l" [id=3525 type=__wb_deffn_rev_l_2]
+            expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc)" [id=3466]
+              expr "__f__(__x__, __a__)" [id=3536]
+                expr "fold_l" [id=3473 type=__wb_deffn_fold_l_1]
+                  expr "xs" [id=3468]
+                        expr "MNil" [id=3477]
+                            expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" [id=3482]
+                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3487]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3491]
+                              expr "if p(x) then MCons(x, acc) else acc" [id=3494]
+                                expr "p(x)" [id=3496]
+                                  expr "p" [id=3497]
+                                    expr "x" [id=3501]
+                                expr "MCons(x, acc)" [id=3506]
+                                    expr "x" [id=3511]
+                                        expr "acc" [id=3516]
+                                expr "acc" [id=3520]
+    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" [id=3551 type=__wb_deffn_range_acc_6]
+          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=3556 type=int64 const=0 ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "i" [id=3560 type=int64 ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3563 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=2]
+      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" [id=3566 type=MList::MCons fields={head,tail} ctr=2]
+        expr "i < lo" [id=3568 type=bool ctr=2]
+          expr "i" [id=3569 type=int64 ctr=2]
+          expr "lo" [id=3573 type=int64 const=0 ctr=2]
+        expr "acc" [id=3576 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=2]
+        expr "range_acc(lo, i - 1, MCons(i, acc))" [id=3579 type=MList::MCons fields={head,tail} ctr=2]
+          expr "range_acc" [id=3580 type=__wb_deffn_range_acc_6]
+            expr "lo" [id=3584 type=int64 const=0 ctr=2]
+                expr "i - 1" [id=3589 type=int64 ctr=2]
+                  expr "i" [id=3590 type=int64 ctr=2]
+                  expr "1" [id=3594 type=int64 const=1]
+                expr "MCons(i, acc)" [id=3598 type=MList::MCons fields={head,tail} ctr=2]
+                    expr "i" [id=3603 type=int64 ctr=2]
+                        expr "acc" [id=3608 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=2]
+    [a-zA-Z_][a-zA-Z0-9_]* "range_l" [id=3614 type=__wb_deffn_range_l_7]
+          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=3619 type=int64 const=0]
+              [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=3623 type=int64 const=100]
+      expr "range_acc(lo, hi - 1, MNil)" [id=3626 type=MList::MCons fields={head,tail}]
+        expr "range_acc" [id=3627 type=__wb_deffn_range_acc_6]
+          expr "lo" [id=3631 type=int64 const=0]
+              expr "hi - 1" [id=3636 type=int64 const=99]
+                expr "hi" [id=3637 type=int64 const=100]
+                expr "1" [id=3641 type=int64 const=1]
+              expr "MNil" [id=3645 type=MList::MNil fields={_tag}]
+    ident "filter_l" [id=3648 type=__wb_deffn_filter_l_5]
+    ident "filter_l" [id=3649 type=__wb_deffn_filter_l_5]
+    ident "range_l" [id=3651 type=__wb_deffn_range_l_7]
+    ident "range_l" [id=3652 type=__wb_deffn_range_l_7]
+    ident "map_l" [id=3654 type=__wb_deffn_map_l_4]
+    ident "map_l" [id=3655 type=__wb_deffn_map_l_4]
+    ident "len_l" [id=3657 type=__wb_deffn_len_l_3]
+    ident "len_l" [id=3658 type=__wb_deffn_len_l_3]
+    ident "rev_l" [id=3660 type=__wb_deffn_rev_l_2]
+    ident "rev_l" [id=3661 type=__wb_deffn_rev_l_2]
+    ident "fold_l" [id=3663 type=__wb_deffn_fold_l_1]
+    ident "fold_l" [id=3664 type=__wb_deffn_fold_l_1]
+    [a-zA-Z_][a-zA-Z0-9_]* "assert" [id=3668 type=__wb_deffn_assert_8]
+          [a-zA-Z_][a-zA-Z0-9_]* "c" [id=3673 type=bool]
+              [a-zA-Z_][a-zA-Z0-9_]* "msg" [id=3677 type=string]
+      expr "if c then true
+  else do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" [id=3680 type=bool]
+        expr "c" [id=3682 type=bool]
+        expr "true" [id=3685 type=int64 const=1]
+        expr "do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" [id=3688 type=int64 const=0]
+          expr "println(str_concat("assertion failed: ", msg))" [id=3692 type=int64]
+              expr "str_concat("assertion failed: ", msg)" [id=3697 type=string]
+                  expr ""assertion failed: "" [id=3702 type=string]
+                      expr "msg" [id=3707 type=string]
+          expr "exit_with(1)" [id=3716 type=int64]
+              expr "1" [id=3721 type=int64 const=1]
+          expr "false" [id=3728 type=int64 const=0]
+    ident "assert" [id=3731 type=__wb_deffn_assert_8]
+    ident "assert" [id=3732 type=__wb_deffn_assert_8]
+  expr "let val __id__ = 4 in __body__ end" [id=4322 type=int64 const=0]
+    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=4333 type=int64 const=4]
+    expr "4" [id=4327 type=int64 const=4]
+    module "" [id=4301 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "show" [id=3736 type=__wb_deffn_show_13]
+              [a-zA-Z_][a-zA-Z0-9_]* "label" [id=3741 type=string]
+                  [a-zA-Z_][a-zA-Z0-9_]* "v" [id=3745 type=int64]
+          expr "println(str_concat(str_concat(label, ": "), int_to_str(v)))" [id=3748 type=int64]
+              expr "str_concat(str_concat(label, ": "), int_to_str(v))" [id=3753 type=string]
+                  expr "str_concat(label, ": ")" [id=3758 type=string]
+                      expr "label" [id=3763 type=string]
+                          expr "": "" [id=3768 type=string]
+                      expr "int_to_str(v)" [id=3774 type=string]
+                          expr "v" [id=3779 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "spread" [id=3788 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3793 type=MList::MCons fields={head,tail}]
+          expr "xs |> fold_l(0, fn (acc, x) => acc + abs_i(x - 50))" [id=3797 type=int64]
+            expr "__f__(__x__, __a__)" [id=3845 type=int64]
+              expr "fold_l" [id=3804 type=__wb_deffn_fold_l_1]
+                expr "xs" [id=3799 type=MList::MCons fields={head,tail}]
+                      expr "0" [id=3808 type=int64 const=0]
+                          expr "fn (acc, x) => acc + abs_i(x - 50)" [id=3813 type=__wb_fn_16]
+                                [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3818 type=int64]
+                                    [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3822 type=int64]
+                            expr "acc + abs_i(x - 50)" [id=3825 type=int64]
+                              expr "acc" [id=3826 type=int64]
+                              expr "abs_i(x - 50)" [id=3830 type=int64]
+                                  expr "x - 50" [id=3835 type=int64]
+                                    expr "x" [id=3836 type=int64]
+                                    expr "50" [id=3840 type=int64 const=50]
+        [a-zA-Z_][a-zA-Z0-9_]* "spread_sq" [id=3860 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3865 type=MList::MCons fields={head,tail}]
+          expr "xs |> fold_l(0, fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2))" [id=3869 type=int64]
+            expr "__f__(__x__, __a__)" [id=3928 type=int64]
+              expr "fold_l" [id=3876 type=__wb_deffn_fold_l_1]
+                expr "xs" [id=3871 type=MList::MCons fields={head,tail}]
+                      expr "0" [id=3880 type=int64 const=0]
+                          expr "fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2)" [id=3885 type=__wb_fn_17]
+                                [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3890 type=int64]
+                                    [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3894 type=int64]
+                            expr "acc + fast_pow(abs_i(x - 50), 2)" [id=3897 type=int64]
+                              expr "acc" [id=3898 type=int64]
+                              expr "fast_pow(abs_i(x - 50), 2)" [id=3902 type=int64]
+                                  expr "abs_i(x - 50)" [id=3907 type=int64]
+                                      expr "x - 50" [id=3912 type=int64]
+                                        expr "x" [id=3913 type=int64]
+                                        expr "50" [id=3917 type=int64 const=50]
+                                      expr "2" [id=3924 type=int64 const=2]
+        [a-zA-Z_][a-zA-Z0-9_]* "t0" [id=3943 type=int64]
+        expr "clock_ticks()" [id=3945 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3952 type=MList::MCons fields={head,tail}]
+        expr "range_l(0, 100)" [id=3954 type=MList::MCons fields={head,tail}]
+          expr "range_l" [id=3955 type=__wb_deffn_range_l_7]
+            expr "0" [id=3959 type=int64 const=0]
+                expr "100" [id=3964 type=int64 const=100]
+      expr "show("mlite_version", mlite_version)" [id=3968 type=int64]
+        expr "show" [id=3969 type=__wb_deffn_show_13]
+          expr ""mlite_version"" [id=3973 type=string]
+              expr "mlite_version" [id=3978 type=int64 const=4]
+      expr "show("abs_i(-42)", abs_i(- 42))" [id=3982 type=int64]
+        expr "show" [id=3983 type=__wb_deffn_show_13]
+          expr ""abs_i(-42)"" [id=3987 type=string]
+              expr "abs_i(- 42)" [id=3992 type=int64 const=42]
+                  expr "- 42" [id=3997 type=int64 const=-42]
+                    expr "(0 - __wb_h_a__)" [id=4006 type=int64 const=-42]
+                      expr "0 - __wb_h_a__" [id=4008 type=int64 const=-42]
+                        expr "0" [id=4009 type=int64 const=0]
+                        expr "42" [id=4001 type=int64 const=42]
+      expr "show("spread", spread(xs))" [id=4017 type=int64]
+        expr "show" [id=4018 type=__wb_deffn_show_13]
+          expr ""spread"" [id=4022 type=string]
+              expr "spread(xs)" [id=4027 type=int64]
+                expr "spread" [id=4028 type=closure]
+                  expr "xs" [id=4032 type=MList::MCons fields={head,tail}]
+      expr "show("spread_sq", spread_sq(xs))" [id=4038 type=int64]
+        expr "show" [id=4039 type=__wb_deffn_show_13]
+          expr ""spread_sq"" [id=4043 type=string]
+              expr "spread_sq(xs)" [id=4048 type=int64]
+                expr "spread_sq" [id=4049 type=closure]
+                  expr "xs" [id=4053 type=MList::MCons fields={head,tail}]
+      expr "show("cubes", using syntax power in { 2 ** 3 + 3 ** 3 })" [id=4059 type=int64]
+        expr "show" [id=4060 type=__wb_deffn_show_13]
+          expr ""cubes"" [id=4064 type=string]
+              expr "2 ** 3 + 3 ** 3" [id=4083 type=int64]
+                expr "2 ** 3" [id=4084 type=int64]
+                  expr "fast_pow(__wb_h_a__, __wb_h_b__)" [id=4102 type=int64]
+                      expr "2" [id=4086 type=int64 const=2]
+                          expr "3" [id=4090 type=int64 const=3]
+                expr "3 ** 3" [id=4094 type=int64]
+                  expr "fast_pow(__wb_h_a__, __wb_h_b__)" [id=4115 type=int64]
+                      expr "3" [id=4096 type=int64 const=3]
+                          expr "3" [id=4100 type=int64 const=3]
+        [a-zA-Z_][a-zA-Z0-9_]* "busy" [id=4130 type=int64]
+        expr "0" [id=4132 type=int64 const=0]
+      expr "let val lo = __wb_h_lo__ in let val hi = __wb_h_hi__ in
+    do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
+  end end" [id=4166 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=4169 type=int64 const=1]
+        expr "1" [id=4140 type=int64 const=1]
+        expr "let val hi = __wb_h_hi__ in
+    do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
+  end" [id=4174 type=int64 const=0]
+          [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=4177 type=int64 const=20000]
+          expr "20000" [id=4143 type=int64 const=20000]
+          expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" [id=4182 type=int64 const=0]
+              [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4138 type=int64]
+              expr "lo" [id=4189 type=int64 const=1]
+            expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" [id=4195 type=int64 const=0]
+              expr "__wb_h_i__ <= hi" [id=4197 type=bool]
+                [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4138 type=int64]
+                expr "hi" [id=4202 type=int64 const=20000]
+              block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" [id=4205 type=int64]
+                block "busy := busy + i % 7 " [id=4146 type=int64]
+                  expr "busy := busy + i % 7" [id=4149 type=int64]
+                    expr "busy + i % 7" [id=4152 type=int64]
+                      expr "busy" [id=4153 type=int64]
+                      expr "i % 7" [id=4157 type=int64]
+                        expr "i" [id=4158 type=int64]
+                        expr "7" [id=4162 type=int64 const=7]
+                expr "__wb_h_i__ := __wb_h_i__ + 1" [id=4214 type=int64]
+                  [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4138 type=int64]
+                  expr "__wb_h_i__ + 1" [id=4217 type=int64]
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4138 type=int64]
+                    expr "1" [id=4222 type=int64 const=1]
+      expr "show("busy", busy)" [id=4229 type=int64]
+        expr "show" [id=4230 type=__wb_deffn_show_13]
+          expr ""busy"" [id=4234 type=string]
+              expr "busy" [id=4239 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "elapsed" [id=4244 type=int64]
+        expr "clock_ticks() - t0" [id=4246 type=int64]
+          expr "clock_ticks()" [id=4247 type=int64]
+          expr "t0" [id=4254 type=int64]
+      expr "assert(elapsed >= 0, "clock went backwards")" [id=4257 type=bool]
+        expr "assert" [id=4258 type=__wb_deffn_assert_8]
+          expr "elapsed >= 0" [id=4262 type=bool]
+            expr "elapsed" [id=4263 type=int64]
+            expr "0" [id=4267 type=int64 const=0]
+              expr ""clock went backwards"" [id=4272 type=string]
+      expr "println(if elapsed >= 0 then "elapsed: non-negative" else "elapsed: negative")" [id=4276 type=int64]
+          expr "if elapsed >= 0 then "elapsed: non-negative" else "elapsed: negative"" [id=4281 type=string]
+            expr "elapsed >= 0" [id=4283 type=bool]
+              expr "elapsed" [id=4284 type=int64]
+              expr "0" [id=4288 type=int64 const=0]
+            expr ""elapsed: non-negative"" [id=4291 type=string]
+            expr ""elapsed: negative"" [id=4294 type=string]
+      expr "0" [id=4299 type=int64 const=0]
+=== Expanded SyntaxObj ===
+program "" {}
+  stmt "fun fold_l(xs, acc, f) =
+  case xs of
+    MNil        => acc
+  | MCons(h, t) => fold_l(t, f(acc, h), f)
+  end" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2}
+    fun_rhs "(xs, acc, f) =
+  case xs of
+    MNil        => acc
+  | MCons(h, t) => fold_l(t, f(acc, h), f)
+  end" {2}
+      ( "(" {2}
+      params "xs, acc, f" {2,3}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,3}
+        params__16 ", acc, f" {2,3}
+          params__15 ", acc" {2,3}
+            , "," {2,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3}
+          params__15 ", f" {2,3}
+            , "," {2,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3}
+      ) ")" {2}
+      = "=" {2}
+      expr "let val __m__ = __s__ in __body__ end" {2,4}
+        let "let" {2,4}
+        val "val" {2,4}
+        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
+        = "=" {2,4}
+        expr "xs" {2,3}
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,3}
+        in "in" {2,4}
+        expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {2,4,5}
+          if "if" {2,4,5}
+          expr "__wb_is_variant(__m__, "MNil", 0)" {2,4,5}
+            expr "__wb_is_variant" {2,4,5}
+              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5}
+            ( "(" {2,4,5}
+            args "__m__, "MNil", 0" {2,4,5}
+              expr "__m__" {2,4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
+              args__13 ", "MNil", 0" {2,4,5}
+                args__12 ", "MNil"" {2,4,5}
+                  , "," {2,4,5}
+                  expr ""MNil"" {2,4,5}
+                    \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,4,5}
+                args__12 ", 0" {2,4,5}
+                  , "," {2,4,5}
+                  expr "0" {2,4,5}
+                    [0-9]+ "0" {2,4,5}
+            ) ")" {2,4,5}
+          then "then" {2,4,5}
+          expr "acc" {2,3,5}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3,5}
+          else "else" {2,4,5}
+          expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(h, t)") then __b__ else __n__" {2,4,5}
+            if "if" {2,4,5}
+            expr "__wb_is_variant(__m__, "MCons", 2, "MCons(h, t)")" {2,4,5}
+              expr "__wb_is_variant" {2,4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5}
+              ( "(" {2,4,5}
+              args "__m__, "MCons", 2, "MCons(h, t)"" {2,4,5}
+                expr "__m__" {2,4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
+                args__13 ", "MCons", 2, "MCons(h, t)"" {2,4,5}
+                  args__12 ", "MCons"" {2,4,5}
+                    , "," {2,4,5}
+                    expr ""MCons"" {2,4,5}
+                      \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5}
+                  args__12 ", 2" {2,4,5}
+                    , "," {2,4,5}
+                    expr "2" {2,4,5}
+                      [0-9]+ "2" {2,4,5}
+                  args__12 ", "MCons(h, t)"" {2,4,5}
+                    , "," {2,4,5}
+                    expr ""MCons(h, t)"" {2,4,5}
+                      \"([^\"\\\\]|\\\\[^])*\" ""MCons(h, t)"" {2,4,5}
+              ) ")" {2,4,5}
+            then "then" {2,4,5}
+            expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {2,4,5}
+              let "let" {2,4,5}
+              val "val" {2,4,5}
+              [a-z_][a-zA-Z0-9_]* "t" {2,3,5,6}
+              = "=" {2,4,5}
+              expr "__wb_variant_field(__m__, "MCons", 1)" {2,4,5}
+                expr "__wb_variant_field" {2,4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,4,5}
+                ( "(" {2,4,5}
+                args "__m__, "MCons", 1" {2,4,5}
+                  expr "__m__" {2,4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
+                  args__13 ", "MCons", 1" {2,4,5}
+                    args__12 ", "MCons"" {2,4,5}
+                      , "," {2,4,5}
+                      expr ""MCons"" {2,4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5}
+                    args__12 ", 1" {2,4,5}
+                      , "," {2,4,5}
+                      expr "1" {2,4,5}
+                        [0-9]+ "1" {2,4,5}
+                ) ")" {2,4,5}
+              in "in" {2,4,5}
+              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {2,4,5,6}
+                let "let" {2,4,5,6}
+                val "val" {2,4,5,6}
+                [a-z_][a-zA-Z0-9_]* "h" {2,3,5,6,7}
+                = "=" {2,4,5,6}
+                expr "__wb_variant_field(__m__, "MCons", 0)" {2,4,5,6}
+                  expr "__wb_variant_field" {2,4,5,6}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,4,5,6}
+                  ( "(" {2,4,5,6}
+                  args "__m__, "MCons", 0" {2,4,5,6}
+                    expr "__m__" {2,4,5,6}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,6}
+                    args__13 ", "MCons", 0" {2,4,5,6}
+                      args__12 ", "MCons"" {2,4,5,6}
+                        , "," {2,4,5,6}
+                        expr ""MCons"" {2,4,5,6}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5,6}
+                      args__12 ", 0" {2,4,5,6}
+                        , "," {2,4,5,6}
+                        expr "0" {2,4,5,6}
+                          [0-9]+ "0" {2,4,5,6}
+                  ) ")" {2,4,5,6}
+                in "in" {2,4,5,6}
+                expr "fold_l(t, f(acc, h), f)" {2,3,5,6,7}
+                  expr "fold_l" {2,3,5,6,7}
+                    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,3,5,6,7}
+                  ( "(" {2,3,5,6,7}
+                  args "t, f(acc, h), f" {2,3,5,6,7}
+                    expr "t" {2,3,5,6,7}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {2,3,5,6,7}
+                    args__13 ", f(acc, h), f" {2,3,5,6,7}
+                      args__12 ", f(acc, h)" {2,3,5,6,7}
+                        , "," {2,3,5,6,7}
+                        expr "f(acc, h)" {2,3,5,6,7}
+                          expr "f" {2,3,5,6,7}
+                            [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3,5,6,7}
+                          ( "(" {2,3,5,6,7}
+                          args "acc, h" {2,3,5,6,7}
+                            expr "acc" {2,3,5,6,7}
+                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3,5,6,7}
+                            args__12 ", h" {2,3,5,6,7}
+                              , "," {2,3,5,6,7}
+                              expr "h" {2,3,5,6,7}
+                                [a-zA-Z_][a-zA-Z0-9_]* "h" {2,3,5,6,7}
+                          ) ")" {2,3,5,6,7}
+                      args__12 ", f" {2,3,5,6,7}
+                        , "," {2,3,5,6,7}
+                        expr "f" {2,3,5,6,7}
+                          [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3,5,6,7}
+                  ) ")" {2,3,5,6,7}
+                end "end" {2,4,5,6}
+              end "end" {2,4,5}
+            else "else" {2,4,5}
+            expr "wb_match_fail()" {2,4,5}
+              expr "wb_match_fail" {2,4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,4,5}
+              ( "(" {2,4,5}
+              ) ")" {2,4,5}
+        end "end" {2,4}
+  stmt "fun rev_l(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2}
+    fun_rhs "(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {2}
+      ( "(" {2}
+      params "xs" {2,8}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,8}
+        params__16 "" {2,8}
+      ) ")" {2}
+      = "=" {2}
+      expr "__f__(__x__, __a__)" {2,9}
+        expr "fold_l" {2,8}
+          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,8}
+        ( "(" {2,9}
+        args "__x__, __a__" {2,9}
+          expr "xs" {2,8}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,8}
+          args__12 ", __a__" {2,9}
+            , "," {2,9}
+            args "MNil, fn (acc, x) => MCons(x, acc)" {2,8}
+              expr "MNil" {2,8}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,8}
+              args__12 ", fn (acc, x) => MCons(x, acc)" {2,8}
+                , "," {2,8}
+                expr "fn (acc, x) => MCons(x, acc)" {2,8}
+                  fn "fn" {2,8}
+                  ( "(" {2,8}
+                  params "acc, x" {2,8,10}
+                    [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,8,10}
+                    params__15 ", x" {2,8,10}
+                      , "," {2,8,10}
+                      [a-zA-Z_][a-zA-Z0-9_]* "x" {2,8,10}
+                  ) ")" {2,8}
+                  => "=>" {2,8}
+                  expr "MCons(x, acc)" {2,8,10}
+                    expr "MCons" {2,8,10}
+                      [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,8,10}
+                    ( "(" {2,8,10}
+                    args "x, acc" {2,8,10}
+                      expr "x" {2,8,10}
+                        [a-zA-Z_][a-zA-Z0-9_]* "x" {2,8,10}
+                      args__12 ", acc" {2,8,10}
+                        , "," {2,8,10}
+                        expr "acc" {2,8,10}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,8,10}
+                    ) ")" {2,8,10}
+        ) ")" {2,9}
+  stmt "fun len_l(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "len_l" {2}
+    fun_rhs "(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {2}
+      ( "(" {2}
+      params "xs" {2,11}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,11}
+        params__16 "" {2,11}
+      ) ")" {2}
+      = "=" {2}
+      expr "__f__(__x__, __a__)" {2,12}
+        expr "fold_l" {2,11}
+          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,11}
+        ( "(" {2,12}
+        args "__x__, __a__" {2,12}
+          expr "xs" {2,11}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,11}
+          args__12 ", __a__" {2,12}
+            , "," {2,12}
+            args "0, fn (n, _x) => n + 1" {2,11}
+              expr "0" {2,11}
+                [0-9]+ "0" {2,11}
+              args__12 ", fn (n, _x) => n + 1" {2,11}
+                , "," {2,11}
+                expr "fn (n, _x) => n + 1" {2,11}
+                  fn "fn" {2,11}
+                  ( "(" {2,11}
+                  params "n, _x" {2,11,13}
+                    [a-zA-Z_][a-zA-Z0-9_]* "n" {2,11,13}
+                    params__15 ", _x" {2,11,13}
+                      , "," {2,11,13}
+                      [a-zA-Z_][a-zA-Z0-9_]* "_x" {2,11,13}
+                  ) ")" {2,11}
+                  => "=>" {2,11}
+                  expr "n + 1" {2,11,13}
+                    expr "n" {2,11,13}
+                      [a-zA-Z_][a-zA-Z0-9_]* "n" {2,11,13}
+                    add_op "+" {2,11,13}
+                      + "+" {2,11,13}
+                    expr "1" {2,11,13}
+                      [0-9]+ "1" {2,11,13}
+        ) ")" {2,12}
+  stmt "fun map_l(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "map_l" {2}
+    fun_rhs "(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {2}
+      ( "(" {2}
+      params "xs, f" {2,14}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,14}
+        params__15 ", f" {2,14}
+          , "," {2,14}
+          [a-zA-Z_][a-zA-Z0-9_]* "f" {2,14}
+      ) ")" {2}
+      = "=" {2}
+      expr "__f__(__x__)" {2,15}
+        expr "rev_l" {2,14}
+          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2,14}
+        ( "(" {2,15}
+        args "__x__" {2,15}
+          expr "__f__(__x__, __a__)" {2,16}
+            expr "fold_l" {2,14}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,14}
+            ( "(" {2,16}
+            args "__x__, __a__" {2,16}
+              expr "xs" {2,14}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,14}
+              args__12 ", __a__" {2,16}
+                , "," {2,16}
+                args "MNil, fn (acc, x) => MCons(f(x), acc)" {2,14}
+                  expr "MNil" {2,14}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,14}
+                  args__12 ", fn (acc, x) => MCons(f(x), acc)" {2,14}
+                    , "," {2,14}
+                    expr "fn (acc, x) => MCons(f(x), acc)" {2,14}
+                      fn "fn" {2,14}
+                      ( "(" {2,14}
+                      params "acc, x" {2,14,17}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,14,17}
+                        params__15 ", x" {2,14,17}
+                          , "," {2,14,17}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {2,14,17}
+                      ) ")" {2,14}
+                      => "=>" {2,14}
+                      expr "MCons(f(x), acc)" {2,14,17}
+                        expr "MCons" {2,14,17}
+                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,14,17}
+                        ( "(" {2,14,17}
+                        args "f(x), acc" {2,14,17}
+                          expr "f(x)" {2,14,17}
+                            expr "f" {2,14,17}
+                              [a-zA-Z_][a-zA-Z0-9_]* "f" {2,14,17}
+                            ( "(" {2,14,17}
+                            args "x" {2,14,17}
+                              expr "x" {2,14,17}
+                                [a-zA-Z_][a-zA-Z0-9_]* "x" {2,14,17}
+                              args__13 "" {2,14,17}
+                            ) ")" {2,14,17}
+                          args__12 ", acc" {2,14,17}
+                            , "," {2,14,17}
+                            expr "acc" {2,14,17}
+                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,14,17}
+                        ) ")" {2,14,17}
+            ) ")" {2,16}
+          args__13 "" {2,15}
+        ) ")" {2,15}
+  stmt "fun filter_l(xs, p) =
+  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" {2}
+    fun_rhs "(xs, p) =
+  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {2}
+      ( "(" {2}
+      params "xs, p" {2,18}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,18}
+        params__15 ", p" {2,18}
+          , "," {2,18}
+          [a-zA-Z_][a-zA-Z0-9_]* "p" {2,18}
+      ) ")" {2}
+      = "=" {2}
+      expr "__f__(__x__)" {2,19}
+        expr "rev_l" {2,18}
+          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2,18}
+        ( "(" {2,19}
+        args "__x__" {2,19}
+          expr "__f__(__x__, __a__)" {2,20}
+            expr "fold_l" {2,18}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,18}
+            ( "(" {2,20}
+            args "__x__, __a__" {2,20}
+              expr "xs" {2,18}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,18}
+              args__12 ", __a__" {2,20}
+                , "," {2,20}
+                args "MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
+                  expr "MNil" {2,18}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,18}
+                  args__12 ", fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
+                    , "," {2,18}
+                    expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
+                      fn "fn" {2,18}
+                      ( "(" {2,18}
+                      params "acc, x" {2,18,21}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
+                        params__15 ", x" {2,18,21}
+                          , "," {2,18,21}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
+                      ) ")" {2,18}
+                      => "=>" {2,18}
+                      expr "if p(x) then MCons(x, acc) else acc" {2,18,21}
+                        if "if" {2,18,21}
+                        expr "p(x)" {2,18,21}
+                          expr "p" {2,18,21}
+                            [a-zA-Z_][a-zA-Z0-9_]* "p" {2,18,21}
+                          ( "(" {2,18,21}
+                          args "x" {2,18,21}
+                            expr "x" {2,18,21}
+                              [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
+                            args__13 "" {2,18,21}
+                          ) ")" {2,18,21}
+                        then "then" {2,18,21}
+                        expr "MCons(x, acc)" {2,18,21}
+                          expr "MCons" {2,18,21}
+                            [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,18,21}
+                          ( "(" {2,18,21}
+                          args "x, acc" {2,18,21}
+                            expr "x" {2,18,21}
+                              [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
+                            args__12 ", acc" {2,18,21}
+                              , "," {2,18,21}
+                              expr "acc" {2,18,21}
+                                [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
+                          ) ")" {2,18,21}
+                        else "else" {2,18,21}
+                        expr "acc" {2,18,21}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
+            ) ")" {2,20}
+          args__13 "" {2,19}
+        ) ")" {2,19}
+  stmt "fun range_acc(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2}
+    fun_rhs "(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2}
+      ( "(" {2}
+      params "lo, i, acc" {2,22}
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
+        params__16 ", i, acc" {2,22}
+          params__15 ", i" {2,22}
+            , "," {2,22}
+            [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
+          params__15 ", acc" {2,22}
+            , "," {2,22}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
+      ) ")" {2}
+      = "=" {2}
+      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2,22}
+        if "if" {2,22}
+        expr "i < lo" {2,22}
+          expr "i" {2,22}
+            [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
+          rel_op "<" {2,22}
+            < "<" {2,22}
+          expr "lo" {2,22}
+            [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
+        then "then" {2,22}
+        expr "acc" {2,22}
+          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
+        else "else" {2,22}
+        expr "range_acc(lo, i - 1, MCons(i, acc))" {2,22}
+          expr "range_acc" {2,22}
+            [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2,22}
+          ( "(" {2,22}
+          args "lo, i - 1, MCons(i, acc)" {2,22}
+            expr "lo" {2,22}
+              [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
+            args__13 ", i - 1, MCons(i, acc)" {2,22}
+              args__12 ", i - 1" {2,22}
+                , "," {2,22}
+                expr "i - 1" {2,22}
+                  expr "i" {2,22}
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
+                  add_op "-" {2,22}
+                    - "-" {2,22}
+                  expr "1" {2,22}
+                    [0-9]+ "1" {2,22}
+              args__12 ", MCons(i, acc)" {2,22}
+                , "," {2,22}
+                expr "MCons(i, acc)" {2,22}
+                  expr "MCons" {2,22}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,22}
+                  ( "(" {2,22}
+                  args "i, acc" {2,22}
+                    expr "i" {2,22}
+                      [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
+                    args__12 ", acc" {2,22}
+                      , "," {2,22}
+                      expr "acc" {2,22}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
+                  ) ")" {2,22}
+          ) ")" {2,22}
+  stmt "fun range_l(lo, hi) = range_acc(lo, hi - 1, MNil)" {2}
+    fun "fun" {2}
+    [a-zA-Z_][a-zA-Z0-9_]* "range_l" {2}
+    fun_rhs "(lo, hi) = range_acc(lo, hi - 1, MNil)" {2}
+      ( "(" {2}
+      params "lo, hi" {2,23}
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,23}
+        params__15 ", hi" {2,23}
+          , "," {2,23}
+          [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,23}
+      ) ")" {2}
+      = "=" {2}
+      expr "range_acc(lo, hi - 1, MNil)" {2,23}
+        expr "range_acc" {2,23}
+          [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2,23}
+        ( "(" {2,23}
+        args "lo, hi - 1, MNil" {2,23}
+          expr "lo" {2,23}
+            [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,23}
+          args__13 ", hi - 1, MNil" {2,23}
+            args__12 ", hi - 1" {2,23}
+              , "," {2,23}
+              expr "hi - 1" {2,23}
+                expr "hi" {2,23}
+                  [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,23}
+                add_op "-" {2,23}
+                  - "-" {2,23}
+                expr "1" {2,23}
+                  [0-9]+ "1" {2,23}
+            args__12 ", MNil" {2,23}
+              , "," {2,23}
+              expr "MNil" {2,23}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,23}
+        ) ")" {2,23}
+  import_alias "" {}
+    ident "filter_l" {1}
+    ident "filter_l" {2}
+  import_alias "" {}
+    ident "range_l" {1}
+    ident "range_l" {2}
+  import_alias "" {}
+    ident "map_l" {1}
+    ident "map_l" {2}
+  import_alias "" {}
+    ident "len_l" {1}
+    ident "len_l" {2}
+  import_alias "" {}
+    ident "rev_l" {1}
+    ident "rev_l" {2}
+  import_alias "" {}
+    ident "fold_l" {1}
+    ident "fold_l" {2}
+  stmt "fun assert(c, msg) =
+  if c then true
+  else do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" {24}
+    fun "fun" {24}
+    [a-zA-Z_][a-zA-Z0-9_]* "assert" {24}
+    fun_rhs "(c, msg) =
+  if c then true
+  else do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" {24}
+      ( "(" {24}
+      params "c, msg" {24,25}
+        [a-zA-Z_][a-zA-Z0-9_]* "c" {24,25}
+        params__15 ", msg" {24,25}
+          , "," {24,25}
+          [a-zA-Z_][a-zA-Z0-9_]* "msg" {24,25}
+      ) ")" {24}
+      = "=" {24}
+      expr "if c then true
+  else do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" {24,25}
+        if "if" {24,25}
+        expr "c" {24,25}
+          [a-zA-Z_][a-zA-Z0-9_]* "c" {24,25}
+        then "then" {24,25}
+        expr "true" {24,25}
+          [a-zA-Z_][a-zA-Z0-9_]* "true" {24,25}
+        else "else" {24,25}
+        expr "do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end" {24,25}
+          expr "println(str_concat("assertion failed: ", msg))" {24,25,26}
+            expr "println" {24,25,26}
+              [a-zA-Z_][a-zA-Z0-9_]* "println" {24,25,26}
+            ( "(" {24,25,26}
+            args "str_concat("assertion failed: ", msg)" {24,25,26}
+              expr "str_concat("assertion failed: ", msg)" {24,25,26}
+                expr "str_concat" {24,25,26}
+                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {24,25,26}
+                ( "(" {24,25,26}
+                args ""assertion failed: ", msg" {24,25,26}
+                  expr ""assertion failed: "" {24,25,26}
+                    \"([^\"\\\\]|\\\\[^])*\" ""assertion failed: "" {24,25,26}
+                  args__12 ", msg" {24,25,26}
+                    , "," {24,25,26}
+                    expr "msg" {24,25,26}
+                      [a-zA-Z_][a-zA-Z0-9_]* "msg" {24,25,26}
+                ) ")" {24,25,26}
+              args__13 "" {24,25,26}
+            ) ")" {24,25,26}
+          expr "exit_with(1)" {24,25,26}
+            expr "exit_with" {24,25,26}
+              [a-zA-Z_][a-zA-Z0-9_]* "exit_with" {24,25,26}
+            ( "(" {24,25,26}
+            args "1" {24,25,26}
+              expr "1" {24,25,26}
+                [0-9]+ "1" {24,25,26}
+              args__13 "" {24,25,26}
+            ) ")" {24,25,26}
+          expr "false" {24,25,26}
+            [a-zA-Z_][a-zA-Z0-9_]* "false" {24,25,26}
+  import_alias "" {}
+    ident "assert" {1}
+    ident "assert" {24}
+  expr "let val __id__ = 4 in __body__ end" {43}
+    let "let" {43}
+    val "val" {43}
+    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {44}
+    = "=" {43}
+    expr "4" {43}
+      [0-9]+ "4" {43}
+    in "in" {43}
+    module "" {44}
+      stmt "fun show(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)))" {1,44,45}
+        fun "fun" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        fun_rhs "(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)))" {1,44,45}
+          ( "(" {1,44,45}
+          params "label, v" {1,27,44,45,46}
+            [a-zA-Z_][a-zA-Z0-9_]* "label" {1,27,44,45,46}
+            params__15 ", v" {1,27,44,45,46}
+              , "," {1,27,44,45,46}
+              [a-zA-Z_][a-zA-Z0-9_]* "v" {1,27,44,45,46}
+          ) ")" {1,44,45}
+          = "=" {1,44,45}
+          expr "println(str_concat(str_concat(label, ": "), int_to_str(v)))" {1,27,44,45,46}
+            expr "println" {1,27,44,45,46}
+              [a-zA-Z_][a-zA-Z0-9_]* "println" {1,27,44,45,46}
+            ( "(" {1,27,44,45,46}
+            args "str_concat(str_concat(label, ": "), int_to_str(v))" {1,27,44,45,46}
+              expr "str_concat(str_concat(label, ": "), int_to_str(v))" {1,27,44,45,46}
+                expr "str_concat" {1,27,44,45,46}
+                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,27,44,45,46}
+                ( "(" {1,27,44,45,46}
+                args "str_concat(label, ": "), int_to_str(v)" {1,27,44,45,46}
+                  expr "str_concat(label, ": ")" {1,27,44,45,46}
+                    expr "str_concat" {1,27,44,45,46}
+                      [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,27,44,45,46}
+                    ( "(" {1,27,44,45,46}
+                    args "label, ": "" {1,27,44,45,46}
+                      expr "label" {1,27,44,45,46}
+                        [a-zA-Z_][a-zA-Z0-9_]* "label" {1,27,44,45,46}
+                      args__12 ", ": "" {1,27,44,45,46}
+                        , "," {1,27,44,45,46}
+                        expr "": "" {1,27,44,45,46}
+                          \"([^\"\\\\]|\\\\[^])*\" "": "" {1,27,44,45,46}
+                    ) ")" {1,27,44,45,46}
+                  args__12 ", int_to_str(v)" {1,27,44,45,46}
+                    , "," {1,27,44,45,46}
+                    expr "int_to_str(v)" {1,27,44,45,46}
+                      expr "int_to_str" {1,27,44,45,46}
+                        [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,27,44,45,46}
+                      ( "(" {1,27,44,45,46}
+                      args "v" {1,27,44,45,46}
+                        expr "v" {1,27,44,45,46}
+                          [a-zA-Z_][a-zA-Z0-9_]* "v" {1,27,44,45,46}
+                        args__13 "" {1,27,44,45,46}
+                      ) ")" {1,27,44,45,46}
+                ) ")" {1,27,44,45,46}
+              args__13 "" {1,27,44,45,46}
+            ) ")" {1,27,44,45,46}
+      stmt "fun spread(xs) = xs |> fold_l(0, fn (acc, x) => acc + abs_i(x - 50))" {1,44,45}
+        fun "fun" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "spread" {1,44,45}
+        fun_rhs "(xs) = xs |> fold_l(0, fn (acc, x) => acc + abs_i(x - 50))" {1,44,45}
+          ( "(" {1,44,45}
+          params "xs" {1,28,44,45,47}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,28,44,45,47}
+            params__16 "" {1,28,44,45,47}
+          ) ")" {1,44,45}
+          = "=" {1,44,45}
+          expr "__f__(__x__, __a__)" {1,29,44,45,47}
+            expr "fold_l" {1,28,44,45,47}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {1,28,44,45,47}
+            ( "(" {1,29,44,45,47}
+            args "__x__, __a__" {1,29,44,45,47}
+              expr "xs" {1,28,44,45,47}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,28,44,45,47}
+              args__12 ", __a__" {1,29,44,45,47}
+                , "," {1,29,44,45,47}
+                args "0, fn (acc, x) => acc + abs_i(x - 50)" {1,28,44,45,47}
+                  expr "0" {1,28,44,45,47}
+                    [0-9]+ "0" {1,28,44,45,47}
+                  args__12 ", fn (acc, x) => acc + abs_i(x - 50)" {1,28,44,45,47}
+                    , "," {1,28,44,45,47}
+                    expr "fn (acc, x) => acc + abs_i(x - 50)" {1,28,44,45,47}
+                      fn "fn" {1,28,44,45,47}
+                      ( "(" {1,28,44,45,47}
+                      params "acc, x" {1,28,30,44,45,47,48}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,30,44,45,47,48}
+                        params__15 ", x" {1,28,30,44,45,47,48}
+                          , "," {1,28,30,44,45,47,48}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {1,28,30,44,45,47,48}
+                      ) ")" {1,28,44,45,47}
+                      => "=>" {1,28,44,45,47}
+                      expr "acc + abs_i(x - 50)" {1,28,30,44,45,47,48}
+                        expr "acc" {1,28,30,44,45,47,48}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,30,44,45,47,48}
+                        add_op "+" {1,28,30,44,45,47,48}
+                          + "+" {1,28,30,44,45,47,48}
+                        expr "abs_i(x - 50)" {1,28,30,44,45,47,48}
+                          expr "abs_i" {1,28,30,44,45,47,48}
+                            [a-zA-Z_][a-zA-Z0-9_]* "abs_i" {1,28,30,44,45,47,48}
+                          ( "(" {1,28,30,44,45,47,48}
+                          args "x - 50" {1,28,30,44,45,47,48}
+                            expr "x - 50" {1,28,30,44,45,47,48}
+                              expr "x" {1,28,30,44,45,47,48}
+                                [a-zA-Z_][a-zA-Z0-9_]* "x" {1,28,30,44,45,47,48}
+                              add_op "-" {1,28,30,44,45,47,48}
+                                - "-" {1,28,30,44,45,47,48}
+                              expr "50" {1,28,30,44,45,47,48}
+                                [0-9]+ "50" {1,28,30,44,45,47,48}
+                            args__13 "" {1,28,30,44,45,47,48}
+                          ) ")" {1,28,30,44,45,47,48}
+            ) ")" {1,29,44,45,47}
+      stmt "fun spread_sq(xs) = xs |> fold_l(0, fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2))" {1,44,45}
+        fun "fun" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "spread_sq" {1,44,45}
+        fun_rhs "(xs) = xs |> fold_l(0, fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2))" {1,44,45}
+          ( "(" {1,44,45}
+          params "xs" {1,31,44,45,49}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,31,44,45,49}
+            params__16 "" {1,31,44,45,49}
+          ) ")" {1,44,45}
+          = "=" {1,44,45}
+          expr "__f__(__x__, __a__)" {1,32,44,45,49}
+            expr "fold_l" {1,31,44,45,49}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {1,31,44,45,49}
+            ( "(" {1,32,44,45,49}
+            args "__x__, __a__" {1,32,44,45,49}
+              expr "xs" {1,31,44,45,49}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,31,44,45,49}
+              args__12 ", __a__" {1,32,44,45,49}
+                , "," {1,32,44,45,49}
+                args "0, fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2)" {1,31,44,45,49}
+                  expr "0" {1,31,44,45,49}
+                    [0-9]+ "0" {1,31,44,45,49}
+                  args__12 ", fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2)" {1,31,44,45,49}
+                    , "," {1,31,44,45,49}
+                    expr "fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2)" {1,31,44,45,49}
+                      fn "fn" {1,31,44,45,49}
+                      ( "(" {1,31,44,45,49}
+                      params "acc, x" {1,31,33,44,45,49,50}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,31,33,44,45,49,50}
+                        params__15 ", x" {1,31,33,44,45,49,50}
+                          , "," {1,31,33,44,45,49,50}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {1,31,33,44,45,49,50}
+                      ) ")" {1,31,44,45,49}
+                      => "=>" {1,31,44,45,49}
+                      expr "acc + fast_pow(abs_i(x - 50), 2)" {1,31,33,44,45,49,50}
+                        expr "acc" {1,31,33,44,45,49,50}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,31,33,44,45,49,50}
+                        add_op "+" {1,31,33,44,45,49,50}
+                          + "+" {1,31,33,44,45,49,50}
+                        expr "let val t = __base__ in __body__ end" {1,56}
+                          let "let" {1,56}
+                          val "val" {1,56}
+                          [a-zA-Z_][a-zA-Z0-9_]* "t" {1,56}
+                          = "=" {1,56}
+                          expr "abs_i(x - 50)" {1,31,33,44,45,49,50}
+                            expr "abs_i" {1,31,33,44,45,49,50}
+                              [a-zA-Z_][a-zA-Z0-9_]* "abs_i" {1,31,33,44,45,49,50}
+                            ( "(" {1,31,33,44,45,49,50}
+                            args "x - 50" {1,31,33,44,45,49,50}
+                              expr "x - 50" {1,31,33,44,45,49,50}
+                                expr "x" {1,31,33,44,45,49,50}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "x" {1,31,33,44,45,49,50}
+                                add_op "-" {1,31,33,44,45,49,50}
+                                  - "-" {1,31,33,44,45,49,50}
+                                expr "50" {1,31,33,44,45,49,50}
+                                  [0-9]+ "50" {1,31,33,44,45,49,50}
+                              args__13 "" {1,31,33,44,45,49,50}
+                            ) ")" {1,31,33,44,45,49,50}
+                          in "in" {1,56}
+                          expr "__a__ * __b__" {1,56}
+                            expr "t" {1,56}
+                              [a-zA-Z_][a-zA-Z0-9_]* "t" {1,56}
+                            mul_op "*" {1,56}
+                              * "*" {1,56}
+                            expr "t" {1,56}
+                              [a-zA-Z_][a-zA-Z0-9_]* "t" {1,56}
+                          end "end" {1,56}
+            ) ")" {1,32,44,45,49}
+      stmt "val t0 = clock_ticks()" {1,44,45}
+        val "val" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "t0" {1,44,45}
+        = "=" {1,44,45}
+        expr "clock_ticks()" {1,44,45}
+          expr "clock_ticks" {1,44,45}
+            [a-zA-Z_][a-zA-Z0-9_]* "clock_ticks" {1,44,45}
+          ( "(" {1,44,45}
+          ) ")" {1,44,45}
+      stmt "val xs = range_l(0, 100)" {1,44,45}
+        val "val" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,44,45}
+        = "=" {1,44,45}
+        expr "range_l(0, 100)" {1,44,45}
+          expr "range_l" {1,44,45}
+            [a-zA-Z_][a-zA-Z0-9_]* "range_l" {1,44,45}
+          ( "(" {1,44,45}
+          args "0, 100" {1,44,45}
+            expr "0" {1,44,45}
+              [0-9]+ "0" {1,44,45}
+            args__12 ", 100" {1,44,45}
+              , "," {1,44,45}
+              expr "100" {1,44,45}
+                [0-9]+ "100" {1,44,45}
+          ) ")" {1,44,45}
+      expr "show("mlite_version", mlite_version)" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""mlite_version", mlite_version" {1,44,45}
+          expr ""mlite_version"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""mlite_version"" {1,44,45}
+          args__12 ", mlite_version" {1,44,45}
+            , "," {1,44,45}
+            expr "mlite_version" {1,44,45}
+              [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {1,44,45}
+        ) ")" {1,44,45}
+      expr "show("abs_i(-42)", abs_i(- 42))" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""abs_i(-42)", abs_i(- 42)" {1,44,45}
+          expr ""abs_i(-42)"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""abs_i(-42)"" {1,44,45}
+          args__12 ", abs_i(- 42)" {1,44,45}
+            , "," {1,44,45}
+            expr "abs_i(- 42)" {1,44,45}
+              expr "abs_i" {1,44,45}
+                [a-zA-Z_][a-zA-Z0-9_]* "abs_i" {1,44,45}
+              ( "(" {1,44,45}
+              args "- 42" {1,44,45}
+                expr "(0 - __wb_h_a__)" {1,34,44,45}
+                  ( "(" {1,34,44,45}
+                  expr "0 - __wb_h_a__" {1,34,44,45}
+                    expr "0" {1,34,44,45}
+                      [0-9]+ "0" {1,34,44,45}
+                    add_op "-" {1,34,44,45}
+                      - "-" {1,34,44,45}
+                    expr "42" {1,44,45}
+                      [0-9]+ "42" {1,44,45}
+                  ) ")" {1,34,44,45}
+                args__13 "" {1,44,45}
+              ) ")" {1,44,45}
+        ) ")" {1,44,45}
+      expr "show("spread", spread(xs))" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""spread", spread(xs)" {1,44,45}
+          expr ""spread"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""spread"" {1,44,45}
+          args__12 ", spread(xs)" {1,44,45}
+            , "," {1,44,45}
+            expr "spread(xs)" {1,44,45}
+              expr "spread" {1,44,45}
+                [a-zA-Z_][a-zA-Z0-9_]* "spread" {1,44,45}
+              ( "(" {1,44,45}
+              args "xs" {1,44,45}
+                expr "xs" {1,44,45}
+                  [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,44,45}
+                args__13 "" {1,44,45}
+              ) ")" {1,44,45}
+        ) ")" {1,44,45}
+      expr "show("spread_sq", spread_sq(xs))" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""spread_sq", spread_sq(xs)" {1,44,45}
+          expr ""spread_sq"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""spread_sq"" {1,44,45}
+          args__12 ", spread_sq(xs)" {1,44,45}
+            , "," {1,44,45}
+            expr "spread_sq(xs)" {1,44,45}
+              expr "spread_sq" {1,44,45}
+                [a-zA-Z_][a-zA-Z0-9_]* "spread_sq" {1,44,45}
+              ( "(" {1,44,45}
+              args "xs" {1,44,45}
+                expr "xs" {1,44,45}
+                  [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,44,45}
+                args__13 "" {1,44,45}
+              ) ")" {1,44,45}
+        ) ")" {1,44,45}
+      expr "show("cubes", using syntax power in { 2 ** 3 + 3 ** 3 })" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""cubes", using syntax power in { 2 ** 3 + 3 ** 3 }" {1,44,45}
+          expr ""cubes"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""cubes"" {1,44,45}
+          args__12 ", using syntax power in { 2 ** 3 + 3 ** 3 }" {1,44,45}
+            , "," {1,44,45}
+            expr "2 ** 3 + 3 ** 3" {1,44,45}
+              expr "let val t = __base__ in __body__ end" {1,57}
+                let "let" {1,57}
+                val "val" {1,57}
+                [a-zA-Z_][a-zA-Z0-9_]* "t" {1,57}
+                = "=" {1,57}
+                expr "2" {1,44,45}
+                  [0-9]+ "2" {1,44,45}
+                in "in" {1,57}
+                expr "__a__ * __b__" {1,57}
+                  expr "t" {1,57}
+                    [a-zA-Z_][a-zA-Z0-9_]* "t" {1,57}
+                  mul_op "*" {1,57}
+                    * "*" {1,57}
+                  expr "__a__ * __b__" {1,57}
+                    expr "t" {1,57}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {1,57}
+                    mul_op "*" {1,57}
+                      * "*" {1,57}
+                    expr "t" {1,57}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {1,57}
+                end "end" {1,57}
+              add_op "+" {1,44,45}
+                + "+" {1,44,45}
+              expr "let val t = __base__ in __body__ end" {1,58}
+                let "let" {1,58}
+                val "val" {1,58}
+                [a-zA-Z_][a-zA-Z0-9_]* "t" {1,58}
+                = "=" {1,58}
+                expr "3" {1,44,45}
+                  [0-9]+ "3" {1,44,45}
+                in "in" {1,58}
+                expr "__a__ * __b__" {1,58}
+                  expr "t" {1,58}
+                    [a-zA-Z_][a-zA-Z0-9_]* "t" {1,58}
+                  mul_op "*" {1,58}
+                    * "*" {1,58}
+                  expr "__a__ * __b__" {1,58}
+                    expr "t" {1,58}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {1,58}
+                    mul_op "*" {1,58}
+                      * "*" {1,58}
+                    expr "t" {1,58}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {1,58}
+                end "end" {1,58}
+        ) ")" {1,44,45}
+      stmt "var busy = 0" {1,44,45}
+        var "var" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "busy" {1,44,45}
+        = "=" {1,44,45}
+        expr "0" {1,44,45}
+          [0-9]+ "0" {1,44,45}
+      expr "let val lo = __wb_h_lo__ in let val hi = __wb_h_hi__ in
+    do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
+  end end" {1,37,44,45}
+        let "let" {1,37,44,45}
+        val "val" {1,37,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" {1,37,38,44,45,51}
+        = "=" {1,37,44,45}
+        expr "1" {1,44,45}
+          [0-9]+ "1" {1,44,45}
+        in "in" {1,37,44,45}
+        expr "let val hi = __wb_h_hi__ in
+    do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
+  end" {1,37,38,44,45,51}
+          let "let" {1,37,38,44,45,51}
+          val "val" {1,37,38,44,45,51}
+          [a-zA-Z_][a-zA-Z0-9_]* "hi" {1,37,38,39,44,45,51,52}
+          = "=" {1,37,38,44,45,51}
+          expr "20000" {1,38,44,45,51}
+            [0-9]+ "20000" {1,38,44,45,51}
+          in "in" {1,37,38,44,45,51}
+          expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" {1,37,38,39,44,45,51,52}
+            stmt "var __wb_h_i__ = lo" {1,37,38,39,40,44,45,51,52,53}
+              var "var" {1,37,38,39,40,44,45,51,52,53}
+              [a-zA-Z_][a-zA-Z0-9_]* "i" {1,38,39,40,44,45,51,52,53}
+              = "=" {1,37,38,39,40,44,45,51,52,53}
+              expr "lo" {1,37,38,39,40,44,45,51,52,53}
+                [a-zA-Z_][a-zA-Z0-9_]* "lo" {1,37,38,39,40,44,45,51,52,53}
+            expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" {1,37,38,39,40,44,45,51,52,53}
+              while "while" {1,37,38,39,40,44,45,51,52,53}
+              expr "__wb_h_i__ <= hi" {1,37,38,39,40,44,45,51,52,53}
+                [a-zA-Z_][a-zA-Z0-9_]* "i" {1,38,39,40,44,45,51,52,53}
+                rel_op "<=" {1,37,38,39,40,44,45,51,52,53}
+                  <= "<=" {1,37,38,39,40,44,45,51,52,53}
+                expr "hi" {1,37,38,39,40,44,45,51,52,53}
+                  [a-zA-Z_][a-zA-Z0-9_]* "hi" {1,37,38,39,40,44,45,51,52,53}
+              do "do" {1,37,38,39,40,44,45,51,52,53}
+              block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" {1,37,38,39,40,44,45,51,52,53}
+                block "busy := busy + i % 7 " {1,38,39,40,41,44,45,51,52,53,54}
+                  expr "busy := busy + i % 7" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                    [a-zA-Z_][a-zA-Z0-9_]* "busy" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                    := ":=" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                    expr "busy + i % 7" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                      expr "busy" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                        [a-zA-Z_][a-zA-Z0-9_]* "busy" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                      add_op "+" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                        + "+" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                      expr "i % 7" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                        expr "i" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                          [a-zA-Z_][a-zA-Z0-9_]* "i" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                        mul_op "%" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                          % "%" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                        expr "7" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                          [0-9]+ "7" {1,38,39,40,41,42,44,45,51,52,53,54,55}
+                expr "__wb_h_i__ := __wb_h_i__ + 1" {1,37,38,39,40,41,44,45,51,52,53,54}
+                  [a-zA-Z_][a-zA-Z0-9_]* "i" {1,38,39,40,41,44,45,51,52,53,54}
+                  := ":=" {1,37,38,39,40,41,44,45,51,52,53,54}
+                  expr "__wb_h_i__ + 1" {1,37,38,39,40,41,44,45,51,52,53,54}
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,38,39,40,41,44,45,51,52,53,54}
+                    add_op "+" {1,37,38,39,40,41,44,45,51,52,53,54}
+                      + "+" {1,37,38,39,40,41,44,45,51,52,53,54}
+                    expr "1" {1,37,38,39,40,41,44,45,51,52,53,54}
+                      [0-9]+ "1" {1,37,38,39,40,41,44,45,51,52,53,54}
+              end "end" {1,37,38,39,40,44,45,51,52,53}
+          end "end" {1,37,38,44,45,51}
+        end "end" {1,37,44,45}
+      expr "show("busy", busy)" {1,44,45}
+        expr "show" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "show" {1,44,45}
+        ( "(" {1,44,45}
+        args ""busy", busy" {1,44,45}
+          expr ""busy"" {1,44,45}
+            \"([^\"\\\\]|\\\\[^])*\" ""busy"" {1,44,45}
+          args__12 ", busy" {1,44,45}
+            , "," {1,44,45}
+            expr "busy" {1,44,45}
+              [a-zA-Z_][a-zA-Z0-9_]* "busy" {1,44,45}
+        ) ")" {1,44,45}
+      stmt "val elapsed = clock_ticks() - t0" {1,44,45}
+        val "val" {1,44,45}
+        [a-zA-Z_][a-zA-Z0-9_]* "elapsed" {1,44,45}
+        = "=" {1,44,45}
+        expr "clock_ticks() - t0" {1,44,45}
+          expr "clock_ticks()" {1,44,45}
+            expr "clock_ticks" {1,44,45}
+              [a-zA-Z_][a-zA-Z0-9_]* "clock_ticks" {1,44,45}
+            ( "(" {1,44,45}
+            ) ")" {1,44,45}
+          add_op "-" {1,44,45}
+            - "-" {1,44,45}
+          expr "t0" {1,44,45}
+            [a-zA-Z_][a-zA-Z0-9_]* "t0" {1,44,45}
+      expr "assert(elapsed >= 0, "clock went backwards")" {1,44,45}
+        expr "assert" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "assert" {1,44,45}
+        ( "(" {1,44,45}
+        args "elapsed >= 0, "clock went backwards"" {1,44,45}
+          expr "elapsed >= 0" {1,44,45}
+            expr "elapsed" {1,44,45}
+              [a-zA-Z_][a-zA-Z0-9_]* "elapsed" {1,44,45}
+            rel_op ">=" {1,44,45}
+              >= ">=" {1,44,45}
+            expr "0" {1,44,45}
+              [0-9]+ "0" {1,44,45}
+          args__12 ", "clock went backwards"" {1,44,45}
+            , "," {1,44,45}
+            expr ""clock went backwards"" {1,44,45}
+              \"([^\"\\\\]|\\\\[^])*\" ""clock went backwards"" {1,44,45}
+        ) ")" {1,44,45}
+      expr "println(if elapsed >= 0 then "elapsed: non-negative" else "elapsed: negative")" {1,44,45}
+        expr "println" {1,44,45}
+          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,44,45}
+        ( "(" {1,44,45}
+        args "if elapsed >= 0 then "elapsed: non-negative" else "elapsed: negative"" {1,44,45}
+          expr "if elapsed >= 0 then "elapsed: non-negative" else "elapsed: negative"" {1,44,45}
+            if "if" {1,44,45}
+            expr "elapsed >= 0" {1,44,45}
+              expr "elapsed" {1,44,45}
+                [a-zA-Z_][a-zA-Z0-9_]* "elapsed" {1,44,45}
+              rel_op ">=" {1,44,45}
+                >= ">=" {1,44,45}
+              expr "0" {1,44,45}
+                [0-9]+ "0" {1,44,45}
+            then "then" {1,44,45}
+            expr ""elapsed: non-negative"" {1,44,45}
+              \"([^\"\\\\]|\\\\[^])*\" ""elapsed: non-negative"" {1,44,45}
+            else "else" {1,44,45}
+            expr ""elapsed: negative"" {1,44,45}
+              \"([^\"\\\\]|\\\\[^])*\" ""elapsed: negative"" {1,44,45}
+          args__13 "" {1,44,45}
+        ) ")" {1,44,45}
+      expr "0" {1,44,45}
+        [0-9]+ "0" {1,44,45}
+    end "end" {43}
+mlite_version: 4
+abs_i(-42): 42
+spread: 2500
+spread_sq: 83350
+cubes: 35
+busy: 59998
+elapsed: non-negative
+0
+exit 0

@@ -1,0 +1,148 @@
+=== CST ===
+expr "when my_abs(0 - 5) > 2 do
+  pick_const(magic + 1, triple(magic + 4), 0)
+otherwise
+  999" (1:0)
+  when_expr "when my_abs(0 - 5) > 2 do
+  pick_const(magic + 1, triple(magic + 4), 0)
+otherwise
+  999" (1:0)
+    when "when" (1:0)
+    expr "my_abs(0 - 5) > 2" (1:5)
+      expr "my_abs(0 - 5)" (1:5)
+        expr "my_abs" (1:5)
+          [a-zA-Z_][a-zA-Z0-9_]* "my_abs" (1:5)
+        ( "(" (1:11)
+        args "0 - 5" (1:12)
+          expr "0 - 5" (1:12)
+            expr "0" (1:12)
+              [0-9]+ "0" (1:12)
+            - "-" (1:14)
+            expr "5" (1:16)
+              [0-9]+ "5" (1:16)
+          args__12 "" (1:17)
+        ) ")" (1:17)
+      > ">" (1:19)
+      expr "2" (1:21)
+        [0-9]+ "2" (1:21)
+    do "do" (1:23)
+    expr "pick_const(magic + 1, triple(magic + 4), 0)" (2:2)
+      expr "pick_const" (2:2)
+        [a-zA-Z_][a-zA-Z0-9_]* "pick_const" (2:2)
+      ( "(" (2:12)
+      args "magic + 1, triple(magic + 4), 0" (2:13)
+        expr "magic + 1" (2:13)
+          expr "magic" (2:13)
+            [a-zA-Z_][a-zA-Z0-9_]* "magic" (2:13)
+          + "+" (2:19)
+          expr "1" (2:21)
+            [0-9]+ "1" (2:21)
+        args__12 ", triple(magic + 4), 0" (2:22)
+          args__11 ", triple(magic + 4)" (2:22)
+            , "," (2:22)
+            expr "triple(magic + 4)" (2:24)
+              expr "triple" (2:24)
+                [a-zA-Z_][a-zA-Z0-9_]* "triple" (2:24)
+              ( "(" (2:30)
+              args "magic + 4" (2:31)
+                expr "magic + 4" (2:31)
+                  expr "magic" (2:31)
+                    [a-zA-Z_][a-zA-Z0-9_]* "magic" (2:31)
+                  + "+" (2:37)
+                  expr "4" (2:39)
+                    [0-9]+ "4" (2:39)
+                args__12 "" (2:40)
+              ) ")" (2:40)
+          args__11 ", 0" (2:41)
+            , "," (2:41)
+            expr "0" (2:43)
+              [0-9]+ "0" (2:43)
+      ) ")" (2:44)
+    otherwise "otherwise" (3:0)
+    expr "999" (4:2)
+      [0-9]+ "999" (4:2)
+=== IFA AnalysisAttrs ===
+expr "let __id__ = 10 in __body__" [id=442 type=int64]
+  [a-zA-Z_][a-zA-Z0-9_]* "magic" [id=441 type=int64 const=10]
+  expr "10" [id=446 type=int64 const=10]
+  expr "when my_abs(0 - 5) > 2 do
+  pick_const(magic + 1, triple(magic + 4), 0)
+otherwise
+  999" [id=385 type=int64]
+    expr "if __c__ then __a__ else __b__" [id=451 type=int64]
+      expr "my_abs(0 - 5) > 2" [id=388 type=bool const=1]
+        expr "my_abs(0 - 5)" [id=389 type=int64 const=5]
+            expr "0 - 5" [id=394 type=int64 const=-5]
+              expr "0" [id=395 type=int64 const=0]
+              expr "5" [id=398 type=int64 const=5]
+        expr "2" [id=403 type=int64 const=2]
+      expr "pick_const(magic + 1, triple(magic + 4), 0)" [id=406 type=int64]
+          expr "magic + 1" [id=411 type=int64 const=11]
+            expr "magic" [id=412 type=int64 const=10]
+            expr "1" [id=415 type=int64 const=1]
+              expr "let tmp = __x__ in tmp + tmp + tmp" [id=461 type=int64 const=42]
+                [a-zA-Z_][a-zA-Z0-9_]* "tmp" [id=463 type=int64 const=14]
+                expr "magic + 4" [id=425 type=int64 const=14]
+                  expr "magic" [id=426 type=int64 const=10]
+                  expr "4" [id=429 type=int64 const=4]
+                expr "tmp + tmp + tmp" [id=468 type=int64 const=42]
+                  expr "tmp + tmp" [id=469 type=int64 const=28]
+                    expr "tmp" [id=470 type=int64 const=14]
+                    expr "tmp" [id=473 type=int64 const=14]
+                  expr "tmp" [id=476 type=int64 const=14]
+              expr "0" [id=435 type=int64 const=0]
+      expr "999" [id=439 type=int64 const=999]
+=== Expanded SyntaxObj ===
+expr "let __id__ = 10 in __body__" {2}
+  let "let" {2}
+  [a-zA-Z_][a-zA-Z0-9_]* "magic" {1,3}
+  = "=" {2}
+  expr "10" {2}
+    [0-9]+ "10" {2}
+  in "in" {2}
+  expr "if __c__ then __a__ else __b__" {1,4}
+    if "if" {1,4}
+    expr "my_abs(0 - 5) > 2" {1,3}
+      expr "my_abs(0 - 5)" {1,3}
+        expr "my_abs" {1,3}
+          [a-zA-Z_][a-zA-Z0-9_]* "my_abs" {1,3}
+        ( "(" {1,3}
+        args "0 - 5" {1,3}
+          expr "0 - 5" {1,3}
+            expr "0" {1,3}
+              [0-9]+ "0" {1,3}
+            - "-" {1,3}
+            expr "5" {1,3}
+              [0-9]+ "5" {1,3}
+          args__12 "" {1,3}
+        ) ")" {1,3}
+      > ">" {1,3}
+      expr "2" {1,3}
+        [0-9]+ "2" {1,3}
+    then "then" {1,4}
+    expr "let tmp = __x__ in tmp + tmp + tmp" {1,5}
+      let "let" {1,5}
+      [a-zA-Z_][a-zA-Z0-9_]* "tmp" {1,5,6}
+      = "=" {1,5}
+      expr "magic + 4" {1,3}
+        expr "magic" {1,3}
+          [a-zA-Z_][a-zA-Z0-9_]* "magic" {1,3}
+        + "+" {1,3}
+        expr "4" {1,3}
+          [0-9]+ "4" {1,3}
+      in "in" {1,5}
+      expr "tmp + tmp + tmp" {1,5,6}
+        expr "tmp + tmp" {1,5,6}
+          expr "tmp" {1,5,6}
+            [a-zA-Z_][a-zA-Z0-9_]* "tmp" {1,5,6}
+          + "+" {1,5,6}
+          expr "tmp" {1,5,6}
+            [a-zA-Z_][a-zA-Z0-9_]* "tmp" {1,5,6}
+        + "+" {1,5,6}
+        expr "tmp" {1,5,6}
+          [a-zA-Z_][a-zA-Z0-9_]* "tmp" {1,5,6}
+    else "else" {1,4}
+    expr "999" {1,3}
+      [0-9]+ "999" {1,3}
+42
+exit 0

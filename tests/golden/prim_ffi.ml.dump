@@ -1,0 +1,137 @@
+=== CST ===
+expr "let e = my_abs(0 - 4) in
+pow_opt(2, e) + my_abs(runtime_val(0 - 7))" (1:0)
+  let "let" (1:0)
+  [a-zA-Z_][a-zA-Z0-9_]* "e" (1:4)
+  = "=" (1:6)
+  expr "my_abs(0 - 4)" (1:8)
+    expr "my_abs" (1:8)
+      [a-zA-Z_][a-zA-Z0-9_]* "my_abs" (1:8)
+    ( "(" (1:14)
+    args "0 - 4" (1:15)
+      expr "0 - 4" (1:15)
+        expr "0" (1:15)
+          [0-9]+ "0" (1:15)
+        - "-" (1:17)
+        expr "4" (1:19)
+          [0-9]+ "4" (1:19)
+      args__12 "" (1:20)
+    ) ")" (1:20)
+  in "in" (1:22)
+  expr "pow_opt(2, e) + my_abs(runtime_val(0 - 7))" (2:0)
+    expr "pow_opt(2, e)" (2:0)
+      expr "pow_opt" (2:0)
+        [a-zA-Z_][a-zA-Z0-9_]* "pow_opt" (2:0)
+      ( "(" (2:7)
+      args "2, e" (2:8)
+        expr "2" (2:8)
+          [0-9]+ "2" (2:8)
+        args__12 ", e" (2:9)
+          args__11 ", e" (2:9)
+            , "," (2:9)
+            expr "e" (2:11)
+              [a-zA-Z_][a-zA-Z0-9_]* "e" (2:11)
+      ) ")" (2:12)
+    + "+" (2:14)
+    expr "my_abs(runtime_val(0 - 7))" (2:16)
+      expr "my_abs" (2:16)
+        [a-zA-Z_][a-zA-Z0-9_]* "my_abs" (2:16)
+      ( "(" (2:22)
+      args "runtime_val(0 - 7)" (2:23)
+        expr "runtime_val(0 - 7)" (2:23)
+          expr "runtime_val" (2:23)
+            [a-zA-Z_][a-zA-Z0-9_]* "runtime_val" (2:23)
+          ( "(" (2:34)
+          args "0 - 7" (2:35)
+            expr "0 - 7" (2:35)
+              expr "0" (2:35)
+                [0-9]+ "0" (2:35)
+              - "-" (2:37)
+              expr "7" (2:39)
+                [0-9]+ "7" (2:39)
+            args__12 "" (2:40)
+          ) ")" (2:40)
+        args__12 "" (2:41)
+      ) ")" (2:41)
+=== IFA AnalysisAttrs ===
+expr "let e = my_abs(0 - 4) in
+pow_opt(2, e) + my_abs(runtime_val(0 - 7))" [id=62 type=int64]
+  [a-zA-Z_][a-zA-Z0-9_]* "e" [id=64 type=int64 const=4]
+  expr "my_abs(0 - 4)" [id=66 type=int64 const=4]
+      expr "0 - 4" [id=71 type=int64 const=-4]
+        expr "0" [id=72 type=int64 const=0]
+        expr "4" [id=75 type=int64 const=4]
+  expr "pow_opt(2, e) + my_abs(runtime_val(0 - 7))" [id=80 type=int64]
+    expr "pow_opt(2, e)" [id=81 type=int64]
+        expr "2" [id=86 type=int64 const=2]
+            expr "e" [id=91 type=int64 const=4]
+    expr "my_abs(runtime_val(0 - 7))" [id=95 type=int64]
+        expr "runtime_val(0 - 7)" [id=100 type=int64]
+            expr "0 - 7" [id=105 type=int64 const=-7]
+              expr "0" [id=106 type=int64 const=0]
+              expr "7" [id=109 type=int64 const=7]
+=== Expanded SyntaxObj ===
+expr "let e = my_abs(0 - 4) in
+pow_opt(2, e) + my_abs(runtime_val(0 - 7))" {1}
+  let "let" {1}
+  [a-zA-Z_][a-zA-Z0-9_]* "e" {1,2}
+  = "=" {1}
+  expr "my_abs(0 - 4)" {1}
+    expr "my_abs" {1}
+      [a-zA-Z_][a-zA-Z0-9_]* "my_abs" {1}
+    ( "(" {1}
+    args "0 - 4" {1}
+      expr "0 - 4" {1}
+        expr "0" {1}
+          [0-9]+ "0" {1}
+        - "-" {1}
+        expr "4" {1}
+          [0-9]+ "4" {1}
+      args__12 "" {1}
+    ) ")" {1}
+  in "in" {1}
+  expr "pow_opt(2, e) + my_abs(runtime_val(0 - 7))" {1,2}
+    expr "let b = __base__ in b * b * b * b" {3}
+      let "let" {3}
+      [a-zA-Z_][a-zA-Z0-9_]* "b" {3}
+      = "=" {3}
+      expr "2" {1,2}
+        [0-9]+ "2" {1,2}
+      in "in" {3}
+      expr "b * b * b * b" {3}
+        expr "b * b * b" {3}
+          expr "b * b" {3}
+            expr "b" {3}
+              [a-zA-Z_][a-zA-Z0-9_]* "b" {3}
+            * "*" {3}
+            expr "b" {3}
+              [a-zA-Z_][a-zA-Z0-9_]* "b" {3}
+          * "*" {3}
+          expr "b" {3}
+            [a-zA-Z_][a-zA-Z0-9_]* "b" {3}
+        * "*" {3}
+        expr "b" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "b" {3}
+    + "+" {1,2}
+    expr "my_abs(runtime_val(0 - 7))" {1,2}
+      expr "my_abs" {1,2}
+        [a-zA-Z_][a-zA-Z0-9_]* "my_abs" {1,2}
+      ( "(" {1,2}
+      args "runtime_val(0 - 7)" {1,2}
+        expr "runtime_val(0 - 7)" {1,2}
+          expr "runtime_val" {1,2}
+            [a-zA-Z_][a-zA-Z0-9_]* "runtime_val" {1,2}
+          ( "(" {1,2}
+          args "0 - 7" {1,2}
+            expr "0 - 7" {1,2}
+              expr "0" {1,2}
+                [0-9]+ "0" {1,2}
+              - "-" {1,2}
+              expr "7" {1,2}
+                [0-9]+ "7" {1,2}
+            args__12 "" {1,2}
+          ) ")" {1,2}
+        args__12 "" {1,2}
+      ) ")" {1,2}
+23
+exit 0
