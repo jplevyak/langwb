@@ -1,0 +1,356 @@
+// langwb explore: pages over a compilation record (docs/STEP13_EXPLORER.md §4 M4).
+// Data comes as scripts (data/<name>.js calling lwData), so the pages work
+// from the built-in server and from an --export directory opened as files.
+'use strict';
+
+const DATA = {};
+const waiting = {};
+function lwData(name, value) {
+  DATA[name] = value;
+  (waiting[name] || []).forEach(cb => cb(value));
+  delete waiting[name];
+}
+function load(name) {
+  if (DATA[name]) return Promise.resolve(DATA[name]);
+  return new Promise((resolve, reject) => {
+    const first = !waiting[name];
+    (waiting[name] = waiting[name] || []).push(resolve);
+    if (!first) return;
+    const s = document.createElement('script');
+    s.src = 'data/' + name + '.js';
+    s.onerror = () => reject(new Error('cannot load data/' + name + '.js'));
+    document.head.appendChild(s);
+  });
+}
+
+// ---- helpers --------------------------------------------------------------
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const el = (tag, attrs = {}, html = '') => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'on') for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f);
+    else e.setAttribute(k, v);
+  }
+  if (html) e.innerHTML = html;
+  return e;
+};
+const base = p => String(p || '').split('/').pop() || '<input>';
+const view = () => document.getElementById('view');
+function badge(outcome) {
+  const cls = { ok: 'ok', rewrote: 'ok', cloned: 'ok', valid: 'ok', survived: 'ok',
+    failed: 'bad', invalid: 'bad', 'pass-cap': 'warn', declined: 'warn', duplicate: 'warn' }[outcome] || '';
+  return `<span class="badge ${cls}">${esc(outcome)}</span>`;
+}
+function scopeKind(id) {
+  const s = (DATA.meta.scopes || []).find(x => x.id === id);
+  return s ? s.kind : '?';
+}
+function chip(id, intro) {
+  const hue = (id * 137) % 360;
+  return `<span class="chip${intro ? ' intro' : ''}" style="background:hsl(${hue} 55% 42%)" ` +
+    `title="scope ${id}: ${esc(scopeKind(id))}">${id}</span>`;
+}
+const chips = (sc, intro) => (sc || []).map(id => chip(id, id === intro)).join('');
+function moduleName(id) {
+  const m = DATA.meta.modules.find(x => x.id === id);
+  return m ? base(m.path) : (id == null ? '—' : '#' + id);
+}
+const runLink = id => id == null ? '—'
+  : `<a href="#runs/${id}">run ${id}</a>`;
+const stepLink = id => `<a href="#steps/${id}">step ${id}</a>`;
+function walk(n, f, depth = 0) { if (!n) return; f(n, depth); (n.ch || []).forEach(c => walk(c, f, depth + 1)); }
+
+// A collapsible tree of recorded nodes. opts: {intro, open, select(node), selected}
+function renderTree(node, opts = {}) {
+  const ul = el('ul', { class: 'tree' });
+  if (node) ul.appendChild(treeItem(node, opts, 0));
+  return ul;
+}
+function nodeLabel(n, opts) {
+  const kind = n.k && n.k !== 'terminal' && n.k !== 'none' && n.k !== 'passthrough' ? ` <span class="kind">${esc(n.k)}</span>` : '';
+  const txt = n.t != null ? ` <span class="txt">${esc(n.t)}</span>` : '';
+  const from = n.d != null ? ' <span class="muted" title="introduced by the macro step whose call is node ' + n.d + '">↖</span>' : '';
+  const loc = n.l ? ` <span class="muted">${n.l}:${n.c}</span>` : '';
+  return `<span class="sym">${esc(n.y)}</span>${kind}${txt}${from}${loc} ${chips(n.sc, opts.intro)}`;
+}
+function treeItem(n, opts, depth) {
+  const li = el('li');
+  const intro = opts.intro && (n.sc || []).includes(opts.intro);
+  const classes = [];
+  if (intro) classes.push('intro-node');
+  if (n.k === 'amb') classes.push('amb');
+  if (opts.selected && opts.selected === n.o) classes.push('sel');
+  const title = `occ ${n.o} · syntax ${n.s}${n.m ? ' · from ' + n.m : ''}`;
+  if (!n.ch || n.ch.length === 0) {
+    li.className = ['leaf', ...classes].join(' ');
+    li.innerHTML = nodeLabel(n, opts);
+    li.title = title;
+  } else {
+    const det = el('details');
+    det.className = classes.join(' ');
+    const sum = el('summary', { title }, nodeLabel(n, opts));
+    det.appendChild(sum);
+    let filled = false;
+    const fill = () => {
+      if (filled) return;
+      filled = true;
+      const ul = el('ul');
+      n.ch.forEach(c => ul.appendChild(treeItem(c, opts, depth + 1)));
+      det.appendChild(ul);
+    };
+    det.addEventListener('toggle', () => { if (det.open) fill(); });
+    if (depth < (opts.open == null ? 3 : opts.open)) { det.open = true; fill(); }
+    li.appendChild(det);
+  }
+  if (opts.select) li.addEventListener('click', e => { e.stopPropagation(); opts.select(n); });
+  return li;
+}
+
+// ---- views ------------------------------------------------------------------
+function overview() {
+  const m = DATA.meta;
+  const meta = Object.fromEntries(m.meta.map(r => [r.key, r.value]));
+  const v = view();
+  const diags = m.diagnostics.map(d => `<tr><td>${badge(d.severity)}</td><td class="mono">${esc(base(d.file))}:${d.line}:${d.col}</td><td>${esc(d.message)}</td></tr>`).join('');
+  v.innerHTML = `
+    <h2>Compilation</h2>
+    <table class="kv"><tr><td>command</td><td class="mono">${esc(meta.argv)}</td></tr>
+      <tr><td>result</td><td>${badge(meta.result || '?')}</td></tr>
+      <tr><td>recorded</td><td>${esc(meta.started)}</td></tr>
+      <tr><td>contents</td><td>${m.modules.length} modules · ${m.steps.length} macro steps ·
+        ${m.runs.length} analysis runs · ${m.clones.length} clone decisions · ${m.ambs.length} ambiguity rows</td></tr></table>
+    <h2>Modules</h2>
+    <table><tr><th>#</th><th>file</th><th>language</th><th>forms</th><th>imports</th></tr>
+      ${m.modules.map(x => `<tr><td>${x.id}</td><td><a href="#source/${x.id}">${esc(base(x.path))}</a>
+        <span class="muted mono">${esc(x.path)}</span>${x.cached ? ' <span class="badge">cached</span>' : ''}</td>
+        <td>${esc(x.lang || '')}</td><td class="num">${x.forms}</td>
+        <td>${m.imports.filter(i => i.importer_id === x.id).map(i => esc(moduleName(i.imported_id))).join(', ')}</td></tr>`).join('')}</table>
+    <h2>Diagnostics</h2>
+    ${diags ? `<table>${diags}</table>` : '<p class="muted">None.</p>'}`;
+}
+
+async function source(moduleId) {
+  const m = DATA.meta;
+  const withSource = m.modules.filter(x => !x.cached);
+  if (moduleId == null || !m.modules.find(x => x.id === moduleId)) moduleId = withSource.length ? withSource[0].id : 0;
+  const mod = await load('module-' + moduleId);
+  const v = view();
+  v.innerHTML = '';
+  const bar = el('div', { class: 'toolbar' });
+  const sel = el('select');
+  m.modules.forEach(x => sel.appendChild(el('option', { value: x.id }, esc(base(x.path)) + (x.cached ? ' (cached)' : ''))));
+  sel.value = moduleId;
+  sel.addEventListener('change', () => { location.hash = '#source/' + sel.value; });
+  bar.append('Module ', sel, el('span', { class: 'muted' }, ' Click in the source to see a node’s history.'));
+  v.appendChild(bar);
+  if (m.modules.find(x => x.id === moduleId).cached) {
+    v.appendChild(el('p', { class: 'muted' }, 'This language was loaded by an earlier evaluation in the same process, so the record has no source for it.'));
+    return;
+  }
+  const cols = el('div', { class: 'cols' });
+  const left = el('div', { class: 'panel' });
+  const right = el('div', { class: 'panel' });
+  cols.append(left, right);
+  v.appendChild(cols);
+
+  const lines = mod.source.split('\n');
+  const code = el('div', { class: 'code' });
+  const file = m.modules.find(x => x.id === moduleId).path;
+  const diagLines = new Set(m.diagnostics.filter(d => (moduleId === 0 ? !d.file : base(d.file) === base(file))).map(d => d.line));
+  lines.forEach((text, i) => {
+    const row = el('div', { class: 'row' + (diagLines.has(i + 1) ? ' diag' : ''), 'data-line': i + 1 });
+    row.innerHTML = `<span class="ln">${i + 1}</span><span class="t">${esc(text)}</span>`;
+    code.appendChild(row);
+  });
+  left.appendChild(code);
+
+  // Every parsed node of the module, for lookups by position.
+  const nodes = [];
+  Object.values(mod.trees).forEach(t => walk(t, n => { if (n.l > 0) nodes.push(n); }));
+  const size = n => ((n.el || n.l) - n.l) * 10000 + ((n.ec || n.c) - n.c);
+  const covers = (n, line, col) => {
+    const el2 = n.el || n.l, ec = n.el ? n.ec : n.c + String(n.t || '').length;
+    return (line > n.l || (line === n.l && col >= n.c)) && (line < el2 || (line === el2 && col <= ec));
+  };
+  const showNode = n => {
+    code.querySelectorAll('.row.span, .row.hl').forEach(r => r.classList.remove('span', 'hl'));
+    for (let l = n.l; l <= (n.el || n.l); l++) {
+      const r = code.querySelector(`.row[data-line="${l}"]`);
+      if (r) r.classList.add(l === n.l ? 'hl' : 'span');
+    }
+    const hist = mod.history[n.s] || [];
+    const attrs = mod.attrs.filter(a => a.syntax_id === n.s);
+    right.innerHTML = `
+      <h3><span class="mono">${esc(n.y)}</span> ${n.k && n.k !== 'none' ? '<span class="badge">' + esc(n.k) + '</span>' : ''}
+        ${n.t != null ? '<span class="mono">' + esc(n.t) + '</span>' : ''}</h3>
+      <table class="kv"><tr><td>at</td><td>${n.l}:${n.c}–${n.el}:${n.ec}</td></tr>
+        <tr><td>scopes</td><td>${chips(n.sc) || '—'}</td></tr>
+        <tr><td>ids</td><td class="mono">syntax ${n.s} · parsed occurrence ${n.o}</td></tr></table>
+      <h3>Where it went</h3>
+      ${hist.length ? `<table><tr><th>stage</th><th>in</th><th>occurrence</th></tr>${hist.map(([stage, step, occ]) =>
+        `<tr><td>${esc(stage)}</td><td>${step != null ? stepLink(step) + ' ' + esc((m.steps.find(s => s.id === step) || {}).macro || '') : ''}</td><td class="mono">${occ}</td></tr>`).join('')}</table>`
+        : '<p class="muted">Only in the parse: Stage 0 rewrote it away.</p>'}
+      <h3>What IFA found</h3>
+      ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>contours</th></tr>${attrs.map(a =>
+        `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td><td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}</td>
+          <td class="mono">${a.constant == null ? '' : a.constant}</td><td class="num">${a.contours}</td></tr>`).join('')}</table>`
+        : '<p class="muted">No attributes recorded for this node.</p>'}`;
+  };
+  code.addEventListener('click', e => {
+    const row = e.target.closest('.row');
+    if (!row) return;
+    const line = +row.dataset.line;
+    let col = 0;
+    const sel2 = window.getSelection();
+    if (sel2 && sel2.anchorNode && row.contains(sel2.anchorNode) && sel2.anchorNode.parentElement.classList.contains('t')) col = sel2.anchorOffset;
+    const hits = nodes.filter(n => covers(n, line, col));
+    if (hits.length) showNode(hits.reduce((a, b) => size(b) < size(a) ? b : a));
+  });
+  right.innerHTML = `<h3>Forms</h3><table><tr><th>#</th><th>kind</th><th>at</th><th>text</th></tr>${mod.forms.map(f =>
+    `<tr><td>${f.form_index}</td><td>${esc(f.kind)}${f.imported_id != null ? ' → <a href="#source/' + f.imported_id + '">' + esc(moduleName(f.imported_id)) + '</a>' : ''}</td>
+     <td class="mono">${f.line}:${f.col}</td><td class="mono">${esc(String(f.text).split('\n')[0].slice(0, 70))}</td></tr>`).join('')}</table>
+    ${mod.grammar.length ? `<h3>Grammar rules declared here</h3><table><tr><th>form</th><th>op</th><th>production</th><th>rule</th></tr>${mod.grammar.map(g =>
+      `<tr><td>${g.form_index}</td><td>${esc(g.op)}</td><td class="mono">${esc(g.production)}</td><td class="mono">${esc(g.rhs)}</td></tr>`).join('')}</table>` : ''}`;
+}
+
+async function steps(stepId) {
+  const m = DATA.meta;
+  const v = view();
+  v.innerHTML = '';
+  if (!m.steps.length) { v.innerHTML = '<p class="muted">No macro steps were recorded.</p>'; return; }
+  if (stepId == null || !m.steps.find(s => s.id === stepId)) stepId = m.steps[0].id;
+  const cur = m.steps.find(s => s.id === stepId);
+  const idx = m.steps.indexOf(cur);
+  const bar = el('div', { class: 'toolbar' });
+  const prev = el('button', { on: { click: () => { if (idx > 0) location.hash = '#steps/' + m.steps[idx - 1].id; } } }, '◀ previous');
+  const next = el('button', { on: { click: () => { if (idx + 1 < m.steps.length) location.hash = '#steps/' + m.steps[idx + 1].id; } } }, 'next ▶');
+  bar.append(prev, next, el('span', {}, ` step ${cur.id} of ${m.steps.length}: <b>${esc(cur.macro)}</b> (${esc(cur.kind)}, phase ${cur.phase}) ${badge(cur.outcome)}
+    in ${esc(moduleName(cur.module_id))} at ${cur.line}:${cur.col}
+    · intro scope ${cur.intro_scope != null ? chip(cur.intro_scope, true) : '—'} · definition scope ${cur.def_scope != null ? chip(cur.def_scope) : '—'}
+    ${cur.parent_step != null ? ' · inside ' + stepLink(cur.parent_step) : ''}`));
+  v.appendChild(bar);
+  const cols = el('div', { class: 'cols3' });
+  const list = el('div', { class: 'panel steplist' });
+  const depth = s => { let d = 0; while (s && s.parent_step != null) { d++; s = m.steps.find(x => x.id === s.parent_step); } return d; };
+  m.steps.forEach(s => {
+    const d = el('div', { class: s.id === stepId ? 'cur' : '', title: `${s.kind} ${s.macro} (${s.outcome})` },
+      `${'&nbsp;&nbsp;'.repeat(depth(s))}${s.id}. ${s.phase ? '<span class="muted">[1]</span> ' : ''}${esc(s.macro)} ${s.outcome !== 'rewrote' ? badge(s.outcome) : ''}`);
+    d.addEventListener('click', () => { location.hash = '#steps/' + s.id; });
+    list.appendChild(d);
+  });
+  const before = el('div', { class: 'panel' }, '<h3>Before: the call</h3>');
+  const after = el('div', { class: 'panel' }, '<h3>After: its rewrite</h3>');
+  cols.append(list, before, after);
+  v.appendChild(cols);
+  const cl = list.querySelector('.cur');
+  if (cl) cl.scrollIntoView({ block: 'nearest' });
+  const st = await load('step-' + stepId);
+  before.appendChild(renderTree(st.before, { open: 4 }));
+  if (st.after) {
+    after.appendChild(renderTree(st.after, { intro: cur.intro_scope, open: 4 }));
+    after.appendChild(el('p', { class: 'muted' }, 'Highlighted: nodes carrying the step’s intro scope (introduced by the macro’s template). ↖: introduced by this step.'));
+  } else {
+    after.appendChild(el('p', { class: 'muted' }, cur.outcome === 'declined' ? 'The macro declined: it returned its input, and expansion went on into the children.' : 'The macro failed.'));
+  }
+  if (st.children.length) after.appendChild(el('p', {}, 'Steps run while it expanded: ' + st.children.map(c => stepLink(c.id)).join(', ')));
+}
+
+async function parse(moduleId, formIndex) {
+  const m = DATA.meta;
+  const withSource = m.modules.filter(x => !x.cached);
+  if (moduleId == null || !m.modules.find(x => x.id === moduleId)) moduleId = withSource.length ? withSource[0].id : 0;
+  const mod = await load('module-' + moduleId);
+  const parsed = mod.forms.filter(f => f.parsed_occ != null);
+  const v = view();
+  v.innerHTML = '';
+  const bar = el('div', { class: 'toolbar' });
+  const msel = el('select');
+  m.modules.forEach(x => msel.appendChild(el('option', { value: x.id }, esc(base(x.path)))));
+  msel.value = moduleId;
+  msel.addEventListener('change', () => { location.hash = '#parse/' + msel.value; });
+  const fsel = el('select');
+  parsed.forEach(f => fsel.appendChild(el('option', { value: f.form_index },
+    `${f.form_index}: ${esc(String(f.text).split('\n')[0].slice(0, 50))}${f.amb_count ? ' (' + f.amb_count + ' Amb)' : ''}`)));
+  if (formIndex == null || !parsed.find(f => f.form_index === formIndex)) formIndex = parsed.length ? (parsed.find(f => f.amb_count) || parsed[0]).form_index : null;
+  if (formIndex != null) fsel.value = formIndex;
+  fsel.addEventListener('change', () => { location.hash = `#parse/${moduleId}/${fsel.value}`; });
+  bar.append('Module ', msel, ' form ', fsel);
+  v.appendChild(bar);
+  const cols = el('div', { class: 'cols' });
+  const left = el('div', { class: 'panel' });
+  const right = el('div', { class: 'panel' });
+  cols.append(left, right);
+  v.appendChild(cols);
+  if (formIndex == null) { left.innerHTML = '<p class="muted">This module has no statements or expressions (only declarations).</p>'; return; }
+  const tree = mod.trees[formIndex];
+  left.appendChild(renderTree(tree, { open: 6 }));
+  const ambIds = [];
+  walk(tree, n => { if (n.k === 'amb') ambIds.push(n.s); });
+  right.innerHTML = ambIds.length ? '<h3>Ambiguities in this form</h3>' + ambIds.map(id => {
+    const rows = m.ambs.filter(a => a.amb_syntax_id === id);
+    return `<p class="mono">Amb node (syntax ${id})</p><table><tr><th>tier</th><th>alternative</th><th>outcome</th><th>reason</th><th>probe</th></tr>${rows.map(a =>
+      `<tr><td>${a.tier === 2 ? '2 (expansion)' : '3 (IFA)'}</td><td class="num">${a.alt_index + 1}</td><td>${badge(a.outcome)}</td><td>${esc(a.reason || '')}</td><td>${runLink(a.probe_run_id)}</td></tr>`).join('')}</table>`;
+  }).join('') : '<p class="muted">No ambiguity in this form. Precedence and associativity (Tier 1) are settled inside the parser and leave no Amb node.</p>';
+}
+
+function runs(runId) {
+  const m = DATA.meta;
+  const v = view();
+  v.innerHTML = `<h2>Analysis runs</h2>
+    <p class="muted">Every IFA run of the evaluation, labelled by what asked for it. Each opens IFA’s own explorer.</p>
+    <table><tr><th>#</th><th>purpose</th><th>outcome</th><th>FA passes</th><th>ms</th><th>module</th><th>explorer</th><th>IR</th></tr>
+    ${m.runs.map(r => `<tr id="run-${r.id}"${r.id === runId ? ' style="background:var(--hl)"' : ''}><td>${r.id}</td><td class="mono">${esc(r.purpose)}</td>
+      <td>${badge(r.outcome)}${r.liveness_computed === 0 ? ' <span class="muted" title="failed before liveness: everything recorded is shown">(all shown)</span>' : ''}</td>
+      <td class="num">${r.passes}</td><td class="num">${r.ms == null ? '' : r.ms.toFixed(1)}</td><td>${esc(moduleName(r.module_id))}</td>
+      <td>${r.has_page ? `<a href="ifa/run-${r.id}.html" target="_blank">open</a>` : '—'}</td>
+      <td class="num">${r.codegen_bytes ? Math.round(r.codegen_bytes / 1024) + ' KB' : ''}</td></tr>`).join('')}</table>`;
+  const row = document.getElementById('run-' + runId);
+  if (row) row.scrollIntoView({ block: 'center' });
+}
+
+function stage1() {
+  const m = DATA.meta;
+  const p1 = m.steps.filter(s => s.phase === 1);
+  view().innerHTML = `<h2>Contour-cloning decisions</h2>
+    ${m.clones.length ? `<table><tr><th>function</th><th>strategy</th><th>outcome</th><th>call sites</th><th>groups</th><th>redirected</th><th>tuples / clones</th><th>from</th></tr>
+    ${m.clones.map(c => `<tr><td class="mono">${esc(c.function)}</td><td>${esc(c.strategy)}</td><td>${badge(c.outcome)} ${esc(c.reason || '')}</td>
+      <td class="num">${c.call_sites}</td><td class="num">${c.groups}</td><td class="num">${c.redirected}</td>
+      <td class="mono">${esc(JSON.parse(c.keys || '[]').join(' '))} ${esc(JSON.parse(c.clone_names || '[]').join(', '))}</td><td>${runLink(c.probe_run_id)}</td></tr>`).join('')}</table>`
+      : '<p class="muted">Stage 1 considered no function for cloning.</p>'}
+    <h2>Stage-1 rewrites</h2>
+    ${p1.length ? `<table><tr><th>step</th><th>macro</th><th>outcome</th><th>at</th></tr>${p1.map(s =>
+      `<tr><td>${stepLink(s.id)}</td><td class="mono">${esc(s.macro)}</td><td>${badge(s.outcome)}</td><td class="mono">${esc(moduleName(s.module_id))} ${s.line}:${s.col}</td></tr>`).join('')}</table>`
+      : '<p class="muted">No Stage-1 macro ran.</p>'}
+    <h2>The program as analyzed</h2><div id="final" class="panel"><p class="muted">Loading…</p></div>`;
+  load('stage-final').then(d => {
+    const box = document.getElementById('final');
+    if (!box) return;
+    box.innerHTML = '';
+    box.appendChild(d.tree ? renderTree(d.tree, { open: 2 }) : el('p', { class: 'muted' }, 'The evaluation stopped before Stage 1.'));
+  });
+}
+
+// ---- routing ---------------------------------------------------------------
+async function route() {
+  const [tab, a, b] = (location.hash.replace(/^#/, '') || 'overview').split('/');
+  const num = x => (x === undefined || x === '' ? null : +x);
+  document.querySelectorAll('#tabs a').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+  try {
+    if (tab === 'source') await source(num(a));
+    else if (tab === 'steps') await steps(num(a));
+    else if (tab === 'parse') await parse(num(a), num(b));
+    else if (tab === 'runs') runs(num(a));
+    else if (tab === 'stage1') stage1();
+    else overview();
+  } catch (e) {
+    view().innerHTML = `<p class="bad">${esc(e.message)}</p>`;
+  }
+}
+
+load('meta').then(() => {
+  const entry = DATA.meta.modules.find(x => x.id === 0);
+  document.getElementById('program').textContent = entry && entry.path ? entry.path : '<input>';
+  window.addEventListener('hashchange', route);
+  route();
+}).catch(e => { view().innerHTML = `<p class="bad">${esc(e.message)}</p>`; });

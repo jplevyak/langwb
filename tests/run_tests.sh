@@ -3321,6 +3321,68 @@ fl20_check "s13_record_amb_tier3" "$(printf '%s\n' \
   s13_rq "$S13/glr.db" "select a.outcome, substr(r.purpose, 1, 9), coalesce(a.reason, '') from amb_resolution a
       join analysis_run r on r.id = a.probe_run_id where a.tier = 3 order by a.amb_syntax_id, a.alt_index" \
   "$PWD/examples/minilang/scoped_glr.ml"
+# Step 13 M4: the pages. An export holds the app, a data script per module
+# and step (each `lwData(name, json)`), and IFA's page for each run, whose
+# embedded data has its passes back and every module's source as a file.
+cat > "$S13/check_export.py" <<'PYEOF'
+import json, os, re, sys
+d = sys.argv[1]
+def data(name):
+    text = open(os.path.join(d, "data", name + ".js")).read()
+    m = re.match(r'lwData\("([^"]+)", (.*)\);\n$', text, re.S)
+    assert m and m.group(1) == name, name
+    return json.loads(m.group(2))
+meta = data("meta")
+print("top", " ".join(sorted(os.listdir(d))))
+steps = sorted(int(f[5:-3]) for f in os.listdir(os.path.join(d, "data")) if f.startswith("step-"))
+print("modules", len(meta["modules"]), "steps", len(steps), steps == [s["id"] for s in meta["steps"]])
+for m in meta["modules"]:
+    mod = data("module-%d" % m["id"])
+    print("module", m["id"], os.path.basename(m["path"] or "<input>"), "forms", len(mod["forms"]), "trees", len(mod["trees"]))
+for s in meta["steps"]:
+    data("step-%d" % s["id"])
+data("stage-stage0"); data("stage-final")
+for r in meta["runs"]:
+    page = open(os.path.join(d, "ifa", "run-%d.html" % r["id"])).read()
+    doc = json.loads(re.search(r'<script id="pyc-compiler-data" type="application/json">\n(.*?)\n</script>', page, re.S).group(1))
+    print("run", r["id"], r["purpose"], r["outcome"], "passes", len(doc["phase3_ifa"]["passes"]) == r["passes"],
+          "files", ",".join(os.path.basename(f["path"]) for f in doc["phase1_source"]["files"]))
+PYEOF
+fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
+  'modules 1 steps 8 True' 'module 0 contour_spec.ml forms 1 trees 1' \
+  'run 0 stage0 ok passes True files contour_spec.ml' 'run 1 clone-round 1 ok passes True files contour_spec.ml' \
+  'run 2 final ok passes True files contour_spec.ml')" \
+  bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
+    python3 -I '$S13/check_export.py' '$S13/export_cs'"
+fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 33 trees 0' \
+  'module 2 list.mlite forms 10 trees 7' \
+  'run 9 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
+  'run 10 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
+  bash -c "'$LANGWB_ABS' explore --export '$S13/export_wc' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
+    python3 -I '$S13/check_export.py' '$S13/export_wc' | grep -v '^run [0-8] '"
+# The server serves the same files on localhost, and nothing else.
+cat > "$S13/check_serve.py" <<'PYEOF'
+import subprocess, sys, urllib.request, urllib.error
+p = subprocess.Popen([sys.argv[1], "explore", "--serve", "--port", "0", sys.argv[2]], stdout=subprocess.PIPE, text=True)
+try:
+    url = p.stdout.readline().split()[2]
+    print(url.startswith("http://127.0.0.1:"))
+    for path in ["", "data/meta.js", "ifa/run-0.html", "nope.js"]:
+        try:
+            with urllib.request.urlopen(url + path, timeout=10) as r:
+                body = r.read()
+                print(path or "/", r.status, r.headers["Content-Type"].split(";")[0],
+                      body == open(sys.argv[3] + "/" + (path or "index.html"), "rb").read())
+        except urllib.error.HTTPError as e:
+            print(path, e.code)
+finally:
+    p.kill()
+PYEOF
+fl20_check "s13_serve_record" "$(printf '%s\n' 'True' '/ 200 text/html True' 'data/meta.js 200 text/javascript True' \
+  'ifa/run-0.html 200 text/html True' 'nope.js 404')" \
+  bash -c "'$LANGWB_ABS' explore --export '$S13/export_srv' -e 'def f = fn(x) => x + 1; f(2)' >/dev/null 2>&1 &&
+    python3 -I '$S13/check_serve.py' '$LANGWB_ABS' '$S13/export_srv/record.db' '$S13/export_srv'"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

@@ -79,12 +79,17 @@ SRCS = src/diag/diagnostic.cc \
        src/workbench/compilation.cc \
        src/workbench/sqlite_recorder.cc \
        src/explore/record_db.cc \
+       src/explore/explore_server.cc \
+       src/workbench/explore_site.cc \
        src/workbench/workbench.cc \
        src/workbench/contour_clone.cc \
        src/workbench/lsp.cc \
        src/cli/main.cc
 
 OBJS = $(SRCS:%.cc=%.o)
+
+# The explorer app's assets (src/explore/site/); see the rule after `all`.
+SITE_INC = src/explore/site/index.html.inc src/explore/site/app.js.inc src/explore/site/app.css.inc
 DEPS = $(OBJS:%.o=%.d)
 
 TARGET = langwb
@@ -97,6 +102,12 @@ RT_OBJ = src/runtime/langwb_rt.o
         pull-ifa push-ifa pull-dparser push-dparser
 
 all: $(TARGET) $(RT_LIB)
+
+# Each explorer asset wrapped in a C++ raw string literal that
+# src/workbench/explore_site.cc #includes.
+src/explore/site/%.inc: src/explore/site/%
+	{ printf 'R"LWSITE('; cat $<; printf ')LWSITE"\n'; } > $@
+src/workbench/explore_site.o: $(SITE_INC)
 
 deps: $(DPARSER_LIBS) $(IFA_LIB)
 
@@ -151,7 +162,7 @@ test: $(TARGET) $(RT_LIB)
 	bash tests/run_tests.sh ./$(TARGET)
 
 clean:
-	rm -f $(OBJS) $(DEPS) $(TARGET) $(RT_OBJ) $(RT_LIB)
+	rm -f $(OBJS) $(DEPS) $(TARGET) $(RT_OBJ) $(RT_LIB) $(SITE_INC)
 
 distclean: clean
 	$(MAKE) -C $(DPARSER_DIR) clean

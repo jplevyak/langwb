@@ -20,3 +20,6 @@
 compile_commands.json
 .vscode/
 .clangd/
+
+# Generated: src/explore/site/*.inc (Makefile)
+src/explore/site/*.inc

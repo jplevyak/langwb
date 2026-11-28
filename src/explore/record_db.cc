@@ -187,4 +187,85 @@ bool RecordDb::query(const std::string &sql, FILE *out, std::string *err) {
   return true;
 }
 
+std::string json_escape(std::string_view s) {
+  std::string out;
+  out.reserve(s.size() + 8);
+  for (unsigned char c : s) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      case '<': out += "\\u003c"; break;  // safe inside <script>
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof buf, "\\u%04x", c);
+          out += buf;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out;
+}
+
+int RecordDb::Row::columns() const { return sqlite3_column_count(st_); }
+bool RecordDb::Row::is_null(int i) const { return sqlite3_column_type(st_, i) == SQLITE_NULL; }
+int64_t RecordDb::Row::integer(int i) const { return sqlite3_column_int64(st_, i); }
+double RecordDb::Row::real(int i) const { return sqlite3_column_double(st_, i); }
+std::string RecordDb::Row::text(int i) const {
+  const unsigned char *t = sqlite3_column_text(st_, i);
+  return t ? std::string(reinterpret_cast<const char *>(t),
+                         static_cast<size_t>(sqlite3_column_bytes(st_, i)))
+           : std::string();
+}
+std::string RecordDb::Row::name(int i) const { return sqlite3_column_name(st_, i); }
+std::string RecordDb::Row::json(int i) const {
+  switch (sqlite3_column_type(st_, i)) {
+    case SQLITE_NULL: return "null";
+    case SQLITE_INTEGER: return std::to_string(integer(i));
+    case SQLITE_FLOAT: {
+      char buf[32];
+      std::snprintf(buf, sizeof buf, "%.3f", real(i));
+      return buf;
+    }
+    default: return "\"" + json_escape(text(i)) + "\"";
+  }
+}
+
+sqlite3_stmt *RecordDb::begin_rows(const char *sql, std::initializer_list<int64_t> params) {
+  sqlite3_stmt *st = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK) {
+    std::fprintf(stderr, "langwb: record: %s\n  in: %s\n", sqlite3_errmsg(db_), sql);
+    return nullptr;
+  }
+  int i = 1;
+  for (int64_t p : params) sqlite3_bind_int64(st, i++, p);
+  return st;
+}
+
+bool RecordDb::step_row(sqlite3_stmt *st) { return sqlite3_step(st) == SQLITE_ROW; }
+
+bool RecordDb::end_rows(sqlite3_stmt *st) {
+  sqlite3_finalize(st);
+  return true;
+}
+
+std::string RecordDb::rows_json(const char *sql, std::initializer_list<int64_t> params) {
+  std::string out = "[";
+  bool first = true;
+  each_row(sql, params, [&](const Row &r) {
+    out += first ? "{" : ",{";
+    first = false;
+    for (int i = 0; i < r.columns(); ++i) {
+      if (i) out += ",";
+      out += "\"" + json_escape(r.name(i)) + "\":" + r.json(i);
+    }
+    out += "}";
+  });
+  return out + "]";
+}
+
 }  // namespace langwb::explore

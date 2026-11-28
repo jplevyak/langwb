@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -16,6 +17,9 @@ struct sqlite3_stmt;
 namespace langwb::explore {
 
 inline constexpr int kSchemaVersion = 0;
+
+// `s` as the inside of a JSON string literal.
+std::string json_escape(std::string_view s);
 
 class RecordDb {
  public:
@@ -68,11 +72,42 @@ class RecordDb {
                       int line, int col, int end_line, int end_col, std::string_view message,
                       std::string_view notes_json);
 
+  // One result row: columns by index; a NULL reads as 0 / "" (`is_null` tells).
+  class Row {
+   public:
+    int columns() const;
+    bool is_null(int i) const;
+    int64_t integer(int i) const;
+    double real(int i) const;
+    std::string text(int i) const;
+    // The column as JSON: a number, a string, or null.
+    std::string json(int i) const;
+    std::string name(int i) const;
+
+   private:
+    friend class RecordDb;
+    explicit Row(sqlite3_stmt *st) : st_(st) {}
+    sqlite3_stmt *st_;
+  };
+  // Runs one statement with integer parameters, calling `fn` for each row.
+  template <class F>
+  bool each_row(const char *sql, std::initializer_list<int64_t> params, F &&fn) {
+    sqlite3_stmt *st = begin_rows(sql, params);
+    if (!st) return false;
+    while (step_row(st)) fn(Row(st));
+    return end_rows(st);
+  }
+  // The rows as a JSON array of objects keyed by column name.
+  std::string rows_json(const char *sql, std::initializer_list<int64_t> params = {});
+
   // Runs `sql` (one or more statements) and prints each result row with its
   // columns separated by '|' and NULL as empty, as the sqlite3 shell does.
   bool query(const std::string &sql, FILE *out, std::string *err);
 
  private:
+  sqlite3_stmt *begin_rows(const char *sql, std::initializer_list<int64_t> params);
+  static bool step_row(sqlite3_stmt *st);
+  bool end_rows(sqlite3_stmt *st);
   bool fail(std::string *err, const char *what);
   sqlite3 *db_ = nullptr;
   Stmt meta_, module_, module_import_, source_, diagnostic_;

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -17,6 +18,8 @@
 #include "parse/grammar_def.h"
 #include "ifa_bridge/bridge.h"
 #include "explore/record_db.h"
+#include "explore/explore_server.h"
+#include "workbench/explore_site.h"
 #include "workbench/sqlite_recorder.h"
 #include "workbench/workbench.h"
 
@@ -423,8 +426,11 @@ void print_usage() {
   std::printf("  langwb --lsp\n");
   std::printf("  langwb build <file.ml> [-o <out>] [--emit-llvm] [--bare]\n");
   std::printf("  langwb [--bare] [-e <expr> | <file.ml>] [--dump-cst] [--dump-expanded] [--dump-attrs]\n");
-  std::printf("  langwb explore --record <db> [--bare] [-e <expr> | <file.ml>]  (evaluate and record)\n");
-  std::printf("  langwb explore --query '<SQL>' <db>  (read-only query of a record)\n");
+  std::printf("  langwb explore [--port N] [--bare] [-e <expr> | <file.ml>]  (record into <file>.explore.db and serve its pages)\n");
+  std::printf("  langwb explore --record <db> [--bare] [-e <expr> | <file.ml>]  (evaluate and record only)\n");
+  std::printf("  langwb explore --export <dir> [<record.db> | <file.ml> | -e <expr>]  (write the pages as files)\n");
+  std::printf("  langwb explore --serve [--port N] <record.db>  (serve an existing record)\n");
+  std::printf("  langwb explore --query '<SQL>' <record.db>  (read-only query of a record)\n");
 }
 
 }  // namespace
@@ -471,6 +477,9 @@ int main(int argc, char **argv) {
   bool want_explore = false;
   std::string record_path;
   std::string query_sql;
+  std::string export_dir;
+  bool want_serve = false;
+  int port = 8417;
   bool emit_llvm = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -491,6 +500,12 @@ int main(int argc, char **argv) {
       record_path = argv[++i];
     } else if (want_explore && arg == "--query" && i + 1 < argc) {
       query_sql = argv[++i];
+    } else if (want_explore && arg == "--export" && i + 1 < argc) {
+      export_dir = argv[++i];
+    } else if (want_explore && arg == "--serve") {
+      want_serve = true;
+    } else if (want_explore && arg == "--port" && i + 1 < argc) {
+      port = std::atoi(argv[++i]);
     } else if (arg == "--emit-llvm") {
       emit_llvm = true;
     } else if (arg == "-o" && i + 1 < argc) {
@@ -531,11 +546,51 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
-  if (want_explore && record_path.empty()) {
-    std::fprintf(stderr,
-                 "langwb: explore needs --record <db> or --query '<SQL>' <db> (serving pages "
-                 "comes with Step 13 M4)\n");
-    return 1;
+  // Serves or exports the pages of the record at `db_path`.
+  auto show_record = [&](const std::string &db_path) -> int {
+    langwb::explore::RecordDb db;
+    std::string err;
+    if (!db.open_read_only(db_path, &err)) {
+      std::fprintf(stderr, "langwb: %s\n", err.c_str());
+      return 1;
+    }
+    langwb::ExploreSite site(db);
+    langwb::explore::Site serve_fn = [&](const std::string &p) { return site.file(p); };
+    if (!export_dir.empty()) {
+      std::vector<std::string> paths = site.paths();
+      if (!langwb::explore::export_site(serve_fn, paths, export_dir, &err)) {
+        std::fprintf(stderr, "langwb: %s\n", err.c_str());
+        return 1;
+      }
+      std::printf("langwb explore: wrote %zu files to %s (open %s/index.html)\n", paths.size(),
+                  export_dir.c_str(), export_dir.c_str());
+      return 0;
+    }
+    if (!langwb::explore::serve_site(serve_fn, port, &err)) {
+      std::fprintf(stderr, "langwb: %s\n", err.c_str());
+      return 1;
+    }
+    return 0;
+  };
+  auto is_record = [](const std::string &p) { return p.size() > 3 && p.compare(p.size() - 3, 3, ".db") == 0; };
+  if (want_explore && eval_expr.empty() && is_record(file_path) && (want_serve || !export_dir.empty())) {
+    return show_record(file_path);
+  }
+  // explore <program>: record it (into <file>.explore.db, or the export
+  // directory's record.db), then serve or export the record's pages. With
+  // only --record, just record.
+  bool show_after = false;
+  if (want_explore && (record_path.empty() || want_serve || !export_dir.empty())) {
+    show_after = true;
+    if (record_path.empty()) {
+      if (!export_dir.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(export_dir, ec);
+        record_path = export_dir + "/record.db";
+      } else {
+        record_path = file_path.empty() ? "explore.db" : file_path + ".explore.db";
+      }
+    }
   }
   langwb::Workbench wb = want_bare ? langwb::Workbench::create_bare() : langwb::Workbench();
   if (want_repl) {
@@ -615,11 +670,23 @@ int main(int argc, char **argv) {
   }
 
   langwb::ifa_bridge::EvalValue result;
-  if (!wb.eval_value(source, &result, opts)) {
+  bool evaluated = wb.eval_value(source, &result, opts);
+  if (!evaluated) {
     std::fprintf(stderr, "langwb: evaluation failed\n");
-    return 1;
+  } else {
+    if (result.stdout_dirty) std::putchar('\n');
+    std::printf("%s\n", result.to_string().c_str());
   }
-  if (result.stdout_dirty) std::putchar('\n');
-  std::printf("%s\n", result.to_string().c_str());
-  return 0;
+  if (show_after) {
+    // A failed evaluation is worth exploring too.
+    std::fflush(stdout);
+    std::string err;
+    if (!record_db.finish(&err)) {
+      std::fprintf(stderr, "langwb: record: %s\n", err.c_str());
+      return 1;
+    }
+    record_finisher.active = false;
+    return show_record(record_path);
+  }
+  return evaluated ? 0 : 1;
 }
