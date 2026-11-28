@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: in progress. M0 and M1 done (§7); decisions in §6.**
+> **Status: in progress. M0–M2 done (§7); decisions in §6.**
 
 ---
 
@@ -222,21 +222,21 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 
 | Table | Columns (main ones) |
 |---|---|
-| `meta` | `schema_version`, `langwb_version`, `argv`, `started`, `result` |
+| `meta` | key/value: `schema_version`, `argv`, `started`, `result` |
 | `module` | `id`, `path`, `lang`, `scope_id`, `cache_key` (§0, recorded only) |
 | `module_import` | `importer_id`, `imported_id`, `seq` (a DAG: diamond imports have several importers) |
 | `source` | `module_id`, `text` |
-| `parse` | `id`, `module_id`, `form_index`, `cst` (JSON), `amb_count` |
-| `amb_resolution` | `amb_occ_id`, `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it; recording it would need a DParser conflict hook. |
-| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `stage1` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro` |
+| `form` | `module_id`, `form_index`, `kind` (import / decl / stmt / expr), `line`, `col`, `text`, `parsed_occ` (the form's `parsed` tree), `amb_count`, `imported_id`. The parsed tree is built node for node from the CST, so the CST itself is not stored. |
+| `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `stage0` trees), `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it; recording it would need a DParser conflict hook. |
+| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro`. `kind` is the core form (or `terminal`); `text` is kept for terminals only. |
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
-| `expansion_step` | `id`, `phase` (0 or 1), `macro`, `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id`, `seq` |
+| `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook), `macro`, `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
 | `analysis_run` | `id`, `purpose`, `module_id`, `outcome` (ok / failed / pass cap), `passes`, `summary_json` (IFA's explorer data without the passes) |
 | `analysis_pass` | `run_id`, `pass`, `keyframe`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`; R4 emits a keyframe every *K* passes (*K* = 16 to start), and the server returns pass *N* together with the deltas from its keyframe, so a jump costs at most *K* rows, live or exported. A run that keeps only its final state stores that pass as a keyframe, as `html.cc` already does for a `summary_only` last pass. |
 | `attr` | `run_id`, `syntax_id`, `types`, `constant`, `binder` |
 | `clone_decision` | `id`, `function`, `candidate`, `outcome`, `reason`, `probe_run_id` |
-| `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `message`, `notes` (JSON) |
+| `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `end_line`, `end_col`, `message`, `notes` (JSON) |
 
 **IFA data stays in IFA's own JSON (`analysis_run.summary_json` and
 `analysis_pass`), not normalized into tables.** IFA's explorer already renders it. Normalizing it
@@ -262,7 +262,7 @@ Each milestone is in the style of Step 12:
 |---|---|---|
 | **M0** ✅ | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
 | **M1** ✅ | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
-| **M2** | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
+| **M2** ✅ | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
 | **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
@@ -510,3 +510,76 @@ that is not needed for Step 13.
   is not a module of it yet: snapshots are cached per process, so only a
   fresh process reads one, and M2 decides how to record it. Macro steps are
   M2 (R3).
+
+### M2 — the SQLite record of langwb's stages (2026-11-28)
+
+- **R3, expansion provenance.**
+  - `ScopeAllocator::fresh` takes a `ScopeKind` (module, macro-intro, let,
+    letrec, fn, block, clone, meta), and an allocator can carry an
+    `ExpansionObserver`.
+  - The expander reports each step to the observer of the allocator it
+    expands with: datum, record, field, app and `module_begin` hooks, form
+    macros and call macros, in `expand_node` and `expand_head`. A step's
+    end is rewrote, declined or failed, and a step ended neither way
+    (an early return) is reported as failed. `with_def_scope` reports the
+    step's definition scope, and Tier-2 `Amb` resolution reports each
+    alternative.
+  - The observer is attached only to the evaluation's own allocator, so
+    compiling a macro's body (its own allocator) is not reported, while
+    `stx_local_expand` inside a macro is, as a nested step.
+  - `MacroExpander::phase` is 1 on `stage1_`, so Stage-1 steps are
+    recorded too, as phase 1 (pow_opt, sum_fields, fast_pow, ...). M3 will
+    tell which analysis run (a clone probe or the final one) each belongs
+    to.
+  - `SyntaxObj::derived_step`, copied like `origin_macro`: at a step's end
+    the recorder marks the result's nodes whose syntax is not in the call
+    (the ones it introduced). Nothing reads it but the recorder.
+- **The record.**
+  - `src/explore/record_db.{h,cc}`: the neutral part (§5.1), with no
+    langwb types. It creates the file and the tables `meta`, `module`,
+    `module_import`, `source` and `diagnostic`, writes in one transaction
+    with no journal, and runs read-only queries.
+  - `src/workbench/sqlite_recorder.{h,cc}`: langwb's tables `form`,
+    `node`, `node_scope`, `scope`, `expansion_step` and `amb_resolution`
+    (§3 as built). It writes the `parsed` tree of each statement or
+    expression, each step's before and after trees (`step`), the Stage-0
+    program (`stage0`) and the program as analyzed (`final`).
+  - SQLite links through `pkg-config sqlite3`, falling back to `-lsqlite3`.
+- **CLI.** `langwb explore --record <db> [eval options] <file | -e expr>`
+  evaluates as usual and writes the record. `langwb explore --query '<SQL>'
+  <db>` prints rows as `a|b|c`, opening the record read-only.
+- **Tests.**
+  - `tests/golden.sh` also runs every example through `explore --record`,
+    and the output must equal the unrecorded golden.
+  - Eight `s13_*` tests query records:
+    - a `syntax_rule` step, with its intro scope only on the template's
+      `*`, and the argument spliced twice as two occurrences of one
+      `syntax_id`;
+    - `derived_from_occ` on template nodes only;
+    - a nested step (`stx_local_expand`);
+    - MLite's `module_begin` and `case` steps and forms;
+    - a diamond import's four edges;
+    - Tier-2 `Amb` alternatives (`scoped_glr.ml`);
+    - a failed evaluation's diagnostic and result;
+    - read-only queries.
+  - Suite: 590 passed.
+- **Cost and size** (best of 5, seconds, plain / recording; record size and
+  rows):
+
+  | Example | Plain s | Recording s | Record KB | nodes / node scopes / steps / scopes |
+  |---|---|---|---|---|
+  | `step6_demo.ml` | 0.13 | 0.13 | 200 | 809 / 1696 / 3 / 11 |
+  | `scoped_glr.ml` | 0.24 | 0.24 | 132 | 368 / 932 / 6 / 11 |
+  | `aot_cli.mlite` | 0.98 | 0.95 | 968 | 5253 / 12701 / 17 / 58 |
+  | `expr_eval.mlite` | 1.33 | 1.44 | 2716 | 13229 / 44633 / 29 / 122 |
+  | `graph_cycle.mlite` | 0.67 | 0.67 | 780 | 4077 / 12030 / 3 / 30 |
+  | `wordcount.mlite` | 0.95 | 0.96 | 2112 | 9626 / 37864 / 25 / 101 |
+
+- **Not recorded yet.**
+  - A `.lang`'s own declarations, which are loaded into a per-process
+    snapshot with their own allocator; the module row names the language.
+  - The body of `using syntax ... in { }`, which is parsed by the handler
+    rather than as a form: its steps and `Amb` nodes are recorded, but it
+    has no `parsed` tree.
+  - Analysis runs, attributes, clone decisions and Tier-3 `Amb`
+    resolution are M3.
