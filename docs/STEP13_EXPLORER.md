@@ -132,14 +132,22 @@ Each item is a separate commit. Items R1 and R2 change no output.
 - **R3. Expansion provenance.**
   - **Problem:** a macro stepper needs, for each node, the node it was
     expanded from, and for each scope, the step that added it.
-  - **Change:** `SyntaxObj` gains `derived_from`, the id of the call node or
-    template node, set where `with_origin` already runs.
+  - **Change:** the recorder records each step's call subtree when the step
+    fires (`before_occ`) and its result (`after_occ`), and the result's
+    nodes carry `derived_from_occ = before_occ`. This is an occurrence, not
+    a `syntax_id`: in `m(x) + m(x)` with `x` spliced twice, two calls can
+    share a `node_id`. A step run by `stx_local_expand` inside another
+    macro records the enclosing step as its `parent_step`.
     `ScopeAllocator::fresh` takes a `ScopeKind` (module, macro intro,
     use-site, def-site, `let`, `letrec`, `fn`, block) and reports each scope
     it allocates, with its kind, to the recorder.
   - **`node_id` stays as it is** (§1): it is the join key for attributes, and
     `contour_clone.cc` needs clones to keep it. The record numbers tree
     *occurrences* itself (§3).
+  - **Carrying it to later stages:** `SyntaxObj` gains `derived_step`, the
+    step that produced it, which `copy_shallow` copies like `origin_macro`.
+    When the recorder writes a later stage's tree, a node's
+    `derived_from_occ` is its step's `before_occ`.
   - **Cost:** one field on every node, only written while recording.
 - **R4. An IFA run as a value (an `ifa/` change, upstreamable).**
   - **Change:** split `dump_html()` into two parts:
@@ -163,6 +171,9 @@ Each item is a separate commit. Items R1 and R2 change no output.
     treat everything as live, and langwb's error paths must capture the run
     before their `ifa_reset()`. Otherwise `explore` shows nothing for exactly
     the programs it is most needed for.
+  - **Keyframes.** Every *K*th recorded pass is a full-state keyframe
+    (§3 `analysis_pass`), so the explorer can seek without replaying every
+    delta.
   - **Recording mode and reset.** `ifa_explorer_set_mode(off | final_state |
     all_passes)` enables `fa_events` and `inline_events` itself (today
     callers must remember `fa_events_enable()`), and `ifa_reset()` clears the
@@ -212,13 +223,13 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `module_import` | `importer_id`, `imported_id`, `seq` (a DAG: diamond imports have several importers) |
 | `source` | `module_id`, `text` |
 | `parse` | `id`, `module_id`, `form_index`, `cst` (JSON), `amb_count` |
-| `amb_resolution` | `amb_occ_id`, `tier` (1 parse, 2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id` |
-| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `stage0` / `stage1` / `final`), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from`, `origin_macro` |
+| `amb_resolution` | `amb_occ_id`, `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it; recording it would need a DParser conflict hook. |
+| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `stage1` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro` |
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
-| `expansion_step` | `id`, `phase` (0 or 1), `macro`, `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `module_id`, `seq` |
+| `expansion_step` | `id`, `phase` (0 or 1), `macro`, `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id`, `seq` |
 | `analysis_run` | `id`, `purpose`, `module_id`, `outcome` (ok / failed / pass cap), `passes`, `summary_json` (IFA's explorer data without the passes) |
-| `analysis_pass` | `run_id`, `pass`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob) |
+| `analysis_pass` | `run_id`, `pass`, `keyframe`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`; R4 emits a keyframe every *K* passes (*K* = 16 to start), and the server returns pass *N* together with the deltas from its keyframe, so a jump costs at most *K* rows, live or exported. A run that keeps only its final state stores that pass as a keyframe, as `html.cc` already does for a `summary_only` last pass. |
 | `attr` | `run_id`, `syntax_id`, `types`, `constant`, `binder` |
 | `clone_decision` | `id`, `function`, `candidate`, `outcome`, `reason`, `probe_run_id` |
 | `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `message`, `notes` (JSON) |
@@ -251,7 +262,7 @@ Each milestone is in the style of Step 12:
 | **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
-|  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from` links. |  |
+|  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from_occ` links. |  |
 |  | • **Parse.** CST and `Amb` alternatives. |  |
 |  | • **Analysis runs.** A list of runs; each opens IFA's `explorer.js` on that run, which fetches passes on demand. |  |
 |  | • **Stage 1 and clones.** Rewrites and decisions, each linked to its probe run. |  |
@@ -330,3 +341,6 @@ in two layers:
   reset, and JIT IR; R5's full list of run purposes, pass retention and
   per-process counts; the `pkg-config` fallback; offline pages; sharing
   with pyc (§5.1).
+- **2026-11-28, follow-up nits:** `step` trees in `node` with `step_id`;
+  `derived_from_occ`; `parent_step`; keyframes every *K* passes, and a kept
+  final state is a keyframe; `amb_resolution` covers only Tiers 2 and 3.
