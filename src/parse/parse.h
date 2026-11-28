@@ -91,9 +91,40 @@ struct GcAlloc {
   }
 };
 
+// A GC-allocated object whose destructor runs when it is collected, like
+// `gc_cleanup`, but registered with *unordered* finalization
+// (`GC_register_finalizer_no_order`). `gc_cleanup`'s ordered finalization
+// makes every collection mark from each finalizable object, which with
+// hundreds of thousands of syntax and CST nodes dominated an evaluation's
+// time (Step 13 M0), and warns about cycles among them (FL-16). Ordering is
+// not needed here: these destructors only release the malloc'd storage of
+// their own strings and maps, and never touch another GC object.
+struct GcFinalized : public gc {
+  GcFinalized() { register_self(); }
+  GcFinalized(const GcFinalized &) : gc() { register_self(); }
+  GcFinalized &operator=(const GcFinalized &) { return *this; }
+  virtual ~GcFinalized() {
+    if (void *base = GC_base(this)) GC_register_finalizer_no_order(base, nullptr, nullptr, nullptr, nullptr);
+  }
+
+ private:
+  void register_self() {
+    if (void *base = GC_base(this)) {
+      GC_register_finalizer_no_order(base, cleanup,
+                                     reinterpret_cast<void *>(reinterpret_cast<char *>(this) -
+                                                              static_cast<char *>(base)),
+                                     nullptr, nullptr);
+    }
+  }
+  static void GC_CALLBACK cleanup(void *obj, void *displ) {
+    reinterpret_cast<GcFinalized *>(static_cast<char *>(obj) + reinterpret_cast<std::ptrdiff_t>(displ))
+        ->~GcFinalized();
+  }
+};
+
 // Concrete syntax tree node produced by an in-memory DParser grammar.
 // GC-allocated so it can live seamlessly alongside IFA and DParser objects.
-struct CstNode : public gc_cleanup {
+struct CstNode : public GcFinalized {
   std::string symbol;
   std::string text;
   int line = 0;

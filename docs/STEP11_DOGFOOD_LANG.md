@@ -630,9 +630,9 @@ issue:
 ### FL-16: Intermittent `GC Warning: Finalization cycle involving 0x...` on larger programs
 - Milestone: M3            Tag: organic
 - Symptom: About 1 run in 40 of `expr_eval.mlite` / `wordcount.mlite` (and occasionally smaller MLite programs with Phase-1 helpers) prints a burst of `GC Warning: Finalization cycle involving 0x...` lines to stderr before the program's output (also with the M2 binary, so it predates M3). `CstNode` and `SyntaxObj` derive from `gc_cleanup`; Boehm reports finalizable objects that reach each other (probably through conservatively scanned words, since `children` has no cycles) and simply leaves them unfinalized. The output is otherwise correct, but golden-output tests flaked.
-- Workaround: `expect_eval` / `expect_file` in `tests/run_tests.sh` drop exactly these warning lines (`drop_gc_cycle_warnings`).
-- Proposed fix: stop deriving syntax / CST nodes from `gc_cleanup` (their `std::string` / `std::vector` / `unordered_map` members are the only reason for finalizers: allocate those with GC allocators, or arena-free them per evaluation), or register finalizers with `GC_register_finalizer_no_order` semantics.
-- Target: Deferred
+- Workaround (removed with the fix): `expect_eval` / `expect_file` in `tests/run_tests.sh` dropped exactly these warning lines (`drop_gc_cycle_warnings`).
+- Fix: `CstNode` and `SyntaxObj` derive from `parse::GcFinalized`, which registers its destructor with `GC_register_finalizer_no_order`. Unordered finalization reports no cycles, and it also removed most of the collector's cost (Step 13 M0, `docs/STEP13_EXPLORER.md` §7). 80 runs of `expr_eval.mlite` and `wordcount.mlite` printed no warning, and the test filter is gone.
+- Target: fixed before Step 13 M1
 
 ### M3 notes on hypotheses
 - **H3 (`Result` plumbing):** with `std/result.mlite`'s `and_then` / `map_ok` and `|>`, an arm that needed 9 lines of nested `case` (`Err(m) => Err(m)` twice) is two lines: `eval_expr(l) |> and_then(fn (lv) => eval_expr(r) |> map_ok(fn (rv) => lv * rv))`. `expr_eval.mlite` keeps `Add` in the nested-`case` style for comparison. Neither a `try` macro nor nested patterns is needed for this program; `case` with flat patterns plus combinators is enough. The remaining cost is one closure per bound intermediate.

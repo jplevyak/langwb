@@ -47,7 +47,7 @@ class ScopeSet {
 
 // Hygienic syntax tree node carrying source span, grammar symbol, ScopeSet,
 // and Racket-style key-value syntax properties.
-struct SyntaxObj : public gc_cleanup {
+struct SyntaxObj : public parse::GcFinalized {
   uint64_t node_id = 0;
   std::string symbol;
   std::string text;

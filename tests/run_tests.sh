@@ -67,12 +67,6 @@ wait_for_tests() {
   rm -f "$TEST_RESULTS_DIR"/*.res "$TEST_RESULTS_DIR"/*.err "$TEST_RESULTS_DIR"/*.time
 }
 
-# Boehm GC intermittently warns about finalization cycles among `gc_cleanup`
-# syntax/CST nodes (benign; see FL-16 in docs/STEP11_DOGFOOD_LANG.md).
-drop_gc_cycle_warnings() {
-  grep -v '^GC Warning: Finalization cycle involving ' || true
-}
-
 _expect_eval() {
   local name="$1"
   local expr="$2"
@@ -83,7 +77,6 @@ _expect_eval() {
     FAIL=$((FAIL + 1))
     return
   fi
-  got="$(drop_gc_cycle_warnings <<<"$got")"
   if [[ "$got" != "$expected" ]]; then
     echo "FAIL [$name]: got '$got', expected '$expected'" >&2
     FAIL=$((FAIL + 1))
@@ -123,7 +116,7 @@ _expect_diag() {
     FAIL=$((FAIL + 1))
     return
   fi
-  out="$(drop_gc_cycle_warnings <<<"$out" | grep -v '^langwb: evaluation failed$')"
+  out="$(grep -v '^langwb: evaluation failed$' <<<"$out" || true)"
   if [[ "$out" != "$expected" ]]; then
     echo "FAIL [$name]: diagnostics differ; got:" >&2
     echo "$out" >&2
@@ -166,7 +159,6 @@ _expect_file() {
     FAIL=$((FAIL + 1))
     return
   fi
-  got="$(drop_gc_cycle_warnings <<<"$got")"
   if [[ "$got" != "$(cat "$golden")" ]]; then
     echo "FAIL [$name]: output differs from $golden; got:" >&2
     echo "$got" >&2
@@ -1151,7 +1143,7 @@ _fl20_check() {
   local name="$1" expected="$2"
   shift 2
   local got
-  got="$("$@" 2>&1 | drop_gc_cycle_warnings)" || true
+  got="$("$@" 2>&1)" || true
   if [[ "$got" == "$expected" ]]; then
     PASS=$((PASS + 1))
   else
@@ -2913,7 +2905,7 @@ _mlite_m5_aot_check() {
   local src_abs
   src_abs="$(pwd)/examples/mlite/$prog.mlite"
   if (cd "$AOT_TMP_DIR/m5" && "$LANGWB_ABS" build "$src_abs" -o "$prog" >/dev/null 2>&1) \
-     && [[ "$("$AOT_TMP_DIR/m5/$prog" 2>&1 | drop_gc_cycle_warnings)" == "$(cat "examples/mlite/$prog.expected")" ]]; then
+     && [[ "$("$AOT_TMP_DIR/m5/$prog" 2>&1)" == "$(cat "examples/mlite/$prog.expected")" ]]; then
     PASS=$((PASS + 1))
   else
     echo "FAIL [mlite_m5_aot_$prog]: standalone binary output differs from $prog.expected" >&2
