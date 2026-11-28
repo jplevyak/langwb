@@ -72,14 +72,13 @@ reasons:
    per run. Content-addressing expanded syntax would need a canonical
    numbering of scopes. `contour_clone.cc` already numbers ScopeIds by first
    appearance for one purpose, so this is possible, but it is research.
-2. **The cost is in the wrong place for it to help.** An MLite evaluation
-   takes 1.7–4.7 s, and M0 (§7) measured where: 85–90% is the garbage
-   collector, IFA is 3–10%. A collection traces the whole heap and about
-   195k finalizable syntax and CST nodes, and the heap starts small, so
-   there are over 100 collections; with a 1 GB initial heap the same runs
-   take 0.6–1.1 s. That is a fix to make first (§7, M0 finding 1).
-   Incremental derivation would skip re-expanding unchanged modules, but
-   the expansion itself is not the cost; its garbage is.
+2. **The cost is in the wrong place for it to help.** M0 (§7) found that
+   85–90% of an MLite evaluation was the garbage collector, not expansion
+   or IFA. Fixing that (§7, "GC fix") took MLite evaluations from 1.7–4.7 s
+   to 0.7–1.4 s; the collector is still about 40% of what remains, IFA
+   2–9%. Incremental derivation would skip re-expanding unchanged modules;
+   M0 did not time expansion on its own, and the entry criterion below asks
+   for that measurement before anything is built.
 3. **Correctness risk with no current need.** Step 12.5 just made module
    meaning depend only on a module's own text and explicit imports. A cache
    keyed on that is now possible, but nothing measured needs it yet.
@@ -396,10 +395,8 @@ to run, because a collection can land inside one.
    grows slowly from a small start, so there are over 100 collections. A
    1 GB initial heap (`GC_INITIAL_HEAP_SIZE=1G`) makes the MLite examples
    2.7–4.6× faster (`wordcount` 3.64 → 0.80 s) at about 450 MB peak RSS
-   instead of 250 MB. This corrects §0's reason 2, and is worth fixing
-   before Step 13 itself, as a separate change: set a larger initial heap
-   or free-space divisor at start-up, and look at why those nodes need
-   finalizers.
+   instead of 250 MB. This corrects §0's reason 2. Fixed before M1; see
+   "GC fix" below.
 2. **Run counts match §0**: 11, 13 and 3 for `wordcount`, `expr_eval` and
    `comptime`. Most are macros' first JITs. Today's labels cannot tell a
    clone probe from the Stage-0 analysis (`contour_spec.ml`: `stage0 2`) or
@@ -417,6 +414,52 @@ to run, because a collection can land inside one.
 6. **A failed run's explorer data is empty, as the review said**: for
    `f(2) + f({ a: 1 })` the run has 0 AVars and 1 function, against 14 and
    2 when it succeeds (R4's failed-run item).
+
+### GC fix, before M1 (2026-11-28)
+
+Most of what an evaluation allocates stays live (a `#lang`'s grammar and
+macros, every stage's trees): `wordcount.mlite` allocates 579 MB in all, and
+a collection freed about 0.2 MB of a heap 85–99% in use. Two changes:
+
+1. **Unordered finalization.** `CstNode` and `SyntaxObj` derived from
+   `gc_cleanup`, whose ordered finalization marks from every finalizable
+   object on every collection ("Finalize and initiate sweep" took longer
+   than marking). They now derive from `parse::GcFinalized`, which
+   registers the destructor with `GC_register_finalizer_no_order`. Their
+   destructors only free their own strings and maps, so no ordering is
+   needed. This alone took `wordcount` from 3.40 to 1.28 s and its peak RSS
+   from 235 to 185 MB, and fixed FL-16 (the finalization-cycle warnings):
+   none in 80 runs, so `tests/run_tests.sh` no longer filters them.
+2. **A 128 MB initial heap** (`GC_expand_hp` in `main`, unless
+   `GC_INITIAL_HEAP_SIZE` is set): 1.28 → 0.94 s. Peak RSS: `wordcount`
+   223 MB (was 235 before both changes), `hello.ml` 167 MB (was 84).
+   256 MB would save another 0.06 s for 135 MB more, so 128 MB it is.
+
+`make test`: 85.8 → 37.4 s. Goldens unchanged, 581/581.
+
+| Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB / allocated MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |
+|---|---|---|---|---|---|---|---|---|---|
+| `comptime.ml` | 0.08 | 3 (stage0 1, jit 2) | 1 | 2 | 1 / 0 / 128 / 57 | 0.08 | 0.08 | 27 / 10 | 1 |
+| `contour_spec.ml` | 0.07 | 3 (stage0 2, jit 1) | 2 | 3 | 3 / 6 / 128 / 60 | 0.08 | 0.08 | 125 / 56 | 1 |
+| `dsl.ml` | 0.11 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 107 | 0.13 | 0.12 | 91 / 21 | 1 |
+| `hello.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 54 | 0.07 | 0.07 | 25 / 13 | 0 |
+| `prim_ffi.ml` | 0.10 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 97 | 0.10 | 0.10 | 61 / 25 | 1 |
+| `reflect.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 55 | 0.07 | 0.06 | 42 / 21 | 1 |
+| `scoped_glr.ml` | 0.23 | 2 (stage0 1, jit 1) | 0 | 2 | 6 / 26 / 128 / 315 | 0.33 | 0.23 | 43 / 22 | 0 |
+| `step6_demo.ml` | 0.12 | 3 (persistent 1, stage0 1, jit 1) | 2 | 2 | 5 / 13 / 128 / 104 | 0.13 | 0.12 | 170 / 61 | 2 |
+| `step7_checks.ml` | 0.11 | 4 (persistent 2, stage0 1, jit 1) | 2 | 3 | 4 / 14 / 128 / 104 | 0.12 | 0.11 | 177 / 79 | 2 |
+| `use_mydsl.ml` | 0.12 | 7 (persistent 5, stage0 1, jit 1) | 2 | 2 | 3 / 8 / 128 / 114 | 0.14 | 0.13 | 138 / 25 | 2 |
+| `use_racket_demo.ml` | 0.11 | 5 (persistent 3, stage0 1, jit 1) | 2 | 2 | 3 / 9 / 128 / 108 | 0.13 | 0.12 | 97 / 29 | 2 |
+| `use_scaled.ml` | 0.10 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 95 | 0.10 | 0.10 | 32 / 12 | 1 |
+| `aot_cli.mlite` | 0.98 | 11 (persistent 9, stage0 1, jit 1) | 15 | 3 | 18 / 378 / 128 / 603 | 0.92 | 0.98 | 1020 / 262 | 10 |
+| `expr_eval.mlite` | 1.37 | 13 (persistent 11, stage0 1, jit 1) | 125 | 5 | 21 / 625 / 136 / 694 | 1.22 | 1.38 | 3775 / 1583 | 216 |
+| `graph_cycle.mlite` | 0.66 | 8 (persistent 6, stage0 1, jit 1) | 15 | 6 | 15 / 249 / 128 / 458 | 0.64 | 0.66 | 1094 / 377 | 9 |
+| `wordcount.mlite` | 0.94 | 11 (persistent 9, stage0 1, jit 1) | 37 | 10 | 17 / 338 / 128 / 579 | 0.92 | 0.99 | 2507 / 1032 | 23 |
+
+What is left of the collector's time (about 40% of an MLite evaluation) is
+marking a live heap of about 100 MB 15–20 times. Reducing it means a
+smaller live set, or keeping a loaded `#lang`'s data out of the traced heap;
+that is not needed for Step 13.
 
 - **2026-11-28, plan revised** after `reviews/2026-11-28-review-409a101..ecb427d.md`
   §2–§3: `node` occurrences vs `syntax_id`; `module_import`;
