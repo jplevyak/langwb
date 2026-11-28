@@ -1,0 +1,7 @@
+begin
+module 0 examples/minilang/use_scaled.ml lang=scaled scope=1 source_bytes=115
+  form 0 expr 3:0 cst=expr/6 stage0=expr/20 "2 + 3"
+stage0 expr/20
+final expr/20
+end module 0 ok forms=1
+end ok modules=1

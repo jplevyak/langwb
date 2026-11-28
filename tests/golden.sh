@@ -4,6 +4,10 @@
 # the LLVM IR `build --emit-llvm` writes. Step 13's refactorings (R1-R3) must
 # leave all of them byte for byte unchanged.
 #
+# Each example also runs with a recorder (LANGWB_RECORD_TRACE): its output
+# must equal the unrecorded one (recording changes nothing), and its trace,
+# `<example>.trace`, is pinned too.
+#
 #   tests/golden.sh [./langwb]           check against tests/golden/
 #   tests/golden.sh --update [./langwb]  rewrite tests/golden/
 set -uo pipefail
@@ -20,8 +24,13 @@ produce() {  # <name> <command...>: stdout, stderr and the exit status
   echo "exit $?" >>"$TMP/$name"
 }
 
+mkdir -p "$TMP/recorded"
 for f in examples/minilang/*.ml examples/mlite/*.mlite; do
-  produce "$(basename "$f").dump" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs
+  n="$(basename "$f")"
+  produce "$n.dump" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs
+  LANGWB_RECORD_TRACE="$TMP/$n.trace" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs \
+    </dev/null >"$TMP/recorded/$n.dump" 2>&1
+  echo "exit $?" >>"$TMP/recorded/$n.dump"
 done
 for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite; do
   "$LANGWB" build "$f" --emit-llvm -o "$TMP/$(basename "$f").ll" </dev/null >/dev/null 2>&1 ||
@@ -29,11 +38,19 @@ for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite; do
 done
 
 if [[ "$UPDATE" -eq 1 ]]; then
-  rm -rf "$GOLDEN" && mkdir -p "$GOLDEN" && cp "$TMP"/* "$GOLDEN"/
+  rm -rf "$GOLDEN" && mkdir -p "$GOLDEN" && cp "$TMP"/*.* "$GOLDEN"/
   echo "tests/golden.sh: wrote $(ls "$GOLDEN" | wc -l) goldens to $GOLDEN"
   exit 0
 fi
 fail=0
+for r in "$TMP"/recorded/*; do
+  n="$(basename "$r")"
+  if ! cmp -s "$TMP/$n" "$r"; then
+    echo "FAIL [recording changed the output of ${n%.dump}]:" >&2
+    diff -u "$TMP/$n" "$r" | head -20 >&2
+    fail=$((fail + 1))
+  fi
+done
 for g in "$GOLDEN"/*; do
   n="$(basename "$g")"
   if ! cmp -s "$g" "$TMP/$n"; then
@@ -43,6 +60,7 @@ for g in "$GOLDEN"/*; do
   fi
 done
 for t in "$TMP"/*; do
+  [[ -d "$t" ]] && continue
   [[ -e "$GOLDEN/$(basename "$t")" ]] || { echo "FAIL [golden $(basename "$t")]: no golden" >&2; fail=$((fail + 1)); }
 done
 if [[ "$fail" -ne 0 ]]; then

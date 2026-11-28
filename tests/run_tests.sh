@@ -3189,6 +3189,19 @@ lsp_expect "s125_lsp_ctor_from_types_only_module" "$S125/lsp_types_only.ml" \
 # macros, here the quasiquote (review 2026-11-28 §1.2).
 expect_eval "syntax_ext_procedural_macro_uses_outer_macros" \
   'syntax_ext dbl { macro twice_x => let a = stx_arg(stx_call(), 0) in stx_splice(`[expr | __x__ + __x__], "__x__", a); }; using syntax dbl in { twice_x(21) }' "42"
+# Step 13 M1: a recorder sees a failing evaluation's forms, its diagnostic,
+# and its end (tests/golden.sh pins the traces of successful ones).
+S13="$AOT_TMP_DIR/s13"
+mkdir -p "$S13"
+fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
+  'module 0 <input> lang=- scope=1 source_bytes=42' \
+  '  form 0 stmt 1:0 cst=stmt/18 stage0=stmt/18 "def f = fn(x) => x + 1"' \
+  '  form 0 stmt 1:24 cst=stmt/29 stage0=stmt/29 "f(2) + f({ a: 1 })"' \
+  'stage0 module/48' \
+  "diagnostic error type -:1:19 invalid operand to '+': record { a }" \
+  'end module 0 failed forms=2' \
+  'end failed modules=1')" \
+  bash -c "LANGWB_RECORD_TRACE='$S13/fail.trace' '$LANGWB_ABS' -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })' >/dev/null 2>&1; cat '$S13/fail.trace'"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

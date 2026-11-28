@@ -1,0 +1,12 @@
+begin
+module 0 examples/minilang/scoped_glr.ml lang=- scope=1 source_bytes=1199
+  form 0 decl 9:0 "syntax_ext ext_inc { ..."
+  form 0 decl 17:0 "syntax_ext ext_scale { ..."
+  form 0 decl 25:0 "grammar { ..."
+  form 0 decl 31:0 "syntax_rule form at_rec(_, $e:expr) => "..."
+  form 0 decl 32:0 "syntax_rule form at_int(_, $e:expr) => "..."
+  form 0 expr 34:0 cst=expr/92 stage0=expr/102 "let p = { x: 2 } in ..."
+stage0 expr/102
+final expr/80
+end module 0 ok forms=6
+end ok modules=1

@@ -69,6 +69,7 @@ SRCS = src/diag/diagnostic.cc \
        src/ifa_bridge/prim_registry.cc \
        src/ifa_bridge/meta_abi.cc \
        src/ifa_bridge/bridge.cc \
+       src/workbench/compilation.cc \
        src/workbench/workbench.cc \
        src/workbench/contour_clone.cc \
        src/workbench/lsp.cc \

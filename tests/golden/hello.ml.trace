@@ -1,0 +1,7 @@
+begin
+module 0 examples/minilang/hello.ml lang=- scope=0 source_bytes=139
+  form 0 expr 2:0 cst=expr/47 stage0=expr/47 "let x = 7 in ..."
+stage0 expr/47
+final expr/47
+end module 0 ok forms=1
+end ok modules=1

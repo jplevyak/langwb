@@ -1,0 +1,8 @@
+begin
+module 0 examples/minilang/step6_demo.ml lang=- scope=1 source_bytes=908
+  form 0 decl 7:0 "stage1_macro qq_sum_fields => ..."
+  form 0 expr 19:0 cst=expr/138 stage0=expr/211 "rec list_sum = fn(xs) => ..."
+stage0 expr/211
+final expr/218
+end module 0 ok forms=2
+end ok modules=1

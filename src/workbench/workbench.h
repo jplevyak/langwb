@@ -15,6 +15,7 @@
 #include "parse/grammar_def.h"
 #include "parse/parse.h"
 #include "syntax/syntax.h"
+#include "workbench/compilation.h"
 
 namespace langwb {
 
@@ -25,6 +26,8 @@ struct EvalOptions {
   bool dump_attrs = false;
   FILE *diag_fp = stderr;
   std::string source_path;
+  // Observes the evaluation's stages (Step 13 R2); null records nothing.
+  CompileRecorder *recorder = nullptr;
 };
 
 struct EvalStats {
@@ -166,6 +169,10 @@ class Workbench {
   bool eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::EvalValue *out_value,
                  const EvalOptions &opts, ifa_bridge::CompileInfo *out_info,
                  const std::string *aot_ll_path = nullptr, InspectResult *out_inspect = nullptr);
+  // `eval_impl`'s work, with `compilation_` set.
+  bool eval_program(std::string_view src, int64_t *out_i64, ifa_bridge::EvalValue *out_value,
+                    const EvalOptions &opts, ifa_bridge::CompileInfo *out_info,
+                    const std::string *aot_ll_path, InspectResult *out_inspect);
   bool eval_single_expr(std::string_view expr_src, int64_t *out_i64,
                         ifa_bridge::EvalValue *out_value, const EvalOptions &opts,
                         ifa_bridge::CompileInfo *out_info,
@@ -256,13 +263,17 @@ class Workbench {
     // The module's Workbench. Guest macros it declared capture it (`this`), and
     // copies of them run in the importer, so it must outlive the import.
     std::shared_ptr<Workbench> owner;
+    // Its id in the evaluation's `Compilation`.
+    int compiled_id = -1;
   };
+  // `out_module_id`, when given, receives the module's `Compilation` id.
   bool import_module_file(std::string_view spec, const std::string &importer_dir,
                           syntax::ScopeAllocator &scopes, syntax::ScopeId importer_scope,
                           std::vector<syntax::SyntaxObj *> &out_stmts,
                           std::unordered_map<std::string, ImportedModule> &imported_cache,
                           std::vector<std::string> &import_stack,
-                          std::unordered_map<std::string, std::string> &imported_val_sources);
+                          std::unordered_map<std::string, std::string> &imported_val_sources,
+                          int *out_module_id = nullptr);
 
   std::vector<std::string> lang_search_paths_;
   std::vector<std::pair<std::string, syntax::SyntaxObj *>> for_syntax_defs_;
@@ -299,6 +310,9 @@ class Workbench {
   // Display name of the imported module whose source is being processed (null
   // for the evaluated program); prefixes declaration diagnostics.
   const char *cur_file_ = nullptr;
+  // The evaluation in progress (set by `eval_impl` on the workbenches it
+  // uses: the session's and each imported module's); null otherwise.
+  Compilation *compilation_ = nullptr;
   std::unordered_set<std::string> module_exports_;
   bool module_export_grammar_ = false;
   // The workbench this one was (transitively) cloned from before any `#lang`

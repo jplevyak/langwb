@@ -1,0 +1,50 @@
+begin
+module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1780
+module 1 examples/mlite/std/result.mlite lang=mlite scope=2 source_bytes=1300
+module 2 examples/mlite/std/option.mlite lang=mlite scope=3 source_bytes=372
+  form 2 decl 4:0 "type Option = None | Some(value);"
+  form 2 stmt 6:0 cst=stmt/58 stage0=stmt/117 "fun map_opt(o, f) = ..."
+  form 2 stmt 12:0 cst=stmt/44 stage0=stmt/103 "fun unwrap_or(o, d) = ..."
+  form 2 stmt 18:0 cst=stmt/41 stage0=stmt/76 "fun is_some(o) = ..."
+  form 2 decl 24:0 "export Option, map_opt, unwrap_or, is_so..."
+end module 2 ok forms=5
+  form 1 import 3:0 -> module 2 "import "option.mlite";"
+  form 1 decl 5:0 "type Result = Ok(value) | Err(msg);"
+  form 1 stmt 7:0 cst=stmt/70 stage0=stmt/152 "fun map_ok(r, f) = ..."
+  form 1 stmt 13:0 cst=stmt/63 stage0=stmt/145 "fun and_then(r, f) = ..."
+  form 1 stmt 19:0 cst=stmt/49 stage0=stmt/107 "fun unwrap_ok_or(r, d) = ..."
+  form 1 stmt 25:0 cst=stmt/53 stage0=stmt/111 "fun ok_opt(r) = ..."
+  form 1 stmt 32:0 cst=stmt/38 stage0=stmt/38 "fun show_tagged(tag, s) = str_concat(str..."
+  form 1 stmt 34:0 cst=stmt/78 stage0=stmt/160 "fun show_result(r, show) = ..."
+  form 1 stmt 42:0 cst=stmt/48 stage0=stmt/48 "fun safe_div(a, b) = if b == 0 then Err(..."
+  form 1 stmt 45:0 cst=stmt/52 stage0=stmt/110 "fun pick_ok(r, default_thunk) = ..."
+  form 1 decl 53:0 "syntax_rule ok_or($r:expr, $d:expr) => p..."
+  form 1 decl 55:0 "export Result, map_ok, and_then, unwrap_..."
+end module 1 ok forms=12
+  form 0 import 6:0 -> module 1 "import "std/result.mlite";"
+  form 0 import 7:0 -> module 2 "import "std/option.mlite";"
+module 3 examples/mlite/std/assert.mlite lang=mlite scope=44 source_bytes=286
+  form 3 stmt 5:0 cst=stmt/65 stage0=stmt/54 "fun assert(c, msg) = ..."
+  form 3 decl 13:0 "export assert;"
+end module 3 ok forms=2
+  form 0 import 8:0 -> module 3 "import "std/assert.mlite";"
+  form 0 stmt 10:0 cst=stmt/24 stage0=stmt/24 "fun cube(x) = fast_pow(x, 3)"
+  form 0 decl 12:0 "type Expr = ..."
+  form 0 stmt 19:0 cst=stmt/365 stage0=stmt/787 "fun eval_expr(e) = ..."
+  form 0 stmt 40:0 cst=stmt/20 stage0=stmt/20 "fun show_int(v) = int_to_str(v)"
+  form 0 stmt 42:0 cst=stmt/64 stage0=stmt/67 "fun report(name, e) = ..."
+  form 0 stmt 45:0 cst=stmt/67 stage0=stmt/67 "val prog = Add(Mul(Lit(3), Lit(10)), Div..."
+  form 0 stmt 46:0 cst=stmt/14 stage0=stmt/14 "report("3 * 10 + 24 / 2", prog)"
+  form 0 stmt 47:0 cst=stmt/46 stage0=stmt/46 "report("cube(2 + 1)", Cube(Add(Lit(2), L..."
+  form 0 stmt 48:0 cst=stmt/79 stage0=stmt/84 "report("7 / (1 - 1)", Div(Lit(7), Add(Li..."
+  form 0 stmt 49:0 cst=stmt/57 stage0=stmt/57 "report("1 + 5 / 0", Add(Lit(1), Div(Lit(..."
+  form 0 stmt 51:0 cst=stmt/6 stage0=stmt/6 "var fallbacks = 0"
+  form 0 stmt 52:0 cst=stmt/29 stage0=stmt/21 "fun fallback() = do fallbacks := fallbac..."
+  form 0 stmt 53:0 cst=stmt/109 stage0=stmt/130 "val total = ..."
+  form 0 stmt 57:0 cst=stmt/28 stage0=stmt/28 "println(str_concat("fallbacks: ", int_to..."
+  form 0 stmt 58:0 cst=stmt/19 stage0=stmt/19 "assert(total == 84, "total is 84")"
+  form 0 stmt 59:0 cst=stmt/3 stage0=stmt/3 "total"
+stage0 program/2637
+final program/2556
+end module 0 ok forms=19
+end ok modules=4

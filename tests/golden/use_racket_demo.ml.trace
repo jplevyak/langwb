@@ -1,0 +1,7 @@
+begin
+module 0 examples/minilang/use_racket_demo.ml lang=racket_demo scope=1 source_bytes=581
+  form 0 expr 9:0 cst=expr/69 stage0=expr/48 "let tmp = 12 in ..."
+stage0 expr/48
+final expr/47
+end module 0 ok forms=1
+end ok modules=1

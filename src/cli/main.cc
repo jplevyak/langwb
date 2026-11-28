@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -525,6 +526,23 @@ int main(int argc, char **argv) {
   if (source.empty()) {
     print_usage();
     return 1;
+  }
+
+  // LANGWB_RECORD_TRACE=<file>: record the evaluation's stages as a text
+  // trace (Step 13 R2; tests/golden.sh checks that recording changes nothing).
+  FILE *trace_fp = nullptr;
+  std::optional<langwb::TraceRecorder> trace;
+  if (const char *t = std::getenv("LANGWB_RECORD_TRACE"); t && *t) {
+    trace_fp = std::fopen(t, "w");
+    if (!trace_fp) {
+      std::fprintf(stderr, "langwb: cannot write '%s'\n", t);
+      return 1;
+    }
+    // Line-buffered: the evaluation forks, and a child must not flush a copy
+    // of buffered trace lines.
+    std::setvbuf(trace_fp, nullptr, _IOLBF, 0);
+    trace.emplace(trace_fp);
+    opts.recorder = &*trace;
   }
 
   if (want_build) {

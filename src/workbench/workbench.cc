@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -2913,7 +2914,7 @@ bool Workbench::import_module_file(
     syntax::ScopeId importer_scope, std::vector<syntax::SyntaxObj *> &out_stmts,
     std::unordered_map<std::string, ImportedModule> &imported_cache,
     std::vector<std::string> &import_stack,
-    std::unordered_map<std::string, std::string> &imported_val_sources) {
+    std::unordered_map<std::string, std::string> &imported_val_sources, int *out_module_id) {
   namespace fs = std::filesystem;
   std::string found_path;
   auto try_path = [&](const fs::path &p) -> bool {
@@ -3040,6 +3041,7 @@ bool Workbench::import_module_file(
   };
 
   if (auto it = imported_cache.find(found_path); it != imported_cache.end()) {
+    if (out_module_id) *out_module_id = it->second.compiled_id;
     if (it->second.in_progress) {
       diag::Builder b(diag::Severity::Error, "import", diag::SourceRange{});
       b.printf("import cycle: ");
@@ -3065,8 +3067,30 @@ bool Workbench::import_module_file(
 
   // Insert in-progress sentinel before recursing to detect circular imports.
   syntax::ScopeId mod_scope = scopes.fresh();
-  imported_cache[found_path] =
-      ImportedModule{.mod_scope = mod_scope, .in_progress = true, .path = found_path};
+  Compilation *comp = compilation_;
+  int compiled_id = -1;
+  if (comp) {
+    std::string_view lang_sv = mod_src;
+    std::string lang;
+    extract_lang_header(lang_sv, &lang);
+    compiled_id = comp->add_module(found_path, lang, mod_scope);
+    if (comp->recording()) comp->module(compiled_id).source = mod_src;
+    if (comp->recorder) comp->recorder->module_begin(*comp, compiled_id);
+  }
+  if (out_module_id) *out_module_id = compiled_id;
+  // Ends the module's record on every return; `ok` once it is imported.
+  struct ModuleRecordGuard {
+    Compilation *comp;
+    int id;
+    bool ok = false;
+    ~ModuleRecordGuard() {
+      if (!comp || id < 0) return;
+      comp->module(id).ok = ok;
+      if (comp->recorder) comp->recorder->module_end(*comp, id);
+    }
+  } record_guard{comp, compiled_id};
+  imported_cache[found_path] = ImportedModule{
+      .mod_scope = mod_scope, .in_progress = true, .path = found_path, .compiled_id = compiled_id};
   import_stack.push_back(found_path);
   struct ImportStackGuard {
     std::vector<std::string> &stack;
@@ -3111,6 +3135,7 @@ bool Workbench::import_module_file(
   mod_wb.module_exports_.clear();
   mod_wb.module_export_grammar_ = false;
   mod_wb.decl_scope_ = mod_scope;
+  mod_wb.compilation_ = comp;
   mod_wb.cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
   // As if the language had been loaded into this module (see LangMacroReg).
@@ -3120,6 +3145,7 @@ bool Workbench::import_module_file(
   mod.mod_scope = mod_scope;
   mod.in_progress = false;
   mod.path = found_path;
+  mod.compiled_id = compiled_id;
   mod_wb.recording_gram_ops_ = &mod.gram_ops;
 
   std::string mod_dir = fs::path(found_path).parent_path().string();
@@ -3155,10 +3181,17 @@ bool Workbench::import_module_file(
       } else if (const parse::CstNode *id = find_cst_sym(imp_cst, "ident")) {
         child_spec = id->text;
       }
+      int child_id = -1;
       if (child_spec.empty() ||
           !mod_wb.import_module_file(child_spec, mod_dir, scopes, mod_scope, out_stmts,
-                                     imported_cache, import_stack, mod_imported_vals)) {
+                                     imported_cache, import_stack, mod_imported_vals, &child_id)) {
         return false;
+      }
+      if (comp) {
+        CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Import, cur_line,
+                                         cur_col, rest.substr(0, imp_consumed));
+        f.imported = child_id;
+        if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
       }
       advance_line_col(rest.substr(0, imp_consumed), cur_line, cur_col);
       rest = skip_ws_tracking(rest.substr(imp_consumed), cur_line, cur_col);
@@ -3176,6 +3209,11 @@ bool Workbench::import_module_file(
         diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{mod_wb.cur_file_, cur_line, cur_col}, "invalid declaration near '%s'\n",
                      snip.c_str());
         return false;
+      }
+      if (comp) {
+        CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Decl, cur_line, cur_col,
+                                         rest.substr(0, consumed));
+        if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
       }
       advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
       rest = skip_ws_tracking(rest.substr(consumed), cur_line, cur_col);
@@ -3214,6 +3252,12 @@ bool Workbench::import_module_file(
         &mod_wb.grammar_def_);
     if (!stx0) return false;
     mod_stmts.push_back(stx0);
+    if (comp) {
+      CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, form_line, form_col,
+                                       form_rest.substr(0, consumed), cst);
+      f.stage0 = stx0;
+      if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
+    }
   }
 
   mod_wb.recording_gram_ops_ = nullptr;
@@ -3322,6 +3366,7 @@ bool Workbench::import_module_file(
 
   imported_cache[found_path] = mod;
   stack_guard.committed = true;
+  record_guard.ok = true;
   return apply_exports(mod);
 }
 
@@ -3329,6 +3374,41 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
                           const EvalOptions &opts, ifa_bridge::CompileInfo *out_info,
                           const std::string *aot_ll_path, InspectResult *out_inspect) {
   diag::ScopedMainFile main_file(opts.source_path);
+  Compilation comp;
+  comp.recorder = opts.recorder;
+  std::optional<RecordingSink> recording_sink;
+  if (comp.recording()) {
+    recording_sink.emplace(comp);
+    comp.recorder->compilation_begin(comp);
+  }
+  Compilation *outer = compilation_;
+  compilation_ = &comp;
+  bool ok = eval_program(src, out_i64, out_value, opts, out_info, aot_ll_path, out_inspect);
+  compilation_ = outer;
+  comp.ok = ok;
+  if (out_inspect) {
+    out_inspect->expanded = comp.final_program;
+    out_inspect->entry_scope = comp.entry_scope;
+  }
+  if (!comp.modules.empty()) {
+    comp.module(0).ok = ok;
+    if (comp.recorder) comp.recorder->module_end(comp, 0);
+  }
+  if (comp.recorder) comp.recorder->compilation_end(comp);
+  return ok;
+}
+
+bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
+                             ifa_bridge::EvalValue *out_value, const EvalOptions &opts,
+                             ifa_bridge::CompileInfo *out_info, const std::string *aot_ll_path,
+                             InspectResult *out_inspect) {
+  Compilation &comp = *compilation_;
+  auto begin_entry = [&](syntax::ScopeId scope, const std::string &lang) {
+    comp.add_module(opts.source_path, lang, scope);
+    if (comp.recording()) comp.module(0).source = std::string(src);
+    comp.entry_scope = scope;
+    if (comp.recorder) comp.recorder->module_begin(comp, 0);
+  };
   std::string lang_name;
   std::string_view after_lang = src;
   bool has_lang = extract_lang_header(after_lang, &lang_name);
@@ -3363,6 +3443,7 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
     }
     Workbench session(session_lang ? *session_lang : *this, /*share_cache=*/true);
     session.lang_search_paths_ = std::move(session_paths);
+    session.compilation_ = &comp;
     if (session_lang) {
       // The snapshot holds only the language's ADTs; keep this workbench's too.
       for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
@@ -3378,6 +3459,7 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
 
     syntax::ScopeAllocator scopes;
     syntax::ScopeId mod_scope = scopes.fresh();
+    begin_entry(mod_scope, lang_name);
     // Imported modules' statements and this module's `import_alias`
     // definitions, in import order, kept apart from the entry module's own
     // forms: `module_begin` wraps only the latter (FL-18), and every import
@@ -3412,11 +3494,17 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
         } else if (const parse::CstNode *id = find_cst_sym(imp_cst, "ident")) {
           mod_spec = id->text;
         }
+        int imported_id = -1;
         if (mod_spec.empty() ||
             !session.import_module_file(mod_spec, importer_dir, scopes, mod_scope, imported_stmts,
-                                        imported_cache, import_stack, imported_val_sources)) {
+                                        imported_cache, import_stack, imported_val_sources,
+                                        &imported_id)) {
           return false;
         }
+        CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Import, cur_line, cur_col,
+                                        rest.substr(0, imp_consumed));
+        f.imported = imported_id;
+        if (comp.recorder) comp.recorder->form(comp, 0, f);
         advance_line_col(rest.substr(0, imp_consumed), cur_line, cur_col);
         rest = skip_ws_tracking(rest.substr(imp_consumed), cur_line, cur_col);
         continue;
@@ -3438,6 +3526,9 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
                        snip.c_str());
           return false;
         }
+        CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Decl, cur_line, cur_col,
+                                        rest.substr(0, consumed));
+        if (comp.recorder) comp.recorder->form(comp, 0, f);
         advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
         rest = skip_ws_tracking(rest.substr(consumed), cur_line, cur_col);
         continue;
@@ -3489,6 +3580,10 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
           &session.grammar_def_);
       if (!stx0) return false;
       own_stmts.push_back(stx0);
+      CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,
+                                      form_rest.substr(0, consumed), cst);
+      f.stage0 = stx0;
+      if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
 
     if (own_stmts.empty()) {
@@ -3526,11 +3621,13 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
       mod_stx = program;
     }
 
-    if (out_inspect) out_inspect->entry_scope = mod_scope;
+    comp.stage0_program = mod_stx;
+    if (comp.recorder) comp.recorder->stage0_program(comp);
     return session.run_staged_and_jit(mod_stx, *gram, scopes, out_i64, out_value, opts, out_info,
                                       aot_ll_path, out_inspect);
   }
 
+  begin_entry(0, "");
   return eval_single_expr(rest, out_i64, out_value, opts, out_info, aot_ll_path, out_inspect,
                           base_line - 1, base_col);
 }
@@ -3565,10 +3662,19 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
     offset_syntax_loc(stx, line_offset, col_offset);
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
-  if (out_inspect) out_inspect->entry_scope = file_scope;
   syntax::SyntaxObj *stx0 = stage0_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;
+  if (Compilation *comp = compilation_) {
+    CompiledForm &f =
+        comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst);
+    f.stage0 = stx0;
+    comp->stage0_program = stx0;
+    if (comp->recorder) {
+      comp->recorder->form(*comp, 0, f);
+      comp->recorder->stage0_program(*comp);
+    }
+  }
 
   return run_staged_and_jit(stx0, *gram, scopes, out_i64, out_value, opts, out_info, aot_ll_path,
                             out_inspect);

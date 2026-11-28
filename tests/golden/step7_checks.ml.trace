@@ -1,0 +1,9 @@
+begin
+module 0 examples/minilang/step7_checks.ml lang=- scope=1 source_bytes=1345
+  form 0 decl 9:0 "check binop => ..."
+  form 0 decl 21:0 "check norm2 => ..."
+  form 0 expr 29:0 cst=expr/236 stage0=expr/227 "{ ..."
+stage0 expr/227
+final expr/253
+end module 0 ok forms=3
+end ok modules=1

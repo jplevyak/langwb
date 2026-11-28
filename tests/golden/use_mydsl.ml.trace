@@ -1,0 +1,7 @@
+begin
+module 0 examples/minilang/use_mydsl.ml lang=mydsl scope=1 source_bytes=282
+  form 0 expr 4:0 cst=expr/56 stage0=expr/71 "when my_abs(0 - 5) > 2 do ..."
+stage0 expr/71
+final expr/51
+end module 0 ok forms=1
+end ok modules=1

@@ -1,0 +1,8 @@
+begin
+module 0 examples/minilang/prim_ffi.ml lang=- scope=1 source_bytes=703
+  form 0 decl 5:0 "prim my_abs c_call "labs" transfer => ..."
+  form 0 expr 16:0 cst=expr/53 stage0=expr/53 "let e = my_abs(0 - 4) in ..."
+stage0 expr/53
+final expr/61
+end module 0 ok forms=2
+end ok modules=1

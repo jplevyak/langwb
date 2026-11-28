@@ -1,0 +1,31 @@
+begin
+module 0 examples/mlite/graph_cycle.mlite lang=mlite scope=1 source_bytes=1577
+  form 0 decl 5:0 "type List = Nil | Cons(head, tail);"
+  form 0 decl 8:0 "type Link = NoLink | Link(node);"
+  form 0 stmt 9:0 cst=stmt/21 stage0=stmt/21 "val a = { name: "a", next: NoLink }"
+  form 0 stmt 10:0 cst=stmt/28 stage0=stmt/28 "val b = { name: "b", next: Link(a) }"
+  form 0 stmt 11:0 cst=stmt/28 stage0=stmt/28 "val c = { name: "c", next: Link(b) }"
+  form 0 stmt 12:0 cst=stmt/16 stage0=stmt/16 "a.next := Link(c)"
+  form 0 stmt 14:0 cst=stmt/107 stage0=stmt/166 "fun walk(node, steps) = ..."
+  form 0 stmt 21:0 cst=stmt/21 stage0=stmt/21 "println(walk(a, 4))"
+  form 0 stmt 22:0 cst=stmt/10 stage0=stmt/10 "println(a)"
+  form 0 stmt 26:0 cst=stmt/116 stage0=stmt/92 "fun make_counter(step) = do ..."
+  form 0 stmt 34:0 cst=stmt/13 stage0=stmt/13 "val ctr = make_counter(5)"
+  form 0 stmt 35:0 cst=stmt/9 stage0=stmt/9 "ctr.tick()"
+  form 0 stmt 36:0 cst=stmt/9 stage0=stmt/9 "ctr.tick()"
+  form 0 stmt 37:0 cst=stmt/16 stage0=stmt/16 "println(ctr.tick())"
+  form 0 stmt 38:0 cst=stmt/16 stage0=stmt/16 "println(ctr.history())"
+  form 0 stmt 41:0 cst=stmt/57 stage0=stmt/112 "fun len(xs) = case xs of Nil => 0 | Cons..."
+  form 0 stmt 42:0 cst=stmt/28 stage0=stmt/28 "val ints = Cons(1, Cons(2, Nil))"
+  form 0 stmt 43:0 cst=stmt/39 stage0=stmt/39 "val strs = Cons("x", Cons("y", Cons("z",..."
+  form 0 stmt 44:0 cst=stmt/10 stage0=stmt/10 "println(ints)"
+  form 0 stmt 45:0 cst=stmt/10 stage0=stmt/10 "println(strs)"
+  form 0 stmt 47:0 cst=stmt/21 stage0=stmt/21 "fun pick(flag) = if flag then ints else ..."
+  form 0 stmt 48:0 cst=stmt/21 stage0=stmt/21 "val mixed = pick(clock_ticks() >= 0)"
+  form 0 stmt 49:0 cst=stmt/10 stage0=stmt/10 "println(mixed)"
+  form 0 stmt 50:0 cst=stmt/25 stage0=stmt/25 "println(pick(clock_ticks() < 0))"
+  form 0 stmt 51:0 cst=stmt/44 stage0=stmt/44 "len(ints) * 10 + len(strs) + len(mixed) ..."
+stage0 expr/763
+final expr/742
+end module 0 ok forms=25
+end ok modules=1

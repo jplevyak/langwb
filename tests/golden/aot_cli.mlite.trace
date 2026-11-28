@@ -1,0 +1,40 @@
+begin
+module 0 examples/mlite/aot_cli.mlite lang=mlite scope=1 source_bytes=1164
+module 1 examples/mlite/std/list.mlite lang=mlite scope=2 source_bytes=836
+  form 1 decl 5:0 "type MList = MNil | MCons(head, tail);"
+  form 1 stmt 7:0 cst=stmt/77 stage0=stmt/156 "fun fold_l(xs, acc, f) = ..."
+  form 1 stmt 13:0 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
+  form 1 stmt 15:0 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
+  form 1 stmt 17:0 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
+  form 1 stmt 19:0 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
+  form 1 stmt 23:0 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
+  form 1 stmt 26:0 cst=stmt/36 stage0=stmt/36 "fun range_l(lo, hi) = range_acc(lo, hi -..."
+  form 1 decl 28:0 "export MList, fold_l, rev_l, len_l, map_..."
+end module 1 ok forms=9
+  form 0 import 6:0 -> module 1 "import "std/list.mlite";"
+module 2 examples/mlite/std/assert.mlite lang=mlite scope=24 source_bytes=286
+  form 2 stmt 5:0 cst=stmt/65 stage0=stmt/54 "fun assert(c, msg) = ..."
+  form 2 decl 13:0 "export assert;"
+end module 2 ok forms=2
+  form 0 import 7:0 -> module 2 "import "std/assert.mlite";"
+  form 0 stmt 9:0 cst=stmt/52 stage0=stmt/52 "fun show(label, v) = println(str_concat(..."
+  form 0 stmt 12:0 cst=stmt/59 stage0=stmt/60 "fun spread(xs) = xs |> fold_l(0, fn (acc..."
+  form 0 stmt 13:0 cst=stmt/70 stage0=stmt/71 "fun spread_sq(xs) = xs |> fold_l(0, fn (..."
+  form 0 stmt 15:0 cst=stmt/9 stage0=stmt/9 "val t0 = clock_ticks()"
+  form 0 stmt 16:0 cst=stmt/17 stage0=stmt/17 "val xs = range_l(0, 100)"
+  form 0 stmt 17:0 cst=stmt/14 stage0=stmt/14 "show("mlite_version", mlite_version)"
+  form 0 stmt 18:0 cst=stmt/25 stage0=stmt/30 "show("abs_i(-42)", abs_i(- 42))"
+  form 0 stmt 19:0 cst=stmt/21 stage0=stmt/21 "show("spread", spread(xs))"
+  form 0 stmt 20:0 cst=stmt/21 stage0=stmt/21 "show("spread_sq", spread_sq(xs))"
+  form 0 stmt 21:0 cst=stmt/25 stage0=stmt/43 "show("cubes", using syntax power in { 2 ..."
+  form 0 stmt 23:0 cst=stmt/6 stage0=stmt/6 "var busy = 0"
+  form 0 stmt 24:0 cst=stmt/32 stage0=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
+  form 0 stmt 25:0 cst=stmt/14 stage0=stmt/14 "show("busy", busy)"
+  form 0 stmt 26:0 cst=stmt/14 stage0=stmt/14 "val elapsed = clock_ticks() - t0"
+  form 0 stmt 27:0 cst=stmt/19 stage0=stmt/19 "assert(elapsed >= 0, "clock went backwar..."
+  form 0 stmt 28:0 cst=stmt/23 stage0=stmt/23 "println(if elapsed >= 0 then "elapsed: n..."
+  form 0 stmt 29:0 cst=stmt/3 stage0=stmt/3 "0"
+stage0 program/1064
+final program/1015
+end module 0 ok forms=19
+end ok modules=3

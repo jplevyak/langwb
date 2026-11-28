@@ -1237,8 +1237,11 @@ bool Workbench::run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::Dynamic
   if (!prepare_staged_syntax(stx0, gram, scopes, opts, &final_stx)) {
     return false;
   }
+  if (Compilation *comp = compilation_) {
+    comp->final_program = final_stx;
+    if (comp->recorder) comp->recorder->final_program(*comp);
+  }
   if (out_inspect) {
-    out_inspect->expanded = final_stx;
     for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
       for (const ifa_bridge::AdtVariant &v : adt.variants) out_inspect->variants.push_back(v);
     }
