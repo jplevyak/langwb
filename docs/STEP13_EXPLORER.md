@@ -223,15 +223,16 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | Table | Columns (main ones) |
 |---|---|
 | `meta` | key/value: `schema_version`, `argv`, `started`, `result` |
-| `module` | `id`, `path`, `lang`, `scope_id`, `cache_key` (§0, recorded only) |
+| `module` | `id`, `path`, `lang`, `scope_id`, `cached`, `cache_key` (§0, recorded only). A `.lang` the evaluation reads is a module too (`lang` is its parent language). `cached`: a language this process loaded in an earlier evaluation, so the record has no source or forms for it. |
 | `module_import` | `importer_id`, `imported_id`, `seq` (a DAG: diamond imports have several importers) |
 | `source` | `module_id`, `text` |
-| `form` | `module_id`, `form_index`, `kind` (import / decl / stmt / expr), `line`, `col`, `text`, `parsed_occ` (the form's `parsed` tree), `amb_count`, `imported_id`. The parsed tree is built node for node from the CST, so the CST itself is not stored. |
+| `form` | `module_id`, `form_index`, `kind` (lang / import / decl / stmt / expr), `line`, `col`, `text`, `parsed_occ` (the form's `parsed` tree), `amb_count`, `imported_id` (for `lang` and `import`: that module). The parsed tree is built node for node from the CST, so the CST itself is not stored. |
+| `grammar_rule` | `module_id`, `form_index`, `op` (add / clear / reserve), `production`, `rhs` (the rule, or the reserved word): what each declaration did to the grammar |
 | `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `stage0` trees), `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it; recording it would need a DParser conflict hook. |
 | `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro`. `kind` is the core form (or `terminal`); `text` is kept for terminals only. |
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
-| `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook), `macro`, `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
+| `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook / region: a `using syntax ... in { }` body), `macro` (for a region: the extension), `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
 | `analysis_run` | `id`, `purpose`, `module_id`, `outcome` (ok / failed / pass cap), `passes`, `summary_json` (IFA's explorer data without the passes) |
 | `analysis_pass` | `run_id`, `pass`, `keyframe`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`; R4 emits a keyframe every *K* passes (*K* = 16 to start), and the server returns pass *N* together with the deltas from its keyframe, so a jump costs at most *K* rows, live or exported. A run that keeps only its final state stores that pass as a keyframe, as `html.cc` already does for a `summary_only` last pass. |
 | `attr` | `run_id`, `syntax_id`, `types`, `constant`, `binder` |
@@ -575,11 +576,27 @@ that is not needed for Step 13.
   | `graph_cycle.mlite` | 0.67 | 0.67 | 780 | 4077 / 12030 / 3 / 30 |
   | `wordcount.mlite` | 0.95 | 0.96 | 2112 | 9626 / 37864 / 25 / 101 |
 
-- **Not recorded yet.**
-  - A `.lang`'s own declarations, which are loaded into a per-process
-    snapshot with their own allocator; the module row names the language.
-  - The body of `using syntax ... in { }`, which is parsed by the handler
-    rather than as a form: its steps and `Amb` nodes are recorded, but it
-    has no `parsed` tree.
-  - Analysis runs, attributes, clone decisions and Tier-3 `Amb`
-    resolution are M3.
+- **Follow-up: `.lang` modules and `using syntax` regions.**
+  - Each `.lang` the evaluation reads is a module: its source, a `decl`
+    form per declaration, and a `lang` form linking a module to its
+    language (and a `.lang` to its parent). Within one evaluation a
+    language used by several modules is one module. A language this
+    process loaded in an earlier evaluation (the LSP, the REPL) gets a row
+    marked `cached`, without source or forms. The `.lang`'s own expansions
+    (compiling its macros' bodies) use their own allocator and are not
+    steps.
+  - `grammar_rule`: what each declaration, in any module, did to the
+    grammar (`mlite.lang`: 77 rules added, 2 productions cleared, 22
+    words reserved), for the parse page to say which rule made a node.
+  - `using syntax <ext> in { ... }` is a `region` step whose result is the
+    expanded body, so the macro steps inside are its children.
+  - The entry module now begins before its language is loaded, so it
+    stays module 0. Nothing else changes: loading a language does not use
+    the evaluation's allocator.
+  - Traces gain the `lang` modules and forms and `grammar=<n>` on
+    declarations (9 trace goldens rewritten; no other output changed).
+    New tests `s13_record_lang_module` and
+    `s13_record_using_syntax_region`. Suite: 592 passed. `wordcount.mlite`
+    records in 0.98–1.02 s (plain 0.94–0.97 s), 2.2 MB.
+- **Not recorded yet.** Analysis runs, attributes, clone decisions and
+  Tier-3 `Amb` resolution are M3.
