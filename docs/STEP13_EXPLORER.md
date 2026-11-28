@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: in progress. M0–M3 done (§7); decisions in §6.**
+> **Status: in progress. M0–M4 done (§7); decisions in §6.**
 
 ---
 
@@ -266,7 +266,7 @@ Each milestone is in the style of Step 12:
 | **M1** ✅ | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
 | **M2** ✅ | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
 | **M3** ✅ | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
-| **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
+| **M4** ✅ | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
 |  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from_occ` links. |  |
 |  | • **Parse.** CST and `Amb` alternatives. |  |
@@ -673,3 +673,71 @@ that is not needed for Step 13.
   | `expr_eval.mlite` | 1.37 | 1.50 | 7164 | 13 / 32 / 561 / 5 / 0 |
   | `graph_cycle.mlite` | 0.66 | 0.69 | 2200 | 8 / 24 / 184 / 1 / 0 |
   | `wordcount.mlite` | 0.94 | 1.06 | 5084 | 11 / 38 / 419 / 3 / 0 |
+
+### M4 — the viewer (2026-11-28)
+
+- **Commands.**
+  - `langwb explore [--port N] <file | -e expr>` records into
+    `<file>.explore.db` (`explore.db` for `-e`) and serves the pages on
+    `127.0.0.1:N` (default 8417; 0 picks a free port), printing the URL.
+  - `--serve <record.db>` serves an existing record.
+  - `--export <dir>` writes the pages as files: from a record, or from a
+    program, which it records into `<dir>/record.db` first.
+  - `--record <db>` alone still only records, and `--query` is unchanged.
+  - A failed evaluation is recorded and shown too.
+- **One site, two ways to get it.** `ExploreSite::file(path)` makes every
+  file from the record. The server answers each GET with it, and the
+  exporter writes `ExploreSite::paths()`, so the two cannot diverge (a
+  test fetches from the server and compares with the export). The server
+  (`src/explore/explore_server`, neutral) listens on the loopback
+  interface only, serves GET only, and refuses `..`.
+- **Data as scripts.** Each data file is `data/<name>.js` calling
+  `lwData(name, json)`, loaded with a script tag, because `fetch` does not
+  work from `file://`. An export opens in a browser as files.
+- **Pages** (`src/explore/site/`, embedded like `ifa/`'s explorer assets):
+  - **Overview:** the command, result, modules with their languages and
+    imports, diagnostics.
+  - **Source:** a module's text. Clicking a node shows its scopes, where
+    its syntax went (each step's before or after tree, the Stage-0 and
+    final programs) and what IFA found for it in each run (types,
+    constant, contours). Also the module's forms and the grammar rules its
+    declarations added.
+  - **Macro steps:** every step in order, nested under the step that ran
+    it, with previous/next. The call and its rewrite as trees, scopes as
+    coloured chips, the intro scope's nodes (the template's) highlighted,
+    and ↖ on nodes the step introduced.
+  - **Parse:** each form's parsed tree, and each `Amb` node with its
+    alternatives' Tier-2 and Tier-3 outcomes, the type error that ruled
+    one out, and the probe run.
+  - **Analysis runs:** every run with its purpose and outcome. Each opens
+    IFA's own explorer (`ifa/run-<n>.html`) with the run's passes put back
+    and every module's source as its source files.
+  - **Stage 1:** the clone decisions, the phase-1 steps, and the program
+    as analyzed.
+- **In `ifa/`** (one commit, for `git subtree push`):
+  - The explorer's source pane handles several files: with
+    `phase1_source.files` it has a file selector, maps lines to the shown
+    file's functions only, and opens a function's own file when jumping
+    to it (`fold_l` opens `list.mlite` at line 7, not line 7 of the entry).
+    Data with only `lines` (pyc, `ifa -t`) behaves as before.
+  - `ifa_explorer_html(title, json)` returns the page `dump_html` writes
+    (byte for byte, checked).
+- **Checked in a browser** (headless Chromium driven over the DevTools
+  protocol, from `file://`): every view of `wordcount.mlite`'s and
+  `scoped_glr.ml`'s exports renders without console errors; clicking `xs`
+  in `list.mlite` shows its two step occurrences, its Stage-0 and final
+  occurrences and IFA's `MList::MCons | MList::MNil` over 13 contours;
+  IFA's pages load for a macro JIT, `stage0` and `final`.
+- **Tests:** `s13_export_minilang` (`contour_spec.ml`) and
+  `s13_export_mlite` (`wordcount.mlite`) check an export's files, that
+  every data script is valid, and that each IFA page has all its passes
+  and every module as a source file. `s13_serve_record` fetches from the
+  server and compares with the export, including a 404. Suite: 600
+  passed.
+- **Sizes:** `wordcount.mlite`'s export is 45 files and 12 MB, mostly IFA's
+  pages (one per run, each with the explorer's own code).
+- **Left for later.** IFA's page embeds its data and loads its passes
+  with the page, rather than fetching passes on demand: at today's sizes
+  (≤ 1.4 MB per page) it does not matter, and it keeps `explorer.js`
+  unchanged for pyc. Front-end tabs inside IFA's explorer (§5.1) were not
+  needed: langwb's views are its own pages, and they link to IFA's.
