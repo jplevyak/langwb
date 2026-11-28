@@ -168,6 +168,7 @@ Workbench::Workbench()
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
+  stage1_.set_phase(1);
   init_decl_grammar();
   init_builtin_prims();
   init_default_minilang();
@@ -178,6 +179,7 @@ Workbench::Workbench(BareTag)
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
+  stage1_.set_phase(1);
   init_decl_grammar();
   init_builtin_prims();
   init_using_syntax_hook();
@@ -3066,7 +3068,7 @@ bool Workbench::import_module_file(
   std::string mod_src = oss.str();
 
   // Insert in-progress sentinel before recursing to detect circular imports.
-  syntax::ScopeId mod_scope = scopes.fresh();
+  syntax::ScopeId mod_scope = scopes.fresh(syntax::ScopeKind::Module);
   Compilation *comp = compilation_;
   int compiled_id = -1;
   if (comp) {
@@ -3247,6 +3249,7 @@ bool Workbench::import_module_file(
     offset_syntax_loc(stx, form_line - 1, form_col);
     stx->set_file(mod_wb.cur_file_);
     stx = stx->add_scope(mod_scope);
+    syntax::SyntaxObj *parsed = stx;
     syntax::SyntaxObj *stx0 = mod_wb.stage0_.expand(
         stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
         &mod_wb.grammar_def_);
@@ -3254,7 +3257,7 @@ bool Workbench::import_module_file(
     mod_stmts.push_back(stx0);
     if (comp) {
       CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, form_line, form_col,
-                                       form_rest.substr(0, consumed), cst);
+                                       form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
       if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
     }
@@ -3458,7 +3461,8 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     if (!decl_gram) return false;
 
     syntax::ScopeAllocator scopes;
-    syntax::ScopeId mod_scope = scopes.fresh();
+    scopes.set_observer(comp.expansion_observer());
+    syntax::ScopeId mod_scope = scopes.fresh(syntax::ScopeKind::Module);
     begin_entry(mod_scope, lang_name);
     // Imported modules' statements and this module's `import_alias`
     // definitions, in import order, kept apart from the entry module's own
@@ -3574,6 +3578,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       syntax::SyntaxObj *stx = syntax::SyntaxObj::from_cst(cst);
       offset_syntax_loc(stx, form_line - 1, form_col);
       stx = stx->add_scope(mod_scope);
+      syntax::SyntaxObj *parsed = stx;
       // Run datum/app/field/record hooks per form, but defer module_begin to the assembled Seq.
       syntax::SyntaxObj *stx0 = session.stage0_.expand(
           stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
@@ -3581,7 +3586,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       if (!stx0) return false;
       own_stmts.push_back(stx0);
       CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,
-                                      form_rest.substr(0, consumed), cst);
+                                      form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
       if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
@@ -3656,18 +3661,20 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   // ones its macros were wrapped with) must not be reissued here, or an
   // expansion's intro scope can collide with one and flip it away.
   syntax::ScopeAllocator own_scopes;
+  if (!scopes_in && compilation_) own_scopes.set_observer(compilation_->expansion_observer());
   syntax::ScopeAllocator &scopes = scopes_in ? *scopes_in : own_scopes;
   syntax::SyntaxObj *stx = syntax::SyntaxObj::from_cst(cst);
   if (line_offset != 0 || col_offset != 0) {
     offset_syntax_loc(stx, line_offset, col_offset);
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
+  syntax::SyntaxObj *parsed = stx;
   syntax::SyntaxObj *stx0 = stage0_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;
   if (Compilation *comp = compilation_) {
     CompiledForm &f =
-        comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst);
+        comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst, parsed);
     f.stage0 = stx0;
     comp->stage0_program = stx0;
     if (comp->recorder) {

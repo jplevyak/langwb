@@ -45,6 +45,7 @@ namespace {
 SyntaxObj *copy_shallow(const SyntaxObj *src) {
   auto *stx = new SyntaxObj();
   stx->node_id = src->node_id;
+  stx->derived_step = src->derived_step;
   stx->symbol = src->symbol;
   stx->text = src->text;
   stx->line = src->line;
@@ -68,6 +69,21 @@ SyntaxObj *copy_shallow(const SyntaxObj *src) {
 }
 
 }  // namespace
+
+const char *scope_kind_name(ScopeKind k) {
+  switch (k) {
+    case ScopeKind::Other: return "other";
+    case ScopeKind::Module: return "module";
+    case ScopeKind::MacroIntro: return "macro-intro";
+    case ScopeKind::Let: return "let";
+    case ScopeKind::LetRec: return "letrec";
+    case ScopeKind::Lambda: return "fn";
+    case ScopeKind::Block: return "block";
+    case ScopeKind::Clone: return "clone";
+    case ScopeKind::Meta: return "meta";
+  }
+  return "other";
+}
 
 SyntaxObj *SyntaxObj::from_cst(const parse::CstNode *cst) {
   if (!cst) return nullptr;

@@ -477,7 +477,7 @@ extern "C" int64_t _CG_grammar_add_rule(const char *prod, const char *rhs, const
     const auto *exp = g_meta_session->macro_ctx ? g_meta_session->macro_ctx->expander() : nullptr;
     if (!exp || !exp->has_form_macro(prod_name)) {
       if (g_meta_session->macro_ctx) {
-        langwb::syntax::ScopeId sid = g_meta_session->macro_ctx->scopes().fresh();
+        langwb::syntax::ScopeId sid = g_meta_session->macro_ctx->scopes().fresh(langwb::syntax::ScopeKind::Meta);
         std::string mangled = prod_name + "__s" + std::to_string(sid);
         hmap[prod_name] = mangled;
         prod_name = std::move(mangled);

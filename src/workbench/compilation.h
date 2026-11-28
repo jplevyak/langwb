@@ -33,9 +33,11 @@ struct CompiledForm {
   Kind kind = Kind::Stmt;
   int line = 0;  // where the form starts (1-based line, 0-based column)
   int col = 0;
-  // While recording only: the form's text and (for Stmt / Expr) its CST.
+  // While recording only: the form's text and (for Stmt / Expr) its CST and
+  // the syntax built from it, before Stage 0.
   std::string text;
   const parse::CstNode *cst = nullptr;
+  syntax::SyntaxObj *parsed = nullptr;
   // Stmt / Expr: the form after Stage 0 (Expr: also the module_begin hook).
   syntax::SyntaxObj *stage0 = nullptr;
   // Import: the imported module's id.
@@ -68,7 +70,10 @@ struct Compilation {
   const CompiledModule &module(int id) const { return modules[static_cast<size_t>(id)]; }
   // Appends a form to module `id`; `text` and `cst` are kept only while recording.
   CompiledForm &add_form(int id, CompiledForm::Kind kind, int line, int col,
-                         std::string_view text = {}, const parse::CstNode *cst = nullptr);
+                         std::string_view text = {}, const parse::CstNode *cst = nullptr,
+                         syntax::SyntaxObj *parsed = nullptr);
+  // The observer to attach to the evaluation's scope allocator, if any.
+  syntax::ExpansionObserver *expansion_observer() const;
 };
 
 // Observes a compilation. Every hook has an empty default.
@@ -88,6 +93,9 @@ class CompileRecorder {
   // The program after Stage 1 and contour cloning, as it is analyzed and run.
   virtual void final_program(const Compilation &) {}
   virtual void compilation_end(const Compilation &) {}
+  // Attached to the evaluation's scope allocator, it sees each scope and
+  // macro step (R3). Null: steps are not recorded.
+  virtual syntax::ExpansionObserver *expansion_observer() { return nullptr; }
 };
 
 // Passes each diagnostic to the recorder, then on to the sink that was

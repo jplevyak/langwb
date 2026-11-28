@@ -16,7 +16,8 @@ int Compilation::add_module(std::string path, std::string lang, syntax::ScopeId 
 }
 
 CompiledForm &Compilation::add_form(int id, CompiledForm::Kind kind, int line, int col,
-                                    std::string_view text, const parse::CstNode *cst) {
+                                    std::string_view text, const parse::CstNode *cst,
+                                    syntax::SyntaxObj *parsed) {
   CompiledForm f;
   f.kind = kind;
   f.line = line;
@@ -24,10 +25,15 @@ CompiledForm &Compilation::add_form(int id, CompiledForm::Kind kind, int line, i
   if (recording()) {
     f.text = std::string(text);
     f.cst = cst;
+    f.parsed = parsed;
   }
   auto &forms = module(id).forms;
   forms.push_back(std::move(f));
   return forms.back();
+}
+
+syntax::ExpansionObserver *Compilation::expansion_observer() const {
+  return recorder ? recorder->expansion_observer() : nullptr;
 }
 
 RecordingSink::RecordingSink(const Compilation &comp)

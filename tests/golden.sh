@@ -4,9 +4,9 @@
 # the LLVM IR `build --emit-llvm` writes. Step 13's refactorings (R1-R3) must
 # leave all of them byte for byte unchanged.
 #
-# Each example also runs with a recorder (LANGWB_RECORD_TRACE): its output
-# must equal the unrecorded one (recording changes nothing), and its trace,
-# `<example>.trace`, is pinned too.
+# Each example also runs with each recorder: LANGWB_RECORD_TRACE (its trace,
+# `<example>.trace`, is pinned too) and `explore --record` (the SQLite
+# record). Its output must equal the unrecorded one: recording changes nothing.
 #
 #   tests/golden.sh [./langwb]           check against tests/golden/
 #   tests/golden.sh --update [./langwb]  rewrite tests/golden/
@@ -24,13 +24,16 @@ produce() {  # <name> <command...>: stdout, stderr and the exit status
   echo "exit $?" >>"$TMP/$name"
 }
 
-mkdir -p "$TMP/recorded"
+mkdir -p "$TMP/recorded" "$TMP/sqlite" "$TMP/db"
 for f in examples/minilang/*.ml examples/mlite/*.mlite; do
   n="$(basename "$f")"
   produce "$n.dump" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs
   LANGWB_RECORD_TRACE="$TMP/$n.trace" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs \
     </dev/null >"$TMP/recorded/$n.dump" 2>&1
   echo "exit $?" >>"$TMP/recorded/$n.dump"
+  "$LANGWB" explore --record "$TMP/db/$n.db" "$f" --dump-cst --dump-expanded --dump-attrs \
+    </dev/null >"$TMP/sqlite/$n.dump" 2>&1
+  echo "exit $?" >>"$TMP/sqlite/$n.dump"
 done
 for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite; do
   "$LANGWB" build "$f" --emit-llvm -o "$TMP/$(basename "$f").ll" </dev/null >/dev/null 2>&1 ||
@@ -43,10 +46,10 @@ if [[ "$UPDATE" -eq 1 ]]; then
   exit 0
 fi
 fail=0
-for r in "$TMP"/recorded/*; do
+for r in "$TMP"/recorded/* "$TMP"/sqlite/*; do
   n="$(basename "$r")"
   if ! cmp -s "$TMP/$n" "$r"; then
-    echo "FAIL [recording changed the output of ${n%.dump}]:" >&2
+    echo "FAIL [recording ($(basename "$(dirname "$r")")) changed the output of ${n%.dump}]:" >&2
     diff -u "$TMP/$n" "$r" | head -20 >&2
     fail=$((fail + 1))
   fi

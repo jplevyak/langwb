@@ -16,6 +16,8 @@
 #include "gc/gc.h"
 #include "parse/grammar_def.h"
 #include "ifa_bridge/bridge.h"
+#include "explore/record_db.h"
+#include "workbench/sqlite_recorder.h"
 #include "workbench/workbench.h"
 
 extern "C" int _CG_wb_consume_stdout_dirty(void);
@@ -421,6 +423,8 @@ void print_usage() {
   std::printf("  langwb --lsp\n");
   std::printf("  langwb build <file.ml> [-o <out>] [--emit-llvm] [--bare]\n");
   std::printf("  langwb [--bare] [-e <expr> | <file.ml>] [--dump-cst] [--dump-expanded] [--dump-attrs]\n");
+  std::printf("  langwb explore --record <db> [--bare] [-e <expr> | <file.ml>]  (evaluate and record)\n");
+  std::printf("  langwb explore --query '<SQL>' <db>  (read-only query of a record)\n");
 }
 
 }  // namespace
@@ -464,6 +468,9 @@ int main(int argc, char **argv) {
   bool want_lsp = false;
   bool want_bare = false;
   bool want_build = false;
+  bool want_explore = false;
+  std::string record_path;
+  std::string query_sql;
   bool emit_llvm = false;
 
   for (int i = 1; i < argc; ++i) {
@@ -478,6 +485,12 @@ int main(int argc, char **argv) {
       want_bare = true;
     } else if (arg == "build" && i == 1) {
       want_build = true;
+    } else if (arg == "explore" && i == 1) {
+      want_explore = true;
+    } else if (want_explore && arg == "--record" && i + 1 < argc) {
+      record_path = argv[++i];
+    } else if (want_explore && arg == "--query" && i + 1 < argc) {
+      query_sql = argv[++i];
     } else if (arg == "--emit-llvm") {
       emit_llvm = true;
     } else if (arg == "-o" && i + 1 < argc) {
@@ -505,6 +518,25 @@ int main(int argc, char **argv) {
   if (want_lsp) {
     return langwb::run_lsp_server(langwb::LspOptions{.bare = want_bare});
   }
+  if (want_explore && !query_sql.empty()) {
+    if (file_path.empty()) {
+      std::fprintf(stderr, "langwb: explore --query needs a record (<db>)\n");
+      return 1;
+    }
+    langwb::explore::RecordDb db;
+    std::string err;
+    if (!db.open_read_only(file_path, &err) || !db.query(query_sql, stdout, &err)) {
+      std::fprintf(stderr, "langwb: %s\n", err.c_str());
+      return 1;
+    }
+    return 0;
+  }
+  if (want_explore && record_path.empty()) {
+    std::fprintf(stderr,
+                 "langwb: explore needs --record <db> or --query '<SQL>' <db> (serving pages "
+                 "comes with Step 13 M4)\n");
+    return 1;
+  }
   langwb::Workbench wb = want_bare ? langwb::Workbench::create_bare() : langwb::Workbench();
   if (want_repl) {
     return run_repl(wb);
@@ -528,11 +560,35 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // explore --record <db>: record the evaluation in a compilation record.
+  langwb::explore::RecordDb record_db;
+  std::optional<langwb::SqliteRecorder> sqlite_recorder;
+  if (!record_path.empty()) {
+    std::string err;
+    if (!record_db.create(record_path, &err)) {
+      std::fprintf(stderr, "langwb: %s\n", err.c_str());
+      return 1;
+    }
+    std::string args;
+    for (int i = 0; i < argc; ++i) args += (i ? " " : "") + std::string(argv[i]);
+    sqlite_recorder.emplace(record_db, args);
+    opts.recorder = &*sqlite_recorder;
+  }
+  // Finishes the record however the evaluation ends.
+  struct RecordFinisher {
+    langwb::explore::RecordDb &db;
+    bool active;
+    ~RecordFinisher() {
+      std::string err;
+      if (active && !db.finish(&err)) std::fprintf(stderr, "langwb: record: %s\n", err.c_str());
+    }
+  } record_finisher{record_db, !record_path.empty()};
+
   // LANGWB_RECORD_TRACE=<file>: record the evaluation's stages as a text
   // trace (Step 13 R2; tests/golden.sh checks that recording changes nothing).
   FILE *trace_fp = nullptr;
   std::optional<langwb::TraceRecorder> trace;
-  if (const char *t = std::getenv("LANGWB_RECORD_TRACE"); t && *t) {
+  if (const char *t = std::getenv("LANGWB_RECORD_TRACE"); t && *t && !opts.recorder) {
     trace_fp = std::fopen(t, "w");
     if (!trace_fp) {
       std::fprintf(stderr, "langwb: cannot write '%s'\n", t);

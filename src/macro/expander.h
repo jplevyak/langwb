@@ -116,6 +116,9 @@ class MacroExpander {
   void set_field_hook(MacroFn fn) { field_hook_ = std::move(fn); }
   void set_record_hook(MacroFn fn) { record_hook_ = std::move(fn); }
   void set_using_syntax_handler(UsingSyntaxFn fn) { using_syntax_handler_ = std::move(fn); }
+  // The phase its steps are recorded in: 0 for Stage 0, 1 for Stage 1 (R3).
+  void set_phase(int phase) { phase_ = phase; }
+  int phase() const { return phase_; }
 
   void merge_scoped_call_macros_from(const MacroExpander &other) {
     for (const auto &[k, v] : other.scoped_call_macros_) {
@@ -151,6 +154,7 @@ class MacroExpander {
     return [fn = std::move(fn), def_scope](syntax::SyntaxObj *in,
                                            MacroContext &ctx) -> syntax::SyntaxObj * {
       syntax::SyntaxObj *flipped_in = in->flip_scope(def_scope);
+      if (syntax::ExpansionObserver *obs = ctx.scopes().observer()) obs->step_def_scope(def_scope);
       syntax::ScopeId saved = ctx.def_scope();
       ctx.set_def_scope(def_scope);
       syntax::SyntaxObj *expanded = fn(flipped_in, ctx);
@@ -262,6 +266,7 @@ class MacroExpander {
   MacroFn field_hook_;
   MacroFn record_hook_;
   UsingSyntaxFn using_syntax_handler_;
+  int phase_ = 0;
 };
 
 }  // namespace langwb::macro

@@ -326,7 +326,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
               if (tuple_keys.size() >= kMaxValueSplits) continue;
               tuple_keys.push_back(std::move(key));
               syntax::ScopeSet cscope;
-              cscope.add(scopes.fresh());
+              cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
               clones.push_back(CloneTarget{
                   .name = "__c_" + orig_name + "_" + std::to_string(gid), .scopes = cscope});
             }
@@ -399,7 +399,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                 if (tuple_keys.size() >= kMaxValueSplits) continue;
                 tuple_keys.push_back(std::move(key));
                 syntax::ScopeSet cscope;
-                cscope.add(scopes.fresh());
+                cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
                 clones.push_back(CloneTarget{
                     .name = "__c_" + fname + "_" + std::to_string(gid), .scopes = cscope});
               }
@@ -494,7 +494,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                 if (tuple_keys.size() >= kMaxValueSplits) continue;
                 tuple_keys.push_back(std::move(key));
                 syntax::ScopeSet cscope;
-                cscope.add(scopes.fresh());
+                cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
                 clones.push_back(CloneTarget{
                     .name = "__c_" + orig_name + "_" + std::to_string(gid), .scopes = cscope});
               }
@@ -614,7 +614,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
             clones.reserve(group_lams.size());
             for (size_t g = 0; g < group_lams.size(); ++g) {
               syntax::ScopeSet cs;
-              cs.add(scopes.fresh());
+              cs.add(scopes.fresh(syntax::ScopeKind::Clone));
               clones.push_back(
                   CloneTarget{.name = "__c_" + orig_name + "_" + std::to_string(g), .scopes = cs});
             }
@@ -704,7 +704,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           std::vector<CloneTarget> clones;
           for (size_t g = 0; g < group_lams.size(); ++g) {
             syntax::ScopeSet cs;
-            cs.add(scopes.fresh());
+            cs.add(scopes.fresh(syntax::ScopeKind::Clone));
             clones.push_back(
                 CloneTarget{.name = "__c_" + fname + "_" + std::to_string(g), .scopes = cs});
             hoisted.emplace_back(clones.back(), group_lams[g]);
@@ -802,7 +802,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
             std::vector<CloneTarget> clones;
             for (size_t g = 0; g < group_lams.size(); ++g) {
               syntax::ScopeSet cs;
-              cs.add(scopes.fresh());
+              cs.add(scopes.fresh(syntax::ScopeKind::Clone));
               clones.push_back(
                   CloneTarget{.name = "__c_" + orig_name + "_" + std::to_string(g), .scopes = cs});
             }

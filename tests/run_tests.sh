@@ -3202,6 +3202,65 @@ fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
   'end module 0 failed forms=2' \
   'end failed modules=1')" \
   bash -c "LANGWB_RECORD_TRACE='$S13/fail.trace' '$LANGWB_ABS' -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })' >/dev/null 2>&1; cat '$S13/fail.trace'"
+# Step 13 M2: the compilation record. `s13_rq <db> <sql> <eval args...>`
+# records an evaluation into <db>, then prints the query's rows.
+s13_rq() {
+  local db="$1" sql="$2"
+  shift 2
+  "$LANGWB_ABS" explore --record "$db" "$@" </dev/null >/dev/null 2>&1
+  "$LANGWB_ABS" explore --query "$sql" "$db"
+}
+# A macro step: the argument spliced twice is two occurrences of one syntax
+# object; only the template's `*` carries the step's intro scope.
+fl20_check "s13_record_macro_step_and_scopes" "$(printf '%s\n' 'macro|sq|rewrote|macro-intro' \
+  'y|module' '*|module,macro-intro' 'y|module' '3|1')" \
+  s13_rq "$S13/sq.db" "select e.kind, e.macro, e.outcome, s.kind from expansion_step e
+      join scope s on s.id = e.intro_scope;
+    select n.text, (select group_concat(sc.kind) from node_scope ns join scope sc on sc.id = ns.scope_id
+                    where ns.occ_id = n.occ_id)
+      from node n join expansion_step e on n.step_id = e.id
+      where n.stage = 'step' and n.occ_id >= e.after_occ and n.kind = 'terminal' order by n.occ_id;
+    select count(*), count(distinct syntax_id) from node where stage = 'step' and text = 'y'" \
+  -e 'syntax_rule sq($x:expr) => $x * $x; def y = 3; sq(y)'
+# The template's nodes link back to the call; the spliced ones do not.
+fl20_check "s13_record_derived_from" "$(printf '%s\n' 'y|0' '*|1' 'y|0')" \
+  s13_rq "$S13/sq2.db" "select n.text, n.derived_from_occ is not null
+      from node n join expansion_step e on n.step_id = e.id
+      where n.stage = 'step' and n.occ_id >= e.after_occ and n.kind = 'terminal'
+        and n.text in ('*', 'y') order by n.occ_id" \
+  -e 'syntax_rule sq($x:expr) => $x * $x; def y = 3; sq(y)'
+# A macro that local-expands its argument: the inner step's parent is the outer.
+fl20_check "s13_record_nested_step" "$(printf '%s\n' '1|outer|' '2|inner|1')" \
+  s13_rq "$S13/nest.db" "select id, macro, parent_step from expansion_step order by id" \
+  -e 'macro inner => stx_parse("expr", "40"); macro outer => let e = stx_local_expand(stx_arg(stx_call(), 0)) in stx_splice(stx_parse("expr", "__e__ + 2"), "__e__", e); outer(inner())'
+# MLite: `case` is a form macro step after the language's module_begin hook.
+fl20_check "s13_record_mlite_case" "$(printf '%s\n' 'hook|module_begin|rewrote' 'form|case_expr|rewrote' \
+  '0|decl|type O = N | S(v);' '0|expr|case S(4) of S(v) => v | N => 0 end')" \
+  s13_rq "$S13/case.db" "select kind, macro, outcome from expansion_step order by id;
+    select module_id, kind, text from form order by module_id, form_index" \
+  -e "$(printf '#lang mlite\ntype O = N | S(v);\ncase S(4) of S(v) => v | N => 0 end')"
+# Modules and import edges: a diamond records both edges to the shared module.
+printf 'def a1 = 1;\nexport a1;\n' > "$S13/d_a.ml"
+printf 'import "d_a.ml";\ndef b1 = a1 + 1;\nexport b1;\n' > "$S13/d_b.ml"
+printf 'import "d_a.ml";\ndef c1 = a1 + 2;\nexport c1;\n' > "$S13/d_c.ml"
+printf 'import "d_b.ml";\nimport "d_c.ml";\nb1 + c1\n' > "$S13/diamond.ml"
+fl20_check "s13_record_module_imports" "$(printf '%s\n' '0|0|1|d_b.ml' '0|1|3|d_c.ml' '1|0|2|d_a.ml' '3|0|2|d_a.ml')" \
+  s13_rq "$S13/imp.db" "select i.importer_id, i.seq, i.imported_id, replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '')
+      from module_import i join module m on m.id = i.imported_id order by i.importer_id, i.seq" \
+  "$S13/diamond.ml"
+# Tier-2 GLR resolution: both alternatives of each `Amb` survive expansion
+# (IFA picks in Tier 3).
+fl20_check "s13_record_amb_tier2" "$(printf '%s\n' '2|0|survived' '2|1|survived' '2|0|survived' '2|1|survived')" \
+  s13_rq "$S13/amb.db" "select tier, alt_index, outcome from amb_resolution" \
+  "$PWD/examples/minilang/scoped_glr.ml"
+# A failed evaluation: its diagnostic, and the result.
+fl20_check "s13_record_failed_evaluation" "$(printf '%s\n' "error|type|1|19|invalid operand to '+': record { a }|1" 'failed')" \
+  s13_rq "$S13/fail.db" "select severity, code, line, col, message, notes is not null from diagnostic;
+    select value from meta where key = 'result'" \
+  -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })'
+# The record is opened read-only.
+fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
+  bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

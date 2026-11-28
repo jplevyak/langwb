@@ -1,0 +1,184 @@
+#include "explore/record_db.h"
+
+#include <sqlite3.h>
+
+#include <filesystem>
+
+namespace langwb::explore {
+
+namespace {
+
+const char *kNeutralSchema = R"SQL(
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE module (id INTEGER PRIMARY KEY, path TEXT, lang TEXT, scope_id INTEGER,
+                     cache_key TEXT);
+CREATE TABLE module_import (importer_id INTEGER, imported_id INTEGER, seq INTEGER);
+CREATE TABLE source (module_id INTEGER PRIMARY KEY, text TEXT);
+CREATE TABLE diagnostic (id INTEGER PRIMARY KEY, severity TEXT, code TEXT, file TEXT,
+                         line INTEGER, col INTEGER, end_line INTEGER, end_col INTEGER,
+                         message TEXT, notes TEXT);
+)SQL";
+
+}  // namespace
+
+RecordDb::~RecordDb() {
+  meta_ = Stmt();
+  module_ = Stmt();
+  module_import_ = Stmt();
+  source_ = Stmt();
+  diagnostic_ = Stmt();
+  if (db_) sqlite3_close(db_);
+}
+
+bool RecordDb::fail(std::string *err, const char *what) {
+  if (err) *err = std::string(what) + ": " + (db_ ? sqlite3_errmsg(db_) : "no database");
+  return false;
+}
+
+bool RecordDb::create(const std::string &path, std::string *err) {
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+  if (sqlite3_open_v2(path.c_str(), &db_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
+      SQLITE_OK) {
+    return fail(err, "cannot create record");
+  }
+  // One process writes the record once: no journal, no syncs.
+  if (!exec("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;", err)) return false;
+  if (!exec(kNeutralSchema, err)) return false;
+  if (!exec("BEGIN", err)) return false;
+  meta_ = prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
+  module_ = prepare("INSERT INTO module (id, path, lang, scope_id) VALUES (?, ?, ?, ?)");
+  module_import_ =
+      prepare("INSERT INTO module_import (importer_id, imported_id, seq) VALUES (?, ?, ?)");
+  source_ = prepare("INSERT INTO source (module_id, text) VALUES (?, ?)");
+  diagnostic_ = prepare(
+      "INSERT INTO diagnostic (severity, code, file, line, col, end_line, end_col, message, "
+      "notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  set_meta("schema_version", std::to_string(kSchemaVersion));
+  return true;
+}
+
+bool RecordDb::finish(std::string *err) { return exec("COMMIT", err); }
+
+bool RecordDb::open_read_only(const std::string &path, std::string *err) {
+  if (sqlite3_open_v2(path.c_str(), &db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+    return fail(err, "cannot open record");
+  }
+  return exec("PRAGMA query_only=1;", err);
+}
+
+bool RecordDb::exec(const char *sql, std::string *err) {
+  char *msg = nullptr;
+  if (sqlite3_exec(db_, sql, nullptr, nullptr, &msg) != SQLITE_OK) {
+    if (err) *err = msg ? msg : "error";
+    sqlite3_free(msg);
+    return false;
+  }
+  return true;
+}
+
+RecordDb::Stmt &RecordDb::Stmt::operator=(Stmt &&o) noexcept {
+  if (this != &o) {
+    if (st_) sqlite3_finalize(st_);
+    st_ = o.st_;
+    o.st_ = nullptr;
+  }
+  return *this;
+}
+
+RecordDb::Stmt::~Stmt() {
+  if (st_) sqlite3_finalize(st_);
+}
+
+RecordDb::Stmt &RecordDb::Stmt::bind(int i, int64_t v) {
+  sqlite3_bind_int64(st_, i, v);
+  return *this;
+}
+
+RecordDb::Stmt &RecordDb::Stmt::bind(int i, std::string_view v) {
+  sqlite3_bind_text(st_, i, v.data(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
+  return *this;
+}
+
+RecordDb::Stmt &RecordDb::Stmt::bind_null(int i) {
+  sqlite3_bind_null(st_, i);
+  return *this;
+}
+
+RecordDb::Stmt &RecordDb::Stmt::bind_id(int i, int64_t v) {
+  return v < 0 ? bind_null(i) : bind(i, v);
+}
+
+bool RecordDb::Stmt::run() {
+  if (!st_) return false;
+  int rc = sqlite3_step(st_);
+  sqlite3_reset(st_);
+  sqlite3_clear_bindings(st_);
+  return rc == SQLITE_DONE || rc == SQLITE_ROW;
+}
+
+RecordDb::Stmt RecordDb::prepare(const char *sql) {
+  Stmt s;
+  if (sqlite3_prepare_v2(db_, sql, -1, &s.st_, nullptr) != SQLITE_OK) {
+    std::fprintf(stderr, "langwb: record: %s\n  in: %s\n", sqlite3_errmsg(db_), sql);
+  }
+  return s;
+}
+
+int64_t RecordDb::last_insert_id() const { return sqlite3_last_insert_rowid(db_); }
+
+void RecordDb::set_meta(std::string_view key, std::string_view value) {
+  meta_.bind(1, key).bind(2, value).run();
+}
+
+void RecordDb::add_module(int64_t id, std::string_view path, std::string_view lang,
+                          int64_t scope_id) {
+  module_.bind(1, id).bind(2, path).bind(3, lang).bind_id(4, scope_id).run();
+}
+
+void RecordDb::add_module_import(int64_t importer, int64_t imported, int64_t seq) {
+  module_import_.bind(1, importer).bind(2, imported).bind(3, seq).run();
+}
+
+void RecordDb::add_source(int64_t module_id, std::string_view text) {
+  source_.bind(1, module_id).bind(2, text).run();
+}
+
+void RecordDb::add_diagnostic(std::string_view severity, std::string_view code,
+                              std::string_view file, int line, int col, int end_line, int end_col,
+                              std::string_view message, std::string_view notes_json) {
+  diagnostic_.bind(1, severity).bind(2, code);
+  if (file.empty()) diagnostic_.bind_null(3); else diagnostic_.bind(3, file);
+  diagnostic_.bind(4, line).bind(5, col).bind(6, end_line).bind(7, end_col).bind(8, message);
+  if (notes_json.empty()) diagnostic_.bind_null(9); else diagnostic_.bind(9, notes_json);
+  diagnostic_.run();
+}
+
+bool RecordDb::query(const std::string &sql, FILE *out, std::string *err) {
+  const char *tail = sql.c_str();
+  while (tail && *tail) {
+    sqlite3_stmt *st = nullptr;
+    const char *next = nullptr;
+    if (sqlite3_prepare_v2(db_, tail, -1, &st, &next) != SQLITE_OK) {
+      return fail(err, "query");
+    }
+    tail = next;
+    if (!st) continue;  // whitespace or a comment
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+      int n = sqlite3_column_count(st);
+      for (int i = 0; i < n; ++i) {
+        if (i) std::fputc('|', out);
+        if (sqlite3_column_type(st, i) != SQLITE_NULL) {
+          std::fputs(reinterpret_cast<const char *>(sqlite3_column_text(st, i)), out);
+        }
+      }
+      std::fputc('\n', out);
+    }
+    sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) return fail(err, "query");
+  }
+  return true;
+}
+
+}  // namespace langwb::explore

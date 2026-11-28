@@ -18,12 +18,48 @@ namespace langwb::syntax {
 
 using ScopeId = uint32_t;
 
+// What a scope was made for (Step 13 R3), as the compilation record shows it.
+enum class ScopeKind : uint8_t { Other, Module, MacroIntro, Let, LetRec, Lambda, Block, Clone, Meta };
+const char *scope_kind_name(ScopeKind k);
+
+struct SyntaxObj;
+
+// Watches one evaluation's expansion (Step 13 R3): the scopes its allocator
+// hands out and each macro or hook step. It is attached to the evaluation's
+// `ScopeAllocator`, so expansions that use another allocator (compiling a
+// macro's own body, `comptime`) are not reported.
+class ExpansionObserver {
+ public:
+  virtual ~ExpansionObserver() = default;
+  virtual void scope_allocated(ScopeId id, ScopeKind kind) = 0;
+  // A macro or hook (`kind`: "macro", "form" or "hook") is about to rewrite
+  // `call`, with `intro` as its introduction scope, in phase 0 (Stage 0) or 1.
+  // Returns the step's id (> 0).
+  virtual uint32_t step_begin(int phase, const char *kind, std::string_view name,
+                              const SyntaxObj *call, ScopeId intro) = 0;
+  // The running step's macro was defined in `def_scope` (`with_def_scope`).
+  virtual void step_def_scope(ScopeId def_scope) = 0;
+  enum class Outcome { Rewrote, Declined, Failed };
+  // `result` is the rewrite (Rewrote only), before it is expanded further.
+  virtual void step_end(uint32_t step, Outcome outcome, SyntaxObj *result) = 0;
+  // Tier 2 of GLR disambiguation: alternative `alt` of the `Amb` node `amb`
+  // "survived", was a "duplicate" of an earlier one, or "failed" to expand.
+  virtual void amb_alternative(const SyntaxObj *amb, size_t alt, const char *outcome) = 0;
+};
+
 class ScopeAllocator {
  public:
-  ScopeId fresh() { return ++next_id_; }
+  ScopeId fresh(ScopeKind kind = ScopeKind::Other) {
+    ScopeId id = ++next_id_;
+    if (observer_) observer_->scope_allocated(id, kind);
+    return id;
+  }
+  ExpansionObserver *observer() const { return observer_; }
+  void set_observer(ExpansionObserver *o) { observer_ = o; }
 
  private:
   ScopeId next_id_ = 0;
+  ExpansionObserver *observer_ = nullptr;
 };
 
 // Sorted set of lexical / macro-introduction scopes (Racket sets-of-scopes model).
@@ -49,6 +85,9 @@ class ScopeSet {
 // and Racket-style key-value syntax properties.
 struct SyntaxObj : public parse::GcFinalized {
   uint64_t node_id = 0;
+  // While an evaluation is recorded: the expansion step that introduced this
+  // node (0 for a node from the source), kept by every copy (Step 13 R3).
+  uint32_t derived_step = 0;
   std::string symbol;
   std::string text;
   int line = 0;

@@ -43,6 +43,13 @@ CXXFLAGS += $(INCLUDES) -DLANGWB_RT_LIB="\"$(CURDIR)/liblangwb_rt.a\""
 LDFLAGS  += $(addprefix -L,$(EXTRA_LIB_DIRS))
 LIBS     += $(IFA_LIB) $(DPARSER_LIBS) -lgc -lgccpp -lm
 
+# SQLite, for the compilation record (Step 13). macOS's SDK has it but no
+# pkg-config, so fall back to -lsqlite3.
+SQLITE_CFLAGS := $(shell pkg-config --cflags sqlite3 2>/dev/null)
+SQLITE_LIBS   := $(shell pkg-config --libs sqlite3 2>/dev/null || echo -lsqlite3)
+CXXFLAGS += $(SQLITE_CFLAGS)
+LIBS     += $(SQLITE_LIBS)
+
 ifneq ($(OS_TYPE),Darwin)
   LIBS += -lrt -lpthread -ldl
 endif
@@ -70,6 +77,8 @@ SRCS = src/diag/diagnostic.cc \
        src/ifa_bridge/meta_abi.cc \
        src/ifa_bridge/bridge.cc \
        src/workbench/compilation.cc \
+       src/workbench/sqlite_recorder.cc \
+       src/explore/record_db.cc \
        src/workbench/workbench.cc \
        src/workbench/contour_clone.cc \
        src/workbench/lsp.cc \
