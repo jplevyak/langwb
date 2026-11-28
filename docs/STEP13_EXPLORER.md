@@ -98,7 +98,7 @@ reasons:
 | IFA explorer | `ifa/common/html.cc` (2.6k lines) and `ifa/common/explorer/` (`explorer.js`, 3.7k lines) | Six panels: source, CFG, IFA passes (entry-set and creation-set splits, constant demands, violations), cloning, optimizations, codegen. It records each FA pass through `html_record_*` hooks in `fa.cc`, using global state. `dump_html()` reads the source and codegen files from disk and writes `<fn>.html`, and `<fn>.json` when `IFA_DUMP_JSON` is set. |
 | langwb's IFA entry points | `ifa_bridge/bridge.cc` | `analyze_syntax` (Stage-0 attributes), the JIT, persistent macro modules and AOT. Each one runs `ifa_analyze` and then `ifa_reset`. |
 | Contour cloning | `workbench/contour_clone.cc` | Probes candidate clones with `analyze_syntax` and records demands (`begin_demand_recording`). The decisions are not kept. |
-| Syntax provenance | `syntax/syntax.h` | `node_id` is a per-process counter. `origin_macro` and `with_origin` record which macro a node came from, but not which node it was expanded from. |
+| Syntax provenance | `syntax/syntax.h` | `node_id` is a per-process counter, but it names a *syntax object*, not a tree position: `clone`, `add_scope`, `flip_scope` and `with_origin` all keep it, so a macro that splices an argument twice puts two nodes with the same `node_id` (and possibly different scopes) in one tree. `contour_clone.cc` relies on this, since `AnalysisAttrs` are keyed by `node_id` and must match cloned probe trees. `origin_macro` and `with_origin` record which macro a node came from (innermost only), but not which node it was expanded from. |
 | LSP index | `workbench/lsp.cc` | Builds hovers and definitions from `InspectResult` in a worker process, then serializes them. That is a small record of its own (§5). |
 
 ---
@@ -133,50 +133,98 @@ Each item is a separate commit. Items R1 and R2 change no output.
   - **Problem:** a macro stepper needs, for each node, the node it was
     expanded from, and for each scope, the step that added it.
   - **Change:** `SyntaxObj` gains `derived_from`, the id of the call node or
-    template node, set where `with_origin` already runs. `ScopeAllocator`
-    reports each scope it allocates to the recorder.
+    template node, set where `with_origin` already runs.
+    `ScopeAllocator::fresh` takes a `ScopeKind` (module, macro intro,
+    use-site, def-site, `let`, `letrec`, `fn`, block) and reports each scope
+    it allocates, with its kind, to the recorder.
+  - **`node_id` stays as it is** (§1): it is the join key for attributes, and
+    `contour_clone.cc` needs clones to keep it. The record numbers tree
+    *occurrences* itself (§3).
   - **Cost:** one field on every node, only written while recording.
 - **R4. An IFA run as a value (an `ifa/` change, upstreamable).**
   - **Change:** split `dump_html()` into two parts:
-    - `ifa_explorer_json(source_lines, codegen_lines) -> std::string`
-      returns the explorer data for the recorded run, and the caller passes
-      in what `dump_html()` used to read from disk;
-    - writing the file stays as it is for pyc and scyth.
-  - **Recorder reset:** the recorder resets after each call, so langwb can
-    capture each IFA run before `ifa_reset()`.
-  - **Constraints:** no explorer policy changes. It gets its own commit, a
+    - `ifa_explorer_json(sources, codegen) -> IfaExplorerData` returns the
+      explorer data for the recorded run: a run summary plus one entry per
+      recorded pass, so the record can store and serve passes separately
+      (§3 `analysis_pass`). The caller passes in what `dump_html()` used
+      to read from disk;
+    - writing the file stays as it is for pyc and scyth, and
+      `dump_html(fa, source_fn, cg_base)` keeps its signature so pyc's
+      `test_explorer.py` passes unchanged.
+  - **Several source files.** `sources` is a list of `{path, lines}`, not the
+    one entry file `phase1_source` holds today. `explorer.js`'s source pane
+    gets a file selector keyed by each function's `filename`, so jumping to
+    `fold_l` opens `std/list.mlite`, not that line of the entry file. pyc
+    has the same bug (its `__pyc__/` and `pyc_lib/` modules), so this is
+    worth doing in `ifa/` for both.
+  - **Failed runs.** When `fa->analyze()` or `clone()` fails (any type
+    error), `ifa_analyze` returns before `mark_live_code`, every `live` flag
+    is 0, and `html.cc` drops every function and AVar. The data must then
+    treat everything as live, and langwb's error paths must capture the run
+    before their `ifa_reset()`. Otherwise `explore` shows nothing for exactly
+    the programs it is most needed for.
+  - **Recording mode and reset.** `ifa_explorer_set_mode(off | final_state |
+    all_passes)` enables `fa_events` and `inline_events` itself (today
+    callers must remember `fa_events_enable()`), and `ifa_reset()` clears the
+    recorder and both sidecars, so a run that is not captured cannot leak
+    passes into the next.
+  - **Codegen text.** langwb's JIT paths print LLVM IR to `/dev/null`. While
+    recording they print to an `open_memstream` buffer instead, so the
+    codegen panel and its function-to-IR spans work for JIT runs, not only
+    AOT.
+  - **Constraints:** no explorer policy changes. It gets its own commits, a
     test in `ifa-test`, and is pushed with `git subtree push`.
 - **R5. Label each analysis run.**
   - **Change:** each `ifa_analyze` call site in `bridge.cc` and
-    `contour_clone.cc` passes a purpose through the `Compilation`: `macro-jit
-    <name>`, `stage0`, `clone-probe <candidate>`, `final`, `aot`.
-  - **Size limit:** per-pass IFA recording is on for `final` by default.
-    The other runs record only their final state, and
-    `--ifa-passes all` records every pass of every run.
+    `contour_clone.cc` passes a purpose through the `Compilation`:
+    - `macro-jit <name>`, `hook-jit <kind>`, `check-jit <target>`,
+      `prim-transfer <name>` (Phase-1 code compiled for the expander;
+      `register_guest_macro_stx` must keep the macro's name for this, as it
+      currently passes `<langwb-persistent>`);
+    - `stage0`, `clone-probe <candidate>`, `amb-probe <amb>:<alt>` (Tier-3
+      `resolve_ambs_tier3`), `comptime`;
+    - `final`, `aot`.
+  - **Size limit:** every run records its passes while it runs; the record
+    keeps them for `stage0`, `final`, and any run that fails or reaches the
+    pass cap (issue 214 reaches it in `stage0`, and a failing program never
+    gets to `final`). Other runs keep only their final state.
+    `--ifa-passes all` keeps every pass of every run. M0 measures what
+    recording every run costs; if it is too slow, only `stage0` and `final`
+    record passes.
+  - **Run counts are per process.** `.lang` snapshots and compiled guest
+    macros are cached per process, so the counts in §0 are for a fresh
+    process. `explore` records one evaluation in a fresh process and records
+    the runs that actually happen.
 
 ---
 
 ## 3. The Record (schema v0)
 
-Tables are keyed by run-local ids. `node.id` is `SyntaxObj::node_id`.
+Tables are keyed by run-local ids. A `node` row is one occurrence of a
+syntax object in one recorded tree (`occ_id`); `syntax_id` is its
+`SyntaxObj::node_id`, which several occurrences can share (§1) and which
+`attr` joins on.
 
 | Table | Columns (main ones) |
 |---|---|
 | `meta` | `schema_version`, `langwb_version`, `argv`, `started`, `result` |
-| `module` | `id`, `path`, `lang`, `scope_id`, `cache_key` (§0, recorded only), `parent_module` (importer) |
+| `module` | `id`, `path`, `lang`, `scope_id`, `cache_key` (§0, recorded only) |
+| `module_import` | `importer_id`, `imported_id`, `seq` (a DAG: diamond imports have several importers) |
 | `source` | `module_id`, `text` |
 | `parse` | `id`, `module_id`, `form_index`, `cst` (JSON), `amb_count` |
-| `node` | `id`, `stage` (`parsed` / `stage0` / `stage1` / `final`), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent`, `child_index`, `derived_from`, `origin_macro` |
-| `node_scope` | `node_id`, `scope_id` |
-| `scope` | `id`, `kind` (module / intro / use-site / def-site), `step_id` |
-| `expansion_step` | `id`, `phase` (0 or 1), `macro`, `call_node`, `result_node`, `module_id`, `seq` |
-| `analysis_run` | `id`, `purpose`, `module_id`, `passes`, `ifa_json` (blob, IFA's explorer data as is) |
-| `attr` | `run_id`, `node_id`, `types`, `constant`, `binder` |
+| `amb_resolution` | `amb_occ_id`, `tier` (1 parse, 2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id` |
+| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `stage0` / `stage1` / `final`), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from`, `origin_macro` |
+| `node_scope` | `occ_id`, `scope_id` |
+| `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
+| `expansion_step` | `id`, `phase` (0 or 1), `macro`, `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `module_id`, `seq` |
+| `analysis_run` | `id`, `purpose`, `module_id`, `outcome` (ok / failed / pass cap), `passes`, `summary_json` (IFA's explorer data without the passes) |
+| `analysis_pass` | `run_id`, `pass`, `summary_json`, `delta_json` (served one at a time, so a 101-pass run is not one blob) |
+| `attr` | `run_id`, `syntax_id`, `types`, `constant`, `binder` |
 | `clone_decision` | `id`, `function`, `candidate`, `outcome`, `reason`, `probe_run_id` |
 | `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `message`, `notes` (JSON) |
 
-**IFA data stays in IFA's own JSON (`analysis_run.ifa_json`), not
-normalized into tables.** IFA's explorer already renders it. Normalizing it
+**IFA data stays in IFA's own JSON (`analysis_run.summary_json` and
+`analysis_pass`), not normalized into tables.** IFA's explorer already renders it. Normalizing it
 would duplicate IFA's model in langwb and would need changing whenever IFA
 records more. It can be done later if queries need it.
 
@@ -200,12 +248,12 @@ Each milestone is in the style of Step 12:
 | **M0** | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
 | **M1** | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
 | **M2** | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
-| **M3** | IFA and Stage 1: R4 (`ifa/` commit), R5, per-run `analysis_run`, `attr`, Stage-1 nodes and rewrites, `clone_decision`. | `wordcount.mlite` records 11 labelled runs. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. |
+| **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
 |  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from` links. |  |
 |  | • **Parse.** CST and `Amb` alternatives. |  |
-|  | • **Analysis runs.** A list of runs; each opens IFA's `explorer.js` on that run's `ifa_json`. |  |
+|  | • **Analysis runs.** A list of runs; each opens IFA's `explorer.js` on that run, which fetches passes on demand. |  |
 |  | • **Stage 1 and clones.** Rewrites and decisions, each linked to its probe run. |  |
 |  |  | Export snapshots of a minilang program and an MLite one are checked for structure (pages and JSON files present, a few pinned queries). The pages are checked by hand and in a browser. |
 | **M5** | Close: update ROADMAP and record what is deferred. | Final suite. |
@@ -229,14 +277,44 @@ Each milestone is in the style of Step 12:
 - **Normalizing IFA's data into tables, and diffs between two records**
   (compare two versions of a `.lang`). Both are deferred until there is a
   concrete need.
+- **Working offline.** `explorer.js` loads cytoscape, elkjs and
+  cytoscape-elk from a CDN, so the served and exported pages need the
+  network to draw graphs. Tests check the record and the exported files,
+  not a browser, so they do not. Vendoring the three scripts is deferred.
+- **`pyc explore`.** See §5.1.
+
+### 5.1 Sharing with pyc
+
+pyc compiles several files into one program on every run (its `__pyc__/`
+runtime, `pyc_lib/` modules, user imports) and has the explorer's
+single-file and size problems too, though it runs IFA once. The plan shares
+in two layers:
+
+- **Now, in `ifa/` (R4):** the multi-file, failure-safe explorer data,
+  per-pass data, recording mode and reset, and an `explorer.js` that reads
+  either embedded data (pyc's `--html`, langwb's `--export`) or fetches it,
+  with a file selector, and lets a front end add tabs instead of forking it.
+  pyc gets multi-file source navigation and pages for failed runs from this
+  without adopting the record.
+- **Later, when pyc adopts it:** the language-neutral part of the record
+  (`meta`, `module`, `module_import`, `source`, `analysis_run`,
+  `analysis_pass`, `diagnostic`), `--query`, the server and `--export` move
+  to `ifa/common/` as an optional target, so `ifa` itself does not require
+  SQLite. Until then langwb keeps that part in its own files, with no
+  dependence on langwb's syntax types, so the move is a file move. Building
+  it once in langwb and moving it when a second user exists avoids
+  designing a shared API against one user.
+- **Always in langwb:** parses and `Amb` resolution, nodes, scopes,
+  expansion steps, attributes, clone decisions, and their pages.
 
 ---
 
-## 6. Decisions (2026-11-27)
+## 6. Decisions (2026-11-27; revised 2026-11-28 after review)
 
 1. **SQLite is a required dependency** of `langwb`, linked through
-   `pkg-config sqlite3`. It is small, installed here (3.45), and common
-   everywhere.
+   `pkg-config sqlite3`, falling back to `-lsqlite3` where `pkg-config` is
+   absent (macOS's SDK has SQLite but not `pkg-config`). It is small,
+   installed here (3.45), and common everywhere.
 2. **The Meta-ABI and friction-log items move to Step 14** (ROADMAP).
 3. **`explore` serves by default:** it records, starts the server and prints
    the URL. `--export <dir>` is for CI and sharing.
@@ -244,3 +322,11 @@ Each milestone is in the style of Step 12:
 ---
 
 ## 7. Change Log (filled in per milestone)
+
+- **2026-11-28, plan revised** after `reviews/2026-11-28-review-409a101..ecb427d.md`
+  §2–§3: `node` occurrences vs `syntax_id`; `module_import`;
+  `amb_resolution`; scope kinds; `expansion_step` before/after and scopes;
+  per-pass storage; R4's multi-file sources, failed runs, recording mode and
+  reset, and JIT IR; R5's full list of run purposes, pass retention and
+  per-process counts; the `pkg-config` fallback; offline pages; sharing
+  with pyc (§5.1).

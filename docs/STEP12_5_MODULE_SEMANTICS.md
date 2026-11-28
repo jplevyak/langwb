@@ -639,3 +639,13 @@ tests:
 
 Suite: 579 passed (`eager_decl_parse_uncalled_macro_syntax_error` now
 checks the located syntax error instead of the cascade).
+
+The follow-up review (2026-11-28, `reviews/2026-11-28-review-409a101..ecb427d.md` §1)
+found two more:
+
+| Finding | Origin | Fix |
+|---|---|---|
+| §1.1: LSP definition on a constructor from a module that declares only types was null when the entry was one expression | the 2026-11-27 §2.3 fix | `eval_single_expr` sets `InspectResult::entry_scope` too |
+| §1.2: a procedural `macro` in a `syntax_ext` could not use the outer macros (quasiquote, `match`, a language's forms) in its body | pre-existing | The extension's workbench keeps the outer Stage-0 macros; its own macros and hooks are recorded into `stage0_delta` as they are declared |
+
+Suite: 581 passed.
