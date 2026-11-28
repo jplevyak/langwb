@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: planned (decisions in §6).**
+> **Status: in progress. M0 done (§7); decisions in §6.**
 
 ---
 
@@ -39,9 +39,11 @@ three reasons:
   tree and its attributes survive an evaluation, in `InspectResult`. The CST,
   the `Amb` alternatives, each macro step and the scopes it added, the
   Stage-1 rewrites and the clone decisions are all thrown away.
-- **Size.** The page embeds every recorded pass, under a 100 MB cap.
-  `wordcount.mlite` reaches IFA's pass cap (101 passes, issue 214) in a
-  single run.
+- **Size.** The page embeds every recorded pass, under a 100 MB cap. When
+  this plan was written `wordcount.mlite` reached IFA's pass cap (101
+  passes, issue 214) in a single run; with issue 214 fixed it now takes 10
+  (M0, §7), but the cap is what a regression of that kind looks like, and
+  the explorer must still show it.
 
 A record can hold many runs and every stage. Pages load only what is being
 looked at. Tests, agents and later the LSP can query it with SQL.
@@ -70,11 +72,14 @@ reasons:
    per run. Content-addressing expanded syntax would need a canonical
    numbering of scopes. `contour_clone.cc` already numbers ScopeIds by first
    appearance for one purpose, so this is possible, but it is research.
-2. **The cost is in the wrong place for it to help.** IFA is whole-program,
-   and it dominates: an MLite evaluation takes about 3 s (`wordcount` 3.05 s),
-   most of it loading the language and running IFA. Incremental derivation
-   would make the cheap part (re-expanding unchanged modules) cheaper and
-   leave the expensive part alone.
+2. **The cost is in the wrong place for it to help.** An MLite evaluation
+   takes 1.7–4.7 s, and M0 (§7) measured where: 85–90% is the garbage
+   collector, IFA is 3–10%. A collection traces the whole heap and about
+   195k finalizable syntax and CST nodes, and the heap starts small, so
+   there are over 100 collections; with a 1 GB initial heap the same runs
+   take 0.6–1.1 s. That is a fix to make first (§7, M0 finding 1).
+   Incremental derivation would skip re-expanding unchanged modules, but
+   the expansion itself is not the cost; its garbage is.
 3. **Correctness risk with no current need.** Step 12.5 just made module
    meaning depend only on a module's own text and explicit imports. A cache
    keyed on that is now possible, but nothing measured needs it yet.
@@ -256,7 +261,7 @@ Each milestone is in the style of Step 12:
 
 | M | Content | Acceptance |
 |---|---|---|
-| **M0** | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
+| **M0** ✅ | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
 | **M1** | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
 | **M2** | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
 | **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
@@ -333,6 +338,85 @@ in two layers:
 ---
 
 ## 7. Change Log (filled in per milestone)
+
+### M0 — baselines and measurements (2026-11-28)
+
+**Tools added** (no output changes; `tests/golden.sh` passes against the
+pre-M0 build):
+
+- `LANGWB_IFA_RUNS=1` prints one line per IFA run (`ifa-run <n> <label>
+  ok|failed passes=<p> ms=<t>`) and, at exit, the collector's totals (`gc
+  collections=<n> ms=<t> heap_mb=<m>`). All five `ifa_analyze` calls in
+  `bridge.cc` now go through one function, `run_ifa_analyze`, which is
+  where R5's labels will go.
+- `LANGWB_IFA_RUNS_JSON=<dir>` also turns on IFA's explorer recording and
+  writes each run's data to `<dir>/run-<n>.json` (via `dump_html`).
+- `tests/measure_ifa_runs.sh` prints the table below.
+- `tests/golden.sh` (run by `make test`) pins, for every example, the
+  output of `--dump-cst --dump-expanded --dump-attrs` and the result, plus
+  `build --emit-llvm` for `hello.ml` and `aot_cli.mlite`: 18 files in
+  `tests/golden/`. R1–R3 must leave them unchanged; `--update` rewrites
+  them when a change is intended.
+
+**Measurements** (this machine; wall time is the best of 3; IFA and GC
+times are from one run):
+
+| Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |
+|---|---|---|---|---|---|---|---|---|---|
+| `comptime.ml` | 0.07 | 3 (stage0 1, jit 2) | 1 | 2 | 26 / 28 / 12 | 0.07 | 0.07 | 27 / 10 | 1 |
+| `contour_spec.ml` | 0.07 | 3 (stage0 2, jit 1) | 2 | 3 | 27 / 30 / 16 | 0.07 | 0.08 | 125 / 56 | 1 |
+| `dsl.ml` | 0.12 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 36 / 51 / 22 | 0.12 | 0.12 | 91 / 21 | 1 |
+| `hello.ml` | 0.07 | 2 (stage0 1, jit 1) | 0 | 2 | 26 / 28 / 12 | 0.06 | 0.07 | 25 / 13 | 0 |
+| `prim_ffi.ml` | 0.11 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 34 / 45 / 22 | 0.11 | 0.11 | 61 / 25 | 1 |
+| `reflect.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 25 / 28 / 16 | 0.07 | 0.07 | 42 / 21 | 1 |
+| `scoped_glr.ml` | 0.31 | 2 (stage0 1, jit 1) | 1 | 2 | 70 / 162 / 29 | 0.33 | 0.35 | 43 / 22 | 0 |
+| `step6_demo.ml` | 0.13 | 3 (persistent 1, stage0 1, jit 1) | 2 | 2 | 36 / 53 / 22 | 0.13 | 0.13 | 170 / 61 | 2 |
+| `step7_checks.ml` | 0.12 | 4 (persistent 2, stage0 1, jit 1) | 2 | 3 | 35 / 48 / 22 | 0.12 | 0.12 | 177 / 79 | 2 |
+| `use_mydsl.ml` | 0.14 | 7 (persistent 5, stage0 1, jit 1) | 2 | 2 | 40 / 61 / 19 | 0.13 | 0.15 | 138 / 25 | 2 |
+| `use_racket_demo.ml` | 0.13 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 34 / 51 / 26 | 0.12 | 0.13 | 97 / 29 | 1 |
+| `use_scaled.ml` | 0.11 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 34 / 45 / 21 | 0.10 | 0.10 | 32 / 12 | 1 |
+| `aot_cli.mlite` | 2.66 | 11 (persistent 9, stage0 1, jit 1) | 114 | 3 | 112 / 2407 / 166 | 0.72 | 2.96 | 1020 / 262 | 10 |
+| `expr_eval.mlite` | 4.72 | 13 (persistent 11, stage0 1, jit 1) | 259 | 5 | 136 / 4303 / 182 | 1.08 | 4.86 | 3775 / 1583 | 148 |
+| `graph_cycle.mlite` | 1.70 | 8 (persistent 6, stage0 1, jit 1) | 84 | 6 | 106 / 1496 / 128 | 0.62 | 1.72 | 1094 / 377 | 10 |
+| `wordcount.mlite` | 3.64 | 11 (persistent 9, stage0 1, jit 1) | 436 | 10 | 122 / 3144 / 158 | 0.80 | 4.16 | 2507 / 1032 | 28 |
+
+`persistent` is a macro's first JIT (`compile_persistent_i64`), `stage0`
+is `analyze_syntax` (including clone probes), `jit` is the final
+evaluation's run (including `comptime`). IFA times vary by 2–3× from run
+to run, because a collection can land inside one.
+
+**Findings:**
+
+1. **The garbage collector is 85–90% of an MLite evaluation; IFA is
+   3–10%.** Stack samples (gdb, 35 samples of `wordcount.mlite`) put about 30
+   in Boehm GC, mostly `GC_mark_from` and `GC_finalize`, spread over every
+   phase: loading `mlite.lang`, building its grammar, expansion, clone
+   probes and codegen. Each collection traces the heap and about 195k
+   finalization entries (`gc_cleanup` syntax and CST nodes), and the heap
+   grows slowly from a small start, so there are over 100 collections. A
+   1 GB initial heap (`GC_INITIAL_HEAP_SIZE=1G`) makes the MLite examples
+   2.7–4.6× faster (`wordcount` 3.64 → 0.80 s) at about 450 MB peak RSS
+   instead of 250 MB. This corrects §0's reason 2, and is worth fixing
+   before Step 13 itself, as a separate change: set a larger initial heap
+   or free-space divisor at start-up, and look at why those nodes need
+   finalizers.
+2. **Run counts match §0**: 11, 13 and 3 for `wordcount`, `expr_eval` and
+   `comptime`. Most are macros' first JITs. Today's labels cannot tell a
+   clone probe from the Stage-0 analysis (`contour_spec.ml`: `stage0 2`) or
+   a `comptime` from the final run (`comptime.ml`: `jit 2`); R5 fixes that.
+3. **Issue 214 no longer reaches the pass cap**: at most 10 passes
+   (`wordcount`).
+4. **Explorer data is small per run**: at most 1.6 MB per run and 3.8 MB per
+   evaluation (`expr_eval`), with every pass of every run recorded. The
+   100 MB single-page problem does not arise at today's sizes; the record
+   is still needed for the many runs and for langwb's own stages.
+5. **Recording every pass of every run costs at most about 15%**
+   (`wordcount` 3.64 → 4.16 s; within noise elsewhere), so R5's default of
+   recording every run and keeping passes for some is affordable. Writing
+   the JSON takes at most 150 ms per evaluation.
+6. **A failed run's explorer data is empty, as the review said**: for
+   `f(2) + f({ a: 1 })` the run has 0 AVars and 1 function, against 14 and
+   2 when it succeeds (R4's failed-run item).
 
 - **2026-11-28, plan revised** after `reviews/2026-11-28-review-409a101..ecb427d.md`
   §2–§3: `node` occurrences vs `syntax_id`; `module_import`;
