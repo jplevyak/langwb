@@ -3,11 +3,14 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
+
+#include <unistd.h>
 
 #include "gc/gc.h"
 #include "parse/grammar_def.h"
@@ -423,6 +426,18 @@ void print_usage() {
 
 int main(int argc, char **argv) {
   GC_INIT();
+  // With LANGWB_IFA_RUNS (see run_ifa_analyze in bridge.cc), also report the
+  // collector's work at exit (Step 13 M0).
+  if (const char *e = std::getenv("LANGWB_IFA_RUNS"); e && *e && std::strcmp(e, "0") != 0) {
+    GC_start_performance_measurement();
+    static const pid_t main_pid = getpid();  // not in the evaluation's forked children
+    std::atexit([] {
+      if (getpid() != main_pid) return;
+      std::fprintf(stderr, "gc collections=%lu ms=%lu heap_mb=%lu\n",
+                   static_cast<unsigned long>(GC_get_gc_no()), GC_get_full_gc_total_time(),
+                   static_cast<unsigned long>(GC_get_heap_size() >> 20));
+    });
+  }
   if (argc <= 1) {
     print_usage();
     return 0;

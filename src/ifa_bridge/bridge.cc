@@ -19,6 +19,8 @@
 #include "llvm_internal.h"
 #include "codegen_common.h"
 #include "fa_internal.h"
+#include "html.h"
+#include "inline.h"
 
 namespace {
 
@@ -2962,6 +2964,58 @@ void WbCallbacks::report_analysis_errors(Vec<ATypeViolation *> &) {
   }
 }
 
+namespace {
+
+// Every IFA run langwb makes goes through here (Step 13 M0, docs/STEP13_EXPLORER.md).
+// LANGWB_IFA_RUNS=1 reports each run on stderr: its number, label, outcome,
+// FA passes and time. LANGWB_IFA_RUNS_JSON=<dir> also turns on IFA's explorer
+// recording and writes each run's explorer data to <dir>/run-<n>.json,
+// reporting its size and the time to write it. Neither changes a result.
+int run_ifa_analyze(const char *label) {
+  static const bool report = [] {
+    const char *e = std::getenv("LANGWB_IFA_RUNS");
+    return e && *e && std::strcmp(e, "0") != 0;
+  }();
+  static const char *json_dir = [] {
+    const char *e = std::getenv("LANGWB_IFA_RUNS_JSON");
+    return e && *e ? e : nullptr;
+  }();
+  static int run_no = 0;
+  if (json_dir) {
+    ifa_dump_json = 1;
+    fa_events_enable();
+    inline_events_enable();
+  }
+  ++run_no;
+  struct timespec t0, t1, t2;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  const int r = ifa_analyze(label);
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  const int passes = analysis_pass;
+  long long json_bytes = -1;
+  if (json_dir) {
+    char base[4096];
+    std::snprintf(base, sizeof base, "%s/run-%03d", json_dir, run_no);
+    dump_html(pdb->fa, base, base);
+    std::error_code ec;
+    const auto sz = std::filesystem::file_size(std::string(base) + ".json", ec);
+    if (!ec) json_bytes = static_cast<long long>(sz);
+  }
+  clock_gettime(CLOCK_MONOTONIC, &t2);
+  if (report || json_dir) {
+    auto ms = [](const timespec &a, const timespec &b) {
+      return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) * 1e-6;
+    };
+    std::fprintf(stderr, "ifa-run %d %s %s passes=%d ms=%.1f", run_no, label,
+                 r < 0 ? "failed" : "ok", passes, ms(t0, t1));
+    if (json_dir) std::fprintf(stderr, " json_bytes=%lld json_ms=%.1f", json_bytes, ms(t1, t2));
+    std::fputc('\n', stderr);
+  }
+  return r;
+}
+
+}  // namespace
+
 bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, AnalysisAttrs *out_attrs) {
   if (!root || !out_attrs) return false;
 
@@ -3016,7 +3070,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   finalize_types(if1);
   build_type_hierarchy();
 
-  if (ifa_analyze("<langwb-stage0>") < 0) {
+  if (run_ifa_analyze("<langwb-stage0>") < 0) {
     PrimRegistry::set_active(nullptr);
     ifa_reset();
     return false;
@@ -3150,7 +3204,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     if1_write(stderr, if1);
   }
 
-  if (ifa_analyze("<langwb>") < 0) {
+  if (run_ifa_analyze("<langwb>") < 0) {
     PrimRegistry::set_active(nullptr);
     ifa_reset();
     return false;
@@ -3273,7 +3327,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
 
   finalize_types(if1);
   build_type_hierarchy();
-  if (ifa_analyze("<langwb>") < 0) {
+  if (run_ifa_analyze("<langwb>") < 0) {
     PrimRegistry::set_active(nullptr);
     ifa_reset();
     return false;
@@ -3393,7 +3447,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
 
   finalize_types(if1);
   build_type_hierarchy();
-  if (ifa_analyze("<langwb-aot>") < 0) {
+  if (run_ifa_analyze("<langwb-aot>") < 0) {
     PrimRegistry::set_active(nullptr);
     ifa_reset();
     return false;
@@ -3466,7 +3520,7 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   finalize_types(if1);
   build_type_hierarchy();
 
-  if (ifa_analyze("<langwb-persistent>") < 0) {
+  if (run_ifa_analyze("<langwb-persistent>") < 0) {
     PrimRegistry::set_active(nullptr);
     ifa_reset();
     return nullptr;
