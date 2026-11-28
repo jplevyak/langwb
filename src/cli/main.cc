@@ -426,6 +426,16 @@ void print_usage() {
 
 int main(int argc, char **argv) {
   GC_INIT();
+  // Most of what an evaluation allocates stays live (a `#lang`'s grammar and
+  // macros, the trees of every stage), so from Boehm's small default heap it
+  // collects over and over, freeing little each time. Starting at 128 MB
+  // made MLite evaluations about 1.4x faster for ~30 MB more resident memory
+  // (Step 13 M0, docs/STEP13_EXPLORER.md §7). GC_INITIAL_HEAP_SIZE overrides.
+  if (!std::getenv("GC_INITIAL_HEAP_SIZE")) {
+    constexpr std::size_t kInitialHeap = std::size_t{128} << 20;
+    const std::size_t heap = GC_get_heap_size();
+    if (heap < kInitialHeap) GC_expand_hp(kInitialHeap - heap);
+  }
   // With LANGWB_IFA_RUNS (see run_ifa_analyze in bridge.cc), also report the
   // collector's work at exit (Step 13 M0).
   if (const char *e = std::getenv("LANGWB_IFA_RUNS"); e && *e && std::strcmp(e, "0") != 0) {
@@ -433,9 +443,10 @@ int main(int argc, char **argv) {
     static const pid_t main_pid = getpid();  // not in the evaluation's forked children
     std::atexit([] {
       if (getpid() != main_pid) return;
-      std::fprintf(stderr, "gc collections=%lu ms=%lu heap_mb=%lu\n",
+      std::fprintf(stderr, "gc collections=%lu ms=%lu heap_mb=%lu allocated_mb=%lu\n",
                    static_cast<unsigned long>(GC_get_gc_no()), GC_get_full_gc_total_time(),
-                   static_cast<unsigned long>(GC_get_heap_size() >> 20));
+                   static_cast<unsigned long>(GC_get_heap_size() >> 20),
+                   static_cast<unsigned long>(GC_get_total_bytes() >> 20));
     });
   }
   if (argc <= 1) {

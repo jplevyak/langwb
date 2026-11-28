@@ -18,7 +18,7 @@ wall() {  # seconds for one run, best of 3
   echo "$best"
 }
 
-echo "| Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |"
+echo "| Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB / allocated MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |"
 echo "|---|---|---|---|---|---|---|---|---|---|"
 for f in examples/minilang/*.ml examples/mlite/*.mlite; do
   w=$(wall "$LANGWB" "$f")
@@ -30,7 +30,7 @@ for f in examples/minilang/*.ml examples/mlite/*.mlite; do
   passes=$(grep '^ifa-run ' "$TMP/runs" | sed 's/.* passes=\([0-9]*\).*/\1/' | sort -n | tail -1)
   failed=$(grep -c '^ifa-run .* failed ' "$TMP/runs" || true)
   [[ "$failed" -gt 0 ]] && labels="$labels; $failed failed"
-  gc=$(grep '^gc ' "$TMP/runs" | sed 's/gc collections=\([0-9]*\) ms=\([0-9]*\) heap_mb=\([0-9]*\)/\1 \/ \2 \/ \3/')
+  gc=$(grep '^gc ' "$TMP/runs" | sed 's/gc collections=\([0-9]*\) ms=\([0-9]*\) heap_mb=\([0-9]*\) allocated_mb=\([0-9]*\)/\1 \/ \2 \/ \3 \/ \4/')
   big=$(wall env GC_INITIAL_HEAP_SIZE=1G "$LANGWB" "$f")
   mkdir -p "$TMP/json" && rm -f "$TMP/json"/*
   wr=$(wall env LANGWB_IFA_RUNS_JSON="$TMP/json" "$LANGWB" "$f")
