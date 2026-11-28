@@ -6,12 +6,19 @@ module 1 examples/langs/mydsl.lang lang=- scope=0 source_bytes=1544
   form 1 decl 13:0 "form_macro when_expr => ..."
   form 1 decl 20:0 "macro triple => ..."
   form 1 decl 25:0 "stage1_macro pick_const => ..."
+run 0 prim-transfer my_abs ok passes=2
   form 1 decl 31:0 "prim my_abs c_call "labs" transfer => ..."
   form 1 decl 39:0 "hook module_begin => ..."
 end module 1 ok forms=7
   form 0 lang 1:0 -> module 1 "#lang mydsl"
+run 1 hook-jit module_begin ok passes=2
+run 2 form-macro-jit when_expr ok passes=2
+run 3 macro-jit triple ok passes=2
   form 0 expr 4:0 cst=expr/56 stage0=expr/71 "when my_abs(0 - 5) > 2 do ..."
 stage0 expr/71
+run 4 stage0 ok passes=2
+run 5 stage1-macro-jit pick_const ok passes=2
 final expr/51
+run 6 final ok passes=2
 end module 0 ok forms=2
 end ok modules=2

@@ -25,6 +25,17 @@ CREATE TABLE expansion_step (id INTEGER PRIMARY KEY, phase INTEGER, kind TEXT, m
                              module_id INTEGER);
 CREATE TABLE amb_resolution (amb_syntax_id INTEGER, tier INTEGER, alt_index INTEGER,
                              outcome TEXT, reason TEXT, probe_run_id INTEGER);
+CREATE TABLE analysis_run (id INTEGER PRIMARY KEY, purpose TEXT, outcome TEXT, passes INTEGER,
+                           ms REAL, module_id INTEGER, liveness_computed INTEGER,
+                           summary_json TEXT, codegen TEXT);
+CREATE TABLE analysis_pass (run_id INTEGER, pass INTEGER, summary_only INTEGER,
+                            keyframe INTEGER, summary_json TEXT, delta_json TEXT);
+CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant INTEGER,
+                   monomorphic INTEGER, fields TEXT, contours INTEGER, binder INTEGER);
+CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEXT,
+                             call_sites INTEGER, groups INTEGER, redirected INTEGER,
+                             outcome TEXT, reason TEXT, keys TEXT, clone_names TEXT,
+                             probe_run_id INTEGER);
 )SQL";
 
 // Indexes for the queries the explorer and tests make, built once the rows
@@ -35,6 +46,8 @@ CREATE INDEX node_parent ON node (parent_occ);
 CREATE INDEX node_stage ON node (stage, step_id);
 CREATE INDEX node_scope_occ ON node_scope (occ_id);
 CREATE INDEX node_scope_scope ON node_scope (scope_id);
+CREATE INDEX attr_syntax ON attr (syntax_id, run_id);
+CREATE INDEX pass_run ON analysis_pass (run_id, pass);
 )SQL";
 
 const char *form_kind(CompiledForm::Kind k) {
@@ -127,6 +140,21 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
       "intro_scope, def_scope, parent_step, module_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   grammar_ = db_.prepare(
       "INSERT INTO grammar_rule (module_id, form_index, op, production, rhs) VALUES (?, ?, ?, ?, ?)");
+  run_ = db_.prepare(
+      "INSERT INTO analysis_run (id, purpose, outcome, passes, ms, module_id, liveness_computed, "
+      "summary_json, codegen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  pass_ = db_.prepare(
+      "INSERT INTO analysis_pass (run_id, pass, summary_only, keyframe, summary_json, delta_json) "
+      "VALUES (?, ?, ?, ?, ?, ?)");
+  attr_ = db_.prepare(
+      "INSERT INTO attr (run_id, syntax_id, types, constant, monomorphic, fields, contours, binder) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  clone_ = db_.prepare(
+      "INSERT INTO clone_decision (id, strategy, function, call_sites, groups, redirected, outcome, "
+      "reason, keys, clone_names, probe_run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  probe_ = db_.prepare(
+      "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome, reason, probe_run_id) "
+      "VALUES (?, 3, ?, ?, ?, ?)");
   amb_ = db_.prepare(
       "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome) VALUES (?, ?, ?, ?)");
 }
@@ -258,6 +286,76 @@ void SqliteRecorder::amb_alternative(const syntax::SyntaxObj *amb, size_t alt,
                                      const char *outcome) {
   amb_.bind(1, static_cast<int64_t>(amb->node_id)).bind(2, int64_t{2});
   amb_.bind(3, static_cast<int64_t>(alt)).bind(4, outcome).run();
+}
+
+namespace {
+
+std::string json_list(const std::vector<std::string> &v) {
+  std::string out = "[";
+  for (size_t i = 0; i < v.size(); ++i) out += (i ? ",\"" : "\"") + json_escape(v[i]) + "\"";
+  return out + "]";
+}
+
+std::string joined_lines(const std::vector<std::string> &lines) {
+  std::string out;
+  for (const std::string &l : lines) out += l + "\n";
+  return out;
+}
+
+}  // namespace
+
+void SqliteRecorder::analysis_run(const Compilation &c, int id, const ifa_bridge::AnalysisRun &run) {
+  const CompiledRun &r = c.runs[static_cast<size_t>(id)];
+  run_.bind(1, static_cast<int64_t>(id)).bind(2, run.purpose);
+  run_.bind(3, !run.ok ? "failed" : r.pass_limit_hit ? "pass-cap" : "ok");
+  run_.bind(4, static_cast<int64_t>(run.passes));
+  run_.bind_real(5, run.ms).bind_id(6, current_module());
+  if (run.captured) {
+    run_.bind(7, int64_t{run.liveness_computed ? 1 : 0}).bind(8, run.explorer_json);
+    if (run.codegen_lines.empty()) run_.bind_null(9); else run_.bind(9, joined_lines(run.codegen_lines));
+  } else {
+    run_.bind_null(7).bind_null(8).bind_null(9);
+  }
+  run_.run();
+  for (const ifa_bridge::AnalysisPass &p : run.explorer_passes) {
+    pass_.bind(1, static_cast<int64_t>(id)).bind(2, static_cast<int64_t>(p.pass));
+    pass_.bind(3, int64_t{p.summary_only}).bind(4, int64_t{p.keyframe}).bind(5, p.summary_json);
+    if (p.data_json.empty()) pass_.bind_null(6); else pass_.bind(6, p.data_json);
+    pass_.run();
+  }
+}
+
+void SqliteRecorder::analysis_attrs(const Compilation &, int id,
+                                    const ifa_bridge::AnalysisAttrs &attrs) {
+  const auto &binders = attrs.all_ref_binders();
+  for (const auto &[syntax_id, a] : attrs.all()) {
+    if (!a.analyzed && a.type_names.empty() && !a.has_const_i64) continue;
+    attr_.bind_id(1, id).bind(2, static_cast<int64_t>(syntax_id)).bind(3, json_list(a.type_names));
+    if (a.has_const_i64) attr_.bind(4, a.const_i64); else attr_.bind_null(4);
+    attr_.bind(5, int64_t{a.is_monomorphic ? 1 : 0});
+    if (a.field_names.empty()) attr_.bind_null(6); else attr_.bind(6, json_list(a.field_names));
+    attr_.bind(7, static_cast<int64_t>(a.contour_count));
+    auto b = binders.find(syntax_id);
+    if (b != binders.end()) attr_.bind(8, static_cast<int64_t>(b->second)); else attr_.bind_null(8);
+    attr_.run();
+  }
+}
+
+void SqliteRecorder::clone_decision(const Compilation &, const CloneDecision &d) {
+  clone_.bind(1, next_clone_++).bind(2, d.strategy).bind(3, d.function);
+  clone_.bind(4, static_cast<int64_t>(d.call_sites)).bind(5, static_cast<int64_t>(d.groups));
+  clone_.bind(6, static_cast<int64_t>(d.redirected)).bind(7, d.cloned ? "cloned" : "declined");
+  if (d.reason.empty()) clone_.bind_null(8); else clone_.bind(8, d.reason);
+  clone_.bind(9, json_list(d.keys)).bind(10, json_list(d.clone_names)).bind_id(11, d.run);
+  clone_.run();
+}
+
+void SqliteRecorder::amb_probe(const Compilation &, uint64_t amb_syntax_id, size_t alt,
+                               const char *outcome, const std::string &reason, int run) {
+  probe_.bind(1, static_cast<int64_t>(amb_syntax_id)).bind(2, static_cast<int64_t>(alt));
+  probe_.bind(3, outcome);
+  if (reason.empty()) probe_.bind_null(4); else probe_.bind(4, reason);
+  probe_.bind_id(5, run).run();
 }
 
 int64_t SqliteRecorder::insert_tree(const char *stage, int64_t step_id, int64_t module_id,

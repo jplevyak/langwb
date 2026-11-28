@@ -30,6 +30,11 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
   void final_program(const Compilation &) override;
   void compilation_end(const Compilation &) override;
   syntax::ExpansionObserver *expansion_observer() override { return this; }
+  void analysis_run(const Compilation &, int id, const ifa_bridge::AnalysisRun &run) override;
+  void analysis_attrs(const Compilation &, int id, const ifa_bridge::AnalysisAttrs &attrs) override;
+  void clone_decision(const Compilation &, const CloneDecision &d) override;
+  void amb_probe(const Compilation &, uint64_t amb_syntax_id, size_t alt, const char *outcome,
+                 const std::string &reason, int run) override;
 
   void scope_allocated(syntax::ScopeId id, syntax::ScopeKind kind) override;
   uint32_t step_begin(int phase, const char *kind, std::string_view name,
@@ -49,6 +54,8 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
   explore::RecordDb &db_;
   std::string argv_;
   explore::RecordDb::Stmt form_, grammar_, node_, node_scope_, step_, amb_;
+  explore::RecordDb::Stmt run_, pass_, attr_, clone_, probe_;
+  int64_t next_clone_ = 1;
   int64_t next_occ_ = 1;
   std::vector<int64_t> modules_;  // modules being read, innermost last
 

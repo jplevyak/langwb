@@ -2254,6 +2254,7 @@ void Workbench::init_builtin_prims() {
     if (!ct_expanded) return nullptr;
 
     int64_t val = 0;
+    ifa_bridge::ScopedAnalysisPurpose run_purpose("comptime");
     if (!compile_and_jit_i64(ct_expanded, &val, &prims_)) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "comptime evaluation failed\n");
       return nullptr;
@@ -2548,7 +2549,9 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
   // reporting syntax errors immediately). Expansion + LLJIT compilation stay lazy
   // so macros may call other macros declared later in the same module.
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod)](
+  // Its first use compiles it: that IFA run is named after it (Step 13 R5).
+  std::string purpose = std::string(is_stage1 ? "stage1-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
+  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose)](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2556,6 +2559,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -2645,7 +2649,8 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
   syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
-  StaticCheckFn fn = [this, wrapped_stx, cached_mod = std::move(cached_mod)](
+  StaticCheckFn fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
+                      purpose = "check-jit " + target_name](
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2653,6 +2658,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return false;
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
@@ -2682,7 +2688,8 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
   syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod)](
+  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
+             purpose = "hook-jit " + std::string(hook_kind)](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2690,6 +2697,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -2751,6 +2759,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     syntax::SyntaxObj *tstx =
         stage0_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
     if (!tstx) return false;
+    ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name);
     jit_tfn = ifa_bridge::compile_persistent_i64(tstx, &prims_);
     if (!jit_tfn) return false;
   }
@@ -3483,6 +3492,18 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
     recording_sink.emplace(comp);
     comp.recorder->compilation_begin(comp);
   }
+  // Every IFA run of the evaluation joins it (R5); while recording, with
+  // IFA's explorer data.
+  struct RunObserver : ifa_bridge::AnalysisRunObserver {
+    Compilation &comp;
+    explicit RunObserver(Compilation &c) : comp(c) {}
+    void analysis_run(ifa_bridge::AnalysisRun &&run) override {
+      int id = static_cast<int>(comp.runs.size());
+      comp.runs.push_back(CompiledRun{id, run.purpose, run.ok, run.passes, run.ms, run.pass_limit_hit});
+      if (comp.recorder) comp.recorder->analysis_run(comp, id, run);
+    }
+  } run_observer(comp);
+  ifa_bridge::ScopedAnalysisRunObserver observing_runs(&run_observer, comp.recording());
   Compilation *outer = compilation_;
   compilation_ = &comp;
   bool ok = eval_program(src, out_i64, out_value, opts, out_info, aot_ll_path, out_inspect);

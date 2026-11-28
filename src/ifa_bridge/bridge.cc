@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <regex>
 #include <set>
@@ -2966,11 +2967,45 @@ void WbCallbacks::report_analysis_errors(Vec<ATypeViolation *> &) {
 
 namespace {
 
+AnalysisRunObserver *g_run_observer = nullptr;
+bool g_run_capture = false;
+std::vector<std::string> g_purposes;
+
+// The run between run_ifa_analyze and end_ifa_run.
+struct PendingRun {
+  bool active = false;
+  AnalysisRun run;
+};
+PendingRun g_pending;
+
+std::string default_purpose(const char *label) {
+  std::string l = label;
+  if (l == "<langwb-stage0>") return "stage0";
+  if (l == "<langwb-persistent>") return "macro-jit";
+  if (l == "<langwb-aot>") return "aot";
+  return "final";
+}
+
+std::vector<std::string> split_lines(const char *buf, size_t n) {
+  std::vector<std::string> out;
+  size_t start = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (buf[i] == '\n') {
+      out.emplace_back(buf + start, i - start);
+      start = i + 1;
+    }
+  }
+  if (start < n) out.emplace_back(buf + start, n - start);
+  return out;
+}
+
 // Every IFA run langwb makes goes through here (Step 13 M0, docs/STEP13_EXPLORER.md).
 // LANGWB_IFA_RUNS=1 reports each run on stderr: its number, label, outcome,
 // FA passes and time. LANGWB_IFA_RUNS_JSON=<dir> also turns on IFA's explorer
 // recording and writes each run's explorer data to <dir>/run-<n>.json,
-// reporting its size and the time to write it. Neither changes a result.
+// reporting its size and the time to write it (and then the run is not
+// captured for an observer: dump_html consumed the recording). Neither
+// changes a result.
 int run_ifa_analyze(const char *label) {
   static const bool report = [] {
     const char *e = std::getenv("LANGWB_IFA_RUNS");
@@ -2986,12 +3021,16 @@ int run_ifa_analyze(const char *label) {
     fa_events_enable();
     inline_events_enable();
   }
+  ifa_explorer_enable(g_run_observer && g_run_capture && !json_dir);
   ++run_no;
   struct timespec t0, t1, t2;
   clock_gettime(CLOCK_MONOTONIC, &t0);
   const int r = ifa_analyze(label);
   clock_gettime(CLOCK_MONOTONIC, &t1);
   const int passes = analysis_pass;
+  auto ms = [](const timespec &a, const timespec &b) {
+    return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) * 1e-6;
+  };
   long long json_bytes = -1;
   if (json_dir) {
     char base[4096];
@@ -3003,18 +3042,83 @@ int run_ifa_analyze(const char *label) {
   }
   clock_gettime(CLOCK_MONOTONIC, &t2);
   if (report || json_dir) {
-    auto ms = [](const timespec &a, const timespec &b) {
-      return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) * 1e-6;
-    };
     std::fprintf(stderr, "ifa-run %d %s %s passes=%d ms=%.1f", run_no, label,
                  r < 0 ? "failed" : "ok", passes, ms(t0, t1));
     if (json_dir) std::fprintf(stderr, " json_bytes=%lld json_ms=%.1f", json_bytes, ms(t1, t2));
     std::fputc('\n', stderr);
   }
+  if (g_run_observer) {
+    g_pending.active = true;
+    g_pending.run = AnalysisRun{};
+    g_pending.run.purpose = g_purposes.empty() ? default_purpose(label) : g_purposes.back();
+    g_pending.run.ok = r >= 0;
+    g_pending.run.passes = passes;
+    g_pending.run.pass_limit_hit = pdb && pdb->fa && pdb->fa->pass_limit_hit;
+    g_pending.run.ms = ms(t0, t1);
+  }
   return r;
 }
 
+// Where generated LLVM IR goes: nowhere, or (while capturing) a buffer that
+// end_ifa_run attaches to the run.
+struct IrSink {
+  FILE *fp = nullptr;
+  char *buf = nullptr;
+  size_t size = 0;
+  bool capturing = false;
+  IrSink() {
+    capturing = g_pending.active && g_run_capture;
+    fp = capturing ? open_memstream(&buf, &size) : std::fopen("/dev/null", "w");
+  }
+  FILE *get() { return fp ? fp : stderr; }
+  ~IrSink() {
+    if (fp) std::fclose(fp);
+    if (capturing && buf) g_pending.run.codegen_lines = split_lines(buf, size);
+    std::free(buf);
+  }
+};
+
+// Ends the current IFA session: hands the run (if any) to the observer,
+// with its explorer data while capturing, then resets IFA.
+void end_ifa_run() {
+  if (g_pending.active) {
+    g_pending.active = false;
+    AnalysisRun run = std::move(g_pending.run);
+    if (g_run_capture && ifa_explorer_recording && pdb) {
+      IfaExplorerData d = ifa_explorer_data(pdb->fa, {}, "LLVM", run.codegen_lines);
+      run.captured = true;
+      run.liveness_computed = d.liveness_computed;
+      run.explorer_json = std::move(d.document_json);
+      for (IfaExplorerPass &p : d.passes) {
+        run.explorer_passes.push_back(AnalysisPass{p.pass, p.summary_only, p.keyframe,
+                                                   std::move(p.summary_json),
+                                                   std::move(p.data_json)});
+      }
+    }
+    if (g_run_observer) g_run_observer->analysis_run(std::move(run));
+  }
+  ifa_explorer_enable(false);
+  ifa_reset();
+}
+
 }  // namespace
+
+ScopedAnalysisRunObserver::ScopedAnalysisRunObserver(AnalysisRunObserver *obs, bool capture)
+    : prev_(g_run_observer), prev_capture_(g_run_capture) {
+  g_run_observer = obs;
+  g_run_capture = obs && capture;
+}
+
+ScopedAnalysisRunObserver::~ScopedAnalysisRunObserver() {
+  g_run_observer = prev_;
+  g_run_capture = prev_capture_;
+}
+
+ScopedAnalysisPurpose::ScopedAnalysisPurpose(std::string purpose) {
+  g_purposes.push_back(std::move(purpose));
+}
+
+ScopedAnalysisPurpose::~ScopedAnalysisPurpose() { g_purposes.pop_back(); }
 
 bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, AnalysisAttrs *out_attrs) {
   if (!root || !out_attrs) return false;
@@ -3051,7 +3155,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   Sym *val = lower_expr(root, &code, env, lctx);
   if (!val) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
 
@@ -3072,7 +3176,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
 
   if (run_ifa_analyze("<langwb-stage0>") < 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
 
@@ -3149,7 +3253,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   }
 
   PrimRegistry::set_active(nullptr);
-  ifa_reset();
+  end_ifa_run();
   return true;
 }
 
@@ -3181,7 +3285,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
   Sym *val = lower_expr(root, &code, env, lctx);
   if (!val) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
 
@@ -3206,15 +3310,16 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
 
   if (run_ifa_analyze("<langwb>") < 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
   capture_root_const_info(val, out_info);
   ifa_optimize();
 
-  FILE *null_fp = std::fopen("/dev/null", "w");
-  llvm_codegen_print_ir(null_fp ? null_fp : stderr, pdb->fa, if1->top->fun, "<langwb>");
-  if (null_fp) std::fclose(null_fp);
+  {
+    IrSink ir;
+    llvm_codegen_print_ir(ir.get(), pdb->fa, if1->top->fun, "<langwb>");
+  }
 
   char arg0[] = "langwb";
   char *argv[] = {arg0, nullptr};
@@ -3238,7 +3343,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     int fds[2];
     if (::pipe(fds) != 0) {
       PrimRegistry::set_active(nullptr);
-      ifa_reset();
+      end_ifa_run();
       return false;
     }
     g_jit_result_fd = fds[1];
@@ -3251,7 +3356,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
   }
 
   PrimRegistry::set_active(nullptr);
-  ifa_reset();
+  end_ifa_run();
 
   if (!ok) return false;
   *out_result = result;
@@ -3307,7 +3412,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   Sym *val = lower_expr(root, &code, env, lctx);
   if (!val) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
 
@@ -3329,16 +3434,17 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   build_type_hierarchy();
   if (run_ifa_analyze("<langwb>") < 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
   capture_root_const_info(val, out_info);
   ifa_optimize();
 
   g_wb_root_kind = EvalValue::Kind::Other;
-  FILE *null_fp = std::fopen("/dev/null", "w");
-  llvm_codegen_print_ir(null_fp ? null_fp : stderr, pdb->fa, if1->top->fun, "<langwb>");
-  if (null_fp) std::fclose(null_fp);
+  {
+    IrSink ir;
+    llvm_codegen_print_ir(ir.get(), pdb->fa, if1->top->fun, "<langwb>");
+  }
 
   EvalValue::Kind root_kind = g_wb_root_kind;
 
@@ -3347,7 +3453,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   int fds[2];
   if (::pipe(fds) != 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
   g_jit_result_fd = fds[1];
@@ -3366,7 +3472,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   ::close(fds[0]);
 
   PrimRegistry::set_active(nullptr);
-  ifa_reset();
+  end_ifa_run();
 
   if (status != 0 || out_str.empty()) return false;
   out_value->stdout_dirty = false;
@@ -3418,7 +3524,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
   Sym *val = lower_expr(root, &code, env, lctx);
   if (!val) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
 
@@ -3449,7 +3555,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
   build_type_hierarchy();
   if (run_ifa_analyze("<langwb-aot>") < 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
   ifa_optimize();
@@ -3458,14 +3564,19 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
   if (!ll_fp) {
     diag::emitf(diag::Severity::Error, "lower", diag::SourceRange{}, "cannot open '%s' for writing\n", out_ll_path.c_str());
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return false;
   }
   llvm_codegen_print_ir(ll_fp, pdb->fa, if1->top->fun, "<langwb-aot>");
   std::fclose(ll_fp);
+  if (g_pending.active && g_run_capture) {
+    std::ifstream ll_in(out_ll_path);
+    std::string line;
+    while (std::getline(ll_in, line)) g_pending.run.codegen_lines.push_back(line);
+  }
 
   PrimRegistry::set_active(nullptr);
-  ifa_reset();
+  end_ifa_run();
   return true;
 }
 
@@ -3501,7 +3612,7 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   Sym *val = lower_expr(root, &code, env, lctx);
   if (!val) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return nullptr;
   }
 
@@ -3522,18 +3633,19 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
 
   if (run_ifa_analyze("<langwb-persistent>") < 0) {
     PrimRegistry::set_active(nullptr);
-    ifa_reset();
+    end_ifa_run();
     return nullptr;
   }
   ifa_optimize();
 
-  FILE *null_fp = std::fopen("/dev/null", "w");
-  llvm_codegen_print_ir(null_fp ? null_fp : stderr, pdb->fa, if1->top->fun, "<langwb-persistent>");
-  if (null_fp) std::fclose(null_fp);
+  {
+    IrSink ir;
+    llvm_codegen_print_ir(ir.get(), pdb->fa, if1->top->fun, "<langwb-persistent>");
+  }
 
   LLVMJitModule *raw = llvm_jit_compile_persistent();
   PrimRegistry::set_active(nullptr);
-  ifa_reset();
+  end_ifa_run();
 
   return std::shared_ptr<LLVMJitModule>(raw, &llvm_jit_free_persistent);
 }

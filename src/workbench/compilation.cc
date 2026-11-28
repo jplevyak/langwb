@@ -146,6 +146,24 @@ void TraceRecorder::final_program(const Compilation &c) {
                count_nodes(c.final_program));
 }
 
+// Times are left out: traces are goldens.
+void TraceRecorder::analysis_run(const Compilation &c, int id, const ifa_bridge::AnalysisRun &run) {
+  std::fprintf(fp_, "run %d %s %s passes=%d%s\n", id, run.purpose.c_str(), run.ok ? "ok" : "failed",
+               run.passes, c.runs[static_cast<size_t>(id)].pass_limit_hit ? " pass-cap" : "");
+}
+
+void TraceRecorder::clone_decision(const Compilation &, const CloneDecision &d) {
+  std::fprintf(fp_, "clone %s %s %s call_sites=%d groups=%d redirected=%d run=%d%s%s\n",
+               d.strategy.c_str(), d.function.c_str(), d.cloned ? "cloned" : "declined",
+               d.call_sites, d.groups, d.redirected, d.run, d.reason.empty() ? "" : " reason=",
+               d.reason.c_str());
+}
+
+void TraceRecorder::amb_probe(const Compilation &, uint64_t, size_t alt, const char *outcome,
+                              const std::string &, int run) {
+  std::fprintf(fp_, "amb-probe alt=%zu %s run=%d\n", alt, outcome, run);
+}
+
 void TraceRecorder::compilation_end(const Compilation &c) {
   std::fprintf(fp_, "end %s modules=%zu\n", c.ok ? "ok" : "failed", c.modules.size());
   std::fflush(fp_);

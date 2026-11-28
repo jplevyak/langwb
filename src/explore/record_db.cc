@@ -100,6 +100,11 @@ RecordDb::Stmt &RecordDb::Stmt::bind(int i, std::string_view v) {
   return *this;
 }
 
+RecordDb::Stmt &RecordDb::Stmt::bind_real(int i, double v) {
+  sqlite3_bind_double(st_, i, v);
+  return *this;
+}
+
 RecordDb::Stmt &RecordDb::Stmt::bind_null(int i) {
   sqlite3_bind_null(st_, i);
   return *this;

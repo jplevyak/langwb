@@ -3199,6 +3199,7 @@ fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
   '  form 0 stmt 1:24 cst=stmt/29 stage0=stmt/29 "f(2) + f({ a: 1 })"' \
   'stage0 module/48' \
   "diagnostic error type -:1:19 invalid operand to '+': record { a }" \
+  'run 0 stage0 failed passes=3' \
   'end module 0 failed forms=2' \
   'end failed modules=1')" \
   bash -c "LANGWB_RECORD_TRACE='$S13/fail.trace' '$LANGWB_ABS' -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })' >/dev/null 2>&1; cat '$S13/fail.trace'"
@@ -3251,7 +3252,7 @@ fl20_check "s13_record_module_imports" "$(printf '%s\n' '0|0|1|d_b.ml' '0|1|3|d_
 # Tier-2 GLR resolution: both alternatives of each `Amb` survive expansion
 # (IFA picks in Tier 3).
 fl20_check "s13_record_amb_tier2" "$(printf '%s\n' '2|0|survived' '2|1|survived' '2|0|survived' '2|1|survived')" \
-  s13_rq "$S13/amb.db" "select tier, alt_index, outcome from amb_resolution" \
+  s13_rq "$S13/amb.db" "select tier, alt_index, outcome from amb_resolution where tier = 2" \
   "$PWD/examples/minilang/scoped_glr.ml"
 # A failed evaluation: its diagnostic, and the result.
 fl20_check "s13_record_failed_evaluation" "$(printf '%s\n' "error|type|1|19|invalid operand to '+': record { a }|1" 'failed')" \
@@ -3276,6 +3277,50 @@ fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2
   s13_rq "$S13/region.db" "select id, kind, macro, parent_step, intro_scope from expansion_step where id = 1;
     select id, kind, macro, parent_step from expansion_step where id = 2" \
   -e 'syntax_ext ext { grammar { expr += op_e core(passthrough); op_e : "op" expr; }; syntax_rule form op_e(_, $x:expr) => "($x + 1)"; }; using syntax ext in { op 41 }'
+# Step 13 M3: analysis runs. MLite's wordcount, in a fresh process: 11 runs,
+# each labelled by what asked for it (most are the language's macros' first
+# JITs), and the final run's IFA clones of fold_l (from std/list.mlite).
+fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
+  '11|form-macro-jit and_e,prim-transfer abs_i,prim-transfer clock_ticks,prim-transfer exit_with,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
+  '10|13|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|9')" \
+  s13_rq "$S13/wc.db" "select count(*), group_concat(purpose, ',') from analysis_run;
+    select r.passes, count(*), json_extract(f.value, '\$.filename') from analysis_run r,
+      json_each(json_extract(r.summary_json, '\$.phase2_cfg.functions')) f
+      where r.purpose = 'final' and json_extract(f.value, '\$.name') like '%fold_l%';
+    select strategy, function, outcome, reason, probe_run_id from clone_decision where function = 'fold_l'" \
+  "$PWD/examples/mlite/wordcount.mlite"
+# Every run has its passes stored one per row, and the JIT runs their IR.
+fl20_check "s13_record_passes_and_ir" "$(printf '%s\n' '3|comptime,stage0,final' '0' '2')" \
+  s13_rq "$S13/ct.db" "select count(*), group_concat(purpose, ',') from analysis_run;
+    select count(*) from analysis_run r where passes != (select count(*) from analysis_pass p where p.run_id = r.id);
+    select count(*) from analysis_run where codegen like '%define %'" \
+  "$PWD/examples/minilang/comptime.ml"
+# A type error: the failed run still has its functions, AVars and passes.
+fl20_check "s13_record_failed_run_not_empty" "$(printf '%s\n' 'stage0|failed|0|2|1|3')" \
+  s13_rq "$S13/frun.db" "select purpose, outcome, liveness_computed,
+      json_array_length(json_extract(summary_json, '\$.phase2_cfg.functions')),
+      json_array_length(json_extract(summary_json, '\$.phase3_ifa.avar_info')) > 0,
+      (select count(*) from analysis_pass where run_id = id) from analysis_run" \
+  -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })'
+# Stage 1: clone decisions with their tuples and clones, the round they led
+# to, and the attributes of the run they used.
+fl20_check "s13_record_clone_decisions" "$(printf '%s\n' \
+  'contour-let|sum_rec|cloned|2|["__c_sum_rec_0","__c_sum_rec_1"]|0' \
+  'value-split-let|sum_rec|cloned|2|["__c_sum_rec_0","__c_sum_rec_1"]|0' \
+  'value-split-let|pow2|cloned|3|["__c_pow2_0","__c_pow2_1","__c_pow2_2"]|0' \
+  '0|stage0' '1|clone-round 1' '2|final' '1')" \
+  s13_rq "$S13/clone.db" "select strategy, function, outcome, redirected, clone_names, probe_run_id from clone_decision order by id;
+    select id, purpose from analysis_run;
+    select count(*) > 0 from attr where run_id = 0 and constant = 3" \
+  "$PWD/examples/minilang/contour_spec.ml"
+# Tier 3: each alternative of each `Amb` is an IFA probe, kept with its run
+# and, for the rejected one, the type error that rejected it.
+fl20_check "s13_record_amb_tier3" "$(printf '%s\n' \
+  "valid|amb-probe|" "invalid|amb-probe|unresolved member 'x' of class 'int64'" \
+  "invalid|amb-probe|invalid operand in '@': record { x }" "valid|amb-probe|")" \
+  s13_rq "$S13/glr.db" "select a.outcome, substr(r.purpose, 1, 9), coalesce(a.reason, '') from amb_resolution a
+      join analysis_run r on r.id = a.probe_run_id where a.tier = 3 order by a.amb_syntax_id, a.alt_index" \
+  "$PWD/examples/minilang/scoped_glr.ml"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

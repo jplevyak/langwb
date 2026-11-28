@@ -4,8 +4,11 @@ module 1 examples/langs/scaled.lang lang=- scope=0 source_bytes=269
   form 1 decl 4:0 "hook datum => ..."
 end module 1 ok forms=1
   form 0 lang 1:0 -> module 1 "#lang scaled"
+run 0 hook-jit datum ok passes=2
   form 0 expr 3:0 cst=expr/6 stage0=expr/20 "2 + 3"
 stage0 expr/20
+run 1 stage0 ok passes=2
 final expr/20
+run 2 final ok passes=2
 end module 0 ok forms=2
 end ok modules=2

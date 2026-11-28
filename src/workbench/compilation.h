@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "diag/diagnostic.h"
+#include "ifa_bridge/attrs.h"
+#include "ifa_bridge/bridge.h"
 #include "parse/parse.h"
 #include "syntax/syntax.h"
 
@@ -66,6 +68,31 @@ struct CompiledModule {
   bool ok = false;
 };
 
+// One IFA run of the evaluation (Step 13 R5), in order.
+struct CompiledRun {
+  int id = 0;
+  std::string purpose;
+  bool ok = false;
+  int passes = 0;
+  double ms = 0;
+  bool pass_limit_hit = false;
+};
+
+// A Stage-1 contour-cloning decision (contour_clone.cc): a function some
+// analysis gave several call sites or contours, and what was done with it.
+struct CloneDecision {
+  std::string strategy;  // value-split-{let,record,def} or contour-{let,record,def}
+  std::string function;
+  int call_sites = 0;
+  int groups = 0;          // distinct constant tuples, or distinct expansions of its contours
+  int redirected = 0;      // call sites sent to a clone
+  bool cloned = false;
+  std::string reason;      // why not, when not cloned
+  std::vector<std::string> keys;  // the value-split tuples ("C:3;D;")
+  std::vector<std::string> clone_names;
+  int run = -1;            // the analysis run whose attributes it used
+};
+
 struct Compilation {
   CompileRecorder *recorder = nullptr;
   bool recording() const { return recorder != nullptr; }
@@ -76,6 +103,11 @@ struct Compilation {
   syntax::SyntaxObj *stage0_program = nullptr;
   syntax::SyntaxObj *final_program = nullptr;
   bool ok = false;
+  std::vector<CompiledRun> runs;
+  // The run whose attributes Stage 1 is expanding with (the latest `stage0`
+  // or `clone-round`), for clone decisions.
+  int attrs_run = -1;
+  int last_run() const { return runs.empty() ? -1 : runs.back().id; }
 
   int add_module(std::string path, std::string lang, syntax::ScopeId scope);
   CompiledModule &module(int id) { return modules[static_cast<size_t>(id)]; }
@@ -105,6 +137,17 @@ class CompileRecorder {
   // The program after Stage 1 and contour cloning, as it is analyzed and run.
   virtual void final_program(const Compilation &) {}
   virtual void compilation_end(const Compilation &) {}
+  // An IFA run ended (`run` is `c.runs[id]`; `data` carries IFA's explorer
+  // data and the generated code).
+  virtual void analysis_run(const Compilation &, int /*id*/, const ifa_bridge::AnalysisRun &) {}
+  // The attributes run `id` produced for the syntax it analyzed.
+  virtual void analysis_attrs(const Compilation &, int /*id*/, const ifa_bridge::AnalysisAttrs &) {}
+  virtual void clone_decision(const Compilation &, const CloneDecision &) {}
+  // Tier 3 of GLR disambiguation: an alternative of `Amb` node `amb_syntax_id`
+  // probed with IFA (run `run`, or -1 when it was resolved through a nested
+  // `Amb`): "valid" or "invalid" (`reason`: the probe's first error).
+  virtual void amb_probe(const Compilation &, uint64_t /*amb_syntax_id*/, size_t /*alt*/,
+                         const char * /*outcome*/, const std::string & /*reason*/, int /*run*/) {}
   // Attached to the evaluation's scope allocator, it sees each scope and
   // macro step (R3). Null: steps are not recorded.
   virtual syntax::ExpansionObserver *expansion_observer() { return nullptr; }
@@ -137,6 +180,10 @@ class TraceRecorder : public CompileRecorder {
   void stage0_program(const Compilation &) override;
   void final_program(const Compilation &) override;
   void compilation_end(const Compilation &) override;
+  void analysis_run(const Compilation &, int id, const ifa_bridge::AnalysisRun &run) override;
+  void clone_decision(const Compilation &, const CloneDecision &d) override;
+  void amb_probe(const Compilation &, uint64_t amb_syntax_id, size_t alt, const char *outcome,
+                 const std::string &reason, int run) override;
 
  private:
   FILE *fp_;

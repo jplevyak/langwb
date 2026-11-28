@@ -164,6 +164,12 @@ class AnalysisAttrs {
     record_const_demands_ = true;
     const_demands_.clear();
   }
+  // Every node's attributes and every reference's binder, for the
+  // compilation record (Step 13).
+  const std::unordered_map<uint64_t, NodeAttr> &all() const { return attrs_; }
+  const std::unordered_map<uint64_t, uint64_t> &all_ref_binders() const { return ref_to_binder_; }
+  int fn_info_count() const { return static_cast<int>(fn_infos_.size()); }
+
   std::unordered_set<uint64_t> end_demand_recording() const {
     record_const_demands_ = false;
     auto out = std::move(const_demands_);

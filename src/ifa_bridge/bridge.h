@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "ifa.h"
 #include "ifa_bridge/attrs.h"
@@ -141,5 +143,57 @@ bool compile_staged_i64(langwb::syntax::SyntaxObj *root, const langwb::parse::Dy
                         const langwb::macro::MacroExpander &stage0_macros,
                         const langwb::macro::MacroExpander &stage1_macros, PrimRegistry *prims,
                         int64_t *out_result, CompileInfo *out_info = nullptr);
+
+// ---- Analysis runs (Step 13 R5) ---------------------------------------------
+// Every ifa_analyze langwb makes is one run. Its purpose says who asked for
+// it ("stage0", "clone-round 1", "macro-jit pick", "comptime", "final", ...):
+// the innermost ScopedAnalysisPurpose, or one derived from the entry point.
+struct AnalysisPass {
+  int pass = 0;
+  bool summary_only = false;
+  bool keyframe = false;
+  std::string summary_json;
+  std::string data_json;
+};
+struct AnalysisRun {
+  std::string purpose;
+  bool ok = false;
+  int passes = 0;   // FA passes
+  bool pass_limit_hit = false;  // FA stopped at its pass cap
+  double ms = 0;    // ifa_analyze's time
+  // While capturing only: IFA's explorer data for the run (document without
+  // its passes, then the passes) and the code generated from it.
+  bool captured = false;
+  bool liveness_computed = true;
+  std::string explorer_json;
+  std::vector<AnalysisPass> explorer_passes;
+  std::vector<std::string> codegen_lines;
+};
+class AnalysisRunObserver {
+ public:
+  virtual ~AnalysisRunObserver() = default;
+  // Called as each run ends (before ifa_reset).
+  virtual void analysis_run(AnalysisRun &&run) = 0;
+};
+// Installs `obs` for its lifetime (nests); `capture` also records IFA's
+// explorer data and the generated code for each run.
+class ScopedAnalysisRunObserver {
+ public:
+  ScopedAnalysisRunObserver(AnalysisRunObserver *obs, bool capture);
+  ~ScopedAnalysisRunObserver();
+  ScopedAnalysisRunObserver(const ScopedAnalysisRunObserver &) = delete;
+  ScopedAnalysisRunObserver &operator=(const ScopedAnalysisRunObserver &) = delete;
+
+ private:
+  AnalysisRunObserver *prev_;
+  bool prev_capture_;
+};
+class ScopedAnalysisPurpose {
+ public:
+  explicit ScopedAnalysisPurpose(std::string purpose);
+  ~ScopedAnalysisPurpose();
+  ScopedAnalysisPurpose(const ScopedAnalysisPurpose &) = delete;
+  ScopedAnalysisPurpose &operator=(const ScopedAnalysisPurpose &) = delete;
+};
 
 }  // namespace langwb::ifa_bridge

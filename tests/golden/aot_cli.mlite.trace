@@ -26,8 +26,12 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17477
   form 1 decl 286:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 291:0 "check call safe_div => ..."
   form 1 decl 301:0 "check call assert => ..."
+run 0 form-macro-jit and_e ok passes=2
+run 1 prim-transfer abs_i ok passes=2
   form 1 decl 310:0 "prim abs_i c_call "llabs" transfer => ..."
+run 2 prim-transfer clock_ticks ok passes=2
   form 1 decl 314:0 "prim clock_ticks c_call "clock" transfer..."
+run 3 prim-transfer exit_with ok passes=2
   form 1 decl 315:0 "prim exit_with c_call "exit" transfer =>..."
   form 1 decl 318:0 "hook module_begin => ..."
   form 1 decl 326:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
@@ -39,7 +43,9 @@ end module 1 ok forms=33
 module 2 examples/mlite/std/list.mlite lang=mlite scope=2 source_bytes=836
   form 2 lang 1:0 -> module 1 "#lang mlite"
   form 2 decl 5:0 "type MList = MNil | MCons(head, tail);"
+run 4 form-macro-jit case_expr ok passes=2
   form 2 stmt 7:0 cst=stmt/77 stage0=stmt/156 "fun fold_l(xs, acc, f) = ..."
+run 5 form-macro-jit pipe_e ok passes=2
   form 2 stmt 13:0 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
   form 2 stmt 15:0 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
   form 2 stmt 17:0 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
@@ -72,7 +78,14 @@ end module 3 ok forms=3
   form 0 stmt 27:0 cst=stmt/19 stage0=stmt/19 "assert(elapsed >= 0, "clock went backwar..."
   form 0 stmt 28:0 cst=stmt/23 stage0=stmt/23 "println(if elapsed >= 0 then "elapsed: n..."
   form 0 stmt 29:0 cst=stmt/3 stage0=stmt/3 "0"
+run 6 hook-jit module_begin ok passes=2
 stage0 program/1064
+run 7 stage0 ok passes=3
+run 8 check-jit assert ok passes=2
+clone contour-def fold_l declined call_sites=4 groups=1 redirected=0 run=7 reason=its contours expand alike
+clone contour-def range_acc declined call_sites=2 groups=1 redirected=0 run=7 reason=its contours expand alike
+run 9 stage1-macro-jit fast_pow ok passes=2
 final program/1015
+run 10 final ok passes=3
 end module 0 ok forms=20
 end ok modules=4

@@ -26,8 +26,12 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17477
   form 1 decl 286:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 291:0 "check call safe_div => ..."
   form 1 decl 301:0 "check call assert => ..."
+run 0 form-macro-jit and_e ok passes=2
+run 1 prim-transfer abs_i ok passes=2
   form 1 decl 310:0 "prim abs_i c_call "llabs" transfer => ..."
+run 2 prim-transfer clock_ticks ok passes=2
   form 1 decl 314:0 "prim clock_ticks c_call "clock" transfer..."
+run 3 prim-transfer exit_with ok passes=2
   form 1 decl 315:0 "prim exit_with c_call "exit" transfer =>..."
   form 1 decl 318:0 "hook module_begin => ..."
   form 1 decl 326:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
@@ -42,6 +46,7 @@ end module 1 ok forms=33
   form 0 stmt 10:0 cst=stmt/28 stage0=stmt/28 "val b = { name: "b", next: Link(a) }"
   form 0 stmt 11:0 cst=stmt/28 stage0=stmt/28 "val c = { name: "c", next: Link(b) }"
   form 0 stmt 12:0 cst=stmt/16 stage0=stmt/16 "a.next := Link(c)"
+run 4 form-macro-jit case_expr ok passes=2
   form 0 stmt 14:0 cst=stmt/107 stage0=stmt/166 "fun walk(node, steps) = ..."
   form 0 stmt 21:0 cst=stmt/21 stage0=stmt/21 "println(walk(a, 4))"
   form 0 stmt 22:0 cst=stmt/10 stage0=stmt/10 "println(a)"
@@ -61,7 +66,11 @@ end module 1 ok forms=33
   form 0 stmt 49:0 cst=stmt/10 stage0=stmt/10 "println(mixed)"
   form 0 stmt 50:0 cst=stmt/25 stage0=stmt/25 "println(pick(clock_ticks() < 0))"
   form 0 stmt 51:0 cst=stmt/44 stage0=stmt/44 "len(ints) * 10 + len(strs) + len(mixed) ..."
+run 5 hook-jit module_begin ok passes=2
 stage0 expr/763
+run 6 stage0 ok passes=6
+clone contour-def len declined call_sites=7 groups=1 redirected=0 run=6 reason=its contours expand alike
 final expr/742
+run 7 final ok passes=6
 end module 0 ok forms=26
 end ok modules=2

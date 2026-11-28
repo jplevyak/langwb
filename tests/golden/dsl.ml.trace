@@ -5,8 +5,13 @@ module 0 examples/minilang/dsl.ml lang=- scope=1 source_bytes=1310
   form 0 decl 8:0 "form_macro when_expr => ..."
   form 0 decl 16:0 "macro triple => ..."
   form 0 decl 22:0 "stage1_macro pick_const => ..."
+run 0 form-macro-jit when_expr ok passes=2
+run 1 macro-jit triple ok passes=2
   form 0 expr 30:0 cst=expr/52 stage0=expr/60 "let tmp = 10 in ..."
 stage0 expr/60
+run 2 stage0 ok passes=2
+run 3 stage1-macro-jit pick_const ok passes=2
 final expr/40
+run 4 final ok passes=2
 end module 0 ok forms=6
 end ok modules=1

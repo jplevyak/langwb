@@ -44,6 +44,7 @@ class RecordDb {
     ~Stmt();
     Stmt &bind(int i, int64_t v);
     Stmt &bind(int i, std::string_view v);
+    Stmt &bind_real(int i, double v);
     Stmt &bind_null(int i);
     // Binds `v`, or NULL when `v` is negative (an absent id).
     Stmt &bind_id(int i, int64_t v);

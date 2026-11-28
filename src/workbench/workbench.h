@@ -198,6 +198,9 @@ class Workbench {
                                                  const ifa_bridge::AnalysisAttrs &attrs,
                                                  bool allow_demand_reanalyze = false,
                                                  bool *out_did_reanalyze_split = nullptr);
+  // Records a contour-cloning decision while recording (Step 13 M3).
+  void note_clone_decision(CloneDecision d) const;
+  bool recording_clones() const { return compilation_ && compilation_->recorder; }
   void register_guest_macro_impl(macro::MacroExpander &target, bool is_form, bool is_stage1,
                                  std::string name, std::string guest_src);
 
