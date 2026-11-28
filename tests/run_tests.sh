@@ -3186,6 +3186,13 @@ expect_error "s125_ctor_hint_two_hops" "import \"$S125/hop2.ml\"; Som(1)" \
 printf 'import "b2.ml";\ndef w2 = fn(x) => wrap(x);\nexport w2, Opt;\n' > "$S125/hop2_ok.ml"
 expect_eval "s125_ctor_reexported_two_hops" \
   "import \"$S125/hop2_ok.ml\"; match w2(4) { Som(v) => v, Non => 0 }" "4"
+# A module that declares only a type, and an entry that is one expression:
+# definition on its pattern constructor is still the declaration (review
+# 2026-11-28 §1.1: the single-expression path left the entry scope unset).
+printf 'type Opt2 = Non2 | Som2(v);\nexport Opt2;\n' > "$S125/types_only.ml"
+printf 'import "types_only.ml";\nmatch Som2(4) { Som2(v) => v, Non2 => 0 }\n' > "$S125/lsp_types_only.ml"
+lsp_expect "s125_lsp_ctor_from_types_only_module" "$S125/lsp_types_only.ml" \
+  '[["d",1,16]]' "$(printf 'DIAG \nD 0:19 types_only.ml')"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

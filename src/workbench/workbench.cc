@@ -3553,6 +3553,7 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
     offset_syntax_loc(stx, line_offset, col_offset);
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
+  if (out_inspect) out_inspect->entry_scope = file_scope;
   syntax::SyntaxObj *stx0 = stage0_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;
