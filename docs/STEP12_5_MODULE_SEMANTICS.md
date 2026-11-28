@@ -425,10 +425,13 @@ recorded in [ROADMAP.md](ROADMAP.md) *Deferred* ("Step 12.5 leftovers").
   modules cannot both declare `Leaf`, even privately. With import-edge
   visibility the conflict could be limited to constructors visible in the
   same scope, but that means resolving constructors by binding, not by name.
-- **Re-exporting functions** (C6). `export f;` of an imported `f` warns
-  "not defined". Supporting it means forwarding the module's own
-  `import_alias` to its importers. That is symmetric with §3's type
-  re-export, but nothing needs it yet.
+- **Re-exporting functions** (C6). *Done after Step 13 (2026-11-28).*
+  `export f;` of an imported `f` used to warn "not defined"; now the module
+  re-exports it: importers alias the binding the module's import created,
+  as they alias its own `def`s (`ImportedModule::reexported_from`). Each
+  re-export remembers the module that defines it, so importing `f` both
+  directly and through the re-export is not an "ambiguous import". Tests
+  `s125_reexport_*`.
 - **Selective and qualified imports** (`import "m" (f, g);`, `m.f`).
   `import` stays open: it brings every exported name, unqualified, with the
   existing ambiguity warning. A selective form helps readers and protects an
