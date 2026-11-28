@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: in progress. M0–M4 done (§7); decisions in §6.**
+> **Status: done (M0–M5, §7); decisions in §6.**
 
 ---
 
@@ -273,7 +273,7 @@ Each milestone is in the style of Step 12:
 |  | • **Analysis runs.** A list of runs; each opens IFA's `explorer.js` on that run, which fetches passes on demand. |  |
 |  | • **Stage 1 and clones.** Rewrites and decisions, each linked to its probe run. |  |
 |  |  | Export snapshots of a minilang program and an MLite one are checked for structure (pages and JSON files present, a few pinned queries). The pages are checked by hand and in a browser. |
-| **M5** | Close: update ROADMAP and record what is deferred. | Final suite. |
+| **M5** ✅ | Close: update ROADMAP and record what is deferred. | Final suite. |
 
 ---
 
@@ -741,3 +741,24 @@ that is not needed for Step 13.
   (≤ 1.4 MB per page) it does not matter, and it keeps `explorer.js`
   unchanged for pyc. Front-end tabs inside IFA's explorer (§5.1) were not
   needed: langwb's views are its own pages, and they link to IFA's.
+
+### M5 — close (2026-11-28)
+
+- **Module cache keys** are now recorded, as §0 promised: a 64-bit FNV-1a
+  hash of the module's text, its language's key and its imports' keys in
+  order (`module.cache_key`). A cached language (no text in the record)
+  and its dependents have none. `s13_record_cache_keys`: in a diamond,
+  changing one import's text changes its key and its importer's, and
+  nothing else's. Recorded, not used (Decision 2).
+- **ROADMAP:** Step 13 is marked done with a summary, and its leftovers
+  are under *Deferred*:
+  - the LSP reading the record, and the pages linked from the editor;
+  - diffs between records, and IFA's data normalized into tables;
+  - pyc recording, with the neutral part (`src/explore/`) moving to
+    `ifa/common/` (§5.1);
+  - passes fetched on demand and periodic keyframes;
+  - offline graphs (vendoring the CDN scripts);
+  - Tier-1 disambiguation, which needs a DParser conflict hook;
+  - the collector's remaining share of an MLite evaluation.
+- **Final suite:** 34 goldens unchanged, 601 tests passed; `ifa-test`
+  passes with its new `explorer` phase.

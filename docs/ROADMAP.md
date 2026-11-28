@@ -85,17 +85,10 @@ Plan, baseline, and milestones: [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_S
 
 
 ### Step 13 — Inspecting a Language Under Construction
-- **`langwb explore <file>`:** a compilation writes a *compilation record*
-  (SQLite), and `explore` serves pages that read it. The pages cover:
-  - parse and `Amb` alternatives;
-  - Stage-0 expansion with hygiene scopes, as a macro stepper (the
-    workbench analogue of Racket's);
-  - every IFA run, labelled, shown with IFA's explorer (`ifa/common/html.cc`,
-    `explorer.js`);
-  - Stage-1 rewrites and clone decisions.
-
-  `--export` writes a static snapshot, and `--query` gives read-only SQL.
-  Plan: [STEP13_EXPLORER.md](STEP13_EXPLORER.md).
+Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md). **Done** (M0–M5): `langwb explore <file>` records a compilation in SQLite and serves pages over it; `--export <dir>` writes them as files, `--serve` serves a record, `--query` gives read-only SQL.
+- **The record:** modules (including the `.lang`s read, with each module's cache key), forms, grammar rules, syntax nodes of every stage and every macro step, scopes with their kinds, expansion steps (hooks, macros, `using syntax` regions, nesting through `stx_local_expand`), every IFA run labelled by what asked for it with IFA's explorer data and generated IR, attributes, Stage-1 clone decisions, Tier-2 and Tier-3 `Amb` resolution, and diagnostics. Recording changes no output (`tests/golden.sh`) and costs up to ~12%.
+- **The pages:** a macro stepper (the workbench analogue of Racket's), source with each node's history and IFA's types, parse trees with `Amb` outcomes, the runs (each opening IFA's explorer, now multi-file), and Stage 1.
+- **Found and fixed along the way:** the garbage collector was 85–90% of an MLite evaluation (ordered finalization of syntax nodes and a small initial heap); MLite programs now run 2.5–3.9× faster and `make test` takes 37 s instead of 86 s (FL-16's cycle warnings are gone with it). IFA's explorer showed nothing for a failed run, and jumped to the entry file's line for functions in other modules.
 
 ### Step 14 — Analysis Attributes and Meta-ABI Gaps
 - **Remaining analysis attributes (SKETCH.md goal 5):** expose liveness, purity, call targets, and execution frequency to Stage-1 macros via the Meta-ABI.
@@ -105,7 +98,14 @@ Plan, baseline, and milestones: [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_S
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `stage1_macro`, and `check` declarations of imported modules and of an imported module's different `#lang` (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); re-exporting imported functions; selective and qualified imports (`import "m" (f, g);`, `m.f`).
 - **Step 11 leftovers:** empty grammar alternatives in `.lang` (FL-5; `params?` suffices so far), mutual recursion among `for_syntax` helpers (FL-8), and primitives as first-class values (`show_result(r, int_to_str)`).
 - **Database-driven (incremental) compilation, in the style of `../scyth`** (see [STEP13_EXPLORER.md](STEP13_EXPLORER.md) §0): Step 13's compilation record stores each module's cache key (a hash of its text, `#lang` snapshot and imports' keys) without using it. Entry criterion: a measurement showing that LSP or evaluation latency on a multi-module program is dominated by re-expanding unchanged modules.
-- **Step 13 leftovers:** the LSP reading the compilation record instead of its own index serialization; IFA's data normalized into tables; diffs between two records (e.g. two versions of a `.lang`).
+- **Step 13 leftovers** (see [STEP13_EXPLORER.md](STEP13_EXPLORER.md) §7, M5):
+  - the LSP reading the compilation record instead of its own index serialization, and the explorer's pages linked from the editor;
+  - diffs between two records (e.g. two versions of a `.lang`), and IFA's data normalized into tables;
+  - pyc recording too: moving the record's neutral part (`src/explore/`) into `ifa/common/` when it does (§5.1);
+  - IFA's page fetching a run's passes on demand, and periodic keyframes (snapshots while recording), once runs are long again;
+  - offline graphs (vendoring cytoscape / elkjs, which IFA's explorer loads from a CDN);
+  - Tier-1 (precedence) disambiguation in the record, which needs a DParser conflict hook;
+  - the collector's remaining ~40% of an MLite evaluation (a smaller live set, or a loaded `#lang` kept out of the traced heap).
 - **Benchmark / profiling harness:** measure grammar recompilation, `GrammarCache` hit rates, and per-macro / `comptime` JIT cost. Prerequisite for the next item.
 - **Speculative unioned tables (Phase 2 of Step 5.1):** if profiling shows many small `using syntax` regions needing a single unioned table, compile unioned library extensions with speculative guards (`${reject}`) via DParser's `D_Scope`. Balanced-span re-parsing stays the default isolation mode.
 - **Runtime grammar library:** expose `GrammarDef` / `DynamicGrammar` as a guest-accessible library so programs compiled by `langwb` can construct and run GLR parsers at their own runtime.
