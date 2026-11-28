@@ -10,7 +10,7 @@
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
 >
-> **Status: in progress. M0 done (§7); decisions in §6.**
+> **Status: in progress. M0 and M1 done (§7); decisions in §6.**
 
 ---
 
@@ -261,7 +261,7 @@ Each milestone is in the style of Step 12:
 | M | Content | Acceptance |
 |---|---|---|
 | **M0** ✅ | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
-| **M1** | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
+| **M1** ✅ | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
 | **M2** | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
 | **M3** | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
@@ -337,6 +337,19 @@ in two layers:
 ---
 
 ## 7. Change Log (filled in per milestone)
+
+### Plan revisions
+
+- **2026-11-28, plan revised** after `reviews/2026-11-28-review-409a101..ecb427d.md`
+  §2–§3: `node` occurrences vs `syntax_id`; `module_import`;
+  `amb_resolution`; scope kinds; `expansion_step` before/after and scopes;
+  per-pass storage; R4's multi-file sources, failed runs, recording mode and
+  reset, and JIT IR; R5's full list of run purposes, pass retention and
+  per-process counts; the `pkg-config` fallback; offline pages; sharing
+  with pyc (§5.1).
+- **2026-11-28, follow-up nits:** `step` trees in `node` with `step_id`;
+  `derived_from_occ`; `parent_step`; keyframes every *K* passes, and a kept
+  final state is a keyframe; `amb_resolution` covers only Tiers 2 and 3.
 
 ### M0 — baselines and measurements (2026-11-28)
 
@@ -461,13 +474,39 @@ marking a live heap of about 100 MB 15–20 times. Reducing it means a
 smaller live set, or keeping a loaded `#lang`'s data out of the traced heap;
 that is not needed for Step 13.
 
-- **2026-11-28, plan revised** after `reviews/2026-11-28-review-409a101..ecb427d.md`
-  §2–§3: `node` occurrences vs `syntax_id`; `module_import`;
-  `amb_resolution`; scope kinds; `expansion_step` before/after and scopes;
-  per-pass storage; R4's multi-file sources, failed runs, recording mode and
-  reset, and JIT IR; R5's full list of run purposes, pass retention and
-  per-process counts; the `pkg-config` fallback; offline pages; sharing
-  with pyc (§5.1).
-- **2026-11-28, follow-up nits:** `step` trees in `node` with `step_id`;
-  `derived_from_occ`; `parent_step`; keyframes every *K* passes, and a kept
-  final state is a keyframe; `amb_resolution` covers only Tiers 2 and 3.
+### M1 — `Compilation` and `CompileRecorder` (2026-11-28)
+
+- **`Compilation`** (`src/workbench/compilation.h`) lives for one
+  `eval_impl` call, which now wraps `eval_program` with it. It holds the
+  modules (the entry, then imports in the order they are first read, each
+  with its path, `#lang` and scope), each module's top-level forms in order
+  (import with the imported module's id, declaration, statement or
+  expression; each statement's tree after Stage 0), the program after
+  Stage 0 and the program after Stage 1. The session's and each imported
+  module's `Workbench` reach it through `compilation_`. `InspectResult`'s
+  `expanded` and `entry_scope` now come from it. Forms' text and CSTs, and
+  modules' source, are kept only while recording, so the heap does not
+  grow.
+- **`CompileRecorder`**: `EvalOptions::recorder`, null by default. Hooks:
+  `compilation_begin`, `module_begin`, `form`, `module_end`, `diagnostic`
+  (through a `RecordingSink` in front of the current sink, so a module's
+  diagnostics already carry its file), `stage0_program`, `final_program`,
+  `compilation_end`. A module's end is recorded on every return path,
+  failed or not.
+- **`TraceRecorder`** writes one line per hook; `LANGWB_RECORD_TRACE=<file>`
+  attaches it in the CLI. The trace file is line-buffered because the
+  evaluation forks, and a child would otherwise flush a copy of it.
+- **Tests.** `tests/golden.sh` runs every example a second time with the
+  recorder on: the output must equal the unrecorded golden, and the trace
+  is pinned (`tests/golden/<example>.trace`, 16 more goldens, 34 in all).
+  `s13_trace_failed_evaluation` pins a failing evaluation's trace (its
+  diagnostic, then `end module 0 failed`).
+- **Acceptance.** All goldens unchanged, 582/582. No slowdown: with the
+  previous build and this one, `wordcount.mlite` 0.95 / 0.91 s,
+  `expr_eval.mlite` 1.36 / 1.39 s (best of 7), `run_tests.sh` 27.0–27.2 s
+  for both.
+- **Left for later.** Analysis runs, Stage-1 rewrites and clone decisions
+  join `Compilation` in M3, with R5's labels. A `.lang` the evaluation loads
+  is not a module of it yet: snapshots are cached per process, so only a
+  fresh process reads one, and M2 decides how to record it. Macro steps are
+  M2 (R3).
