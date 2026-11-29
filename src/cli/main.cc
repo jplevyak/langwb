@@ -570,8 +570,10 @@ int main(int argc, char **argv) {
     char head[16] = {};
     return f && f.read(head, sizeof head) && std::memcmp(head, "SQLite format 3", 16) == 0;
   };
+  // --serve <file> (without --record) always means an existing record, so a
+  // file that is not one reports the open error rather than being evaluated.
   if (want_explore && eval_expr.empty() && record_path.empty() && !file_path.empty() &&
-      is_record(file_path)) {
+      (want_serve || is_record(file_path))) {
     return show_record(file_path);
   }
   // explore <program>: record it (into <file>.explore.db, or the export

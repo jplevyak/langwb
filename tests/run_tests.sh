@@ -3437,6 +3437,13 @@ fl20_check "s13_explore_record_by_content" "$(printf '%s\n' 'exported the record
     '$LANGWB_ABS' explore --export out_rec rec.sqlite >/dev/null 2>&1 &&
     grep -q '1 + 2' out_rec/data/meta.js && echo 'exported the recording';
     test -e out_rec/record.db -o -e rec.sqlite.explore.db && echo 'recorded the record' || echo 'no new record'"
+# `--serve <file>` names an existing record: a file that is not one fails to
+# open (before serving) rather than being evaluated as a program.
+fl20_check "s13_explore_serve_non_record" "$(printf '%s\n' 'not a database' 'exit 1' 'no new record')" \
+  bash -c "cd '$S13' && printf '1 + 2\n' > notrec.ml;
+    '$LANGWB_ABS' explore --serve --port 0 notrec.ml 2>&1 >/dev/null </dev/null | grep -o 'not a database';
+    '$LANGWB_ABS' explore --serve --port 0 notrec.ml >/dev/null 2>&1 </dev/null; echo \"exit \$?\";
+    test -e notrec.ml.explore.db && echo 'recorded it' || echo 'no new record'"
 # A run belongs to the module that defined what it compiled: mlite.lang's
 # macros are compiled lazily while other modules expand, and stay
 # mlite.lang's; whole-program runs have no module (review 2026-11-28

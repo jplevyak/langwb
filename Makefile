@@ -127,7 +127,8 @@ $(DPARSER_DIR)/libmkdparse_gc.a $(DPARSER_DIR)/version.o: $(DPARSER_DIR)/libdpar
 
 # Depend on ifa's sources too, so an edit under ifa/ rebuilds the library (and
 # relinks langwb) instead of silently using the stale archive.
-IFA_SRCS := $(wildcard $(IFA_DIR)/*.cc $(IFA_DIR)/*.h $(IFA_DIR)/*/*.cc $(IFA_DIR)/*/*.h)
+IFA_SRCS := $(wildcard $(IFA_DIR)/*.cc $(IFA_DIR)/*.h $(IFA_DIR)/*/*.cc $(IFA_DIR)/*/*.h) \
+            $(filter-out %.inc,$(wildcard $(IFA_DIR)/common/explorer/*))
 $(IFA_LIB): $(DPARSER_LIBS) $(IFA_SRCS)
 	$(MAKE) -C $(IFA_DIR) DEBUG=$(DEBUG) OPTIMIZE=$(OPTIMIZE) libifa_gc.a
 

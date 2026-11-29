@@ -64,7 +64,13 @@ bool RecordDb::open_read_only(const std::string &path, std::string *err) {
   if (sqlite3_open_v2(path.c_str(), &db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
     return fail(err, "cannot open record");
   }
-  return exec("PRAGMA query_only=1;", err);
+  // sqlite3_open_v2 opens lazily: read the schema so a file that is not a
+  // database fails here ("file is not a database"), not on the first page.
+  if (!exec("PRAGMA query_only=1; SELECT count(*) FROM sqlite_master;", err)) {
+    if (err) *err = "cannot open record '" + path + "': " + *err;
+    return false;
+  }
+  return true;
 }
 
 bool RecordDb::exec(const char *sql, std::string *err) {
