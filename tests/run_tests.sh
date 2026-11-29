@@ -3634,6 +3634,36 @@ printf '#lang %s/mlite\nusing syntax foreign4 in { ping4("hi") }\n' "$(pwd)/exam
   > "$AOT_TMP_DIR/hyg/use_foreign4.mlite"
 expect_file_error "using_syntax_foreign_lang_explained" "$AOT_TMP_DIR/hyg/use_foreign4.mlite" \
   "cannot use syntax 'foreign4' here: foreign4.lang builds on '$TUT/step4', which is not part of this module's language 'mlite'"
+# Step 15 M0: the compile-time API is an error where it can't run, instead
+# of evaluating to 0. `stx_*` belongs in macro, check, hook and for_syntax
+# bodies; `attr_*` in Stage-1 macros and checks (and helpers they call);
+# `fa_*` in transfer bodies.
+expect_error "m0_stx_in_program" 'stx_call()' \
+  "1:0: error: 'stx_call' is a compile-time function: call it in a macro, check, hook or for_syntax body"
+expect_error "m0_attr_in_program" 'attr_const_i64(3)' \
+  "1:0: error: 'attr_const_i64' is a compile-time function: call it in a stage1_macro, stage1_form_macro or check body"
+expect_error "m0_fa_in_program" 'fa_emit_i64()' \
+  "'fa_emit_i64' is a transfer function: call it in a 'prim ... transfer' body"
+expect_error "m0_stx_in_program_function" 'def f = fn(x) => stx_arg(x, 0); 1' \
+  "1:17: error: 'stx_arg' is a compile-time function"
+expect_error "m0_stx_in_comptime" 'comptime(stx_call())' "'stx_call' is a compile-time function"
+expect_error "m0_attr_in_stage0_macro" \
+  'macro m => stx_int(attr_const_i64(stx_arg(stx_call(), 0))); m(3)' \
+  "'attr_const_i64' reads analysis results: call it in a stage1_macro, stage1_form_macro or check body"
+expect_error "m0_attr_in_hook" 'hook datum => stx_int(attr_const_i64(stx_call())); 5' \
+  "'attr_const_i64' reads analysis results"
+expect_error "m0_attr_through_helper_in_stage0_macro" \
+  'for_syntax k => fn(e) => attr_const_i64(e); macro z => stx_int(k(stx_arg(stx_call(), 0))); z(3)' \
+  "'attr_const_i64' reads analysis results, which a Stage-0 macro or hook doesn't have"
+expect_error "m0_stx_in_transfer" 'prim getpid_ c_call "getpid" transfer => stx_call(); getpid_() > 0' \
+  "'stx_call' is a compile-time function"
+expect_eval "m0_attr_in_stage1_macro" 'stage1_macro m => stx_int(attr_const_i64(stx_arg(stx_call(), 0))); m(3)' "3"
+expect_eval "m0_attr_helper_with_stage0_macro" \
+  'for_syntax k => fn(e) => attr_const_i64(e); macro z => stx_int(7); stage1_macro m => stx_int(k(stx_arg(stx_call(), 0)) + 1); z() + m(3)' \
+  "11"
+expect_eval "m0_str_concat_in_helper" \
+  'for_syntax cat => fn(a, b) => str_concat(a, b); macro q => stx_parse("expr", cat("4", "2")); q()' "42"
+expect_eval "m0_fa_in_transfer" 'prim getpid_ c_call "getpid" transfer => fa_emit_i64(); getpid_() > 0' "true"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

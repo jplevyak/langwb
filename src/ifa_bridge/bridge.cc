@@ -302,6 +302,50 @@ void collect_fields(const syntax::SyntaxObj *node,
   }
 }
 
+LowerPhase g_lower_phase = LowerPhase::Program;
+// > 0 while resolving a `for_syntax` helper (inlined into every macro, check,
+// hook and transfer body as a `for_syntax_let`): a helper may use the syntax
+// and analysis API whichever body it is inlined into.
+int g_for_syntax_depth = 0;
+
+// Marks the right-hand side of a `for_syntax_let` as a helper's.
+struct ForSyntaxHelper {
+  bool on;
+  explicit ForSyntaxHelper(const syntax::SyntaxObj *let_node)
+      : on(let_node->symbol == "for_syntax_let") {
+    if (on) ++g_for_syntax_depth;
+  }
+  ~ForSyntaxHelper() {
+    if (on) --g_for_syntax_depth;
+  }
+};
+
+// The error for calling `name` (of `phase`) where it can't run, or "".
+std::string misplaced_prim_message(const std::string &name, PrimPhase phase) {
+  bool helper = g_for_syntax_depth > 0;
+  LowerPhase at = g_lower_phase;
+  switch (phase) {
+    case PrimPhase::Any:
+      return {};
+    case PrimPhase::Syntax:
+      if (helper || at == LowerPhase::Stage0 || at == LowerPhase::Stage1) return {};
+      break;
+    case PrimPhase::Analysis:
+      if (helper || at == LowerPhase::Stage1) return {};
+      if (at == LowerPhase::Stage0) {
+        return "'" + name + "' reads analysis results: call it in a stage1_macro, "
+               "stage1_form_macro or check body (a Stage-0 macro or hook runs before analysis)";
+      }
+      return "'" + name + "' is a compile-time function: call it in a stage1_macro, "
+             "stage1_form_macro or check body";
+    case PrimPhase::Transfer:
+      if (at == LowerPhase::Transfer) return {};
+      return "'" + name + "' is a transfer function: call it in a 'prim ... transfer' body";
+  }
+  return "'" + name + "' is a compile-time function: call it in a macro, check, hook or "
+         "for_syntax body";
+}
+
 bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const PrimRegistry *prims,
                   ResolutionInfo &out, int lambda_depth = 0) {
   if (!node) return false;
@@ -462,10 +506,13 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           !valid_idx(node->core.body)) {
         return bad_core_role("missing or out-of-range 'bind', 'rhs', or 'body' role");
       }
-      if (!resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
-                        lambda_depth)) {
-        return false;
+      bool rhs_ok;
+      {
+        ForSyntaxHelper helper(node);
+        rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
+                              lambda_depth);
       }
+      if (!rhs_ok) return false;
       const syntax::SyntaxObj *binder =
           unwrap_ident_node(node->children[static_cast<size_t>(node->core.bind)]);
       if (!binder) return bad_core_role("'bind' role must be an identifier");
@@ -492,10 +539,14 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       ResolveEnv inner = env;
       inner.bind(binder->text, binder->scopes, binder);
-      return resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims, out,
-                          lambda_depth) &&
-             resolve_node(node->children[static_cast<size_t>(node->core.body)], inner, prims, out,
-                          lambda_depth);
+      bool rhs_ok;
+      {
+        ForSyntaxHelper helper(node);
+        rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims,
+                              out, lambda_depth);
+      }
+      return rhs_ok && resolve_node(node->children[static_cast<size_t>(node->core.body)], inner,
+                                    prims, out, lambda_depth);
     }
 
     case CoreFormKind::Lambda: {
@@ -594,6 +645,13 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
             return false;
           }
         } else if (prims && prims->has(id->text)) {
+          if (std::string msg = misplaced_prim_message(id->text, prims->find(id->text)->phase);
+              !msg.empty()) {
+            diag::Builder b(diag::Severity::Error, "phase", syntax::range_of(id));
+            b.append(msg);
+            print_origin_suffix(b, id);
+            return false;
+          }
           out.prim_calls[node->node_id] = id->text;
         } else if (std::string note = private_variant_note(prims, id->text, id->scopes);
                    !note.empty()) {
@@ -3163,6 +3221,11 @@ ScopedAnalysisPurpose::ScopedAnalysisPurpose(std::string purpose,
 }
 
 ScopedAnalysisPurpose::~ScopedAnalysisPurpose() { g_purposes.pop_back(); }
+
+ScopedLowerPhase::ScopedLowerPhase(LowerPhase phase) : prev_(g_lower_phase) {
+  g_lower_phase = phase;
+}
+ScopedLowerPhase::~ScopedLowerPhase() { g_lower_phase = prev_; }
 
 bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, AnalysisAttrs *out_attrs) {
   if (!root || !out_attrs) return false;

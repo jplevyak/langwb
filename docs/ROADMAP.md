@@ -96,7 +96,7 @@ Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md). **
 
 ### Step 15 — A Language's Interface
 Proposal: [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md). Programs written in a language see what it provides and declare only what it allows; the language itself keeps the whole workbench. Independent of Step 14.
-- **Phase separation:** the compile-time API (`stx_*`, `attr_*`, `fa_*`) is an error at run time instead of evaluating to `0`.
+- **Phase separation (M0, done):** the compile-time API (`stx_*`, `attr_*`, `fa_*`) is an error outside the bodies it can run in, instead of evaluating to `0`.
 - **`provide`:** a `.lang` lists the names its programs see (primitives, macros, constructors, `true` / `false`, syntax extensions), with renaming (`as`) and `inherited`. A language without one behaves as today.
 - **`allow declarations`:** a `.lang` lists the declarations its programs may use (`import`, `export`, `type`, `syntax_rule`, …), which closes `prim … c_call` to programs and frees words like `check` and `hook`.
 - **Naming:** full-word names with no prefix (`syntax_child`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), told apart from program names by the language scope, with `use primitive … as …` aliases where a target language reserves a name; `$`-free `grammar` priority annotations (`left(N)`, `nonassoc(N)`, `op_left(N)`); `bool` predicates; deprecated aliases for one step; and minilang's demo primitives and macros moved behind minilang's own interface.

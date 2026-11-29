@@ -13,6 +13,16 @@
 namespace langwb::ifa_bridge {
 
 // Frontend-injected primitive specification backed by C++23 callables.
+// Where a primitive may be called (Step 15 M0). The compile-time API works
+// only while a macro, check, hook or transfer function runs: elsewhere it has
+// no form, analysis or arguments to read.
+enum class PrimPhase : uint8_t {
+  Any,       // run-time primitives
+  Syntax,    // stx_*, grammar_add_rule: macro, check, hook and for_syntax bodies
+  Analysis,  // attr_*: Stage-1 macro and check bodies (and for_syntax helpers)
+  Transfer,  // fa_*: prim … transfer bodies
+};
+
 struct PrimitiveHandler {
   std::function<void(PNode *, EntrySet *)> transfer;
   std::function<void(PNode *, EntrySet *)> check;
@@ -21,6 +31,7 @@ struct PrimitiveHandler {
   bool is_functional = true;
   bool is_visible = false;
   bool reads_fields = false;
+  PrimPhase phase = PrimPhase::Any;
 };
 
 // Algebraic Data Type (Sum Type) variant and type declaration metadata.
@@ -77,6 +88,14 @@ class PrimRegistry {
   void register_prim(std::string name, PrimitiveHandler handler);
   bool has(std::string_view name) const;
   const PrimitiveHandler *find(std::string_view name) const;
+  void set_phase(std::string_view name, PrimPhase phase) {
+    if (auto it = handlers_.find(std::string(name)); it != handlers_.end()) it->second.phase = phase;
+  }
+  void set_phase_by_prefix(std::string_view prefix, PrimPhase phase) {
+    for (auto &[name, h] : handlers_) {
+      if (std::string_view(name).starts_with(prefix)) h.phase = phase;
+    }
+  }
 
   // Registers `adt`, replacing a type of the same name from the same module
   // (a redeclaration). Two same-named types from different modules are both

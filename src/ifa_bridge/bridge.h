@@ -192,6 +192,21 @@ class ScopedAnalysisRunObserver {
   AnalysisRunObserver *prev_;
   bool prev_capture_;
 };
+// What is being lowered (Step 15 M0), which decides the compile-time API it
+// may call (`PrimPhase`): program code (and `comptime(...)`), a Stage-0
+// macro or hook body, a Stage-1 macro or check body, or a transfer body.
+enum class LowerPhase : uint8_t { Program, Stage0, Stage1, Transfer };
+class ScopedLowerPhase {
+ public:
+  explicit ScopedLowerPhase(LowerPhase phase);
+  ~ScopedLowerPhase();
+  ScopedLowerPhase(const ScopedLowerPhase &) = delete;
+  ScopedLowerPhase &operator=(const ScopedLowerPhase &) = delete;
+
+ private:
+  LowerPhase prev_;
+};
+
 class ScopedAnalysisPurpose {
  public:
   explicit ScopedAnalysisPurpose(std::string purpose,

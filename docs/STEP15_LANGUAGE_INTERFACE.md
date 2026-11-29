@@ -5,9 +5,10 @@
 > taking anything away from the language's own implementation. Along the
 > way, give the workbench's primitives names that read as what they are.
 >
-> **Status: proposal.** Nothing here is implemented. §2 (`provide`), §3
-> (`allow declarations`) and §5 (naming) are the proposals; §4 (phase
-> separation) is the small prerequisite they build on. §8 orders the work.
+> **Status: M0 (§4, phase separation) is implemented; the rest is a
+> proposal.** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
+> the proposals; §4 is the small prerequisite they build on. §8 orders the
+> work.
 
 ---
 
@@ -21,7 +22,7 @@ the [tutorial](TUTORIAL.md)):
 | Layer | What every program can use | Evidence |
 |---|---|---|
 | **Declarations** | All 14 declaration forms: `grammar`, `prim … c_call`, `hook`, `for_syntax`, `macro` / `form_macro` / `stage1_macro` / `stage1_form_macro`, `syntax_rule`, `syntax_ext`, `check`, `import`, `export`, `type` | `prim getpid_ c_call "getpid" transfer => fa_emit_i64(); getpid_() > 0` is `true`: any program can call any C function |
-| **The compile-time API** | 41 functions (`stx_*` ×25, `attr_*` ×11, `fa_*` ×5) registered alongside the run-time primitives | `stx_call()` and `attr_const_i64(3)` evaluate to `0` at run time, without an error |
+| **The compile-time API** | 41 functions (`stx_*` ×25, `attr_*` ×11, `fa_*` ×5) registered alongside the run-time primitives | `stx_call()` and `attr_const_i64(3)` evaluated to `0` at run time, without an error (an error since M0, §4) |
 | **Run-time names** | About 20 workbench primitives, and every name minilang defines: its demo primitives (`head`, `tail`, `nil`, `cons`, `list_len`, `clamp`, `if_const`, `sum_fields`, …) and its C++ macros (`with_tmp`, `pow_opt`, `comptime`, …), plus internals (`__wb_is_variant`, `__wb_variant_field`, `wb_match_fail`) | `head(cons(1, nil()))` is `1` in MLite; `with_tmp(7, tmp + 1)` tries to expand and fails on a minilang template |
 
 Two things already work as they should:
@@ -351,6 +352,25 @@ transfer body) is then an error, not a silent `0`:
 This needs no design decision from a language designer, and §2.5 relies on
 it.
 
+**Implemented (M0)** with today's names:
+
+- `PrimitiveHandler::phase` (`PrimPhase`: `Any`, `Syntax` for `stx_*` and
+  `grammar_add_rule`, `Analysis` for `attr_*`, `Transfer` for `fa_*`), set
+  in `register_meta_abi_prims`.
+- `ScopedLowerPhase` (`LowerPhase`: `Program`, `Stage0`, `Stage1`,
+  `Transfer`) around each body's compilation: Stage-0 macros and hooks,
+  Stage-1 macros and checks, and transfer bodies. Everything else, including
+  `comptime(...)`, is `Program`. `resolve_node` rejects a primitive called
+  outside its phase.
+- A `for_syntax` helper is inlined into every body (`wrap_for_syntax_stx`),
+  so its right-hand side may use the syntax and analysis API whichever body
+  it lands in. A Stage-0 macro or hook that reaches `attr_*` through such a
+  helper is caught when it runs instead (`MetaSession::stage0`):
+  `'attr_const_i64' reads analysis results, which a Stage-0 macro or hook
+  doesn't have`.
+- A helper may not call `fa_*` (§2.5).
+- `stx_binding_eq` is not dropped yet; that is part of M1's renames.
+
 ---
 
 ## 5. Naming: Full-Word Stems, Told Apart by Scope
@@ -638,7 +658,7 @@ Moving their C++ registrations out of the base is a later cleanup that
 
 | | Work | Tests |
 |---|---|---|
-| **M0** | Phase-tag primitives; error on compile-time functions at run time (§4) | `stx_call()` and `attr_const_i64(3)` in a program are errors; `transfer_*` outside a transfer body is an error; `str_concat` in a `for_syntax` helper still works |
+| **M0** (done) | Phase-tag primitives; error on compile-time functions at run time (§4) | `stx_call()` and `attr_const_i64(3)` in a program are errors; `transfer_*` outside a transfer body is an error; `str_concat` in a `for_syntax` helper still works |
 | **M1** | The renames (§5.4) and `$`-free `grammar` annotations, with deprecated aliases and warnings; bool predicates under the new names; `use primitive … as` and `use primitive prefix`, with the keyword-collision note; rewrite script; migrate `examples/`, the tutorial's `.lang` files, README and `tests/` | every existing test under the new names; one test per alias (old name works and warns); a language that reserves `print` calls it through `use primitive print as emit`; an inherited alias works in a child `.lang`; bool predicates in `if` with no `== 1`; `nonassoc(N)` rejects `a < b < c` |
 | **M2** | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following renames; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
 | **M3** | `allow declarations` (§3); freed words; `none`; the note on a disallowed head; MLite allows `import, export, type, syntax_rule` | `prim …` in an MLite program is a syntax error with the note; `check` usable as an identifier in a sealed language; `.lang` files unaffected; `std/result.mlite`'s `ok_or` still works |

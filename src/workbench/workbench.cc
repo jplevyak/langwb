@@ -2726,7 +2726,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   // Its first use compiles it: that IFA run is named after it (Step 13 R5).
   std::string purpose = std::string(is_stage1 ? "stage1-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose),
+  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose), is_stage1,
              defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
@@ -2736,12 +2736,15 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
+      ifa_bridge::ScopedLowerPhase lower_phase(is_stage1 ? ifa_bridge::LowerPhase::Stage1
+                                                         : ifa_bridge::LowerPhase::Stage0);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
     parse::GrammarDef *active_gdef =
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(call, &ctx, active_gdef);
+    session.stage0 = !is_stage1;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &handle)) return nullptr;
@@ -2846,6 +2849,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return false;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
+      ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Stage1);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
@@ -2899,12 +2903,14 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
+      ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Stage0);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
     parse::GrammarDef *active_gdef =
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
+    session.stage0 = true;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &handle)) return nullptr;
@@ -2947,6 +2953,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
         stage0_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
     if (!tstx) return false;
     ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name, defining_module_);
+    ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Transfer);
     jit_tfn = ifa_bridge::compile_persistent_i64(tstx, &prims_);
     if (!jit_tfn) return false;
   }
