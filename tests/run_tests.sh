@@ -44,6 +44,7 @@ expect_error() { run_test_async _expect_error "$@"; }
 expect_diag() { run_test_async _expect_diag "$@"; }
 expect_stdout() { run_test_async _expect_stdout "$@"; }
 expect_file() { run_test_async _expect_file "$@"; }
+expect_file_error() { run_test_async _expect_file_error "$@"; }
 expect_flag_contains() { run_test_async _expect_flag_contains "$@"; }
 fl20_check() { run_test_async _fl20_check "$@"; }
 lsp_expect() { run_test_async _lsp_expect "$@"; }
@@ -162,6 +163,26 @@ _expect_file() {
   if [[ "$got" != "$(cat "$golden")" ]]; then
     echo "FAIL [$name]: output differs from $golden; got:" >&2
     echo "$got" >&2
+    FAIL=$((FAIL + 1))
+    return
+  fi
+  PASS=$((PASS + 1))
+}
+
+# Runs a file that must fail; its output must contain the pattern.
+_expect_file_error() {
+  local name="$1"
+  local file="$2"
+  local pattern="$3"
+  local out
+  if out="$("$LANGWB" "$file" 2>&1)"; then
+    echo "FAIL [$name]: expected error matching '$pattern', but succeeded with '$out'" >&2
+    FAIL=$((FAIL + 1))
+    return
+  fi
+  if ! grep -Fq -- "$pattern" <<<"$out"; then
+    echo "FAIL [$name]: output did not contain '$pattern'; got:" >&2
+    echo "$out" >&2
     FAIL=$((FAIL + 1))
     return
   fi
@@ -3606,6 +3627,13 @@ printf '#lang %s/step7\nfun println(x) = 999;\nusing syntax pinger4 in { ping4("
   > "$AOT_TMP_DIR/hyg/use_pinger4.mlite"
 printf 'hello\n0\n' > "$AOT_TMP_DIR/hyg/use_pinger4.expected"
 expect_file "using_syntax_lang_on_same_parent" "$AOT_TMP_DIR/hyg/use_pinger4.mlite"
+# A `.lang` built on another chain than the module's language: one error
+# naming the mismatch, not the grammar conflict inside the merge.
+printf '#lang %s/step4\nsyntax_rule ping4($x:expr) => println($x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/foreign4.lang"
+printf '#lang %s/mlite\nusing syntax foreign4 in { ping4("hi") }\n' "$(pwd)/examples/langs" \
+  > "$AOT_TMP_DIR/hyg/use_foreign4.mlite"
+expect_file_error "using_syntax_foreign_lang_explained" "$AOT_TMP_DIR/hyg/use_foreign4.mlite" \
+  "cannot use syntax 'foreign4' here: foreign4.lang builds on '$TUT/step4', which is not part of this module's language 'mlite'"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

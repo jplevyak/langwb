@@ -215,9 +215,19 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
       lang_hook_regs_(parent.lang_hook_regs_),
-      loaded_langs_(parent.loaded_langs_) {
+      loaded_langs_(parent.loaded_langs_),
+      loaded_lang_order_(parent.loaded_lang_order_) {
   init_using_syntax_hook();
 }
+
+namespace {
+struct ForeignLangBase {
+  std::string base;  // the `#lang` x.lang (or an ancestor) names, as written
+};
+std::optional<ForeignLangBase> foreign_lang_base(std::string_view lang_name,
+                                                 const std::vector<std::string> &search_paths,
+                                                 const std::unordered_set<std::string> &loaded);
+}  // namespace
 
 void Workbench::init_using_syntax_hook() {
   stage0_.set_using_syntax_handler(
@@ -258,8 +268,36 @@ void Workbench::init_using_syntax_hook() {
           size_t first_hook = child.lang_hook_regs_.size();
           syntax::ScopeId saved_decl = child.decl_scope_;
           child.decl_scope_ = 0;
-          bool loaded = child.load_lang(ext_name);
+          diag::CollectingSink load_diags;
+          bool loaded;
+          {
+            diag::ScopedSink collect(load_diags);
+            loaded = child.load_lang(ext_name);
+          }
           child.decl_scope_ = saved_decl;
+          // A language built on another chain than the module's: its grammar
+          // can't be merged into the module's, so say that instead of where
+          // the merge failed.
+          std::optional<ForeignLangBase> foreign;
+          if (!loaded && !loaded_lang_order_.empty()) {
+            foreign = foreign_lang_base(ext_name, lang_search_paths_, loaded_langs_);
+          }
+          if (foreign) {
+            std::string mod_lang = std::filesystem::path(loaded_lang_order_.back()).stem().string();
+            diag::SourceRange where =
+                body_node ? syntax::range_of(body_node) : diag::SourceRange{};
+            diag::Builder b(diag::Severity::Error, "workbench", where);
+            b.printf("cannot use syntax '%.*s' here: %.*s.lang builds on '%s', which is not part "
+                     "of this module's language '%s'",
+                     static_cast<int>(ext_name.size()), ext_name.data(),
+                     static_cast<int>(ext_name.size()), ext_name.data(), foreign->base.c_str(),
+                     mod_lang.c_str());
+            b.note(where, "a 'using syntax' language must build on the module's "
+                                        "language or one of its parents");
+            b.emit();
+            return nullptr;
+          }
+          for (diag::Diagnostic &d : load_diags.diags) diag::emit(std::move(d));
           if (!loaded) {
             diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "unknown syntax extension '%.*s'\n",
                          static_cast<int>(ext_name.size()), ext_name.data());
@@ -503,6 +541,36 @@ std::string find_lang_file(std::string_view lang_name, const std::vector<std::st
   return {};
 }
 
+// When `lang_name`'s `#lang` chain never reaches a `.lang` in `loaded`, the
+// first `#lang` it names; nullopt when it does reach one, has no `#lang`
+// (it builds on the root, as every language does), or can't be read.
+std::optional<ForeignLangBase> foreign_lang_base(std::string_view lang_name,
+                                                 const std::vector<std::string> &search_paths,
+                                                 const std::unordered_set<std::string> &loaded) {
+  namespace fs = std::filesystem;
+  std::string path = find_lang_file(lang_name, search_paths);
+  std::vector<std::string> paths = search_paths;
+  std::optional<ForeignLangBase> out;
+  for (int depth = 0; depth <= 8 && !path.empty(); ++depth) {
+    std::ifstream ifs(path);
+    if (!ifs) return std::nullopt;
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    std::string raw = oss.str();
+    std::string_view sv(raw);
+    std::string parent;
+    if (!Workbench::extract_lang_header(sv, &parent)) return out;  // the chain's root
+    if (!out) out = ForeignLangBase{parent};
+    paths = with_source_dir(paths, fs::path(path).parent_path().string());
+    path = find_lang_file(parent, paths);
+    if (path.empty()) return std::nullopt;
+    std::error_code ec;
+    std::string canon = fs::weakly_canonical(path, ec).string();
+    if (loaded.count(ec || canon.empty() ? path : canon)) return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 std::shared_ptr<Workbench> Workbench::lang_snapshot(
@@ -687,6 +755,7 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   lang_guard.ok = true;
   lang_module_id_ = lang_id;
   loaded_langs_.insert(lang_path);
+  loaded_lang_order_.push_back(lang_path);
   return true;
 }
 

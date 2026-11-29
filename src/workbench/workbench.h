@@ -400,6 +400,9 @@ class Workbench {
   // `using syntax x` in an MLite module, where x.lang is `#lang mlite`,
   // adds only x's own declarations.
   std::unordered_set<std::string> loaded_langs_;
+  // The same paths in the order they finished loading: the last is the
+  // language the workbench's modules are written in.
+  std::vector<std::string> loaded_lang_order_;
 };
 
 struct LspOptions {
