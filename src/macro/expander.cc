@@ -320,6 +320,9 @@ syntax::SyntaxObj *MacroExpander::expand(syntax::SyntaxObj *root,
 
   syntax::BindingEnv<uint64_t> lexical_env;
   if (top_env) lexical_env = *top_env;
+  // A top-level definition is in scope in its own right-hand side, as in a
+  // block (3d): `fun f(n) = … f(n - 1)` calls `f`, not a macro named `f`.
+  if (top_env) bind_definition(cur, lexical_env);
   syntax::SyntaxObj *out =
       expand_node(cur, grammar, scopes, attrs, 0, max_depth, active_gdef, lexical_env);
   if (out && top_env) bind_definition(out, *top_env);
