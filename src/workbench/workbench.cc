@@ -582,7 +582,14 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   } lang_guard{comp, lang_id};
   if (has_parent) {
     lang_module_id_ = -1;
-    if (!load_lang(parent_lang, depth + 1)) return false;
+    // A `.lang`'s own `#lang` is looked for next to it first, as a program's
+    // is, so a language built in steps can live in one directory.
+    std::vector<std::string> saved_paths = lang_search_paths_;
+    lang_search_paths_ =
+        with_source_dir(lang_search_paths_, std::filesystem::path(found_path).parent_path().string());
+    bool parent_ok = load_lang(parent_lang, depth + 1);
+    lang_search_paths_ = std::move(saved_paths);
+    if (!parent_ok) return false;
     if (comp) {
       CompiledForm &f = comp->add_form(lang_id, CompiledForm::Kind::Lang, 1, 0,
                                        "#lang " + parent_lang);
