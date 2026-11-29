@@ -2969,7 +2969,7 @@ namespace {
 
 AnalysisRunObserver *g_run_observer = nullptr;
 bool g_run_capture = false;
-std::vector<std::string> g_purposes;
+std::vector<std::pair<std::string, std::optional<std::string>>> g_purposes;
 
 // The run between run_ifa_analyze and end_ifa_run.
 struct PendingRun {
@@ -3050,7 +3050,8 @@ int run_ifa_analyze(const char *label) {
   if (g_run_observer) {
     g_pending.active = true;
     g_pending.run = AnalysisRun{};
-    g_pending.run.purpose = g_purposes.empty() ? default_purpose(label) : g_purposes.back();
+    g_pending.run.purpose = g_purposes.empty() ? default_purpose(label) : g_purposes.back().first;
+    if (!g_purposes.empty()) g_pending.run.defining_module = g_purposes.back().second;
     g_pending.run.ok = r >= 0;
     g_pending.run.passes = passes;
     g_pending.run.pass_limit_hit = pdb && pdb->fa && pdb->fa->pass_limit_hit;
@@ -3114,8 +3115,9 @@ ScopedAnalysisRunObserver::~ScopedAnalysisRunObserver() {
   g_run_capture = prev_capture_;
 }
 
-ScopedAnalysisPurpose::ScopedAnalysisPurpose(std::string purpose) {
-  g_purposes.push_back(std::move(purpose));
+ScopedAnalysisPurpose::ScopedAnalysisPurpose(std::string purpose,
+                                             std::optional<std::string> defining_module) {
+  g_purposes.emplace_back(std::move(purpose), std::move(defining_module));
 }
 
 ScopedAnalysisPurpose::~ScopedAnalysisPurpose() { g_purposes.pop_back(); }

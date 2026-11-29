@@ -79,6 +79,9 @@ struct CompiledRun {
   int passes = 0;
   double ms = 0;
   bool pass_limit_hit = false;
+  // The module that defined what this run compiled (a macro's, hook's,
+  // check's or transfer function's), or -1 for a whole-program run.
+  int module_id = -1;
 };
 
 // A Stage-1 contour-cloning decision (contour_clone.cc): a function some

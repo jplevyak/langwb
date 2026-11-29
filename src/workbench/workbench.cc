@@ -542,10 +542,14 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   // During an evaluation, the `.lang` is one of its modules.
   Compilation *comp = compilation_;
   int lang_id = -1;
-  if (comp) {
+  std::string lang_path;
+  {
     std::error_code ec;
     std::string canon = std::filesystem::weakly_canonical(found_path, ec).string();
-    lang_id = comp->add_module(ec || canon.empty() ? found_path : canon, parent_lang, 0);
+    lang_path = ec || canon.empty() ? found_path : canon;
+  }
+  if (comp) {
+    lang_id = comp->add_module(lang_path, parent_lang, 0);
     if (comp->recording()) comp->module(lang_id).source = raw;
     if (comp->recorder) comp->recorder->module_begin(*comp, lang_id);
   }
@@ -593,6 +597,14 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
       file = saved;
     }
   } depth_guard{loading_lang_depth_, cur_file_, saved_file};
+  // What the language's declarations compile belongs to the `.lang`.
+  std::optional<std::string> saved_defining = defining_module_;
+  defining_module_ = lang_path;
+  struct DefiningGuard {
+    std::optional<std::string> &slot;
+    std::optional<std::string> saved;
+    ~DefiningGuard() { slot = saved; }
+  } defining_guard{defining_module_, saved_defining};
   while (!rest.empty()) {
     size_t consumed = 0;
     std::vector<CompiledForm::GrammarChange> changes;
@@ -1088,6 +1100,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     // this declaration, as an imported module's does (`ImportedModule::owner`).
     std::shared_ptr<Workbench> ext_owner(new Workbench(*this, /*share_cache=*/true));
     Workbench &ext_wb = *ext_owner;
+    ext_wb.defining_module_ = defining_module_;
     SyntaxExtDelta delta;
     ext_wb.recording_ext_stage0_ = &delta.stage0_delta;
     delta.owner = ext_owner;
@@ -2553,7 +2566,8 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   // Its first use compiles it: that IFA run is named after it (Step 13 R5).
   std::string purpose = std::string(is_stage1 ? "stage1-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose)](
+  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose),
+             defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2561,7 +2575,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
-      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -2652,7 +2666,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   StaticCheckFn fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
-                      purpose = "check-jit " + target_name](
+                      purpose = "check-jit " + target_name, defining = defining_module_](
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2660,7 +2674,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return false;
-      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
@@ -2691,7 +2705,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
-             purpose = "hook-jit " + std::string(hook_kind)](
+             purpose = "hook-jit " + std::string(hook_kind), defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -2699,7 +2713,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
-      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose);
+      ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -2761,7 +2775,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     syntax::SyntaxObj *tstx =
         stage0_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
     if (!tstx) return false;
-    ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name);
+    ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name, defining_module_);
     jit_tfn = ifa_bridge::compile_persistent_i64(tstx, &prims_);
     if (!jit_tfn) return false;
   }
@@ -3263,6 +3277,7 @@ bool Workbench::import_module_file(
   mod_wb.module_export_grammar_ = false;
   mod_wb.decl_scope_ = mod_scope;
   mod_wb.compilation_ = comp;
+  mod_wb.defining_module_ = found_path;
   mod_wb.cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
   // As if the language had been loaded into this module (see LangMacroReg).
@@ -3538,6 +3553,16 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
     void analysis_run(ifa_bridge::AnalysisRun &&run) override {
       int id = static_cast<int>(comp.runs.size());
       comp.runs.push_back(CompiledRun{id, run.purpose, run.ok, run.passes, run.ms, run.pass_limit_hit});
+      // The module that defined what was compiled, by path (a cached
+      // language's row when it was not read this time); none for a
+      // whole-program run.
+      if (run.defining_module) {
+        for (const CompiledModule &m : comp.modules) {
+          if (m.path == *run.defining_module && (comp.runs.back().module_id < 0 || !m.cached)) {
+            comp.runs.back().module_id = m.id;
+          }
+        }
+      }
       if (comp.recorder) comp.recorder->analysis_run(comp, id, run);
     }
   } run_observer(comp);
@@ -3615,6 +3640,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     Workbench session(session_lang ? *session_lang : *this, /*share_cache=*/true);
     session.lang_search_paths_ = std::move(session_paths);
     session.compilation_ = &comp;
+    session.defining_module_ = opts.source_path;
     if (session_lang) {
       // The snapshot holds only the language's ADTs; keep this workbench's too.
       for (const ifa_bridge::AdtDef &adt : prims_.adts()) {

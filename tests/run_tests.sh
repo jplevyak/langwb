@@ -3437,6 +3437,16 @@ fl20_check "s13_explore_record_by_content" "$(printf '%s\n' 'exported the record
     '$LANGWB_ABS' explore --export out_rec rec.sqlite >/dev/null 2>&1 &&
     grep -q '1 + 2' out_rec/data/meta.js && echo 'exported the recording';
     test -e out_rec/record.db -o -e rec.sqlite.explore.db && echo 'recorded the record' || echo 'no new record'"
+# A run belongs to the module that defined what it compiled: mlite.lang's
+# macros are compiled lazily while other modules expand, and stay
+# mlite.lang's; whole-program runs have no module (review 2026-11-28
+# 0f6204e..1e8503d9 §2.3). An entry module's macro is the entry's.
+fl20_check "s13_record_run_modules" "$(printf '%s\n' '9|mlite.lang' '2|' 'macro-jit two|0')" \
+  bash -c "'$LANGWB_ABS' explore --record '$S13/runmod.db' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --query \"select count(*), replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '')
+      from analysis_run r left join module m on m.id = r.module_id group by r.module_id order by r.module_id desc\" '$S13/runmod.db' &&
+    '$LANGWB_ABS' explore --record '$S13/runmod2.db' -e 'macro two => stx_parse(\"expr\", \"2\"); two() + 1' >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --query \"select purpose, module_id from analysis_run where purpose like 'macro-jit%'\" '$S13/runmod2.db'"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

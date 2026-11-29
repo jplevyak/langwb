@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -323,6 +324,10 @@ class Workbench {
   // The evaluation in progress (set by `eval_impl` on the workbenches it
   // uses: the session's and each imported module's); null otherwise.
   Compilation *compilation_ = nullptr;
+  // The module whose declarations this workbench is applying (a `.lang`, an
+  // imported module or the entry: its path), so the code they compile is
+  // attributed to it (analysis_run.module_id); unset outside one.
+  std::optional<std::string> defining_module_;
   std::set<std::string> module_exports_;
   bool module_export_grammar_ = false;
   // The workbench this one was (transitively) cloned from before any `#lang`

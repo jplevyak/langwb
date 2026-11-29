@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -157,6 +158,9 @@ struct AnalysisPass {
 };
 struct AnalysisRun {
   std::string purpose;
+  // The module that defined what was compiled (a macro's, hook's, check's or
+  // transfer function's own module: its path); empty for a whole-program run.
+  std::optional<std::string> defining_module;
   bool ok = false;
   int passes = 0;   // FA passes
   bool pass_limit_hit = false;  // FA stopped at its pass cap
@@ -190,7 +194,8 @@ class ScopedAnalysisRunObserver {
 };
 class ScopedAnalysisPurpose {
  public:
-  explicit ScopedAnalysisPurpose(std::string purpose);
+  explicit ScopedAnalysisPurpose(std::string purpose,
+                                 std::optional<std::string> defining_module = std::nullopt);
   ~ScopedAnalysisPurpose();
   ScopedAnalysisPurpose(const ScopedAnalysisPurpose &) = delete;
   ScopedAnalysisPurpose &operator=(const ScopedAnalysisPurpose &) = delete;

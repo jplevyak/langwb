@@ -384,7 +384,7 @@ void SqliteRecorder::analysis_run(const Compilation &c, int id, const ifa_bridge
   run_.bind(1, static_cast<int64_t>(id)).bind(2, run.purpose);
   run_.bind(3, !run.ok ? "failed" : r.pass_limit_hit ? "pass-cap" : "ok");
   run_.bind(4, static_cast<int64_t>(run.passes));
-  run_.bind_real(5, run.ms).bind_id(6, current_module());
+  run_.bind_real(5, run.ms).bind_id(6, r.module_id);
   if (run.captured) {
     run_.bind(7, int64_t{run.liveness_computed ? 1 : 0}).bind(8, run.explorer_json);
     if (run.codegen_lines.empty()) run_.bind_null(9); else run_.bind(9, joined_lines(run.codegen_lines));
