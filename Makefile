@@ -111,10 +111,15 @@ src/workbench/explore_site.o: $(SITE_INC)
 
 deps: $(DPARSER_LIBS) $(IFA_LIB)
 
-# Depend on dparser's sources (as for ifa below), so an edit under dparser/
-# rebuilds the library instead of linking a stale archive.
-DPARSER_SRCS := $(wildcard $(DPARSER_DIR)/*.c $(DPARSER_DIR)/*.h)
-$(DPARSER_DIR)/libdparse_gc.a: $(DPARSER_SRCS)
+# The sub-makes decide what is stale: each library rule always runs its
+# sub-make (FORCE), and make relinks langwb only if an archive's mtime actually
+# changed. Listing the sub-directories' sources here instead re-ran a sub-make
+# on every build whenever a file outside the library (a dparser test, say) was
+# newer than the archive the sub-make rightly left alone.
+FORCE:
+.PHONY: FORCE
+
+$(DPARSER_DIR)/libdparse_gc.a: FORCE
 	$(MAKE) -C $(DPARSER_DIR) D_USE_GC=1 D_DEBUG=$(DEBUG) D_OPTIMIZE=$(OPTIMIZE) \
 		libdparse_gc.a libmkdparse_gc.a version.o
 
@@ -125,11 +130,8 @@ $(DPARSER_DIR)/libdparse_gc.a: $(DPARSER_SRCS)
 # -DD_MAJOR_VERSION / -DD_MINOR_VERSION and fail.
 $(DPARSER_DIR)/libmkdparse_gc.a $(DPARSER_DIR)/version.o: $(DPARSER_DIR)/libdparse_gc.a ;
 
-# Depend on ifa's sources too, so an edit under ifa/ rebuilds the library (and
-# relinks langwb) instead of silently using the stale archive.
-IFA_SRCS := $(wildcard $(IFA_DIR)/*.cc $(IFA_DIR)/*.h $(IFA_DIR)/*/*.cc $(IFA_DIR)/*/*.h) \
-            $(filter-out %.inc,$(wildcard $(IFA_DIR)/common/explorer/*))
-$(IFA_LIB): $(DPARSER_LIBS) $(IFA_SRCS)
+# ifa builds against dparser's headers and libraries, so it runs after it.
+$(IFA_LIB): FORCE | $(DPARSER_LIBS)
 	$(MAKE) -C $(IFA_DIR) DEBUG=$(DEBUG) OPTIMIZE=$(OPTIMIZE) libifa_gc.a
 
 $(RT_OBJ): src/runtime/langwb_rt.c
