@@ -235,7 +235,7 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
 | `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook / region: a `using syntax ... in { }` body), `macro` (for a region: the extension), `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
-| `analysis_run` | `id` (in order), `purpose` (R5), `outcome` (ok / failed / pass-cap), `passes`, `ms`, `module_id` (the module being read when it ran: a `.lang`'s macro JITs belong to the `.lang`), `liveness_computed` (0: the run failed before liveness, and its data counts everything as live), `summary_json` (IFA's explorer document without its passes), `codegen` (the LLVM IR generated from it) |
+| `analysis_run` | `id` (in order), `purpose` (R5), `outcome` (ok / failed / pass-cap), `passes`, `ms`, `module_id` (the module that defined what it compiled: a `.lang`'s macros, hooks, checks and transfer functions belong to the `.lang` even when first used elsewhere; NULL for whole-program runs), `liveness_computed` (0: the run failed before liveness, and its data counts everything as live), `summary_json` (IFA's explorer document without its passes), `codegen` (the LLVM IR generated from it) |
 | `analysis_pass` | `run_id`, `pass`, `summary_only`, `keyframe`, `summary_json`, `delta_json` (one row per pass, so a run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`, and the server returns passes 1..*N* as one range to show pass *N* (M3 decision, below). |
 | `attr` | `run_id`, `syntax_id`, `types` (JSON), `constant`, `monomorphic`, `fields` (JSON), `contours`, `binder` (the reference's binder's `syntax_id`), for the runs Stage 1 uses (`stage0`, `clone-round`) and `inspect` |
 | `clone_decision` | `id`, `strategy` (value-split-{let,record,def}, contour-{let,record,def}), `function`, `call_sites`, `groups`, `redirected`, `outcome` (cloned / declined), `reason`, `keys` (the value-split tuples, JSON), `clone_names` (JSON), `probe_run_id` (the run whose attributes it used) |
@@ -798,4 +798,18 @@ that is not needed for Step 13.
 - **Tests:** `s13_record_parser_choices` pins `1 - 2 - 3 * 4`'s four
   decisions; traces count each form's decisions (`parser-choices=N`, 13
   trace goldens rewritten). Suite: 607 passed.
+
+### Review fixes (2026-11-28, `reviews/2026-11-28-review-0f6204e..1e8503d9.md`)
+
+| § | Finding | Fix |
+|---|---|---|
+| 2.1 | `make test` failed on a fresh checkout and on macOS: the `.ll` goldens were never committed (`*.ll` ignored), the IR carries the host's target triple, and import aliases (node ids) followed `unordered_set` order | Exports are `std::set`s; `.gitignore` excepts `tests/golden/*.ll`; `golden.sh` drops target lines and fails on an ignored golden |
+| 2.2 | In IFA's pages, entry-module functions (`filename` `""` / `<input>`) matched no source file | `explorer.js` (`ifa/`): they belong to the entry file; an empty path reads `<input>` |
+| 2.3 | `analysis_run.module_id` named the module being read, so `mlite.lang`'s lazily compiled macros were attributed to their first user | The defining module (`Workbench::defining_module_`, captured at registration); NULL for whole-program runs |
+| 2.4 | Tier 1 missed `using syntax` bodies and forms that fail to parse, and merged left and right rejections of one span | Bodies collect into `Compilation::pending_choices`; failed forms are recorded with their decisions; the key includes the child |
+| 2.5 | `explore rec.db` without `--serve` read the record as a program; a record not named `*.db` was never recognized | A record is any file with SQLite's header |
+| 3.1–3.4 | Binders lost in unanalyzed code; the Source view omitted fields / binder; diagnostics matched by file name; the large heap reserved for every mode; a duplicate `json_escape` | Each fixed (see the commit) |
+
+Tests: six new `s13_*` tests; trace goldens count the newly recorded
+decisions. Suite: 612 passed.
 
