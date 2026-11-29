@@ -38,6 +38,9 @@ done
 for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite; do
   "$LANGWB" build "$f" --emit-llvm -o "$TMP/$(basename "$f").ll" </dev/null >/dev/null 2>&1 ||
     echo "build failed" >"$TMP/$(basename "$f").ll"
+  # The host's target triple and data layout are not part of what is pinned.
+  sed -i.bak -e '/^target triple = /d' -e '/^target datalayout = /d' "$TMP/$(basename "$f").ll" &&
+    rm -f "$TMP/$(basename "$f").ll.bak"
 done
 
 if [[ "$UPDATE" -eq 1 ]]; then
@@ -46,6 +49,14 @@ if [[ "$UPDATE" -eq 1 ]]; then
   exit 0
 fi
 fail=0
+# A golden that git ignores is never committed, and a fresh checkout then
+# fails here (the .ll goldens once were, under `*.ll`).
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  for ig in $(git ls-files --others --ignored --exclude-standard -- "$GOLDEN"); do
+    echo "FAIL [golden $(basename "$ig")]: ignored by git, so never committed" >&2
+    fail=$((fail + 1))
+  done
+fi
 for r in "$TMP"/recorded/* "$TMP"/sqlite/*; do
   n="$(basename "$r")"
   if ! cmp -s "$TMP/$n" "$r"; then

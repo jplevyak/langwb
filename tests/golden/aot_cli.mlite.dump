@@ -132,16 +132,16 @@ program "" [id=4334 type=int64 const=0]
               expr "MNil" [id=3645 type=MList::MNil fields={_tag}]
     ident "filter_l" [id=3648 type=__wb_deffn_filter_l_5]
     ident "filter_l" [id=3649 type=__wb_deffn_filter_l_5]
-    ident "range_l" [id=3651 type=__wb_deffn_range_l_7]
-    ident "range_l" [id=3652 type=__wb_deffn_range_l_7]
-    ident "map_l" [id=3654 type=__wb_deffn_map_l_4]
-    ident "map_l" [id=3655 type=__wb_deffn_map_l_4]
-    ident "len_l" [id=3657 type=__wb_deffn_len_l_3]
-    ident "len_l" [id=3658 type=__wb_deffn_len_l_3]
-    ident "rev_l" [id=3660 type=__wb_deffn_rev_l_2]
-    ident "rev_l" [id=3661 type=__wb_deffn_rev_l_2]
-    ident "fold_l" [id=3663 type=__wb_deffn_fold_l_1]
-    ident "fold_l" [id=3664 type=__wb_deffn_fold_l_1]
+    ident "fold_l" [id=3651 type=__wb_deffn_fold_l_1]
+    ident "fold_l" [id=3652 type=__wb_deffn_fold_l_1]
+    ident "len_l" [id=3654 type=__wb_deffn_len_l_3]
+    ident "len_l" [id=3655 type=__wb_deffn_len_l_3]
+    ident "map_l" [id=3657 type=__wb_deffn_map_l_4]
+    ident "map_l" [id=3658 type=__wb_deffn_map_l_4]
+    ident "range_l" [id=3660 type=__wb_deffn_range_l_7]
+    ident "range_l" [id=3661 type=__wb_deffn_range_l_7]
+    ident "rev_l" [id=3663 type=__wb_deffn_rev_l_2]
+    ident "rev_l" [id=3664 type=__wb_deffn_rev_l_2]
     [a-zA-Z_][a-zA-Z0-9_]* "assert" [id=3668 type=__wb_deffn_assert_8]
           [a-zA-Z_][a-zA-Z0-9_]* "c" [id=3673 type=bool]
               [a-zA-Z_][a-zA-Z0-9_]* "msg" [id=3677 type=string]
@@ -800,20 +800,20 @@ program "" {}
     ident "filter_l" {1}
     ident "filter_l" {2}
   import_alias "" {}
-    ident "range_l" {1}
-    ident "range_l" {2}
-  import_alias "" {}
-    ident "map_l" {1}
-    ident "map_l" {2}
+    ident "fold_l" {1}
+    ident "fold_l" {2}
   import_alias "" {}
     ident "len_l" {1}
     ident "len_l" {2}
   import_alias "" {}
+    ident "map_l" {1}
+    ident "map_l" {2}
+  import_alias "" {}
+    ident "range_l" {1}
+    ident "range_l" {2}
+  import_alias "" {}
     ident "rev_l" {1}
     ident "rev_l" {2}
-  import_alias "" {}
-    ident "fold_l" {1}
-    ident "fold_l" {2}
   stmt "fun assert(c, msg) =
   if c then true
   else do

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -253,12 +254,14 @@ class Workbench {
     syntax::ScopeId mod_scope = 0;
     bool in_progress = false;
     std::string path;
-    std::unordered_set<std::string> exported_names;
+    // Ordered: imports create alias definitions (and node ids) in this
+    // order, which must not depend on the standard library's hashing.
+    std::set<std::string> exported_names;
     bool export_grammar = false;
     std::vector<GrammarOp> gram_ops;
     macro::MacroExpander stage0_exports;
     std::unordered_map<std::string, SyntaxExtDelta> syntax_ext_exports;
-    std::unordered_set<std::string> exported_def_names;
+    std::set<std::string> exported_def_names;
     // Exported names the module imported rather than defined (re-exports),
     // with the module that defines each: importing it both ways is not an
     // ambiguity.
@@ -320,7 +323,7 @@ class Workbench {
   // The evaluation in progress (set by `eval_impl` on the workbenches it
   // uses: the session's and each imported module's); null otherwise.
   Compilation *compilation_ = nullptr;
-  std::unordered_set<std::string> module_exports_;
+  std::set<std::string> module_exports_;
   bool module_export_grammar_ = false;
   // The workbench this one was (transitively) cloned from before any `#lang`
   // was loaded: an imported module with its own `#lang` header starts from it

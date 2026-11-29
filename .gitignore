@@ -5,6 +5,8 @@
 *.so
 *.dylib
 *.ll
+# ... but not the pinned LLVM IR goldens (tests/golden.sh).
+!tests/golden/*.ll
 *.bc
 *.s
 *.dSYM/

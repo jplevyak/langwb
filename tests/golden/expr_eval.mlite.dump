@@ -69,10 +69,10 @@ program "" [id=6440 type=int64]
               expr "wb_match_fail()" [id=3380]
     ident "is_some" [id=3439 type=__wb_deffn_is_some_3]
     ident "is_some" [id=3440 type=__wb_deffn_is_some_3]
-    ident "unwrap_or" [id=3442 type=__wb_deffn_unwrap_or_2]
-    ident "unwrap_or" [id=3443 type=__wb_deffn_unwrap_or_2]
-    ident "map_opt" [id=3445 type=__wb_deffn_map_opt_1]
-    ident "map_opt" [id=3446 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=3442 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=3443 type=__wb_deffn_map_opt_1]
+    ident "unwrap_or" [id=3445 type=__wb_deffn_unwrap_or_2]
+    ident "unwrap_or" [id=3446 type=__wb_deffn_unwrap_or_2]
     [a-zA-Z_][a-zA-Z0-9_]* "map_ok" [id=3450 type=__wb_deffn_map_ok_4]
           [a-zA-Z_][a-zA-Z0-9_]* "r" [id=3455 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
               [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3459 type=__wb_deffn_cube_13|closure ctr=2]
@@ -260,24 +260,24 @@ program "" [id=6440 type=int64]
               expr "default_thunk()" [id=4471 type=int64 const=0 ctr=2]
                 expr "default_thunk" [id=4472 type=closure ctr=2]
               expr "wb_match_fail()" [id=4488]
-    ident "safe_div" [id=4577 type=__wb_deffn_safe_div_10]
-    ident "safe_div" [id=4578 type=__wb_deffn_safe_div_10]
-    ident "show_result" [id=4580 type=__wb_deffn_show_result_9]
-    ident "show_result" [id=4581 type=__wb_deffn_show_result_9]
-    ident "unwrap_ok_or" [id=4583 type=__wb_deffn_unwrap_ok_or_6]
-    ident "unwrap_ok_or" [id=4584 type=__wb_deffn_unwrap_ok_or_6]
-    ident "and_then" [id=4586 type=__wb_deffn_and_then_5]
-    ident "and_then" [id=4587 type=__wb_deffn_and_then_5]
-    ident "ok_opt" [id=4589 type=__wb_deffn_ok_opt_7]
-    ident "ok_opt" [id=4590 type=__wb_deffn_ok_opt_7]
-    ident "map_ok" [id=4592 type=__wb_deffn_map_ok_4]
-    ident "map_ok" [id=4593 type=__wb_deffn_map_ok_4]
+    ident "and_then" [id=4577 type=__wb_deffn_and_then_5]
+    ident "and_then" [id=4578 type=__wb_deffn_and_then_5]
+    ident "map_ok" [id=4580 type=__wb_deffn_map_ok_4]
+    ident "map_ok" [id=4581 type=__wb_deffn_map_ok_4]
+    ident "ok_opt" [id=4583 type=__wb_deffn_ok_opt_7]
+    ident "ok_opt" [id=4584 type=__wb_deffn_ok_opt_7]
+    ident "safe_div" [id=4586 type=__wb_deffn_safe_div_10]
+    ident "safe_div" [id=4587 type=__wb_deffn_safe_div_10]
+    ident "show_result" [id=4589 type=__wb_deffn_show_result_9]
+    ident "show_result" [id=4590 type=__wb_deffn_show_result_9]
+    ident "unwrap_ok_or" [id=4592 type=__wb_deffn_unwrap_ok_or_6]
+    ident "unwrap_ok_or" [id=4593 type=__wb_deffn_unwrap_ok_or_6]
     ident "is_some" [id=4595 type=__wb_deffn_is_some_3]
     ident "is_some" [id=4596 type=__wb_deffn_is_some_3]
-    ident "unwrap_or" [id=4598 type=__wb_deffn_unwrap_or_2]
-    ident "unwrap_or" [id=4599 type=__wb_deffn_unwrap_or_2]
-    ident "map_opt" [id=4601 type=__wb_deffn_map_opt_1]
-    ident "map_opt" [id=4602 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=4598 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=4599 type=__wb_deffn_map_opt_1]
+    ident "unwrap_or" [id=4601 type=__wb_deffn_unwrap_or_2]
+    ident "unwrap_or" [id=4602 type=__wb_deffn_unwrap_or_2]
     [a-zA-Z_][a-zA-Z0-9_]* "assert" [id=4606 type=__wb_deffn_assert_12]
           [a-zA-Z_][a-zA-Z0-9_]* "c" [id=4611 type=bool]
               [a-zA-Z_][a-zA-Z0-9_]* "msg" [id=4615 type=string]
@@ -949,11 +949,11 @@ program "" {}
     ident "is_some" {2}
     ident "is_some" {3}
   import_alias "" {}
-    ident "unwrap_or" {2}
-    ident "unwrap_or" {3}
-  import_alias "" {}
     ident "map_opt" {2}
     ident "map_opt" {3}
+  import_alias "" {}
+    ident "unwrap_or" {2}
+    ident "unwrap_or" {3}
   stmt "fun map_ok(r, f) =
   case r of
     Ok(v)  => Ok(f(v))
@@ -1849,6 +1849,15 @@ program "" {}
               ) ")" {2,41,42}
         end "end" {2,41}
   import_alias "" {}
+    ident "and_then" {1}
+    ident "and_then" {2}
+  import_alias "" {}
+    ident "map_ok" {1}
+    ident "map_ok" {2}
+  import_alias "" {}
+    ident "ok_opt" {1}
+    ident "ok_opt" {2}
+  import_alias "" {}
     ident "safe_div" {1}
     ident "safe_div" {2}
   import_alias "" {}
@@ -1858,23 +1867,14 @@ program "" {}
     ident "unwrap_ok_or" {1}
     ident "unwrap_ok_or" {2}
   import_alias "" {}
-    ident "and_then" {1}
-    ident "and_then" {2}
-  import_alias "" {}
-    ident "ok_opt" {1}
-    ident "ok_opt" {2}
-  import_alias "" {}
-    ident "map_ok" {1}
-    ident "map_ok" {2}
-  import_alias "" {}
     ident "is_some" {1}
     ident "is_some" {3}
   import_alias "" {}
-    ident "unwrap_or" {1}
-    ident "unwrap_or" {3}
-  import_alias "" {}
     ident "map_opt" {1}
     ident "map_opt" {3}
+  import_alias "" {}
+    ident "unwrap_or" {1}
+    ident "unwrap_or" {3}
   stmt "fun assert(c, msg) =
   if c then true
   else do
