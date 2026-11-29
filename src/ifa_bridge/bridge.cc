@@ -2798,6 +2798,19 @@ std::string operator_name(const ATypeViolation *v) {
   return {};
 }
 
+// The primitive a violation is about (`str_concat` for
+// `send(primitive, str_concat, a, b)`), or "" for an operator's primitive or
+// a workbench internal.
+std::string primitive_name(const ATypeViolation *v) {
+  PNode *pn = (v->send && v->send->var) ? v->send->var->def : nullptr;
+  Code *c = pn ? pn->code : nullptr;
+  if (!c || c->kind != Code_SEND || c->rvals.n < 2) return {};
+  if (c->rvals[0] != sym_primitive || !c->rvals[1] || !c->rvals[1]->name) return {};
+  std::string_view name = c->rvals[1]->name;
+  if (name.starts_with("wb_") || name.starts_with("__wb_")) return {};
+  return std::string(name);
+}
+
 // A violation's message in the guest's terms: `<head><sep><types>`, so that
 // violations at one place that differ only in the offending type merge.
 struct GuestMessage {
@@ -2849,6 +2862,11 @@ bool guest_message(const ATypeViolation *v, const syntax::SyntaxObj *node, Guest
   std::string op = operator_name(v);
   if (!op.empty()) {
     *out = GuestMessage{"invalid operand to '" + op + "'", ": ", got};
+    return true;
+  }
+  std::string prim = primitive_name(v);
+  if (!prim.empty()) {
+    *out = GuestMessage{"invalid argument to '" + prim + "'", ": ", got};
     return true;
   }
   return false;

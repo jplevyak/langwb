@@ -71,11 +71,11 @@ run 7 form-macro-jit not_e ok passes=2
   form 0 stmt 56:0 cst=stmt/16 stage0=stmt/18 "len_l(ws) |> int_to_str"
 run 8 hook-jit module_begin ok passes=2
 stage0 program/1566
-run 9 stage0 ok passes=10
-clone contour-def fold_l declined call_sites=17 groups=1 redirected=0 run=9 reason=its contours expand alike
+run 9 stage0 ok passes=13
+clone contour-def fold_l declined call_sites=16 groups=1 redirected=0 run=9 reason=its contours expand alike
 clone contour-def rev_l declined call_sites=3 groups=1 redirected=0 run=9 reason=its contours expand alike
 clone contour-def len_l declined call_sites=2 groups=1 redirected=0 run=9 reason=its contours expand alike
 final program/1492
-run 10 final ok passes=10
+run 10 final ok passes=13
 end module 0 ok forms=14
 end ok modules=3

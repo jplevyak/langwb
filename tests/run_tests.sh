@@ -3299,9 +3299,11 @@ fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2
 # Step 13 M3: analysis runs. MLite's wordcount, in a fresh process: 11 runs,
 # each labelled by what asked for it (most are the language's macros' first
 # JITs), and the final run's IFA clones of fold_l (from std/list.mlite).
+# The string primitives' argument checks split contours that merge a string
+# and an int64 argument, so the final run takes 13 passes.
 fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
   '11|form-macro-jit and_e,prim-transfer abs_i,prim-transfer clock_ticks,prim-transfer exit_with,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
-  '10|13|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|9')" \
+  '13|12|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|9')" \
   s13_rq "$S13/wc.db" "select count(*), group_concat(purpose, ',') from analysis_run;
     select r.passes, count(*), json_extract(f.value, '\$.filename') from analysis_run r,
       json_each(json_extract(r.summary_json, '\$.phase2_cfg.functions')) f
@@ -3556,6 +3558,21 @@ expect_eval "block_def_shadows_stage0_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun f() = do fun shout(s) = 5; shout("x") end; f()')" "5"
 expect_eval "top_level_recursive_def_shadows_stage0_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun shout(n) = if n == 0 then 0 else 1 + shout(n - 1); shout(3)')" "3"
+# `check call f` skips a call through a parameter named `f` (its value comes
+# from the caller); a `let`-bound or top-level `f` is still checked.
+expect_eval "check_call_skips_param" \
+  "$(hyg "$TUT/step6" 'fun g(safe_div) = safe_div(10, 0); g(fn (a, b) => a + b)')" "10"
+expect_error "check_call_let_checked" \
+  "$(hyg "$TUT/step6" 'fun h(x) = let val safe_div = fn (a, b) => a in safe_div(1, 0) end; h(1)')" \
+  "safe_div: divisor is always zero"
+expect_error "check_call_top_level_def_checked" \
+  "$(hyg "$TUT/step6" 'fun safe_div(a, b) = a; safe_div(1, 0)')" "safe_div: divisor is always zero"
+# A string primitive given an argument of the wrong type is a type error that
+# names it, not a silent failure in code generation.
+expect_error "str_prim_rejects_int" 'str_concat(1, "!")' "1:0: error: invalid argument to 'str_concat': int64"
+expect_error "str_prim_rejects_string" 'int_to_str("a")' "invalid argument to 'int_to_str': string"
+expect_error "str_prim_bad_arg_through_fn" 'def f = fn(x) => str_len(x); f("abc") + f(4)' \
+  "$(printf "1:17: error: invalid argument to 'str_len': int64\n<input>:1:40: note: called from here")"
 expect_eval "let_shadows_minilang_macro" 'let with_tmp = fn(a, b) => 1 in with_tmp(7, 3)' "1"
 # A type the `.lang` declares belongs to the `.lang`: a module in the language
 # that imports another module in it sees one type, not a conflict, and a

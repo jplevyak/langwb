@@ -193,8 +193,11 @@ class Workbench {
   bool prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,
                              syntax::ScopeAllocator &scopes, const EvalOptions &opts,
                              syntax::SyntaxObj **out_final);
+  // `param_binders`: the node ids of function parameters' binders (computed
+  // from `node` when null); a `check call f` skips calls through them.
   bool run_static_checks(syntax::SyntaxObj *node, const parse::DynamicGrammar &gram,
-                         syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs);
+                         syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs,
+                         const std::unordered_set<uint64_t> *param_binders = nullptr);
   bool run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,
                           syntax::ScopeAllocator &scopes, int64_t *out_i64,
                           ifa_bridge::EvalValue *out_value, const EvalOptions &opts,

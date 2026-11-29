@@ -1206,10 +1206,38 @@ syntax::SyntaxObj *resolve_ambs_tier3(syntax::SyntaxObj *root, ifa_bridge::PrimR
 
 }  // namespace
 
+namespace {
+
+void collect_subtree_ids(const syntax::SyntaxObj *n, std::unordered_set<uint64_t> &out) {
+  if (!n) return;
+  out.insert(n->node_id);
+  for (const syntax::SyntaxObj *c : n->children) collect_subtree_ids(c, out);
+}
+
+// The binders of function parameters. A parameter's value comes from the
+// caller, so a call through it is never a call to the definition a `check
+// call` is for; a `let`, `def` or `fun` of the name is such a definition.
+void collect_param_binders(const syntax::SyntaxObj *n, std::unordered_set<uint64_t> &out) {
+  if (!n || n->is_terminal) return;
+  if (n->core.kind == parse::CoreFormKind::Lambda && n->core.bind >= 0 &&
+      static_cast<size_t>(n->core.bind) < n->children.size()) {
+    collect_subtree_ids(n->children[static_cast<size_t>(n->core.bind)], out);
+  }
+  for (const syntax::SyntaxObj *c : n->children) collect_param_binders(c, out);
+}
+
+}  // namespace
+
 bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicGrammar &gram,
                                   syntax::ScopeAllocator &scopes,
-                                  const ifa_bridge::AnalysisAttrs &attrs) {
+                                  const ifa_bridge::AnalysisAttrs &attrs,
+                                  const std::unordered_set<uint64_t> *param_binders) {
   if (!node || static_checks_.empty()) return true;
+  std::unordered_set<uint64_t> computed;
+  if (!param_binders) {
+    collect_param_binders(node, computed);
+    param_binders = &computed;
+  }
 
   auto run_for_key = [&](const std::string &key, bool is_core_match) -> bool {
     auto it = static_checks_.find(key);
@@ -1229,16 +1257,24 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
   if (node->core.kind == parse::CoreFormKind::App && node->core.fn >= 0 &&
       static_cast<size_t>(node->core.fn) < node->children.size()) {
     const syntax::SyntaxObj *fn_node = node->children[static_cast<size_t>(node->core.fn)];
+    // A call through a parameter of the checked name (`fun g(safe_div) =
+    // safe_div(10, 0)`) is not a call to the function the check is for.
+    bool local = false;
+    auto note_binder = [&](const syntax::SyntaxObj *n) {
+      if (uint64_t b = attrs.binder_of(n->node_id); b != 0 && param_binders->count(b)) local = true;
+    };
+    if (fn_node) note_binder(fn_node);
     while (fn_node && !fn_node->is_terminal && fn_node->children.size() == 1) {
       fn_node = fn_node->children[0];
+      note_binder(fn_node);
     }
-    if (fn_node && fn_node->is_terminal) {
+    if (fn_node && fn_node->is_terminal && !local) {
       if (!run_for_key(fn_node->text, /*is_core_match=*/false)) return false;
     }
   }
   for (syntax::SyntaxObj *c : node->children) {
     if (c && !c->is_terminal) {
-      if (!run_static_checks(c, gram, scopes, attrs)) return false;
+      if (!run_static_checks(c, gram, scopes, attrs, param_binders)) return false;
     }
   }
   return true;

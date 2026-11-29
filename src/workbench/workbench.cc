@@ -2089,7 +2089,11 @@ void Workbench::init_builtin_prims() {
 
   // String primitives: str_concat, str_len, str_eq, str_slice, int_to_str, str_to_int.
   enum class StrRet { String, Int64, Bool };
-  auto reg_str_prim = [&](const char *name, const char *c_sym, StrRet ret_kind) {
+  // `params`: one letter per argument, 's' for string and 'i' for int64; an
+  // argument of another type is a type error (`invalid argument to
+  // 'str_concat': int64`), not a call the C function can't take.
+  auto reg_str_prim = [&](const char *name, const char *c_sym, StrRet ret_kind,
+                          std::string params) {
     prims_.register_prim(
         name,
         PrimitiveHandler{
@@ -2099,6 +2103,28 @@ void Workbench::init_builtin_prims() {
                             : (ret_kind == StrRet::Bool) ? sym_bool
                                                          : sym_int64;
                   prim_emit_result(pn, es, make_abstract_type(rs));
+                },
+            .check =
+                [params](PNode *pn, EntrySet *es) {
+                  if (pn->lvals.n < 1) return;
+                  for (int i = 2; i < pn->rvals.n && static_cast<size_t>(i - 2) < params.size(); ++i) {
+                    AVar *av = make_AVar(pn->rvals[i], es);
+                    if (!av || !av->out || !av->out->n) continue;
+                    bool want_string = params[static_cast<size_t>(i - 2)] == 's';
+                    for (CreationSet *cs : *av->out) {
+                      if (!cs || !cs->sym) continue;
+                      Sym *s = cs->sym->type ? cs->sym->type : cs->sym;
+                      bool is_string = cs->sym == sym_string || s == sym_string;
+                      bool is_int = s == sym_int64 || s == sym_int ||
+                                    (s != sym_bool && s->num_kind == IF1_NUM_KIND_INT &&
+                                     s != wb_list_type_sym());
+                      if (want_string ? !is_string : !is_int) {
+                        type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out,
+                                       make_AVar(pn->lvals[0], es));
+                        break;
+                      }
+                    }
+                  }
                 },
             .emit_llvm =
                 [c_sym, ret_kind](PNode *pn, Fun * /*f*/) {
@@ -2131,12 +2157,12 @@ void Workbench::init_builtin_prims() {
             .is_visible = true,
         });
   };
-  reg_str_prim("str_concat", "_CG_wb_str_concat", StrRet::String);
-  reg_str_prim("str_len", "_CG_wb_str_len", StrRet::Int64);
-  reg_str_prim("str_eq", "_CG_wb_str_eq", StrRet::Bool);
-  reg_str_prim("str_slice", "_CG_wb_str_slice", StrRet::String);
-  reg_str_prim("int_to_str", "_CG_wb_int_to_str", StrRet::String);
-  reg_str_prim("str_to_int", "_CG_wb_str_to_int", StrRet::Int64);
+  reg_str_prim("str_concat", "_CG_wb_str_concat", StrRet::String, "ss");
+  reg_str_prim("str_len", "_CG_wb_str_len", StrRet::Int64, "s");
+  reg_str_prim("str_eq", "_CG_wb_str_eq", StrRet::Bool, "ss");
+  reg_str_prim("str_slice", "_CG_wb_str_slice", StrRet::String, "sii");
+  reg_str_prim("int_to_str", "_CG_wb_int_to_str", StrRet::String, "i");
+  reg_str_prim("str_to_int", "_CG_wb_str_to_int", StrRet::Int64, "s");
 
   // Polymorphic `==` / `!=` supporting int64, bool, and string (via `_CG_wb_str_eq`).
   auto reg_eq = [&](const char *name, bool is_ne) {
