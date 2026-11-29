@@ -3429,6 +3429,14 @@ fl20_check "s13_record_parser_choices" "$(printf '%s\n' \
   s13_rq "$S13/choices.db" "select kind, dropped_rule, child, kept_rule, line || ':' || col || '-' || end_line || ':' || end_col, text
       from parse_choice order by col, end_col, dropped_rule" \
   -e '1 - 2 - 3 * 4'
+# A record is recognized by its contents, not its name: `explore` on it
+# exports (or serves) it instead of reading it as a program (review
+# 2026-11-28 0f6204e..1e8503d9 §2.5).
+fl20_check "s13_explore_record_by_content" "$(printf '%s\n' 'exported the recording' 'no new record')" \
+  bash -c "cd '$S13' && '$LANGWB_ABS' explore --record rec.sqlite -e '1 + 2' >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --export out_rec rec.sqlite >/dev/null 2>&1 &&
+    grep -q '1 + 2' out_rec/data/meta.js && echo 'exported the recording';
+    test -e out_rec/record.db -o -e rec.sqlite.explore.db && echo 'recorded the record' || echo 'no new record'"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

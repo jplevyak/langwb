@@ -572,8 +572,15 @@ int main(int argc, char **argv) {
     }
     return 0;
   };
-  auto is_record = [](const std::string &p) { return p.size() > 3 && p.compare(p.size() - 3, 3, ".db") == 0; };
-  if (want_explore && eval_expr.empty() && is_record(file_path) && (want_serve || !export_dir.empty())) {
+  // A compilation record is any SQLite file, whatever its name: explore
+  // serves or exports it rather than reading it as a program.
+  auto is_record = [](const std::string &p) {
+    std::ifstream f(p, std::ios::binary);
+    char head[16] = {};
+    return f && f.read(head, sizeof head) && std::memcmp(head, "SQLite format 3", 16) == 0;
+  };
+  if (want_explore && eval_expr.empty() && record_path.empty() && !file_path.empty() &&
+      is_record(file_path)) {
     return show_record(file_path);
   }
   // explore <program>: record it (into <file>.explore.db, or the export
