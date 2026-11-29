@@ -213,7 +213,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       cur_file_(parent.cur_file_),
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
-      lang_macro_regs_(parent.lang_macro_regs_) {
+      lang_macro_regs_(parent.lang_macro_regs_),
+      lang_hook_regs_(parent.lang_hook_regs_) {
   init_using_syntax_hook();
 }
 
@@ -247,10 +248,36 @@ void Workbench::init_using_syntax_hook() {
                                           child.lang_scope_ ? child.lang_scope_ : child.decl_scope_);
             }
           }
-        } else if (!child.load_lang(ext_name)) {
-          diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "unknown syntax extension '%.*s'\n",
-                       static_cast<int>(ext_name.size()), ext_name.data());
-          return nullptr;
+        } else {
+          // `<ext_name>.lang` is a language: its templates resolve names at
+          // the language, not in the using module. Load it unscoped, then wrap
+          // what it added with the module's language scope (or a fresh one),
+          // as `rescope_lang_macros` does for the module's own language.
+          size_t first_macro = child.lang_macro_regs_.size();
+          size_t first_hook = child.lang_hook_regs_.size();
+          syntax::ScopeId saved_decl = child.decl_scope_;
+          child.decl_scope_ = 0;
+          bool loaded = child.load_lang(ext_name);
+          child.decl_scope_ = saved_decl;
+          if (!loaded) {
+            diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "unknown syntax extension '%.*s'\n",
+                         static_cast<int>(ext_name.size()), ext_name.data());
+            return nullptr;
+          }
+          if (saved_decl != 0) {
+            syntax::ScopeId ext_scope =
+                child.lang_scope_ ? child.lang_scope_ : scopes.fresh(syntax::ScopeKind::Lang);
+            const std::vector<LangMacroReg> regs = child.lang_macro_regs_;
+            for (size_t i = first_macro; i < regs.size(); ++i) {
+              const LangMacroReg &r = regs[i];
+              child.register_scoped_macro(r.is_stage1 ? child.stage1_ : child.stage0_, r.is_form,
+                                          r.name, r.fn, ext_scope);
+            }
+            for (size_t i = first_hook; i < child.lang_hook_regs_.size(); ++i) {
+              const LangHookReg &h = child.lang_hook_regs_[i];
+              child.set_stage0_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, ext_scope));
+            }
+          }
         }
         auto ext_gram = child.compiled_grammar();
         if (!ext_gram) return nullptr;
@@ -2659,6 +2686,9 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   for (const LangMacroReg &r : regs) {
     register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);
   }
+  for (const LangHookReg &h : lang_hook_regs_) {
+    set_stage0_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, lang_scope_));
+  }
 }
 
 std::vector<uint32_t> Workbench::module_visibility(syntax::ScopeId scope) const {
@@ -2763,6 +2793,20 @@ void Workbench::register_static_check(std::string target_name, std::string guest
   register_static_check_stx(std::move(target_name), syntax::SyntaxObj::from_cst(cst));
 }
 
+namespace {
+
+bool set_hook_on(macro::MacroExpander &target, std::string_view kind, macro::MacroFn fn) {
+  if (kind == "module_begin") target.set_module_begin_hook(std::move(fn));
+  else if (kind == "datum") target.set_datum_hook(std::move(fn));
+  else if (kind == "app") target.set_app_hook(std::move(fn));
+  else if (kind == "field") target.set_field_hook(std::move(fn));
+  else if (kind == "record") target.set_record_hook(std::move(fn));
+  else return false;
+  return true;
+}
+
+}  // namespace
+
 bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
   syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
@@ -2791,32 +2835,18 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
     return session.lookup(handle);
   };
 
-  if (hook_kind == "module_begin") {
-    if (recording_ext_stage0_) recording_ext_stage0_->set_module_begin_hook(fn);
-    stage0_.set_module_begin_hook(std::move(fn));
-    return true;
+  if (recording_ext_stage0_) {
+    set_hook_on(*recording_ext_stage0_, hook_kind, fn);
   }
-  if (hook_kind == "datum") {
-    if (recording_ext_stage0_) recording_ext_stage0_->set_datum_hook(fn);
-    stage0_.set_datum_hook(std::move(fn));
-    return true;
+  if (!set_stage0_hook(hook_kind, fn)) return false;
+  if (loading_lang_depth_ > 0) {
+    lang_hook_regs_.push_back(LangHookReg{.kind = std::string(hook_kind), .fn = std::move(fn)});
   }
-  if (hook_kind == "app") {
-    if (recording_ext_stage0_) recording_ext_stage0_->set_app_hook(fn);
-    stage0_.set_app_hook(std::move(fn));
-    return true;
-  }
-  if (hook_kind == "field") {
-    if (recording_ext_stage0_) recording_ext_stage0_->set_field_hook(fn);
-    stage0_.set_field_hook(std::move(fn));
-    return true;
-  }
-  if (hook_kind == "record") {
-    if (recording_ext_stage0_) recording_ext_stage0_->set_record_hook(fn);
-    stage0_.set_record_hook(std::move(fn));
-    return true;
-  }
-  return false;
+  return true;
+}
+
+bool Workbench::set_stage0_hook(std::string_view kind, macro::MacroFn fn) {
+  return set_hook_on(stage0_, kind, std::move(fn));
 }
 
 bool Workbench::register_guest_hook(std::string_view hook_kind, std::string guest_src) {

@@ -198,14 +198,14 @@ end" [id=3372 type=record { tick, history } fields={tick,history}]
             expr "mixed" [id=3893 type=List::Cons fields={head,tail}]
         expr "100" [id=3899 type=int64 const=100]
 === Expanded SyntaxObj ===
-expr "let val __id__ = 4 in __body__ end" {17}
-  let "let" {17}
-  val "val" {17}
+expr "let val __id__ = 4 in __body__ end" {2,17}
+  let "let" {2,17}
+  val "val" {2,17}
   [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {18}
-  = "=" {17}
-  expr "4" {17}
-    [0-9]+ "4" {17}
-  in "in" {17}
+  = "=" {2,17}
+  expr "4" {2,17}
+    [0-9]+ "4" {2,17}
+  in "in" {2,17}
   module "" {18}
     stmt "val a = { name: "a", next: NoLink }" {1,18,19}
       val "val" {1,18,19}
@@ -974,7 +974,7 @@ end" {1,7,18,19,23}
           * "*" {1,18,19}
         expr "100" {1,18,19}
           [0-9]+ "100" {1,18,19}
-  end "end" {17}
+  end "end" {2,17}
 a -> c -> b -> a -> c
 { name: "a", next: Link({ name: "c", next: Link({ name: "b", next: Link(<cycle>) }) }) }
 15

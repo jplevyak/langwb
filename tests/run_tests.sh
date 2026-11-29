@@ -3585,6 +3585,20 @@ case LSome(helper(41)) of LSome(x) => x | LNone => 0 end")" "42"
 expect_error "lang_type_not_redeclared_by_program" \
   "$(hyg "$AOT_TMP_DIR/hyg/adtlang" 'type LangOpt = LNone | LSome(x); 1')" \
   "variant 'LNone' is already defined by type 'LangOpt' of module 'adtlang.lang'"
+# A `.lang`'s hooks carry the language scope, as its macros do: a datum
+# hook can build a constructor private to the module it runs in.
+printf '#lang %s/step4\nhook datum => stx_splice(stx_parse("expr", "Box(__d__)"), "__d__", stx_call());\n' "$TUT" \
+  > "$AOT_TMP_DIR/hyg/boxer.lang"
+hyg "$AOT_TMP_DIR/hyg/boxer" 'type B = Box(v); fun g() = 5; export g;' > "$AOT_TMP_DIR/hyg/boxlib.mlite"
+expect_eval "lang_hook_builds_module_private_ctor" \
+  "$(hyg "$AOT_TMP_DIR/hyg/boxer" "import \"$AOT_TMP_DIR/hyg/boxlib.mlite\"; g()")" "Box(5)"
+# `using syntax <x>` loading x.lang: x's templates resolve at x, so the using
+# module's `println` doesn't capture them.
+printf 'syntax_rule ping($x:expr) => println($x);\n' > "$AOT_TMP_DIR/hyg/pinger.lang"
+printf 'def println = fn(x) => 999;\nusing syntax pinger in { ping("hello") }\n' \
+  > "$AOT_TMP_DIR/hyg/use_pinger.ml"
+printf 'hello\n0\n' > "$AOT_TMP_DIR/hyg/use_pinger.expected"
+expect_file "using_syntax_lang_file_not_captured" "$AOT_TMP_DIR/hyg/use_pinger.ml"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

@@ -1950,14 +1950,14 @@ program "" {}
   import_alias "" {}
     ident "assert" {1}
     ident "assert" {47}
-  expr "let val __id__ = 4 in __body__ end" {96}
-    let "let" {96}
-    val "val" {96}
+  expr "let val __id__ = 4 in __body__ end" {2,96}
+    let "let" {2,96}
+    val "val" {2,96}
     [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {97}
-    = "=" {96}
-    expr "4" {96}
-      [0-9]+ "4" {96}
-    in "in" {96}
+    = "=" {2,96}
+    expr "4" {2,96}
+      [0-9]+ "4" {2,96}
+    in "in" {2,96}
     module "" {97}
       stmt "fun cube(x) = fast_pow(x, 3)" {1,97,98}
         fun "fun" {1,97,98}
@@ -3330,7 +3330,7 @@ program "" {}
         ) ")" {1,97,98}
       expr "total" {1,97,98}
         [a-zA-Z_][a-zA-Z0-9_]* "total" {1,97,98}
-    end "end" {96}
+    end "end" {2,96}
 3 * 10 + 24 / 2 = Ok 42
 cube(2 + 1) = Ok 27
 7 / (1 - 1) = Err division by zero

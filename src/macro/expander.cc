@@ -113,6 +113,10 @@ syntax::SyntaxObj *MacroContext::unhygienic_ident(std::string_view name) const {
   id->text = std::string(name);
   id->is_terminal = true;
   id->scopes = call_site_scopes_;
+  // `with_def_scope` flips the macro's output by its definition scope; flip
+  // it here too, so the identifier comes out with the call site's scopes and
+  // not the definition's (a `.lang` hook's `mlite_version` stays the user's).
+  if (def_scope_ != 0) id->scopes.flip(def_scope_);
   return id;
 }
 

@@ -889,14 +889,14 @@ program "" {}
   import_alias "" {}
     ident "assert" {1}
     ident "assert" {26}
-  expr "let val __id__ = 4 in __body__ end" {46}
-    let "let" {46}
-    val "val" {46}
+  expr "let val __id__ = 4 in __body__ end" {2,46}
+    let "let" {2,46}
+    val "val" {2,46}
     [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {47}
-    = "=" {46}
-    expr "4" {46}
-      [0-9]+ "4" {46}
-    in "in" {46}
+    = "=" {2,46}
+    expr "4" {2,46}
+      [0-9]+ "4" {2,46}
+    in "in" {2,46}
     module "" {47}
       stmt "fun show(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)))" {1,47,48}
         fun "fun" {1,47,48}
@@ -1363,7 +1363,7 @@ program "" {}
         ) ")" {1,47,48}
       expr "0" {1,47,48}
         [0-9]+ "0" {1,47,48}
-    end "end" {46}
+    end "end" {2,46}
 mlite_version: 4
 abs_i(-42): 42
 spread: 2500

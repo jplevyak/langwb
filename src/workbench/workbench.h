@@ -250,6 +250,12 @@ class Workbench {
     std::string name;
     macro::MacroFn fn;
   };
+  // A hook a `.lang` declares (`hook datum => …`), re-installed with each
+  // module's fresh `lang_scope_` as the language's macros are.
+  struct LangHookReg {
+    std::string kind;
+    macro::MacroFn fn;
+  };
   struct SyntaxExtDelta {
     std::vector<GrammarOp> gram_ops;
     macro::MacroExpander stage0_delta;
@@ -364,11 +370,16 @@ class Workbench {
   // process instead of once per module.
   mutable std::unordered_map<std::string, std::shared_ptr<Workbench>> lang_snapshots_;
   std::vector<LangMacroReg> lang_macro_regs_;
+  std::vector<LangHookReg> lang_hook_regs_;
+  // Installs `fn` as the Stage-0 hook `kind` (`datum`, `app`, `field`,
+  // `record` or `module_begin`); false for an unknown kind.
+  bool set_stage0_hook(std::string_view kind, macro::MacroFn fn);
   // Registers `fn` wrapped with `def_scope` (by default `decl_scope_`).
   void register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
                              macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope = {});
-  // Re-registers `lang_macro_regs_` wrapped with a fresh `lang_scope_` (a
-  // module started from a workbench with a loaded language).
+  // Re-registers `lang_macro_regs_` and `lang_hook_regs_` wrapped with a
+  // fresh `lang_scope_` (a module started from a workbench with a loaded
+  // language).
   void rescope_lang_macros(syntax::ScopeAllocator &scopes);
   // The scope a module's constructors are visible in, plus its language's
   // scope when `scope` is this module's (see `lang_scope_`).
