@@ -107,6 +107,11 @@ separated by `;`, and its value is the value of the last one.
 - **Reserve keywords.** DParser has no separate scanner, so without
   `reserve`, `if` also matches the identifier regex and `val if = 1` parses
   ([FL-4](STEP11_DOGFOOD_LANG.md)). Each step reserves the keywords it adds.
+  Reserving the name of a workbench primitive (say `println`, to make it a
+  statement) has a cost: the language's own later templates are parsed with
+  its grammar, so they can no longer write `println(...)`. Give the keyword a
+  rule that still names the primitive, `'println' expr core(app, fn=0,
+  args=1)`, and write templates in that form.
 - **Zero-argument functions need care.** A grammar alternative cannot be
   empty ([FL-5](STEP11_DOGFOOD_LANG.md)), so `fun f() = …` uses an optional
   `params?` as its binder, and a call with no arguments has its own rule,
@@ -133,8 +138,9 @@ $ ./langwb examples/tutorial/step1.mlite
 ```
 
 `println`, `int_to_str`, `str_concat`, `true` and `false` are workbench
-primitives, available in every language. Top-level `fun`s can call each
-other in either order. A keyword is not a name:
+primitives, available in every language. They are names, not keywords: a
+name bound in the program (`fun println(s) = …`) shadows the primitive.
+Top-level `fun`s can call each other in either order. A keyword is not a name:
 
 ```bash
 $ ./langwb -e '#lang examples/tutorial/step1
@@ -228,7 +234,13 @@ for_syntax case_arm_lower => fn (arm, acc) =>
   booleans, so the tests read `== 1`.
 - **Hygiene is automatic.** The `__m__` that the template introduces cannot
   capture a user's variable of the same name, and the user's `r` in an arm
-  body is the `r` the arm binds.
+  body is the `r` the arm binds. In the other direction, a free name in a
+  language's template (`wb_match_fail`, `true`, `println`) means the
+  workbench's, even in a program that defines its own `wb_match_fail`: the
+  program's definitions are not in scope at the language. That also means a
+  template cannot call a function the program defines. The constructors a
+  program can see are visible to the language's templates, which is why
+  `case` works on constructors the program imports.
 - **Errors point at the user's code.** The macro copies each pattern's
   location onto the test it generates (`stx_copy_loc`, in the `case_at`
   helper), so an error about a pattern names the pattern:
@@ -303,6 +315,10 @@ syntax_rule form neg_e(_, $a:expr) => (0 - $a);
   capture the user's, and `hi` is evaluated once.
 - Use a `syntax_rule` when the rewrite is a fixed template, and a
   `form_macro` (step 2) when it depends on what the syntax looks like.
+- A call macro (`syntax_rule name(...)`, `macro`, `stage1_macro`) is not a
+  reserved word: where the program binds the name (a parameter, a `let`, or a
+  definition earlier in the module or block), a call to it is an ordinary
+  call. `fun g(fast_pow) = fast_pow(2, 3)` calls the parameter.
 
 ```bash
 $ ./langwb examples/tutorial/step3.mlite

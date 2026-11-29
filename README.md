@@ -19,6 +19,7 @@ To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](doc
   - Racket-style **sets-of-scopes** hygiene (`SyntaxObj`, `ScopeSet`, `BindingEnv<T>`) with Flatt's flip-on-intro-scope algorithm.
   - Both **form macros** (keyed by dynamically added grammar non-terminals) and **call macros** (`ident(args...)`).
   - Grammar-aware quasiquoting (`MacroContext::parse_template`) and explicit opt-out escapes (`MacroContext::unhygienic_ident`) for anaphoric/unhygienic macros.
+  - Free names in a `#lang`'s templates resolve at the language (to the workbench's primitives), not to the program's definitions, while constructors the program can see stay visible to them; a lexical binding shadows a call macro of the same name.
 - **Frontend-Injected Primitives & Transfer Functions (`src/ifa_bridge/prim_registry.*`)**
   - `PrimRegistry` wraps IFA's `prim_reg` with C++23 `std::function` handlers (`transfer`, `check`, `emit_c`, `emit_llvm`) that persist across `ifa_reset()`.
   - Debug-mode monotonicity checker for custom abstract-interpretation transfer functions.
