@@ -142,7 +142,7 @@ needs no `provide`.)
 | Generated compiler symbols (`__wb_fn_N`, `__wb_deffn_*`, `__wb_recfn_*`) | never written; mapped back to source names in diagnostics |
 | The program's own definitions, its imports, the constructors it imports | always (they are the program's) |
 | Grammar productions and the form macros keyed on them | unaffected: syntax is controlled by the grammar |
-| `check`, hooks | hooks and core `check`s are not names; `check call f` skips lexical bindings that shadow `f` and follows `provide f as g` |
+| `check`, hooks | hooks and core `check`s are not names; `check call f` skips calls through a parameter named `f` and follows `provide f as g` |
 
 ### 2.3 The resolution rule
 
@@ -190,7 +190,8 @@ All of these already run with the identifier's scopes in hand:
   them.
   - **`.lang` ADTs and `variant_matches`:** `decl_type` stamps
     `AdtDef::origin_module` with `defining_module_`, so importing modules
-    do not mistake a `.lang`'s ADT for their own. Unprovided `.lang` ADTs
+    do not mistake a `.lang`'s ADT for their own (done since `4428121f`).
+    Unprovided `.lang` ADTs
     are visible only to the language scope. Because a `.lang`'s `case`
     macro emits `variant_matches` with the language scope,
     `variant_matches` checks pattern constructor visibility against the
@@ -201,18 +202,22 @@ All of these already run with the identifier's scopes in hand:
   through the module's interface; a call to an unprovided macro is an
   ordinary (unbound) call. At module top level, a `fun f` binds `f` before
   its body is expanded, so its own recursive calls aren't taken as a
-  same-named macro (today they are: the 2026-11-29 review, §2.1).
+  same-named macro (done since `37171fca`; the 2026-11-29 review, §2.1).
 - **`.lang` hooks and `using syntax`:** `rescope_lang_macros` wraps `.lang`
   hooks (`datum`, `app`, `field`, `record`, `module_begin`) with the
-  language scope alongside `.lang` macros, so hook templates carry it. In
+  language scope alongside `.lang` macros, so hook templates carry it, and
+  a `.lang` loaded by `using syntax` gets the language scope too (both done
+  since `6625be37`). In
   `init_using_syntax_hook`, under an explicit interface,
   `using syntax <name>` resolves `<name>` only against provided (or
   module-declared/imported) `syntax_ext`s and does not fall back to loading
   `<name>.lang` from disk. When `<name>.lang` *is* loaded (in a language
   with no explicit interface), its macros get a fresh language scope.
-- `Workbench::run_static_checks`: `check call <name>` skips calls resolved to
-  a local lexical binder (`attrs.binder_of`) and matches `<name>` through the
-  canonical target when renamed via `provide ... as`.
+- `Workbench::run_static_checks`: `check call <name>` skips calls through a
+  function parameter (resolved with `attrs.binder_of`; done since `64ae058a`)
+  and will match `<name>` through the canonical target when renamed via
+  `provide ... as`. A `let`-, `def`- or `fun`-bound `<name>` is a definition
+  of it and stays checked.
 - The LSP's hover and definition index (`src/workbench/lsp.cc`): a provided
   name shows its canonical one ("`str_len`: workbench primitive
   `string_length`, provided by mlite"). In `.lang` code, hover labels every
@@ -635,7 +640,7 @@ Moving their C++ registrations out of the base is a later cleanup that
 |---|---|---|
 | **M0** | Phase-tag primitives; error on compile-time functions at run time (§4) | `stx_call()` and `attr_const_i64(3)` in a program are errors; `transfer_*` outside a transfer body is an error; `str_concat` in a `for_syntax` helper still works |
 | **M1** | The renames (§5.4) and `$`-free `grammar` annotations, with deprecated aliases and warnings; bool predicates under the new names; `use primitive … as` and `use primitive prefix`, with the keyword-collision note; rewrite script; migrate `examples/`, the tutorial's `.lang` files, README and `tests/` | every existing test under the new names; one test per alias (old name works and warns); a language that reserves `print` calls it through `use primitive print as emit`; an inherited alias works in a child `.lang`; bool predicates in `if` with no `== 1`; `nonassoc(N)` rejects `a < b < c` |
-| **M2** | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following lexical binders; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
+| **M2** | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following renames; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
 | **M3** | `allow declarations` (§3); freed words; `none`; the note on a disallowed head; MLite allows `import, export, type, syntax_rule` | `prim …` in an MLite program is a syntax error with the note; `check` usable as an identifier in a sealed language; `.lang` files unaffected; `std/result.mlite`'s `ok_or` still works |
 | **M4** | Minilang as a language with its own interface, including `c_call` (§6) | under a language with `provide`, `head(cons(1, nil()))`, `c_call(…)` and `with_tmp(…)` are unbound; minilang programs unchanged |
 | **M5** | Docs: the tutorial's step 8, "Seal the language", showing `provide`, `as` and `allow declarations`; README; remove the M1 aliases | |
@@ -686,7 +691,8 @@ follow M1, so that interfaces are written with the final names.
    (a parameter, `let`, `def` or `fun`) shadows a provided call macro of the
    same name, as `06181333` made it do for every call macro. A top-level
    `fun f` binds `f` before its body is expanded, so a recursive call isn't
-   taken as the macro (§2.4). `check call f` follows the same binding: a
-   call to a local `f` is not checked as the language's `f`. A program that
+   taken as the macro (§2.4). `check call f` skips a call through a
+   parameter named `f`, whose value comes from the caller; a `let`-, `def`-
+   or `fun`-bound `f` is a definition of `f` and stays checked. A program that
    wants the language's macro doesn't reuse its name. Form macros, keyed on
    grammar productions, are unaffected.
