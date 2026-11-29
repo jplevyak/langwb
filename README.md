@@ -231,6 +231,7 @@ langwb/
 │   ├── SKETCH.md              # Architecture & resolved design decisions
 │   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–13)
 │   ├── STEP11_DOGFOOD_LANG.md # Step 11 dogfood language (MLite) & friction log
+│   ├── STEP15_LANGUAGE_INTERFACE.md # Step 15 proposal: what a language's programs can name and declare
 │   └── STEP12_DIAGNOSTICS.md  # Step 12 plan: diagnostics in the language author's terms
 ├── dparser/                   # git subtree (scannerless GLR parser)
 ├── ifa/                       # git subtree (iterative flow analysis + C/LLVM/LLJIT)

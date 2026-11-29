@@ -94,6 +94,13 @@ Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md). **
 - **Remaining analysis attributes (SKETCH.md goal 5):** expose liveness, purity, call targets, and execution frequency to Stage-1 macros via the Meta-ABI.
 - **From the Step 11 friction log:** Meta-ABI list builders / splicing helpers for variable-length syntax (FL-8, F5); non-`int64` constant queries and transfer results (`bool` constants for `check call assert`, `void` / string C functions; F6); contour-insensitive checks such as `safe_div` missing a zero merged across shared contours.
 
+### Step 15 — A Language's Interface
+Proposal: [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md). Programs written in a language see what it provides and declare only what it allows; the language itself keeps the whole workbench. Independent of Step 14.
+- **Phase separation:** the compile-time API (`stx_*`, `attr_*`, `fa_*`) is an error at run time instead of evaluating to `0`.
+- **`provide`:** a `.lang` lists the names its programs see (primitives, macros, constructors, `true` / `false`, syntax extensions), with renaming (`as`) and `inherited`. A language without one behaves as today.
+- **`allow declarations`:** a `.lang` lists the declarations its programs may use (`import`, `export`, `type`, `syntax_rule`, …), which closes `prim … c_call` to programs and frees words like `check` and `hook`.
+- **Naming:** full-word areas (`syntax_child`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), `bool` predicates, deprecated aliases for one step, and minilang's demo primitives and macros moved behind minilang's own interface.
+
 ### Deferred (needs a concrete use case or data)
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `stage1_macro`, and `check` declarations of imported modules and of an imported module's different `#lang` (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); selective and qualified imports (`import "m" (f, g);`, `m.f`).
 - **Step 11 leftovers:** empty grammar alternatives in `.lang` (FL-5; `params?` suffices so far), mutual recursion among `for_syntax` helpers (FL-8), and primitives as first-class values (`show_result(r, int_to_str)`).
