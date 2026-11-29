@@ -3447,6 +3447,24 @@ fl20_check "s13_record_run_modules" "$(printf '%s\n' '9|mlite.lang' '2|' 'macro-
       from analysis_run r left join module m on m.id = r.module_id group by r.module_id order by r.module_id desc\" '$S13/runmod.db' &&
     '$LANGWB_ABS' explore --record '$S13/runmod2.db' -e 'macro two => stx_parse(\"expr\", \"2\"); two() + 1' >/dev/null 2>&1 &&
     '$LANGWB_ABS' explore --query \"select purpose, module_id from analysis_run where purpose like 'macro-jit%'\" '$S13/runmod2.db'"
+# Tier 1 inside a `using syntax` body (parsed while its form expands), and
+# for a form that fails to parse: a non-associative operator (a bare rule
+# priority) chained (review 2026-11-28 0f6204e..1e8503d9 §2.4).
+fl20_check "s13_record_using_syntax_parser_choices" "$(printf '%s\n' \
+  '1|right|1:154-1:163|1 - 2 - 3' '1|right|1:154-1:167|1 - 2 - 3 * 4' \
+  '1|left|1:154-1:167|1 - 2 - 3 * 4' '1|left|1:158-1:167|2 - 3 * 4')" \
+  s13_rq "$S13/us_choices.db" "select form_index, child, line || ':' || col || '-' || end_line || ':' || end_col, text
+      from parse_choice order by col, end_col, child desc" \
+  -e 'syntax_ext ext { grammar { expr += op_e core(passthrough); op_e : "op" expr; }; syntax_rule form op_e(_, $x:expr) => "($x + 1)"; }; using syntax ext in { 1 - 2 - 3 * 4 }'
+printf '%s\n' 'macro install_cmp =>' \
+  '  let r1 = grammar_add_rule("expr", "expr '"'"'<=>'"'"' expr", "2") in' \
+  '  stx_parse("expr", "0");' 'install_cmp(0);' '1 <=> 2 <=> 3' > "$S13/nonassoc.ml"
+fl20_check "s13_record_failed_parse_choices" "$(printf '%s\n' \
+  "2|stmt|1 <=> 2 <=> 3|" "2|rule-priority|left|5:0-5:13" "2|operator-priority||5:0-5:13")" \
+  s13_rq "$S13/nonassoc.db" "select form_index, kind, text, parsed_occ from form where form_index = 2;
+    select form_index, kind, coalesce(child, ''), line || ':' || col || '-' || end_line || ':' || end_col
+      from parse_choice order by kind desc" \
+  "$S13/nonassoc.ml"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

@@ -70,7 +70,7 @@ end module 3 ok forms=3
   form 0 stmt 18:0 cst=stmt/25 stage0=stmt/30 "show("abs_i(-42)", abs_i(- 42))"
   form 0 stmt 19:0 cst=stmt/21 stage0=stmt/21 "show("spread", spread(xs))"
   form 0 stmt 20:0 cst=stmt/21 stage0=stmt/21 "show("spread_sq", spread_sq(xs))"
-  form 0 stmt 21:0 cst=stmt/25 stage0=stmt/43 "show("cubes", using syntax power in { 2 ..."
+  form 0 stmt 21:0 parser-choices=3 cst=stmt/25 stage0=stmt/43 "show("cubes", using syntax power in { 2 ..."
   form 0 stmt 23:0 cst=stmt/6 stage0=stmt/6 "var busy = 0"
   form 0 stmt 24:0 parser-choices=4 cst=stmt/32 stage0=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
   form 0 stmt 25:0 cst=stmt/14 stage0=stmt/14 "show("busy", busy)"

@@ -738,7 +738,7 @@ void ScopedParseChoices::clear() {
   seen_.clear();
 }
 void ScopedParseChoices::add(ParseChoice c) {
-  std::string key = c.kind + "|" + c.kept + "#" + std::to_string(c.kept_index) + "|" + c.dropped + "#" +
+  std::string key = c.kind + "|" + c.child + "|" + c.kept + "#" + std::to_string(c.kept_index) + "|" + c.dropped + "#" +
                     std::to_string(c.dropped_index) + "|" + std::to_string(c.line) + ":" + std::to_string(c.col) +
                     "-" + std::to_string(c.end_line) + ":" + std::to_string(c.end_col);
   if (seen_.insert(key).second) choices.push_back(std::move(c));

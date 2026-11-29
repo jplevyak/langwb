@@ -110,6 +110,14 @@ struct Compilation {
   syntax::SyntaxObj *final_program = nullptr;
   bool ok = false;
   std::vector<CompiledRun> runs;
+  // While recording: the parser's decisions inside `using syntax` bodies,
+  // which are parsed while their form expands, until the form is recorded.
+  std::vector<parse::ParseChoice> pending_choices;
+  // Moves `pending_choices` onto `f` (after its own parse's decisions).
+  void attach_pending_choices(CompiledForm &f) {
+    for (parse::ParseChoice &c : pending_choices) f.choices.push_back(std::move(c));
+    pending_choices.clear();
+  }
   // The run whose attributes Stage 1 is expanding with (the latest `stage0`
   // or `clone-round`), for clone decisions.
   int attrs_run = -1;

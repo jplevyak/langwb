@@ -259,8 +259,18 @@ void Workbench::init_using_syntax_hook() {
                            : body_src.substr(0, static_cast<size_t>(body.data() - body_src.data()));
           advance_line_col(lead, body_line, body_col);
         }
+        std::optional<parse::ScopedParseChoices> collected;
+        if (compilation_ && compilation_->recording()) collected.emplace();
         parse::CstNode *body_cst =
             ext_gram->parse(body, "expr", /*quiet=*/false, body_line - 1, body_col);
+        if (collected) {
+          // The body's own decisions, in the file's coordinates; they join
+          // the enclosing form when it is recorded.
+          for (parse::ParseChoice &c : choices_at(collected, body_line, body_col)) {
+            compilation_->pending_choices.push_back(std::move(c));
+          }
+          collected.reset();
+        }
         if (!body_cst) {
           diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "failed to parse body of 'using syntax %.*s'\n",
                        static_cast<int>(ext_name.size()), ext_name.data());
@@ -3380,6 +3390,13 @@ bool Workbench::import_module_file(
     collected.reset();
     if (!cst || consumed == 0) {
       report_top_level_form_error(*gram, rest, cur_line, cur_col, mod_wb.cur_file_);
+      if (comp && comp->recording() && !form_choices.empty()) {
+        // The decisions that may explain the syntax error ($nonassoc ...).
+        CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, cur_line, cur_col,
+                                         rest.substr(0, rest.find('\n')));
+        f.choices = std::move(form_choices);
+        if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
+      }
       return false;
     }
     int form_line = cur_line, form_col = cur_col;
@@ -3391,6 +3408,14 @@ bool Workbench::import_module_file(
       rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
     } else if (!rest.empty()) {
       report_top_level_form_error(*gram, form_rest, form_line, form_col, mod_wb.cur_file_);
+      if (comp && comp->recording() && !form_choices.empty()) {
+        // A prefix parsed, and the rest does not follow: the decisions may
+        // explain where it stopped ($nonassoc ...).
+        CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, form_line, form_col,
+                                         form_rest.substr(0, form_rest.find('\n')));
+        f.choices = std::move(form_choices);
+        if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
+      }
       return false;
     }
 
@@ -3409,6 +3434,7 @@ bool Workbench::import_module_file(
                                        form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
       f.choices = std::move(form_choices);
+      comp->attach_pending_choices(f);
       if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
     }
   }
@@ -3757,6 +3783,13 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       collected.reset();
       if (!cst || consumed == 0) {
         report_top_level_form_error(*gram, rest, cur_line, cur_col, nullptr);
+        if (comp.recording() && !form_choices.empty()) {
+          // The decisions that may explain the syntax error ($nonassoc ...).
+          CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, cur_line, cur_col,
+                                          rest.substr(0, rest.find('\n')));
+          f.choices = std::move(form_choices);
+          if (comp.recorder) comp.recorder->form(comp, 0, f);
+        }
         return false;
       }
 
@@ -3770,6 +3803,14 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
         rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
       } else if (!rest.empty()) {
         report_top_level_form_error(*gram, form_rest, form_line, form_col, nullptr);
+        if (comp.recording() && !form_choices.empty()) {
+          // A prefix parsed, and the rest does not follow: the decisions may
+          // explain where it stopped ($nonassoc ...).
+          CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,
+                                          form_rest.substr(0, form_rest.find('\n')));
+          f.choices = std::move(form_choices);
+          if (comp.recorder) comp.recorder->form(comp, 0, f);
+        }
         return false;
       }
 
@@ -3787,6 +3828,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
                                       form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
       f.choices = std::move(form_choices);
+      comp.attach_pending_choices(f);
       if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
 
@@ -3852,6 +3894,13 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   if (!cst) {
     report_top_level_form_error(*gram, rest, line_offset + 1, col_offset, nullptr,
                                 "expected an expression (a program must end with one)");
+    if (compilation_ && compilation_->recording() && !form_choices.empty()) {
+      // The decisions that may explain the syntax error ($nonassoc ...).
+      CompiledForm &f = compilation_->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset,
+                                               rest.substr(0, rest.find('\n')));
+      f.choices = std::move(form_choices);
+      if (compilation_->recorder) compilation_->recorder->form(*compilation_, 0, f);
+    }
     return false;
   }
   if (opts.dump_cst) {
@@ -3880,6 +3929,7 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
         comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst, parsed);
     f.stage0 = stx0;
     f.choices = std::move(form_choices);
+    comp->attach_pending_choices(f);
     comp->stage0_program = stx0;
     if (comp->recorder) {
       comp->recorder->form(*comp, 0, f);
