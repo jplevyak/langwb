@@ -3599,6 +3599,13 @@ printf 'def println = fn(x) => 999;\nusing syntax pinger in { ping("hello") }\n'
   > "$AOT_TMP_DIR/hyg/use_pinger.ml"
 printf 'hello\n0\n' > "$AOT_TMP_DIR/hyg/use_pinger.expected"
 expect_file "using_syntax_lang_file_not_captured" "$AOT_TMP_DIR/hyg/use_pinger.ml"
+# A `.lang` built on the module's own language: `using syntax` adds only its
+# declarations, not its `#lang` parent's a second time.
+printf '#lang %s/step7\nsyntax_rule ping4($x:expr) => println($x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/pinger4.lang"
+printf '#lang %s/step7\nfun println(x) = 999;\nusing syntax pinger4 in { ping4("hello") }\n' "$TUT" \
+  > "$AOT_TMP_DIR/hyg/use_pinger4.mlite"
+printf 'hello\n0\n' > "$AOT_TMP_DIR/hyg/use_pinger4.expected"
+expect_file "using_syntax_lang_on_same_parent" "$AOT_TMP_DIR/hyg/use_pinger4.mlite"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

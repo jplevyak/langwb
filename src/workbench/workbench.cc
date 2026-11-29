@@ -214,7 +214,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
-      lang_hook_regs_(parent.lang_hook_regs_) {
+      lang_hook_regs_(parent.lang_hook_regs_),
+      loaded_langs_(parent.loaded_langs_) {
   init_using_syntax_hook();
 }
 
@@ -594,6 +595,12 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
     std::string canon = std::filesystem::weakly_canonical(found_path, ec).string();
     lang_path = ec || canon.empty() ? found_path : canon;
   }
+  // Already applied here (a parent of an earlier language, or the
+  // language a `using syntax` extension builds on): nothing to add.
+  if (loaded_langs_.count(lang_path)) {
+    lang_module_id_ = -1;
+    return true;
+  }
   if (comp) {
     lang_id = comp->add_module(lang_path, parent_lang, 0);
     if (comp->recording()) comp->module(lang_id).source = raw;
@@ -679,6 +686,7 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   }
   lang_guard.ok = true;
   lang_module_id_ = lang_id;
+  loaded_langs_.insert(lang_path);
   return true;
 }
 

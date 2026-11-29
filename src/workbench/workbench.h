@@ -395,6 +395,11 @@ class Workbench {
                        std::vector<CompiledForm::GrammarChange> *changes);
   // Set by `load_lang` while recording: the loaded language's module id.
   int lang_module_id_ = -1;
+  // The canonical paths of the `.lang` files applied to this workbench
+  // (with their `#lang` parents): `load_lang` applies each one once, so
+  // `using syntax x` in an MLite module, where x.lang is `#lang mlite`,
+  // adds only x's own declarations.
+  std::unordered_set<std::string> loaded_langs_;
 };
 
 struct LspOptions {
