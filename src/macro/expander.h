@@ -193,6 +193,13 @@ class MacroExpander {
 
   // The call macro an application with callee identifier `callee` invokes: a
   // scoped one whose scope the identifier carries, else the ordinary one.
+  // The call macro `callee` names, unless it is bound: a lexical binding (a
+  // parameter, a `let`, a definition) shadows a macro of the same name. In
+  // Stage 0 `env` holds the bindings in scope; Stage 1 has no environment but
+  // the analysis's resolution of every reference (`attrs`).
+  const MacroFn *find_call_macro(const syntax::SyntaxObj *callee,
+                                 const syntax::BindingEnv<uint64_t> *env,
+                                 const ifa_bridge::AnalysisAttrs *attrs = nullptr) const;
   const MacroFn *find_call_macro(const syntax::SyntaxObj *callee) const {
     if (!callee) return nullptr;
     if (auto it = scoped_call_macros_.find(callee->text); it != scoped_call_macros_.end()) {
@@ -212,11 +219,17 @@ class MacroExpander {
     return true;
   }
 
+  // `top_env`, when given, holds the module's top-level definitions so far:
+  // `root` (one top-level form) is expanded with them in scope, and a
+  // definition `root` expands to is added to it.
   syntax::SyntaxObj *expand(syntax::SyntaxObj *root, const parse::DynamicGrammar &grammar,
                             syntax::ScopeAllocator &scopes,
                             const ifa_bridge::AnalysisAttrs *attrs = nullptr, int max_depth = 64,
                             bool run_hooks = true, bool run_module_begin = true,
-                            parse::GrammarDef *active_gdef = nullptr) const;
+                            parse::GrammarDef *active_gdef = nullptr,
+                            syntax::BindingEnv<uint64_t> *top_env = nullptr) const;
+  // Binds the name `stmt` defines (through pass-through wrappers) in `env`.
+  static void bind_definition(const syntax::SyntaxObj *stmt, syntax::BindingEnv<uint64_t> &env);
 
   // Applies the module_begin interposition hook once at `root` (no-op if unset).
   syntax::SyntaxObj *apply_module_begin(syntax::SyntaxObj *root,

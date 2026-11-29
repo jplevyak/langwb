@@ -486,590 +486,590 @@ program "" {}
   case xs of
     MNil        => acc
   | MCons(h, t) => fold_l(t, f(acc, h), f)
-  end" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2}
+  end" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3}
     fun_rhs "(xs, acc, f) =
   case xs of
     MNil        => acc
   | MCons(h, t) => fold_l(t, f(acc, h), f)
-  end" {2}
-      ( "(" {2}
-      params "xs, acc, f" {2,3}
-        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,3}
-        params__16 ", acc, f" {2,3}
-          params__15 ", acc" {2,3}
-            , "," {2,3}
-            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3}
-          params__15 ", f" {2,3}
-            , "," {2,3}
-            [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3}
-      ) ")" {2}
-      = "=" {2}
-      expr "let val __m__ = __s__ in __body__ end" {2,4}
-        let "let" {2,4}
-        val "val" {2,4}
-        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
-        = "=" {2,4}
-        expr "xs" {2,3}
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,3}
-        in "in" {2,4}
-        expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {2,4,5}
-          if "if" {2,4,5}
-          expr "__wb_is_variant(__m__, "MNil", 0)" {2,4,5}
-            expr "__wb_is_variant" {2,4,5}
-              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5}
-            ( "(" {2,4,5}
-            args "__m__, "MNil", 0" {2,4,5}
-              expr "__m__" {2,4,5}
-                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
-              args__13 ", "MNil", 0" {2,4,5}
-                args__12 ", "MNil"" {2,4,5}
-                  , "," {2,4,5}
-                  expr ""MNil"" {2,4,5}
-                    \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,4,5}
-                args__12 ", 0" {2,4,5}
-                  , "," {2,4,5}
-                  expr "0" {2,4,5}
-                    [0-9]+ "0" {2,4,5}
-            ) ")" {2,4,5}
-          then "then" {2,4,5}
-          expr "acc" {2,3,5}
-            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3,5}
-          else "else" {2,4,5}
-          expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(h, t)") then __b__ else __n__" {2,4,5}
-            if "if" {2,4,5}
-            expr "__wb_is_variant(__m__, "MCons", 2, "MCons(h, t)")" {2,4,5}
-              expr "__wb_is_variant" {2,4,5}
-                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5}
-              ( "(" {2,4,5}
-              args "__m__, "MCons", 2, "MCons(h, t)"" {2,4,5}
-                expr "__m__" {2,4,5}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
-                args__13 ", "MCons", 2, "MCons(h, t)"" {2,4,5}
-                  args__12 ", "MCons"" {2,4,5}
-                    , "," {2,4,5}
-                    expr ""MCons"" {2,4,5}
-                      \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5}
-                  args__12 ", 2" {2,4,5}
-                    , "," {2,4,5}
-                    expr "2" {2,4,5}
-                      [0-9]+ "2" {2,4,5}
-                  args__12 ", "MCons(h, t)"" {2,4,5}
-                    , "," {2,4,5}
-                    expr ""MCons(h, t)"" {2,4,5}
-                      \"([^\"\\\\]|\\\\[^])*\" ""MCons(h, t)"" {2,4,5}
-              ) ")" {2,4,5}
-            then "then" {2,4,5}
-            expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {2,4,5}
-              let "let" {2,4,5}
-              val "val" {2,4,5}
-              [a-z_][a-zA-Z0-9_]* "t" {2,3,5,6}
-              = "=" {2,4,5}
-              expr "__wb_variant_field(__m__, "MCons", 1)" {2,4,5}
-                expr "__wb_variant_field" {2,4,5}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,4,5}
-                ( "(" {2,4,5}
-                args "__m__, "MCons", 1" {2,4,5}
-                  expr "__m__" {2,4,5}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5}
-                  args__13 ", "MCons", 1" {2,4,5}
-                    args__12 ", "MCons"" {2,4,5}
-                      , "," {2,4,5}
-                      expr ""MCons"" {2,4,5}
-                        \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5}
-                    args__12 ", 1" {2,4,5}
-                      , "," {2,4,5}
-                      expr "1" {2,4,5}
-                        [0-9]+ "1" {2,4,5}
-                ) ")" {2,4,5}
-              in "in" {2,4,5}
-              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {2,4,5,6}
-                let "let" {2,4,5,6}
-                val "val" {2,4,5,6}
-                [a-z_][a-zA-Z0-9_]* "h" {2,3,5,6,7}
-                = "=" {2,4,5,6}
-                expr "__wb_variant_field(__m__, "MCons", 0)" {2,4,5,6}
-                  expr "__wb_variant_field" {2,4,5,6}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,4,5,6}
-                  ( "(" {2,4,5,6}
-                  args "__m__, "MCons", 0" {2,4,5,6}
-                    expr "__m__" {2,4,5,6}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,6}
-                    args__13 ", "MCons", 0" {2,4,5,6}
-                      args__12 ", "MCons"" {2,4,5,6}
-                        , "," {2,4,5,6}
-                        expr ""MCons"" {2,4,5,6}
-                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,4,5,6}
-                      args__12 ", 0" {2,4,5,6}
-                        , "," {2,4,5,6}
-                        expr "0" {2,4,5,6}
-                          [0-9]+ "0" {2,4,5,6}
-                  ) ")" {2,4,5,6}
-                in "in" {2,4,5,6}
-                expr "fold_l(t, f(acc, h), f)" {2,3,5,6,7}
-                  expr "fold_l" {2,3,5,6,7}
-                    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,3,5,6,7}
-                  ( "(" {2,3,5,6,7}
-                  args "t, f(acc, h), f" {2,3,5,6,7}
-                    expr "t" {2,3,5,6,7}
-                      [a-zA-Z_][a-zA-Z0-9_]* "t" {2,3,5,6,7}
-                    args__13 ", f(acc, h), f" {2,3,5,6,7}
-                      args__12 ", f(acc, h)" {2,3,5,6,7}
-                        , "," {2,3,5,6,7}
-                        expr "f(acc, h)" {2,3,5,6,7}
-                          expr "f" {2,3,5,6,7}
-                            [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3,5,6,7}
-                          ( "(" {2,3,5,6,7}
-                          args "acc, h" {2,3,5,6,7}
-                            expr "acc" {2,3,5,6,7}
-                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,3,5,6,7}
-                            args__12 ", h" {2,3,5,6,7}
-                              , "," {2,3,5,6,7}
-                              expr "h" {2,3,5,6,7}
-                                [a-zA-Z_][a-zA-Z0-9_]* "h" {2,3,5,6,7}
-                          ) ")" {2,3,5,6,7}
-                      args__12 ", f" {2,3,5,6,7}
-                        , "," {2,3,5,6,7}
-                        expr "f" {2,3,5,6,7}
-                          [a-zA-Z_][a-zA-Z0-9_]* "f" {2,3,5,6,7}
-                  ) ")" {2,3,5,6,7}
-                end "end" {2,4,5,6}
-              end "end" {2,4,5}
-            else "else" {2,4,5}
-            expr "wb_match_fail()" {2,4,5}
-              expr "wb_match_fail" {2,4,5}
-                [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,4,5}
-              ( "(" {2,4,5}
-              ) ")" {2,4,5}
-        end "end" {2,4}
-  stmt "fun rev_l(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2}
-    fun_rhs "(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {2}
-      ( "(" {2}
-      params "xs" {2,8}
-        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,8}
-        params__16 "" {2,8}
-      ) ")" {2}
-      = "=" {2}
-      expr "__f__(__x__, __a__)" {2,9}
-        expr "fold_l" {2,8}
-          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,8}
-        ( "(" {2,9}
-        args "__x__, __a__" {2,9}
-          expr "xs" {2,8}
-            [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,8}
-          args__12 ", __a__" {2,9}
-            , "," {2,9}
-            args "MNil, fn (acc, x) => MCons(x, acc)" {2,8}
-              expr "MNil" {2,8}
-                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,8}
-              args__12 ", fn (acc, x) => MCons(x, acc)" {2,8}
-                , "," {2,8}
-                expr "fn (acc, x) => MCons(x, acc)" {2,8}
-                  fn "fn" {2,8}
-                  ( "(" {2,8}
-                  params "acc, x" {2,8,10}
-                    [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,8,10}
-                    params__15 ", x" {2,8,10}
-                      , "," {2,8,10}
-                      [a-zA-Z_][a-zA-Z0-9_]* "x" {2,8,10}
-                  ) ")" {2,8}
-                  => "=>" {2,8}
-                  expr "MCons(x, acc)" {2,8,10}
-                    expr "MCons" {2,8,10}
-                      [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,8,10}
-                    ( "(" {2,8,10}
-                    args "x, acc" {2,8,10}
-                      expr "x" {2,8,10}
-                        [a-zA-Z_][a-zA-Z0-9_]* "x" {2,8,10}
-                      args__12 ", acc" {2,8,10}
-                        , "," {2,8,10}
-                        expr "acc" {2,8,10}
-                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,8,10}
-                    ) ")" {2,8,10}
-        ) ")" {2,9}
-  stmt "fun len_l(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "len_l" {2}
-    fun_rhs "(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {2}
-      ( "(" {2}
-      params "xs" {2,11}
-        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,11}
-        params__16 "" {2,11}
-      ) ")" {2}
-      = "=" {2}
-      expr "__f__(__x__, __a__)" {2,12}
-        expr "fold_l" {2,11}
-          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,11}
-        ( "(" {2,12}
-        args "__x__, __a__" {2,12}
-          expr "xs" {2,11}
-            [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,11}
-          args__12 ", __a__" {2,12}
-            , "," {2,12}
-            args "0, fn (n, _x) => n + 1" {2,11}
-              expr "0" {2,11}
-                [0-9]+ "0" {2,11}
-              args__12 ", fn (n, _x) => n + 1" {2,11}
-                , "," {2,11}
-                expr "fn (n, _x) => n + 1" {2,11}
-                  fn "fn" {2,11}
-                  ( "(" {2,11}
-                  params "n, _x" {2,11,13}
-                    [a-zA-Z_][a-zA-Z0-9_]* "n" {2,11,13}
-                    params__15 ", _x" {2,11,13}
-                      , "," {2,11,13}
-                      [a-zA-Z_][a-zA-Z0-9_]* "_x" {2,11,13}
-                  ) ")" {2,11}
-                  => "=>" {2,11}
-                  expr "n + 1" {2,11,13}
-                    expr "n" {2,11,13}
-                      [a-zA-Z_][a-zA-Z0-9_]* "n" {2,11,13}
-                    add_op "+" {2,11,13}
-                      + "+" {2,11,13}
-                    expr "1" {2,11,13}
-                      [0-9]+ "1" {2,11,13}
-        ) ")" {2,12}
-  stmt "fun map_l(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "map_l" {2}
-    fun_rhs "(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {2}
-      ( "(" {2}
-      params "xs, f" {2,14}
-        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,14}
-        params__15 ", f" {2,14}
-          , "," {2,14}
-          [a-zA-Z_][a-zA-Z0-9_]* "f" {2,14}
-      ) ")" {2}
-      = "=" {2}
-      expr "__f__(__x__)" {2,15}
-        expr "rev_l" {2,14}
-          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2,14}
-        ( "(" {2,15}
-        args "__x__" {2,15}
-          expr "__f__(__x__, __a__)" {2,16}
-            expr "fold_l" {2,14}
-              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,14}
-            ( "(" {2,16}
-            args "__x__, __a__" {2,16}
-              expr "xs" {2,14}
-                [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,14}
-              args__12 ", __a__" {2,16}
-                , "," {2,16}
-                args "MNil, fn (acc, x) => MCons(f(x), acc)" {2,14}
-                  expr "MNil" {2,14}
-                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,14}
-                  args__12 ", fn (acc, x) => MCons(f(x), acc)" {2,14}
-                    , "," {2,14}
-                    expr "fn (acc, x) => MCons(f(x), acc)" {2,14}
-                      fn "fn" {2,14}
-                      ( "(" {2,14}
-                      params "acc, x" {2,14,17}
-                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,14,17}
-                        params__15 ", x" {2,14,17}
-                          , "," {2,14,17}
-                          [a-zA-Z_][a-zA-Z0-9_]* "x" {2,14,17}
-                      ) ")" {2,14}
-                      => "=>" {2,14}
-                      expr "MCons(f(x), acc)" {2,14,17}
-                        expr "MCons" {2,14,17}
-                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,14,17}
-                        ( "(" {2,14,17}
-                        args "f(x), acc" {2,14,17}
-                          expr "f(x)" {2,14,17}
-                            expr "f" {2,14,17}
-                              [a-zA-Z_][a-zA-Z0-9_]* "f" {2,14,17}
-                            ( "(" {2,14,17}
-                            args "x" {2,14,17}
-                              expr "x" {2,14,17}
-                                [a-zA-Z_][a-zA-Z0-9_]* "x" {2,14,17}
-                              args__13 "" {2,14,17}
-                            ) ")" {2,14,17}
-                          args__12 ", acc" {2,14,17}
-                            , "," {2,14,17}
-                            expr "acc" {2,14,17}
-                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,14,17}
-                        ) ")" {2,14,17}
-            ) ")" {2,16}
-          args__13 "" {2,15}
-        ) ")" {2,15}
+  end" {3}
+      ( "(" {3}
+      params "xs, acc, f" {3,5}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,5}
+        params__16 ", acc, f" {3,5}
+          params__15 ", acc" {3,5}
+            , "," {3,5}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,5}
+          params__15 ", f" {3,5}
+            , "," {3,5}
+            [a-zA-Z_][a-zA-Z0-9_]* "f" {3,5}
+      ) ")" {3}
+      = "=" {3}
+      expr "let val __m__ = __s__ in __body__ end" {4,6}
+        let "let" {4,6}
+        val "val" {4,6}
+        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
+        = "=" {4,6}
+        expr "xs" {3,5}
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,5}
+        in "in" {4,6}
+        expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {4,6,7}
+          if "if" {4,6,7}
+          expr "__wb_is_variant(__m__, "MNil", 0)" {4,6,7}
+            expr "__wb_is_variant" {4,6,7}
+              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,6,7}
+            ( "(" {4,6,7}
+            args "__m__, "MNil", 0" {4,6,7}
+              expr "__m__" {4,6,7}
+                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
+              args__13 ", "MNil", 0" {4,6,7}
+                args__12 ", "MNil"" {4,6,7}
+                  , "," {4,6,7}
+                  expr ""MNil"" {4,6,7}
+                    \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {4,6,7}
+                args__12 ", 0" {4,6,7}
+                  , "," {4,6,7}
+                  expr "0" {4,6,7}
+                    [0-9]+ "0" {4,6,7}
+            ) ")" {4,6,7}
+          then "then" {4,6,7}
+          expr "acc" {3,5,7}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,5,7}
+          else "else" {4,6,7}
+          expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(h, t)") then __b__ else __n__" {4,6,7}
+            if "if" {4,6,7}
+            expr "__wb_is_variant(__m__, "MCons", 2, "MCons(h, t)")" {4,6,7}
+              expr "__wb_is_variant" {4,6,7}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,6,7}
+              ( "(" {4,6,7}
+              args "__m__, "MCons", 2, "MCons(h, t)"" {4,6,7}
+                expr "__m__" {4,6,7}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
+                args__13 ", "MCons", 2, "MCons(h, t)"" {4,6,7}
+                  args__12 ", "MCons"" {4,6,7}
+                    , "," {4,6,7}
+                    expr ""MCons"" {4,6,7}
+                      \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {4,6,7}
+                  args__12 ", 2" {4,6,7}
+                    , "," {4,6,7}
+                    expr "2" {4,6,7}
+                      [0-9]+ "2" {4,6,7}
+                  args__12 ", "MCons(h, t)"" {4,6,7}
+                    , "," {4,6,7}
+                    expr ""MCons(h, t)"" {4,6,7}
+                      \"([^\"\\\\]|\\\\[^])*\" ""MCons(h, t)"" {4,6,7}
+              ) ")" {4,6,7}
+            then "then" {4,6,7}
+            expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {4,6,7}
+              let "let" {4,6,7}
+              val "val" {4,6,7}
+              [a-z_][a-zA-Z0-9_]* "t" {3,5,7,8}
+              = "=" {4,6,7}
+              expr "__wb_variant_field(__m__, "MCons", 1)" {4,6,7}
+                expr "__wb_variant_field" {4,6,7}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,6,7}
+                ( "(" {4,6,7}
+                args "__m__, "MCons", 1" {4,6,7}
+                  expr "__m__" {4,6,7}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
+                  args__13 ", "MCons", 1" {4,6,7}
+                    args__12 ", "MCons"" {4,6,7}
+                      , "," {4,6,7}
+                      expr ""MCons"" {4,6,7}
+                        \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {4,6,7}
+                    args__12 ", 1" {4,6,7}
+                      , "," {4,6,7}
+                      expr "1" {4,6,7}
+                        [0-9]+ "1" {4,6,7}
+                ) ")" {4,6,7}
+              in "in" {4,6,7}
+              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {4,6,7,8}
+                let "let" {4,6,7,8}
+                val "val" {4,6,7,8}
+                [a-z_][a-zA-Z0-9_]* "h" {3,5,7,8,9}
+                = "=" {4,6,7,8}
+                expr "__wb_variant_field(__m__, "MCons", 0)" {4,6,7,8}
+                  expr "__wb_variant_field" {4,6,7,8}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,6,7,8}
+                  ( "(" {4,6,7,8}
+                  args "__m__, "MCons", 0" {4,6,7,8}
+                    expr "__m__" {4,6,7,8}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7,8}
+                    args__13 ", "MCons", 0" {4,6,7,8}
+                      args__12 ", "MCons"" {4,6,7,8}
+                        , "," {4,6,7,8}
+                        expr ""MCons"" {4,6,7,8}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {4,6,7,8}
+                      args__12 ", 0" {4,6,7,8}
+                        , "," {4,6,7,8}
+                        expr "0" {4,6,7,8}
+                          [0-9]+ "0" {4,6,7,8}
+                  ) ")" {4,6,7,8}
+                in "in" {4,6,7,8}
+                expr "fold_l(t, f(acc, h), f)" {3,5,7,8,9}
+                  expr "fold_l" {3,5,7,8,9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3,5,7,8,9}
+                  ( "(" {3,5,7,8,9}
+                  args "t, f(acc, h), f" {3,5,7,8,9}
+                    expr "t" {3,5,7,8,9}
+                      [a-zA-Z_][a-zA-Z0-9_]* "t" {3,5,7,8,9}
+                    args__13 ", f(acc, h), f" {3,5,7,8,9}
+                      args__12 ", f(acc, h)" {3,5,7,8,9}
+                        , "," {3,5,7,8,9}
+                        expr "f(acc, h)" {3,5,7,8,9}
+                          expr "f" {3,5,7,8,9}
+                            [a-zA-Z_][a-zA-Z0-9_]* "f" {3,5,7,8,9}
+                          ( "(" {3,5,7,8,9}
+                          args "acc, h" {3,5,7,8,9}
+                            expr "acc" {3,5,7,8,9}
+                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,5,7,8,9}
+                            args__12 ", h" {3,5,7,8,9}
+                              , "," {3,5,7,8,9}
+                              expr "h" {3,5,7,8,9}
+                                [a-zA-Z_][a-zA-Z0-9_]* "h" {3,5,7,8,9}
+                          ) ")" {3,5,7,8,9}
+                      args__12 ", f" {3,5,7,8,9}
+                        , "," {3,5,7,8,9}
+                        expr "f" {3,5,7,8,9}
+                          [a-zA-Z_][a-zA-Z0-9_]* "f" {3,5,7,8,9}
+                  ) ")" {3,5,7,8,9}
+                end "end" {4,6,7,8}
+              end "end" {4,6,7}
+            else "else" {4,6,7}
+            expr "wb_match_fail()" {4,6,7}
+              expr "wb_match_fail" {4,6,7}
+                [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {4,6,7}
+              ( "(" {4,6,7}
+              ) ")" {4,6,7}
+        end "end" {4,6}
+  stmt "fun rev_l(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {3}
+    fun_rhs "(xs) = xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" {3}
+      ( "(" {3}
+      params "xs" {3,10}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,10}
+        params__16 "" {3,10}
+      ) ")" {3}
+      = "=" {3}
+      expr "__f__(__x__, __a__)" {4,11}
+        expr "fold_l" {3,10}
+          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3,10}
+        ( "(" {4,11}
+        args "__x__, __a__" {4,11}
+          expr "xs" {3,10}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,10}
+          args__12 ", __a__" {4,11}
+            , "," {4,11}
+            args "MNil, fn (acc, x) => MCons(x, acc)" {3,10}
+              expr "MNil" {3,10}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {3,10}
+              args__12 ", fn (acc, x) => MCons(x, acc)" {3,10}
+                , "," {3,10}
+                expr "fn (acc, x) => MCons(x, acc)" {3,10}
+                  fn "fn" {3,10}
+                  ( "(" {3,10}
+                  params "acc, x" {3,10,12}
+                    [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,10,12}
+                    params__15 ", x" {3,10,12}
+                      , "," {3,10,12}
+                      [a-zA-Z_][a-zA-Z0-9_]* "x" {3,10,12}
+                  ) ")" {3,10}
+                  => "=>" {3,10}
+                  expr "MCons(x, acc)" {3,10,12}
+                    expr "MCons" {3,10,12}
+                      [a-zA-Z_][a-zA-Z0-9_]* "MCons" {3,10,12}
+                    ( "(" {3,10,12}
+                    args "x, acc" {3,10,12}
+                      expr "x" {3,10,12}
+                        [a-zA-Z_][a-zA-Z0-9_]* "x" {3,10,12}
+                      args__12 ", acc" {3,10,12}
+                        , "," {3,10,12}
+                        expr "acc" {3,10,12}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,10,12}
+                    ) ")" {3,10,12}
+        ) ")" {4,11}
+  stmt "fun len_l(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "len_l" {3}
+    fun_rhs "(xs) = xs |> fold_l(0, fn (n, _x) => n + 1)" {3}
+      ( "(" {3}
+      params "xs" {3,13}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,13}
+        params__16 "" {3,13}
+      ) ")" {3}
+      = "=" {3}
+      expr "__f__(__x__, __a__)" {4,14}
+        expr "fold_l" {3,13}
+          [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3,13}
+        ( "(" {4,14}
+        args "__x__, __a__" {4,14}
+          expr "xs" {3,13}
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,13}
+          args__12 ", __a__" {4,14}
+            , "," {4,14}
+            args "0, fn (n, _x) => n + 1" {3,13}
+              expr "0" {3,13}
+                [0-9]+ "0" {3,13}
+              args__12 ", fn (n, _x) => n + 1" {3,13}
+                , "," {3,13}
+                expr "fn (n, _x) => n + 1" {3,13}
+                  fn "fn" {3,13}
+                  ( "(" {3,13}
+                  params "n, _x" {3,13,15}
+                    [a-zA-Z_][a-zA-Z0-9_]* "n" {3,13,15}
+                    params__15 ", _x" {3,13,15}
+                      , "," {3,13,15}
+                      [a-zA-Z_][a-zA-Z0-9_]* "_x" {3,13,15}
+                  ) ")" {3,13}
+                  => "=>" {3,13}
+                  expr "n + 1" {3,13,15}
+                    expr "n" {3,13,15}
+                      [a-zA-Z_][a-zA-Z0-9_]* "n" {3,13,15}
+                    add_op "+" {3,13,15}
+                      + "+" {3,13,15}
+                    expr "1" {3,13,15}
+                      [0-9]+ "1" {3,13,15}
+        ) ")" {4,14}
+  stmt "fun map_l(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "map_l" {3}
+    fun_rhs "(xs, f) = xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" {3}
+      ( "(" {3}
+      params "xs, f" {3,16}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,16}
+        params__15 ", f" {3,16}
+          , "," {3,16}
+          [a-zA-Z_][a-zA-Z0-9_]* "f" {3,16}
+      ) ")" {3}
+      = "=" {3}
+      expr "__f__(__x__)" {4,17}
+        expr "rev_l" {3,16}
+          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {3,16}
+        ( "(" {4,17}
+        args "__x__" {4,17}
+          expr "__f__(__x__, __a__)" {4,18}
+            expr "fold_l" {3,16}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3,16}
+            ( "(" {4,18}
+            args "__x__, __a__" {4,18}
+              expr "xs" {3,16}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,16}
+              args__12 ", __a__" {4,18}
+                , "," {4,18}
+                args "MNil, fn (acc, x) => MCons(f(x), acc)" {3,16}
+                  expr "MNil" {3,16}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {3,16}
+                  args__12 ", fn (acc, x) => MCons(f(x), acc)" {3,16}
+                    , "," {3,16}
+                    expr "fn (acc, x) => MCons(f(x), acc)" {3,16}
+                      fn "fn" {3,16}
+                      ( "(" {3,16}
+                      params "acc, x" {3,16,19}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,16,19}
+                        params__15 ", x" {3,16,19}
+                          , "," {3,16,19}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {3,16,19}
+                      ) ")" {3,16}
+                      => "=>" {3,16}
+                      expr "MCons(f(x), acc)" {3,16,19}
+                        expr "MCons" {3,16,19}
+                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {3,16,19}
+                        ( "(" {3,16,19}
+                        args "f(x), acc" {3,16,19}
+                          expr "f(x)" {3,16,19}
+                            expr "f" {3,16,19}
+                              [a-zA-Z_][a-zA-Z0-9_]* "f" {3,16,19}
+                            ( "(" {3,16,19}
+                            args "x" {3,16,19}
+                              expr "x" {3,16,19}
+                                [a-zA-Z_][a-zA-Z0-9_]* "x" {3,16,19}
+                              args__13 "" {3,16,19}
+                            ) ")" {3,16,19}
+                          args__12 ", acc" {3,16,19}
+                            , "," {3,16,19}
+                            expr "acc" {3,16,19}
+                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,16,19}
+                        ) ")" {3,16,19}
+            ) ")" {4,18}
+          args__13 "" {4,17}
+        ) ")" {4,17}
   stmt "fun filter_l(xs, p) =
-  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" {2}
+  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" {3}
     fun_rhs "(xs, p) =
-  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {2}
-      ( "(" {2}
-      params "xs, p" {2,18}
-        [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,18}
-        params__15 ", p" {2,18}
-          , "," {2,18}
-          [a-zA-Z_][a-zA-Z0-9_]* "p" {2,18}
-      ) ")" {2}
-      = "=" {2}
-      expr "__f__(__x__)" {2,19}
-        expr "rev_l" {2,18}
-          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {2,18}
-        ( "(" {2,19}
-        args "__x__" {2,19}
-          expr "__f__(__x__, __a__)" {2,20}
-            expr "fold_l" {2,18}
-              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {2,18}
-            ( "(" {2,20}
-            args "__x__, __a__" {2,20}
-              expr "xs" {2,18}
-                [a-zA-Z_][a-zA-Z0-9_]* "xs" {2,18}
-              args__12 ", __a__" {2,20}
-                , "," {2,20}
-                args "MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
-                  expr "MNil" {2,18}
-                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,18}
-                  args__12 ", fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
-                    , "," {2,18}
-                    expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" {2,18}
-                      fn "fn" {2,18}
-                      ( "(" {2,18}
-                      params "acc, x" {2,18,21}
-                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
-                        params__15 ", x" {2,18,21}
-                          , "," {2,18,21}
-                          [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
-                      ) ")" {2,18}
-                      => "=>" {2,18}
-                      expr "if p(x) then MCons(x, acc) else acc" {2,18,21}
-                        if "if" {2,18,21}
-                        expr "p(x)" {2,18,21}
-                          expr "p" {2,18,21}
-                            [a-zA-Z_][a-zA-Z0-9_]* "p" {2,18,21}
-                          ( "(" {2,18,21}
-                          args "x" {2,18,21}
-                            expr "x" {2,18,21}
-                              [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
-                            args__13 "" {2,18,21}
-                          ) ")" {2,18,21}
-                        then "then" {2,18,21}
-                        expr "MCons(x, acc)" {2,18,21}
-                          expr "MCons" {2,18,21}
-                            [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,18,21}
-                          ( "(" {2,18,21}
-                          args "x, acc" {2,18,21}
-                            expr "x" {2,18,21}
-                              [a-zA-Z_][a-zA-Z0-9_]* "x" {2,18,21}
-                            args__12 ", acc" {2,18,21}
-                              , "," {2,18,21}
-                              expr "acc" {2,18,21}
-                                [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
-                          ) ")" {2,18,21}
-                        else "else" {2,18,21}
-                        expr "acc" {2,18,21}
-                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,18,21}
-            ) ")" {2,20}
-          args__13 "" {2,19}
-        ) ")" {2,19}
-  stmt "fun range_acc(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2}
-    fun_rhs "(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2}
-      ( "(" {2}
-      params "lo, i, acc" {2,22}
-        [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
-        params__16 ", i, acc" {2,22}
-          params__15 ", i" {2,22}
-            , "," {2,22}
-            [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
-          params__15 ", acc" {2,22}
-            , "," {2,22}
-            [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
-      ) ")" {2}
-      = "=" {2}
-      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {2,22}
-        if "if" {2,22}
-        expr "i < lo" {2,22}
-          expr "i" {2,22}
-            [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
-          rel_op "<" {2,22}
-            < "<" {2,22}
-          expr "lo" {2,22}
-            [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
-        then "then" {2,22}
-        expr "acc" {2,22}
-          [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
-        else "else" {2,22}
-        expr "range_acc(lo, i - 1, MCons(i, acc))" {2,22}
-          expr "range_acc" {2,22}
-            [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2,22}
-          ( "(" {2,22}
-          args "lo, i - 1, MCons(i, acc)" {2,22}
-            expr "lo" {2,22}
-              [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,22}
-            args__13 ", i - 1, MCons(i, acc)" {2,22}
-              args__12 ", i - 1" {2,22}
-                , "," {2,22}
-                expr "i - 1" {2,22}
-                  expr "i" {2,22}
-                    [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
-                  add_op "-" {2,22}
-                    - "-" {2,22}
-                  expr "1" {2,22}
-                    [0-9]+ "1" {2,22}
-              args__12 ", MCons(i, acc)" {2,22}
-                , "," {2,22}
-                expr "MCons(i, acc)" {2,22}
-                  expr "MCons" {2,22}
-                    [a-zA-Z_][a-zA-Z0-9_]* "MCons" {2,22}
-                  ( "(" {2,22}
-                  args "i, acc" {2,22}
-                    expr "i" {2,22}
-                      [a-zA-Z_][a-zA-Z0-9_]* "i" {2,22}
-                    args__12 ", acc" {2,22}
-                      , "," {2,22}
-                      expr "acc" {2,22}
-                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {2,22}
-                  ) ")" {2,22}
-          ) ")" {2,22}
-  stmt "fun range_l(lo, hi) = range_acc(lo, hi - 1, MNil)" {2}
-    fun "fun" {2}
-    [a-zA-Z_][a-zA-Z0-9_]* "range_l" {2}
-    fun_rhs "(lo, hi) = range_acc(lo, hi - 1, MNil)" {2}
-      ( "(" {2}
-      params "lo, hi" {2,23}
-        [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,23}
-        params__15 ", hi" {2,23}
-          , "," {2,23}
-          [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,23}
-      ) ")" {2}
-      = "=" {2}
-      expr "range_acc(lo, hi - 1, MNil)" {2,23}
-        expr "range_acc" {2,23}
-          [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {2,23}
-        ( "(" {2,23}
-        args "lo, hi - 1, MNil" {2,23}
-          expr "lo" {2,23}
-            [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,23}
-          args__13 ", hi - 1, MNil" {2,23}
-            args__12 ", hi - 1" {2,23}
-              , "," {2,23}
-              expr "hi - 1" {2,23}
-                expr "hi" {2,23}
-                  [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,23}
-                add_op "-" {2,23}
-                  - "-" {2,23}
-                expr "1" {2,23}
-                  [0-9]+ "1" {2,23}
-            args__12 ", MNil" {2,23}
-              , "," {2,23}
-              expr "MNil" {2,23}
-                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {2,23}
-        ) ")" {2,23}
+  xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" {3}
+      ( "(" {3}
+      params "xs, p" {3,20}
+        [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,20}
+        params__15 ", p" {3,20}
+          , "," {3,20}
+          [a-zA-Z_][a-zA-Z0-9_]* "p" {3,20}
+      ) ")" {3}
+      = "=" {3}
+      expr "__f__(__x__)" {4,21}
+        expr "rev_l" {3,20}
+          [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {3,20}
+        ( "(" {4,21}
+        args "__x__" {4,21}
+          expr "__f__(__x__, __a__)" {4,22}
+            expr "fold_l" {3,20}
+              [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {3,20}
+            ( "(" {4,22}
+            args "__x__, __a__" {4,22}
+              expr "xs" {3,20}
+                [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,20}
+              args__12 ", __a__" {4,22}
+                , "," {4,22}
+                args "MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc" {3,20}
+                  expr "MNil" {3,20}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MNil" {3,20}
+                  args__12 ", fn (acc, x) => if p(x) then MCons(x, acc) else acc" {3,20}
+                    , "," {3,20}
+                    expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" {3,20}
+                      fn "fn" {3,20}
+                      ( "(" {3,20}
+                      params "acc, x" {3,20,23}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,20,23}
+                        params__15 ", x" {3,20,23}
+                          , "," {3,20,23}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {3,20,23}
+                      ) ")" {3,20}
+                      => "=>" {3,20}
+                      expr "if p(x) then MCons(x, acc) else acc" {3,20,23}
+                        if "if" {3,20,23}
+                        expr "p(x)" {3,20,23}
+                          expr "p" {3,20,23}
+                            [a-zA-Z_][a-zA-Z0-9_]* "p" {3,20,23}
+                          ( "(" {3,20,23}
+                          args "x" {3,20,23}
+                            expr "x" {3,20,23}
+                              [a-zA-Z_][a-zA-Z0-9_]* "x" {3,20,23}
+                            args__13 "" {3,20,23}
+                          ) ")" {3,20,23}
+                        then "then" {3,20,23}
+                        expr "MCons(x, acc)" {3,20,23}
+                          expr "MCons" {3,20,23}
+                            [a-zA-Z_][a-zA-Z0-9_]* "MCons" {3,20,23}
+                          ( "(" {3,20,23}
+                          args "x, acc" {3,20,23}
+                            expr "x" {3,20,23}
+                              [a-zA-Z_][a-zA-Z0-9_]* "x" {3,20,23}
+                            args__12 ", acc" {3,20,23}
+                              , "," {3,20,23}
+                              expr "acc" {3,20,23}
+                                [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,20,23}
+                          ) ")" {3,20,23}
+                        else "else" {3,20,23}
+                        expr "acc" {3,20,23}
+                          [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,20,23}
+            ) ")" {4,22}
+          args__13 "" {4,21}
+        ) ")" {4,21}
+  stmt "fun range_acc(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {3}
+    fun_rhs "(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {3}
+      ( "(" {3}
+      params "lo, i, acc" {3,24}
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" {3,24}
+        params__16 ", i, acc" {3,24}
+          params__15 ", i" {3,24}
+            , "," {3,24}
+            [a-zA-Z_][a-zA-Z0-9_]* "i" {3,24}
+          params__15 ", acc" {3,24}
+            , "," {3,24}
+            [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,24}
+      ) ")" {3}
+      = "=" {3}
+      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" {3,24}
+        if "if" {3,24}
+        expr "i < lo" {3,24}
+          expr "i" {3,24}
+            [a-zA-Z_][a-zA-Z0-9_]* "i" {3,24}
+          rel_op "<" {3,24}
+            < "<" {3,24}
+          expr "lo" {3,24}
+            [a-zA-Z_][a-zA-Z0-9_]* "lo" {3,24}
+        then "then" {3,24}
+        expr "acc" {3,24}
+          [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,24}
+        else "else" {3,24}
+        expr "range_acc(lo, i - 1, MCons(i, acc))" {3,24}
+          expr "range_acc" {3,24}
+            [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {3,24}
+          ( "(" {3,24}
+          args "lo, i - 1, MCons(i, acc)" {3,24}
+            expr "lo" {3,24}
+              [a-zA-Z_][a-zA-Z0-9_]* "lo" {3,24}
+            args__13 ", i - 1, MCons(i, acc)" {3,24}
+              args__12 ", i - 1" {3,24}
+                , "," {3,24}
+                expr "i - 1" {3,24}
+                  expr "i" {3,24}
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" {3,24}
+                  add_op "-" {3,24}
+                    - "-" {3,24}
+                  expr "1" {3,24}
+                    [0-9]+ "1" {3,24}
+              args__12 ", MCons(i, acc)" {3,24}
+                , "," {3,24}
+                expr "MCons(i, acc)" {3,24}
+                  expr "MCons" {3,24}
+                    [a-zA-Z_][a-zA-Z0-9_]* "MCons" {3,24}
+                  ( "(" {3,24}
+                  args "i, acc" {3,24}
+                    expr "i" {3,24}
+                      [a-zA-Z_][a-zA-Z0-9_]* "i" {3,24}
+                    args__12 ", acc" {3,24}
+                      , "," {3,24}
+                      expr "acc" {3,24}
+                        [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,24}
+                  ) ")" {3,24}
+          ) ")" {3,24}
+  stmt "fun range_l(lo, hi) = range_acc(lo, hi - 1, MNil)" {3}
+    fun "fun" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "range_l" {3}
+    fun_rhs "(lo, hi) = range_acc(lo, hi - 1, MNil)" {3}
+      ( "(" {3}
+      params "lo, hi" {3,25}
+        [a-zA-Z_][a-zA-Z0-9_]* "lo" {3,25}
+        params__15 ", hi" {3,25}
+          , "," {3,25}
+          [a-zA-Z_][a-zA-Z0-9_]* "hi" {3,25}
+      ) ")" {3}
+      = "=" {3}
+      expr "range_acc(lo, hi - 1, MNil)" {3,25}
+        expr "range_acc" {3,25}
+          [a-zA-Z_][a-zA-Z0-9_]* "range_acc" {3,25}
+        ( "(" {3,25}
+        args "lo, hi - 1, MNil" {3,25}
+          expr "lo" {3,25}
+            [a-zA-Z_][a-zA-Z0-9_]* "lo" {3,25}
+          args__13 ", hi - 1, MNil" {3,25}
+            args__12 ", hi - 1" {3,25}
+              , "," {3,25}
+              expr "hi - 1" {3,25}
+                expr "hi" {3,25}
+                  [a-zA-Z_][a-zA-Z0-9_]* "hi" {3,25}
+                add_op "-" {3,25}
+                  - "-" {3,25}
+                expr "1" {3,25}
+                  [0-9]+ "1" {3,25}
+            args__12 ", MNil" {3,25}
+              , "," {3,25}
+              expr "MNil" {3,25}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {3,25}
+        ) ")" {3,25}
   import_alias "" {}
     ident "filter_l" {1}
-    ident "filter_l" {2}
+    ident "filter_l" {3}
   import_alias "" {}
     ident "fold_l" {1}
-    ident "fold_l" {2}
+    ident "fold_l" {3}
   import_alias "" {}
     ident "len_l" {1}
-    ident "len_l" {2}
+    ident "len_l" {3}
   import_alias "" {}
     ident "map_l" {1}
-    ident "map_l" {2}
+    ident "map_l" {3}
   import_alias "" {}
     ident "range_l" {1}
-    ident "range_l" {2}
+    ident "range_l" {3}
   import_alias "" {}
     ident "rev_l" {1}
-    ident "rev_l" {2}
-  expr "let val __id__ = 4 in __body__ end" {70}
-    let "let" {70}
-    val "val" {70}
-    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {71}
-    = "=" {70}
-    expr "4" {70}
-      [0-9]+ "4" {70}
-    in "in" {70}
-    module "" {71}
-      stmt "fun is_sep(c) = c == " " or c == "," or c == "." or c == "\n"" {1,71,72}
-        fun "fun" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "is_sep" {1,71,72}
-        fun_rhs "(c) = c == " " or c == "," or c == "." or c == "\n"" {1,71,72}
-          ( "(" {1,71,72}
-          params "c" {1,24,71,72,73}
-            [a-zA-Z_][a-zA-Z0-9_]* "c" {1,24,71,72,73}
-            params__16 "" {1,24,71,72,73}
-          ) ")" {1,71,72}
-          = "=" {1,71,72}
-          expr "if __a__ then true else __b__" {1,25,71,72,73}
-            if "if" {1,25,71,72,73}
-            expr "if __a__ then true else __b__" {1,26,71,72,73}
-              if "if" {1,26,71,72,73}
-              expr "if __a__ then true else __b__" {1,27,71,72,73}
-                if "if" {1,27,71,72,73}
-                expr "c == " "" {1,24,71,72,73}
-                  expr "c" {1,24,71,72,73}
-                    [a-zA-Z_][a-zA-Z0-9_]* "c" {1,24,71,72,73}
-                  eq_op "==" {1,24,71,72,73}
-                    == "==" {1,24,71,72,73}
-                  expr "" "" {1,24,71,72,73}
-                    \"([^\"\\\\]|\\\\[^])*\" "" "" {1,24,71,72,73}
-                then "then" {1,27,71,72,73}
-                expr "true" {1,27,71,72,73}
-                  [a-zA-Z_][a-zA-Z0-9_]* "true" {1,27,71,72,73}
-                else "else" {1,27,71,72,73}
-                expr "if __a__ then true else false" {1,27,71,72,73}
-                  if "if" {1,27,71,72,73}
-                  expr "c == ","" {1,24,71,72,73}
-                    expr "c" {1,24,71,72,73}
-                      [a-zA-Z_][a-zA-Z0-9_]* "c" {1,24,71,72,73}
-                    eq_op "==" {1,24,71,72,73}
-                      == "==" {1,24,71,72,73}
-                    expr "","" {1,24,71,72,73}
-                      \"([^\"\\\\]|\\\\[^])*\" "","" {1,24,71,72,73}
-                  then "then" {1,27,71,72,73}
-                  expr "true" {1,27,71,72,73}
-                    [a-zA-Z_][a-zA-Z0-9_]* "true" {1,27,71,72,73}
-                  else "else" {1,27,71,72,73}
-                  expr "false" {1,27,71,72,73}
-                    [a-zA-Z_][a-zA-Z0-9_]* "false" {1,27,71,72,73}
-              then "then" {1,26,71,72,73}
-              expr "true" {1,26,71,72,73}
-                [a-zA-Z_][a-zA-Z0-9_]* "true" {1,26,71,72,73}
-              else "else" {1,26,71,72,73}
-              expr "if __a__ then true else false" {1,26,71,72,73}
-                if "if" {1,26,71,72,73}
-                expr "c == "."" {1,24,71,72,73}
-                  expr "c" {1,24,71,72,73}
-                    [a-zA-Z_][a-zA-Z0-9_]* "c" {1,24,71,72,73}
-                  eq_op "==" {1,24,71,72,73}
-                    == "==" {1,24,71,72,73}
-                  expr ""."" {1,24,71,72,73}
-                    \"([^\"\\\\]|\\\\[^])*\" ""."" {1,24,71,72,73}
-                then "then" {1,26,71,72,73}
-                expr "true" {1,26,71,72,73}
-                  [a-zA-Z_][a-zA-Z0-9_]* "true" {1,26,71,72,73}
-                else "else" {1,26,71,72,73}
-                expr "false" {1,26,71,72,73}
-                  [a-zA-Z_][a-zA-Z0-9_]* "false" {1,26,71,72,73}
-            then "then" {1,25,71,72,73}
-            expr "true" {1,25,71,72,73}
-              [a-zA-Z_][a-zA-Z0-9_]* "true" {1,25,71,72,73}
-            else "else" {1,25,71,72,73}
-            expr "if __a__ then true else false" {1,25,71,72,73}
-              if "if" {1,25,71,72,73}
-              expr "c == "\n"" {1,24,71,72,73}
-                expr "c" {1,24,71,72,73}
-                  [a-zA-Z_][a-zA-Z0-9_]* "c" {1,24,71,72,73}
-                eq_op "==" {1,24,71,72,73}
-                  == "==" {1,24,71,72,73}
-                expr ""\n"" {1,24,71,72,73}
-                  \"([^\"\\\\]|\\\\[^])*\" ""\n"" {1,24,71,72,73}
-              then "then" {1,25,71,72,73}
-              expr "true" {1,25,71,72,73}
-                [a-zA-Z_][a-zA-Z0-9_]* "true" {1,25,71,72,73}
-              else "else" {1,25,71,72,73}
-              expr "false" {1,25,71,72,73}
-                [a-zA-Z_][a-zA-Z0-9_]* "false" {1,25,71,72,73}
+    ident "rev_l" {3}
+  expr "let val __id__ = 4 in __body__ end" {72}
+    let "let" {72}
+    val "val" {72}
+    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {73}
+    = "=" {72}
+    expr "4" {72}
+      [0-9]+ "4" {72}
+    in "in" {72}
+    module "" {73}
+      stmt "fun is_sep(c) = c == " " or c == "," or c == "." or c == "\n"" {1,73,74}
+        fun "fun" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "is_sep" {1,73,74}
+        fun_rhs "(c) = c == " " or c == "," or c == "." or c == "\n"" {1,73,74}
+          ( "(" {1,73,74}
+          params "c" {1,26,73,74,75}
+            [a-zA-Z_][a-zA-Z0-9_]* "c" {1,26,73,74,75}
+            params__16 "" {1,26,73,74,75}
+          ) ")" {1,73,74}
+          = "=" {1,73,74}
+          expr "if __a__ then true else __b__" {2,27,73,74,75}
+            if "if" {2,27,73,74,75}
+            expr "if __a__ then true else __b__" {2,28,73,74,75}
+              if "if" {2,28,73,74,75}
+              expr "if __a__ then true else __b__" {2,29,73,74,75}
+                if "if" {2,29,73,74,75}
+                expr "c == " "" {1,26,73,74,75}
+                  expr "c" {1,26,73,74,75}
+                    [a-zA-Z_][a-zA-Z0-9_]* "c" {1,26,73,74,75}
+                  eq_op "==" {1,26,73,74,75}
+                    == "==" {1,26,73,74,75}
+                  expr "" "" {1,26,73,74,75}
+                    \"([^\"\\\\]|\\\\[^])*\" "" "" {1,26,73,74,75}
+                then "then" {2,29,73,74,75}
+                expr "true" {2,29,73,74,75}
+                  [a-zA-Z_][a-zA-Z0-9_]* "true" {2,29,73,74,75}
+                else "else" {2,29,73,74,75}
+                expr "if __a__ then true else false" {2,29,73,74,75}
+                  if "if" {2,29,73,74,75}
+                  expr "c == ","" {1,26,73,74,75}
+                    expr "c" {1,26,73,74,75}
+                      [a-zA-Z_][a-zA-Z0-9_]* "c" {1,26,73,74,75}
+                    eq_op "==" {1,26,73,74,75}
+                      == "==" {1,26,73,74,75}
+                    expr "","" {1,26,73,74,75}
+                      \"([^\"\\\\]|\\\\[^])*\" "","" {1,26,73,74,75}
+                  then "then" {2,29,73,74,75}
+                  expr "true" {2,29,73,74,75}
+                    [a-zA-Z_][a-zA-Z0-9_]* "true" {2,29,73,74,75}
+                  else "else" {2,29,73,74,75}
+                  expr "false" {2,29,73,74,75}
+                    [a-zA-Z_][a-zA-Z0-9_]* "false" {2,29,73,74,75}
+              then "then" {2,28,73,74,75}
+              expr "true" {2,28,73,74,75}
+                [a-zA-Z_][a-zA-Z0-9_]* "true" {2,28,73,74,75}
+              else "else" {2,28,73,74,75}
+              expr "if __a__ then true else false" {2,28,73,74,75}
+                if "if" {2,28,73,74,75}
+                expr "c == "."" {1,26,73,74,75}
+                  expr "c" {1,26,73,74,75}
+                    [a-zA-Z_][a-zA-Z0-9_]* "c" {1,26,73,74,75}
+                  eq_op "==" {1,26,73,74,75}
+                    == "==" {1,26,73,74,75}
+                  expr ""."" {1,26,73,74,75}
+                    \"([^\"\\\\]|\\\\[^])*\" ""."" {1,26,73,74,75}
+                then "then" {2,28,73,74,75}
+                expr "true" {2,28,73,74,75}
+                  [a-zA-Z_][a-zA-Z0-9_]* "true" {2,28,73,74,75}
+                else "else" {2,28,73,74,75}
+                expr "false" {2,28,73,74,75}
+                  [a-zA-Z_][a-zA-Z0-9_]* "false" {2,28,73,74,75}
+            then "then" {2,27,73,74,75}
+            expr "true" {2,27,73,74,75}
+              [a-zA-Z_][a-zA-Z0-9_]* "true" {2,27,73,74,75}
+            else "else" {2,27,73,74,75}
+            expr "if __a__ then true else false" {2,27,73,74,75}
+              if "if" {2,27,73,74,75}
+              expr "c == "\n"" {1,26,73,74,75}
+                expr "c" {1,26,73,74,75}
+                  [a-zA-Z_][a-zA-Z0-9_]* "c" {1,26,73,74,75}
+                eq_op "==" {1,26,73,74,75}
+                  == "==" {1,26,73,74,75}
+                expr ""\n"" {1,26,73,74,75}
+                  \"([^\"\\\\]|\\\\[^])*\" ""\n"" {1,26,73,74,75}
+              then "then" {2,27,73,74,75}
+              expr "true" {2,27,73,74,75}
+                [a-zA-Z_][a-zA-Z0-9_]* "true" {2,27,73,74,75}
+              else "else" {2,27,73,74,75}
+              expr "false" {2,27,73,74,75}
+                [a-zA-Z_][a-zA-Z0-9_]* "false" {2,27,73,74,75}
       stmt "fun words(s) = do
   var acc = MNil;
   var start = 0;
@@ -1081,9 +1081,9 @@ program "" {}
     end
   end;
   rev_l(acc)
-end" {1,71,72}
-        fun "fun" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "words" {1,71,72}
+end" {1,73,74}
+        fun "fun" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "words" {1,73,74}
         fun_rhs "(s) = do
   var acc = MNil;
   var start = 0;
@@ -1095,13 +1095,13 @@ end" {1,71,72}
     end
   end;
   rev_l(acc)
-end" {1,71,72}
-          ( "(" {1,71,72}
-          params "s" {1,28,71,72,74}
-            [a-zA-Z_][a-zA-Z0-9_]* "s" {1,28,71,72,74}
-            params__16 "" {1,28,71,72,74}
-          ) ")" {1,71,72}
-          = "=" {1,71,72}
+end" {1,73,74}
+          ( "(" {1,73,74}
+          params "s" {1,30,73,74,76}
+            [a-zA-Z_][a-zA-Z0-9_]* "s" {1,30,73,74,76}
+            params__16 "" {1,30,73,74,76}
+          ) ")" {1,73,74}
+          = "=" {1,73,74}
           expr "do
   var acc = MNil;
   var start = 0;
@@ -1113,394 +1113,394 @@ end" {1,71,72}
     end
   end;
   rev_l(acc)
-end" {1,28,71,72,74}
-            stmt "var acc = MNil" {1,28,29,71,72,74,75}
-              var "var" {1,28,29,71,72,74,75}
-              [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,29,71,72,74,75}
-              = "=" {1,28,29,71,72,74,75}
-              expr "MNil" {1,28,29,71,72,74,75}
-                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,28,29,71,72,74,75}
-            stmt "var start = 0" {1,28,29,71,72,74,75}
-              var "var" {1,28,29,71,72,74,75}
-              [a-zA-Z_][a-zA-Z0-9_]* "start" {1,28,29,71,72,74,75}
-              = "=" {1,28,29,71,72,74,75}
-              expr "0" {1,28,29,71,72,74,75}
-                [0-9]+ "0" {1,28,29,71,72,74,75}
-            stmt "val n = str_len(s)" {1,28,29,71,72,74,75}
-              val "val" {1,28,29,71,72,74,75}
-              [a-zA-Z_][a-zA-Z0-9_]* "n" {1,28,29,71,72,74,75}
-              = "=" {1,28,29,71,72,74,75}
-              expr "str_len(s)" {1,28,29,71,72,74,75}
-                expr "str_len" {1,28,29,71,72,74,75}
-                  [a-zA-Z_][a-zA-Z0-9_]* "str_len" {1,28,29,71,72,74,75}
-                ( "(" {1,28,29,71,72,74,75}
-                args "s" {1,28,29,71,72,74,75}
-                  expr "s" {1,28,29,71,72,74,75}
-                    [a-zA-Z_][a-zA-Z0-9_]* "s" {1,28,29,71,72,74,75}
-                  args__13 "" {1,28,29,71,72,74,75}
-                ) ")" {1,28,29,71,72,74,75}
+end" {1,30,73,74,76}
+            stmt "var acc = MNil" {1,30,31,73,74,76,77}
+              var "var" {1,30,31,73,74,76,77}
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,30,31,73,74,76,77}
+              = "=" {1,30,31,73,74,76,77}
+              expr "MNil" {1,30,31,73,74,76,77}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,30,31,73,74,76,77}
+            stmt "var start = 0" {1,30,31,73,74,76,77}
+              var "var" {1,30,31,73,74,76,77}
+              [a-zA-Z_][a-zA-Z0-9_]* "start" {1,30,31,73,74,76,77}
+              = "=" {1,30,31,73,74,76,77}
+              expr "0" {1,30,31,73,74,76,77}
+                [0-9]+ "0" {1,30,31,73,74,76,77}
+            stmt "val n = str_len(s)" {1,30,31,73,74,76,77}
+              val "val" {1,30,31,73,74,76,77}
+              [a-zA-Z_][a-zA-Z0-9_]* "n" {1,30,31,73,74,76,77}
+              = "=" {1,30,31,73,74,76,77}
+              expr "str_len(s)" {1,30,31,73,74,76,77}
+                expr "str_len" {1,30,31,73,74,76,77}
+                  [a-zA-Z_][a-zA-Z0-9_]* "str_len" {1,30,31,73,74,76,77}
+                ( "(" {1,30,31,73,74,76,77}
+                args "s" {1,30,31,73,74,76,77}
+                  expr "s" {1,30,31,73,74,76,77}
+                    [a-zA-Z_][a-zA-Z0-9_]* "s" {1,30,31,73,74,76,77}
+                  args__13 "" {1,30,31,73,74,76,77}
+                ) ")" {1,30,31,73,74,76,77}
             expr "let val lo = __wb_h_lo__ in let val hi = __wb_h_hi__ in
     do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
-  end end" {1,30,71,72,74,75}
-              let "let" {1,30,71,72,74,75}
-              val "val" {1,30,71,72,74,75}
-              [a-zA-Z_][a-zA-Z0-9_]* "lo" {1,30,31,71,72,74,75,76}
-              = "=" {1,30,71,72,74,75}
-              expr "0" {1,28,29,71,72,74,75}
-                [0-9]+ "0" {1,28,29,71,72,74,75}
-              in "in" {1,30,71,72,74,75}
+  end end" {2,32,73,74,76,77}
+              let "let" {2,32,73,74,76,77}
+              val "val" {2,32,73,74,76,77}
+              [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,32,33,73,74,76,77,78}
+              = "=" {2,32,73,74,76,77}
+              expr "0" {1,30,31,73,74,76,77}
+                [0-9]+ "0" {1,30,31,73,74,76,77}
+              in "in" {2,32,73,74,76,77}
               expr "let val hi = __wb_h_hi__ in
     do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
-  end" {1,30,31,71,72,74,75,76}
-                let "let" {1,30,31,71,72,74,75,76}
-                val "val" {1,30,31,71,72,74,75,76}
-                [a-zA-Z_][a-zA-Z0-9_]* "hi" {1,30,31,32,71,72,74,75,76,77}
-                = "=" {1,30,31,71,72,74,75,76}
-                expr "n" {1,28,29,31,71,72,74,75,76}
-                  [a-zA-Z_][a-zA-Z0-9_]* "n" {1,28,29,31,71,72,74,75,76}
-                in "in" {1,30,31,71,72,74,75,76}
-                expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" {1,30,31,32,71,72,74,75,76,77}
-                  stmt "var __wb_h_i__ = lo" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    var "var" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,71,72,74,75,76,77,78}
-                    = "=" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    expr "lo" {1,30,31,32,33,71,72,74,75,76,77,78}
-                      [a-zA-Z_][a-zA-Z0-9_]* "lo" {1,30,31,32,33,71,72,74,75,76,77,78}
-                  expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    while "while" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    expr "__wb_h_i__ <= hi" {1,30,31,32,33,71,72,74,75,76,77,78}
-                      [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,71,72,74,75,76,77,78}
-                      rel_op "<=" {1,30,31,32,33,71,72,74,75,76,77,78}
-                        <= "<=" {1,30,31,32,33,71,72,74,75,76,77,78}
-                      expr "hi" {1,30,31,32,33,71,72,74,75,76,77,78}
-                        [a-zA-Z_][a-zA-Z0-9_]* "hi" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    do "do" {1,30,31,32,33,71,72,74,75,76,77,78}
-                    block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" {1,30,31,32,33,71,72,74,75,76,77,78}
+  end" {2,32,33,73,74,76,77,78}
+                let "let" {2,32,33,73,74,76,77,78}
+                val "val" {2,32,33,73,74,76,77,78}
+                [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,32,33,34,73,74,76,77,78,79}
+                = "=" {2,32,33,73,74,76,77,78}
+                expr "n" {1,30,31,33,73,74,76,77,78}
+                  [a-zA-Z_][a-zA-Z0-9_]* "n" {1,30,31,33,73,74,76,77,78}
+                in "in" {2,32,33,73,74,76,77,78}
+                expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" {2,32,33,34,73,74,76,77,78,79}
+                  stmt "var __wb_h_i__ = lo" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    var "var" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,73,74,76,77,78,79,80}
+                    = "=" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    expr "lo" {2,32,33,34,35,73,74,76,77,78,79,80}
+                      [a-zA-Z_][a-zA-Z0-9_]* "lo" {2,32,33,34,35,73,74,76,77,78,79,80}
+                  expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    while "while" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    expr "__wb_h_i__ <= hi" {2,32,33,34,35,73,74,76,77,78,79,80}
+                      [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,73,74,76,77,78,79,80}
+                      rel_op "<=" {2,32,33,34,35,73,74,76,77,78,79,80}
+                        <= "<=" {2,32,33,34,35,73,74,76,77,78,79,80}
+                      expr "hi" {2,32,33,34,35,73,74,76,77,78,79,80}
+                        [a-zA-Z_][a-zA-Z0-9_]* "hi" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    do "do" {2,32,33,34,35,73,74,76,77,78,79,80}
+                    block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" {2,32,33,34,35,73,74,76,77,78,79,80}
                       block "unless i < n and not is_sep(str_slice(s, i, i + 1)) do
       unless i <= start do acc := MCons(str_slice(s, start, i), acc) end;
       start := i + 1
     end
-  " {1,28,29,31,32,33,34,71,72,74,75,76,77,78,79}
-                        expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" {1,36,71,72,74,75,76,77,78,79,80}
-                          if "if" {1,36,71,72,74,75,76,77,78,79,80}
-                          expr "if __a__ then __b__ else false" {1,37,71,72,74,75,76,77,78,79,80}
-                            if "if" {1,37,71,72,74,75,76,77,78,79,80}
-                            expr "i < n" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                              expr "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                              rel_op "<" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                < "<" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                              expr "n" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                [a-zA-Z_][a-zA-Z0-9_]* "n" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                            then "then" {1,37,71,72,74,75,76,77,78,79,80}
-                            expr "if __a__ then true else false" {1,37,71,72,74,75,76,77,78,79,80}
-                              if "if" {1,37,71,72,74,75,76,77,78,79,80}
-                              expr "if __a__ then false else true" {1,38,71,72,74,75,76,77,78,79,80}
-                                if "if" {1,38,71,72,74,75,76,77,78,79,80}
-                                expr "is_sep(str_slice(s, i, i + 1))" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                  expr "is_sep" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "is_sep" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                  ( "(" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                  args "str_slice(s, i, i + 1)" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                    expr "str_slice(s, i, i + 1)" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                      expr "str_slice" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                        [a-zA-Z_][a-zA-Z0-9_]* "str_slice" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                      ( "(" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                      args "s, i, i + 1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                        expr "s" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                          [a-zA-Z_][a-zA-Z0-9_]* "s" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                        args__13 ", i, i + 1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                          args__12 ", i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                            , "," {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                            expr "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                              [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                          args__12 ", i + 1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                            , "," {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                            expr "i + 1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                              expr "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                                [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                              add_op "+" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                                + "+" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                              expr "1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                                [0-9]+ "1" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                      ) ")" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                    args__13 "" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                  ) ")" {1,28,29,31,32,33,34,35,71,72,74,75,76,77,78,79,80}
-                                then "then" {1,38,71,72,74,75,76,77,78,79,80}
-                                expr "false" {1,38,71,72,74,75,76,77,78,79,80}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "false" {1,38,71,72,74,75,76,77,78,79,80}
-                                else "else" {1,38,71,72,74,75,76,77,78,79,80}
-                                expr "true" {1,38,71,72,74,75,76,77,78,79,80}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "true" {1,38,71,72,74,75,76,77,78,79,80}
-                              then "then" {1,37,71,72,74,75,76,77,78,79,80}
-                              expr "true" {1,37,71,72,74,75,76,77,78,79,80}
-                                [a-zA-Z_][a-zA-Z0-9_]* "true" {1,37,71,72,74,75,76,77,78,79,80}
-                              else "else" {1,37,71,72,74,75,76,77,78,79,80}
-                              expr "false" {1,37,71,72,74,75,76,77,78,79,80}
-                                [a-zA-Z_][a-zA-Z0-9_]* "false" {1,37,71,72,74,75,76,77,78,79,80}
-                            else "else" {1,37,71,72,74,75,76,77,78,79,80}
-                            expr "false" {1,37,71,72,74,75,76,77,78,79,80}
-                              [a-zA-Z_][a-zA-Z0-9_]* "false" {1,37,71,72,74,75,76,77,78,79,80}
-                          then "then" {1,36,71,72,74,75,76,77,78,79,80}
-                          expr "0" {1,36,71,72,74,75,76,77,78,79,80}
-                            [0-9]+ "0" {1,36,71,72,74,75,76,77,78,79,80}
-                          else "else" {1,36,71,72,74,75,76,77,78,79,80}
-                          expr "do __wb_h_body__; 0 end" {1,36,71,72,74,75,76,77,78,79,80}
+  " {1,30,31,33,34,35,36,73,74,76,77,78,79,80,81}
+                        expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" {2,38,73,74,76,77,78,79,80,81,82}
+                          if "if" {2,38,73,74,76,77,78,79,80,81,82}
+                          expr "if __a__ then __b__ else false" {2,39,73,74,76,77,78,79,80,81,82}
+                            if "if" {2,39,73,74,76,77,78,79,80,81,82}
+                            expr "i < n" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                              expr "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                              rel_op "<" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                < "<" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                              expr "n" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                [a-zA-Z_][a-zA-Z0-9_]* "n" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                            then "then" {2,39,73,74,76,77,78,79,80,81,82}
+                            expr "if __a__ then true else false" {2,39,73,74,76,77,78,79,80,81,82}
+                              if "if" {2,39,73,74,76,77,78,79,80,81,82}
+                              expr "if __a__ then false else true" {2,40,73,74,76,77,78,79,80,81,82}
+                                if "if" {2,40,73,74,76,77,78,79,80,81,82}
+                                expr "is_sep(str_slice(s, i, i + 1))" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                  expr "is_sep" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "is_sep" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                  ( "(" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                  args "str_slice(s, i, i + 1)" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                    expr "str_slice(s, i, i + 1)" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                      expr "str_slice" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                        [a-zA-Z_][a-zA-Z0-9_]* "str_slice" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                      ( "(" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                      args "s, i, i + 1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                        expr "s" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                          [a-zA-Z_][a-zA-Z0-9_]* "s" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                        args__13 ", i, i + 1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                          args__12 ", i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                            , "," {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                            expr "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                              [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                          args__12 ", i + 1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                            , "," {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                            expr "i + 1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                              expr "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                                [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                              add_op "+" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                                + "+" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                              expr "1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                                [0-9]+ "1" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                      ) ")" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                    args__13 "" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                  ) ")" {1,30,31,33,34,35,36,37,73,74,76,77,78,79,80,81,82}
+                                then "then" {2,40,73,74,76,77,78,79,80,81,82}
+                                expr "false" {2,40,73,74,76,77,78,79,80,81,82}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "false" {2,40,73,74,76,77,78,79,80,81,82}
+                                else "else" {2,40,73,74,76,77,78,79,80,81,82}
+                                expr "true" {2,40,73,74,76,77,78,79,80,81,82}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "true" {2,40,73,74,76,77,78,79,80,81,82}
+                              then "then" {2,39,73,74,76,77,78,79,80,81,82}
+                              expr "true" {2,39,73,74,76,77,78,79,80,81,82}
+                                [a-zA-Z_][a-zA-Z0-9_]* "true" {2,39,73,74,76,77,78,79,80,81,82}
+                              else "else" {2,39,73,74,76,77,78,79,80,81,82}
+                              expr "false" {2,39,73,74,76,77,78,79,80,81,82}
+                                [a-zA-Z_][a-zA-Z0-9_]* "false" {2,39,73,74,76,77,78,79,80,81,82}
+                            else "else" {2,39,73,74,76,77,78,79,80,81,82}
+                            expr "false" {2,39,73,74,76,77,78,79,80,81,82}
+                              [a-zA-Z_][a-zA-Z0-9_]* "false" {2,39,73,74,76,77,78,79,80,81,82}
+                          then "then" {2,38,73,74,76,77,78,79,80,81,82}
+                          expr "0" {2,38,73,74,76,77,78,79,80,81,82}
+                            [0-9]+ "0" {2,38,73,74,76,77,78,79,80,81,82}
+                          else "else" {2,38,73,74,76,77,78,79,80,81,82}
+                          expr "do __wb_h_body__; 0 end" {2,38,73,74,76,77,78,79,80,81,82}
                             block "unless i <= start do acc := MCons(str_slice(s, start, i), acc) end;
-      start := i + 1" {1,28,29,31,32,33,34,35,39,71,72,74,75,76,77,78,79,80,81}
-                              expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                if "if" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                expr "i <= start" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  expr "i" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  rel_op "<=" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    <= "<=" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  expr "start" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "start" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                then "then" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                expr "0" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                  [0-9]+ "0" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                else "else" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                expr "do __wb_h_body__; 0 end" {1,41,71,72,74,75,76,77,78,79,80,81,82}
-                                  block "acc := MCons(str_slice(s, start, i), acc) " {1,28,29,31,32,33,34,35,39,40,42,71,72,74,75,76,77,78,79,80,81,82,83}
-                                    expr "acc := MCons(str_slice(s, start, i), acc)" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                      := ":=" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                      expr "MCons(str_slice(s, start, i), acc)" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                        expr "MCons" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                        ( "(" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                        args "str_slice(s, start, i), acc" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                          expr "str_slice(s, start, i)" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            expr "str_slice" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                              [a-zA-Z_][a-zA-Z0-9_]* "str_slice" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            ( "(" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            args "s, start, i" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                              expr "s" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                [a-zA-Z_][a-zA-Z0-9_]* "s" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                              args__13 ", start, i" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                args__12 ", start" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                  , "," {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                  expr "start" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                    [a-zA-Z_][a-zA-Z0-9_]* "start" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                args__12 ", i" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                  , "," {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                  expr "i" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            ) ")" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                          args__12 ", acc" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            , "," {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                            expr "acc" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                        ) ")" {1,28,29,31,32,33,34,35,39,40,42,43,71,72,74,75,76,77,78,79,80,81,82,83,84}
-                                  expr "0" {1,41,42,71,72,74,75,76,77,78,79,80,81,82,83}
-                                    [0-9]+ "0" {1,41,42,71,72,74,75,76,77,78,79,80,81,82,83}
-                              expr "start := i + 1" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                [a-zA-Z_][a-zA-Z0-9_]* "start" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                := ":=" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                expr "i + 1" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  expr "i" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  add_op "+" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    + "+" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                  expr "1" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                                    [0-9]+ "1" {1,28,29,31,32,33,34,35,39,40,71,72,74,75,76,77,78,79,80,81,82}
-                            expr "0" {1,36,39,71,72,74,75,76,77,78,79,80,81}
-                              [0-9]+ "0" {1,36,39,71,72,74,75,76,77,78,79,80,81}
-                      expr "__wb_h_i__ := __wb_h_i__ + 1" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                        [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,71,72,74,75,76,77,78,79}
-                        := ":=" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                        expr "__wb_h_i__ + 1" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                          [a-zA-Z_][a-zA-Z0-9_]* "i" {1,28,29,31,32,33,34,71,72,74,75,76,77,78,79}
-                          add_op "+" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                            + "+" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                          expr "1" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                            [0-9]+ "1" {1,30,31,32,33,34,71,72,74,75,76,77,78,79}
-                    end "end" {1,30,31,32,33,71,72,74,75,76,77,78}
-                end "end" {1,30,31,71,72,74,75,76}
-              end "end" {1,30,71,72,74,75}
-            expr "rev_l(acc)" {1,28,29,71,72,74,75}
-              expr "rev_l" {1,28,29,71,72,74,75}
-                [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {1,28,29,71,72,74,75}
-              ( "(" {1,28,29,71,72,74,75}
-              args "acc" {1,28,29,71,72,74,75}
-                expr "acc" {1,28,29,71,72,74,75}
-                  [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,28,29,71,72,74,75}
-                args__13 "" {1,28,29,71,72,74,75}
-              ) ")" {1,28,29,71,72,74,75}
+      start := i + 1" {1,30,31,33,34,35,36,37,41,73,74,76,77,78,79,80,81,82,83}
+                              expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                if "if" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                expr "i <= start" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  expr "i" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  rel_op "<=" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    <= "<=" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  expr "start" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "start" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                then "then" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                expr "0" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                  [0-9]+ "0" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                else "else" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                expr "do __wb_h_body__; 0 end" {2,43,73,74,76,77,78,79,80,81,82,83,84}
+                                  block "acc := MCons(str_slice(s, start, i), acc) " {1,30,31,33,34,35,36,37,41,42,44,73,74,76,77,78,79,80,81,82,83,84,85}
+                                    expr "acc := MCons(str_slice(s, start, i), acc)" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                      := ":=" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                      expr "MCons(str_slice(s, start, i), acc)" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                        expr "MCons" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                        ( "(" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                        args "str_slice(s, start, i), acc" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                          expr "str_slice(s, start, i)" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            expr "str_slice" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                              [a-zA-Z_][a-zA-Z0-9_]* "str_slice" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            ( "(" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            args "s, start, i" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                              expr "s" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                [a-zA-Z_][a-zA-Z0-9_]* "s" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                              args__13 ", start, i" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                args__12 ", start" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                  , "," {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                  expr "start" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                    [a-zA-Z_][a-zA-Z0-9_]* "start" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                args__12 ", i" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                  , "," {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                  expr "i" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            ) ")" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                          args__12 ", acc" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            , "," {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                            expr "acc" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                              [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                        ) ")" {1,30,31,33,34,35,36,37,41,42,44,45,73,74,76,77,78,79,80,81,82,83,84,85,86}
+                                  expr "0" {2,43,44,73,74,76,77,78,79,80,81,82,83,84,85}
+                                    [0-9]+ "0" {2,43,44,73,74,76,77,78,79,80,81,82,83,84,85}
+                              expr "start := i + 1" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                [a-zA-Z_][a-zA-Z0-9_]* "start" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                := ":=" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                expr "i + 1" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  expr "i" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  add_op "+" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    + "+" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                  expr "1" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                                    [0-9]+ "1" {1,30,31,33,34,35,36,37,41,42,73,74,76,77,78,79,80,81,82,83,84}
+                            expr "0" {2,38,41,73,74,76,77,78,79,80,81,82,83}
+                              [0-9]+ "0" {2,38,41,73,74,76,77,78,79,80,81,82,83}
+                      expr "__wb_h_i__ := __wb_h_i__ + 1" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                        [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,73,74,76,77,78,79,80,81}
+                        := ":=" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                        expr "__wb_h_i__ + 1" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                          [a-zA-Z_][a-zA-Z0-9_]* "i" {1,30,31,33,34,35,36,73,74,76,77,78,79,80,81}
+                          add_op "+" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                            + "+" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                          expr "1" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                            [0-9]+ "1" {2,32,33,34,35,36,73,74,76,77,78,79,80,81}
+                    end "end" {2,32,33,34,35,73,74,76,77,78,79,80}
+                end "end" {2,32,33,73,74,76,77,78}
+              end "end" {2,32,73,74,76,77}
+            expr "rev_l(acc)" {1,30,31,73,74,76,77}
+              expr "rev_l" {1,30,31,73,74,76,77}
+                [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {1,30,31,73,74,76,77}
+              ( "(" {1,30,31,73,74,76,77}
+              args "acc" {1,30,31,73,74,76,77}
+                expr "acc" {1,30,31,73,74,76,77}
+                  [a-zA-Z_][a-zA-Z0-9_]* "acc" {1,30,31,73,74,76,77}
+                args__13 "" {1,30,31,73,74,76,77}
+              ) ")" {1,30,31,73,74,76,77}
       stmt "fun find_entry(entries, w) =
   case entries of
     MNil => MNil
   | MCons(e, rest) => if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)
-  end" {1,71,72}
-        fun "fun" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,71,72}
+  end" {1,73,74}
+        fun "fun" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,73,74}
         fun_rhs "(entries, w) =
   case entries of
     MNil => MNil
   | MCons(e, rest) => if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)
-  end" {1,71,72}
-          ( "(" {1,71,72}
-          params "entries, w" {1,44,71,72,85}
-            [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,44,71,72,85}
-            params__15 ", w" {1,44,71,72,85}
-              , "," {1,44,71,72,85}
-              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,44,71,72,85}
-          ) ")" {1,71,72}
-          = "=" {1,71,72}
-          expr "let val __m__ = __s__ in __body__ end" {1,45,71,72,85}
-            let "let" {1,45,71,72,85}
-            val "val" {1,45,71,72,85}
-            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,45,46,71,72,85,86}
-            = "=" {1,45,71,72,85}
-            expr "entries" {1,44,71,72,85}
-              [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,44,71,72,85}
-            in "in" {1,45,71,72,85}
-            expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {1,45,46,71,72,85,86}
-              if "if" {1,45,46,71,72,85,86}
-              expr "__wb_is_variant(__m__, "MNil", 0)" {1,45,46,71,72,85,86}
-                expr "__wb_is_variant" {1,45,46,71,72,85,86}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,45,46,71,72,85,86}
-                ( "(" {1,45,46,71,72,85,86}
-                args "__m__, "MNil", 0" {1,45,46,71,72,85,86}
-                  expr "__m__" {1,45,46,71,72,85,86}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,45,46,71,72,85,86}
-                  args__13 ", "MNil", 0" {1,45,46,71,72,85,86}
-                    args__12 ", "MNil"" {1,45,46,71,72,85,86}
-                      , "," {1,45,46,71,72,85,86}
-                      expr ""MNil"" {1,45,46,71,72,85,86}
-                        \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {1,45,46,71,72,85,86}
-                    args__12 ", 0" {1,45,46,71,72,85,86}
-                      , "," {1,45,46,71,72,85,86}
-                      expr "0" {1,45,46,71,72,85,86}
-                        [0-9]+ "0" {1,45,46,71,72,85,86}
-                ) ")" {1,45,46,71,72,85,86}
-              then "then" {1,45,46,71,72,85,86}
-              expr "MNil" {1,44,46,71,72,85,86}
-                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,44,46,71,72,85,86}
-              else "else" {1,45,46,71,72,85,86}
-              expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)") then __b__ else __n__" {1,45,46,71,72,85,86}
-                if "if" {1,45,46,71,72,85,86}
-                expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)")" {1,45,46,71,72,85,86}
-                  expr "__wb_is_variant" {1,45,46,71,72,85,86}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,45,46,71,72,85,86}
-                  ( "(" {1,45,46,71,72,85,86}
-                  args "__m__, "MCons", 2, "MCons(e, rest)"" {1,45,46,71,72,85,86}
-                    expr "__m__" {1,45,46,71,72,85,86}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,45,46,71,72,85,86}
-                    args__13 ", "MCons", 2, "MCons(e, rest)"" {1,45,46,71,72,85,86}
-                      args__12 ", "MCons"" {1,45,46,71,72,85,86}
-                        , "," {1,45,46,71,72,85,86}
-                        expr ""MCons"" {1,45,46,71,72,85,86}
-                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,45,46,71,72,85,86}
-                      args__12 ", 2" {1,45,46,71,72,85,86}
-                        , "," {1,45,46,71,72,85,86}
-                        expr "2" {1,45,46,71,72,85,86}
-                          [0-9]+ "2" {1,45,46,71,72,85,86}
-                      args__12 ", "MCons(e, rest)"" {1,45,46,71,72,85,86}
-                        , "," {1,45,46,71,72,85,86}
-                        expr ""MCons(e, rest)"" {1,45,46,71,72,85,86}
-                          \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {1,45,46,71,72,85,86}
-                  ) ")" {1,45,46,71,72,85,86}
-                then "then" {1,45,46,71,72,85,86}
-                expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {1,45,46,71,72,85,86}
-                  let "let" {1,45,46,71,72,85,86}
-                  val "val" {1,45,46,71,72,85,86}
-                  [a-z_][a-zA-Z0-9_]* "rest" {1,44,46,47,71,72,85,86,87}
-                  = "=" {1,45,46,71,72,85,86}
-                  expr "__wb_variant_field(__m__, "MCons", 1)" {1,45,46,71,72,85,86}
-                    expr "__wb_variant_field" {1,45,46,71,72,85,86}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {1,45,46,71,72,85,86}
-                    ( "(" {1,45,46,71,72,85,86}
-                    args "__m__, "MCons", 1" {1,45,46,71,72,85,86}
-                      expr "__m__" {1,45,46,71,72,85,86}
-                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,45,46,71,72,85,86}
-                      args__13 ", "MCons", 1" {1,45,46,71,72,85,86}
-                        args__12 ", "MCons"" {1,45,46,71,72,85,86}
-                          , "," {1,45,46,71,72,85,86}
-                          expr ""MCons"" {1,45,46,71,72,85,86}
-                            \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,45,46,71,72,85,86}
-                        args__12 ", 1" {1,45,46,71,72,85,86}
-                          , "," {1,45,46,71,72,85,86}
-                          expr "1" {1,45,46,71,72,85,86}
-                            [0-9]+ "1" {1,45,46,71,72,85,86}
-                    ) ")" {1,45,46,71,72,85,86}
-                  in "in" {1,45,46,71,72,85,86}
-                  expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {1,45,46,47,71,72,85,86,87}
-                    let "let" {1,45,46,47,71,72,85,86,87}
-                    val "val" {1,45,46,47,71,72,85,86,87}
-                    [a-z_][a-zA-Z0-9_]* "e" {1,44,46,47,48,71,72,85,86,87,88}
-                    = "=" {1,45,46,47,71,72,85,86,87}
-                    expr "__wb_variant_field(__m__, "MCons", 0)" {1,45,46,47,71,72,85,86,87}
-                      expr "__wb_variant_field" {1,45,46,47,71,72,85,86,87}
-                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {1,45,46,47,71,72,85,86,87}
-                      ( "(" {1,45,46,47,71,72,85,86,87}
-                      args "__m__, "MCons", 0" {1,45,46,47,71,72,85,86,87}
-                        expr "__m__" {1,45,46,47,71,72,85,86,87}
-                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,45,46,47,71,72,85,86,87}
-                        args__13 ", "MCons", 0" {1,45,46,47,71,72,85,86,87}
-                          args__12 ", "MCons"" {1,45,46,47,71,72,85,86,87}
-                            , "," {1,45,46,47,71,72,85,86,87}
-                            expr ""MCons"" {1,45,46,47,71,72,85,86,87}
-                              \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,45,46,47,71,72,85,86,87}
-                          args__12 ", 0" {1,45,46,47,71,72,85,86,87}
-                            , "," {1,45,46,47,71,72,85,86,87}
-                            expr "0" {1,45,46,47,71,72,85,86,87}
-                              [0-9]+ "0" {1,45,46,47,71,72,85,86,87}
-                      ) ")" {1,45,46,47,71,72,85,86,87}
-                    in "in" {1,45,46,47,71,72,85,86,87}
-                    expr "if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)" {1,44,46,47,48,71,72,85,86,87,88}
-                      if "if" {1,44,46,47,48,71,72,85,86,87,88}
-                      expr "str_eq(e.word, w)" {1,44,46,47,48,71,72,85,86,87,88}
-                        expr "str_eq" {1,44,46,47,48,71,72,85,86,87,88}
-                          [a-zA-Z_][a-zA-Z0-9_]* "str_eq" {1,44,46,47,48,71,72,85,86,87,88}
-                        ( "(" {1,44,46,47,48,71,72,85,86,87,88}
-                        args "e.word, w" {1,44,46,47,48,71,72,85,86,87,88}
-                          expr "e.word" {1,44,46,47,48,71,72,85,86,87,88}
-                            expr "e" {1,44,46,47,48,71,72,85,86,87,88}
-                              [a-zA-Z_][a-zA-Z0-9_]* "e" {1,44,46,47,48,71,72,85,86,87,88}
-                            . "." {1,44,46,47,48,71,72,85,86,87,88}
-                            [a-zA-Z_][a-zA-Z0-9_]* "word" {1,44,46,47,48,71,72,85,86,87,88}
-                          args__12 ", w" {1,44,46,47,48,71,72,85,86,87,88}
-                            , "," {1,44,46,47,48,71,72,85,86,87,88}
-                            expr "w" {1,44,46,47,48,71,72,85,86,87,88}
-                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,44,46,47,48,71,72,85,86,87,88}
-                        ) ")" {1,44,46,47,48,71,72,85,86,87,88}
-                      then "then" {1,44,46,47,48,71,72,85,86,87,88}
-                      expr "MCons(e, MNil)" {1,44,46,47,48,71,72,85,86,87,88}
-                        expr "MCons" {1,44,46,47,48,71,72,85,86,87,88}
-                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,44,46,47,48,71,72,85,86,87,88}
-                        ( "(" {1,44,46,47,48,71,72,85,86,87,88}
-                        args "e, MNil" {1,44,46,47,48,71,72,85,86,87,88}
-                          expr "e" {1,44,46,47,48,71,72,85,86,87,88}
-                            [a-zA-Z_][a-zA-Z0-9_]* "e" {1,44,46,47,48,71,72,85,86,87,88}
-                          args__12 ", MNil" {1,44,46,47,48,71,72,85,86,87,88}
-                            , "," {1,44,46,47,48,71,72,85,86,87,88}
-                            expr "MNil" {1,44,46,47,48,71,72,85,86,87,88}
-                              [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,44,46,47,48,71,72,85,86,87,88}
-                        ) ")" {1,44,46,47,48,71,72,85,86,87,88}
-                      else "else" {1,44,46,47,48,71,72,85,86,87,88}
-                      expr "find_entry(rest, w)" {1,44,46,47,48,71,72,85,86,87,88}
-                        expr "find_entry" {1,44,46,47,48,71,72,85,86,87,88}
-                          [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,44,46,47,48,71,72,85,86,87,88}
-                        ( "(" {1,44,46,47,48,71,72,85,86,87,88}
-                        args "rest, w" {1,44,46,47,48,71,72,85,86,87,88}
-                          expr "rest" {1,44,46,47,48,71,72,85,86,87,88}
-                            [a-zA-Z_][a-zA-Z0-9_]* "rest" {1,44,46,47,48,71,72,85,86,87,88}
-                          args__12 ", w" {1,44,46,47,48,71,72,85,86,87,88}
-                            , "," {1,44,46,47,48,71,72,85,86,87,88}
-                            expr "w" {1,44,46,47,48,71,72,85,86,87,88}
-                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,44,46,47,48,71,72,85,86,87,88}
-                        ) ")" {1,44,46,47,48,71,72,85,86,87,88}
-                    end "end" {1,45,46,47,71,72,85,86,87}
-                  end "end" {1,45,46,71,72,85,86}
-                else "else" {1,45,46,71,72,85,86}
-                expr "wb_match_fail()" {1,45,46,71,72,85,86}
-                  expr "wb_match_fail" {1,45,46,71,72,85,86}
-                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {1,45,46,71,72,85,86}
-                  ( "(" {1,45,46,71,72,85,86}
-                  ) ")" {1,45,46,71,72,85,86}
-            end "end" {1,45,71,72,85}
+  end" {1,73,74}
+          ( "(" {1,73,74}
+          params "entries, w" {1,46,73,74,87}
+            [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,46,73,74,87}
+            params__15 ", w" {1,46,73,74,87}
+              , "," {1,46,73,74,87}
+              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,46,73,74,87}
+          ) ")" {1,73,74}
+          = "=" {1,73,74}
+          expr "let val __m__ = __s__ in __body__ end" {2,47,73,74,87}
+            let "let" {2,47,73,74,87}
+            val "val" {2,47,73,74,87}
+            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
+            = "=" {2,47,73,74,87}
+            expr "entries" {1,46,73,74,87}
+              [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,46,73,74,87}
+            in "in" {2,47,73,74,87}
+            expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {2,47,48,73,74,87,88}
+              if "if" {2,47,48,73,74,87,88}
+              expr "__wb_is_variant(__m__, "MNil", 0)" {2,47,48,73,74,87,88}
+                expr "__wb_is_variant" {2,47,48,73,74,87,88}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,47,48,73,74,87,88}
+                ( "(" {2,47,48,73,74,87,88}
+                args "__m__, "MNil", 0" {2,47,48,73,74,87,88}
+                  expr "__m__" {2,47,48,73,74,87,88}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
+                  args__13 ", "MNil", 0" {2,47,48,73,74,87,88}
+                    args__12 ", "MNil"" {2,47,48,73,74,87,88}
+                      , "," {2,47,48,73,74,87,88}
+                      expr ""MNil"" {2,47,48,73,74,87,88}
+                        \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,47,48,73,74,87,88}
+                    args__12 ", 0" {2,47,48,73,74,87,88}
+                      , "," {2,47,48,73,74,87,88}
+                      expr "0" {2,47,48,73,74,87,88}
+                        [0-9]+ "0" {2,47,48,73,74,87,88}
+                ) ")" {2,47,48,73,74,87,88}
+              then "then" {2,47,48,73,74,87,88}
+              expr "MNil" {1,46,48,73,74,87,88}
+                [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,46,48,73,74,87,88}
+              else "else" {2,47,48,73,74,87,88}
+              expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)") then __b__ else __n__" {2,47,48,73,74,87,88}
+                if "if" {2,47,48,73,74,87,88}
+                expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)")" {2,47,48,73,74,87,88}
+                  expr "__wb_is_variant" {2,47,48,73,74,87,88}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,47,48,73,74,87,88}
+                  ( "(" {2,47,48,73,74,87,88}
+                  args "__m__, "MCons", 2, "MCons(e, rest)"" {2,47,48,73,74,87,88}
+                    expr "__m__" {2,47,48,73,74,87,88}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
+                    args__13 ", "MCons", 2, "MCons(e, rest)"" {2,47,48,73,74,87,88}
+                      args__12 ", "MCons"" {2,47,48,73,74,87,88}
+                        , "," {2,47,48,73,74,87,88}
+                        expr ""MCons"" {2,47,48,73,74,87,88}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,47,48,73,74,87,88}
+                      args__12 ", 2" {2,47,48,73,74,87,88}
+                        , "," {2,47,48,73,74,87,88}
+                        expr "2" {2,47,48,73,74,87,88}
+                          [0-9]+ "2" {2,47,48,73,74,87,88}
+                      args__12 ", "MCons(e, rest)"" {2,47,48,73,74,87,88}
+                        , "," {2,47,48,73,74,87,88}
+                        expr ""MCons(e, rest)"" {2,47,48,73,74,87,88}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {2,47,48,73,74,87,88}
+                  ) ")" {2,47,48,73,74,87,88}
+                then "then" {2,47,48,73,74,87,88}
+                expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {2,47,48,73,74,87,88}
+                  let "let" {2,47,48,73,74,87,88}
+                  val "val" {2,47,48,73,74,87,88}
+                  [a-z_][a-zA-Z0-9_]* "rest" {1,46,48,49,73,74,87,88,89}
+                  = "=" {2,47,48,73,74,87,88}
+                  expr "__wb_variant_field(__m__, "MCons", 1)" {2,47,48,73,74,87,88}
+                    expr "__wb_variant_field" {2,47,48,73,74,87,88}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,47,48,73,74,87,88}
+                    ( "(" {2,47,48,73,74,87,88}
+                    args "__m__, "MCons", 1" {2,47,48,73,74,87,88}
+                      expr "__m__" {2,47,48,73,74,87,88}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
+                      args__13 ", "MCons", 1" {2,47,48,73,74,87,88}
+                        args__12 ", "MCons"" {2,47,48,73,74,87,88}
+                          , "," {2,47,48,73,74,87,88}
+                          expr ""MCons"" {2,47,48,73,74,87,88}
+                            \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,47,48,73,74,87,88}
+                        args__12 ", 1" {2,47,48,73,74,87,88}
+                          , "," {2,47,48,73,74,87,88}
+                          expr "1" {2,47,48,73,74,87,88}
+                            [0-9]+ "1" {2,47,48,73,74,87,88}
+                    ) ")" {2,47,48,73,74,87,88}
+                  in "in" {2,47,48,73,74,87,88}
+                  expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {2,47,48,49,73,74,87,88,89}
+                    let "let" {2,47,48,49,73,74,87,88,89}
+                    val "val" {2,47,48,49,73,74,87,88,89}
+                    [a-z_][a-zA-Z0-9_]* "e" {1,46,48,49,50,73,74,87,88,89,90}
+                    = "=" {2,47,48,49,73,74,87,88,89}
+                    expr "__wb_variant_field(__m__, "MCons", 0)" {2,47,48,49,73,74,87,88,89}
+                      expr "__wb_variant_field" {2,47,48,49,73,74,87,88,89}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,47,48,49,73,74,87,88,89}
+                      ( "(" {2,47,48,49,73,74,87,88,89}
+                      args "__m__, "MCons", 0" {2,47,48,49,73,74,87,88,89}
+                        expr "__m__" {2,47,48,49,73,74,87,88,89}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,49,73,74,87,88,89}
+                        args__13 ", "MCons", 0" {2,47,48,49,73,74,87,88,89}
+                          args__12 ", "MCons"" {2,47,48,49,73,74,87,88,89}
+                            , "," {2,47,48,49,73,74,87,88,89}
+                            expr ""MCons"" {2,47,48,49,73,74,87,88,89}
+                              \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,47,48,49,73,74,87,88,89}
+                          args__12 ", 0" {2,47,48,49,73,74,87,88,89}
+                            , "," {2,47,48,49,73,74,87,88,89}
+                            expr "0" {2,47,48,49,73,74,87,88,89}
+                              [0-9]+ "0" {2,47,48,49,73,74,87,88,89}
+                      ) ")" {2,47,48,49,73,74,87,88,89}
+                    in "in" {2,47,48,49,73,74,87,88,89}
+                    expr "if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)" {1,46,48,49,50,73,74,87,88,89,90}
+                      if "if" {1,46,48,49,50,73,74,87,88,89,90}
+                      expr "str_eq(e.word, w)" {1,46,48,49,50,73,74,87,88,89,90}
+                        expr "str_eq" {1,46,48,49,50,73,74,87,88,89,90}
+                          [a-zA-Z_][a-zA-Z0-9_]* "str_eq" {1,46,48,49,50,73,74,87,88,89,90}
+                        ( "(" {1,46,48,49,50,73,74,87,88,89,90}
+                        args "e.word, w" {1,46,48,49,50,73,74,87,88,89,90}
+                          expr "e.word" {1,46,48,49,50,73,74,87,88,89,90}
+                            expr "e" {1,46,48,49,50,73,74,87,88,89,90}
+                              [a-zA-Z_][a-zA-Z0-9_]* "e" {1,46,48,49,50,73,74,87,88,89,90}
+                            . "." {1,46,48,49,50,73,74,87,88,89,90}
+                            [a-zA-Z_][a-zA-Z0-9_]* "word" {1,46,48,49,50,73,74,87,88,89,90}
+                          args__12 ", w" {1,46,48,49,50,73,74,87,88,89,90}
+                            , "," {1,46,48,49,50,73,74,87,88,89,90}
+                            expr "w" {1,46,48,49,50,73,74,87,88,89,90}
+                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,46,48,49,50,73,74,87,88,89,90}
+                        ) ")" {1,46,48,49,50,73,74,87,88,89,90}
+                      then "then" {1,46,48,49,50,73,74,87,88,89,90}
+                      expr "MCons(e, MNil)" {1,46,48,49,50,73,74,87,88,89,90}
+                        expr "MCons" {1,46,48,49,50,73,74,87,88,89,90}
+                          [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,46,48,49,50,73,74,87,88,89,90}
+                        ( "(" {1,46,48,49,50,73,74,87,88,89,90}
+                        args "e, MNil" {1,46,48,49,50,73,74,87,88,89,90}
+                          expr "e" {1,46,48,49,50,73,74,87,88,89,90}
+                            [a-zA-Z_][a-zA-Z0-9_]* "e" {1,46,48,49,50,73,74,87,88,89,90}
+                          args__12 ", MNil" {1,46,48,49,50,73,74,87,88,89,90}
+                            , "," {1,46,48,49,50,73,74,87,88,89,90}
+                            expr "MNil" {1,46,48,49,50,73,74,87,88,89,90}
+                              [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,46,48,49,50,73,74,87,88,89,90}
+                        ) ")" {1,46,48,49,50,73,74,87,88,89,90}
+                      else "else" {1,46,48,49,50,73,74,87,88,89,90}
+                      expr "find_entry(rest, w)" {1,46,48,49,50,73,74,87,88,89,90}
+                        expr "find_entry" {1,46,48,49,50,73,74,87,88,89,90}
+                          [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,46,48,49,50,73,74,87,88,89,90}
+                        ( "(" {1,46,48,49,50,73,74,87,88,89,90}
+                        args "rest, w" {1,46,48,49,50,73,74,87,88,89,90}
+                          expr "rest" {1,46,48,49,50,73,74,87,88,89,90}
+                            [a-zA-Z_][a-zA-Z0-9_]* "rest" {1,46,48,49,50,73,74,87,88,89,90}
+                          args__12 ", w" {1,46,48,49,50,73,74,87,88,89,90}
+                            , "," {1,46,48,49,50,73,74,87,88,89,90}
+                            expr "w" {1,46,48,49,50,73,74,87,88,89,90}
+                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,46,48,49,50,73,74,87,88,89,90}
+                        ) ")" {1,46,48,49,50,73,74,87,88,89,90}
+                    end "end" {2,47,48,49,73,74,87,88,89}
+                  end "end" {2,47,48,73,74,87,88}
+                else "else" {2,47,48,73,74,87,88}
+                expr "wb_match_fail()" {2,47,48,73,74,87,88}
+                  expr "wb_match_fail" {2,47,48,73,74,87,88}
+                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,47,48,73,74,87,88}
+                  ( "(" {2,47,48,73,74,87,88}
+                  ) ")" {2,47,48,73,74,87,88}
+            end "end" {2,47,73,74,87}
       stmt "fun count_words(ws) =
   ws
   |> fold_l(MNil, fn (entries, w) =>
@@ -1508,9 +1508,9 @@ end" {1,28,71,72,74}
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
        end)
-  |> rev_l" {1,71,72}
-        fun "fun" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "count_words" {1,71,72}
+  |> rev_l" {1,73,74}
+        fun "fun" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "count_words" {1,73,74}
         fun_rhs "(ws) =
   ws
   |> fold_l(MNil, fn (entries, w) =>
@@ -1518,196 +1518,196 @@ end" {1,28,71,72,74}
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
        end)
-  |> rev_l" {1,71,72}
-          ( "(" {1,71,72}
-          params "ws" {1,49,71,72,89}
-            [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,49,71,72,89}
-            params__16 "" {1,49,71,72,89}
-          ) ")" {1,71,72}
-          = "=" {1,71,72}
-          expr "__f__(__x__)" {1,50,71,72,89}
-            expr "rev_l" {1,49,71,72,89}
-              [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {1,49,71,72,89}
-            ( "(" {1,50,71,72,89}
-            args "__x__" {1,50,71,72,89}
-              expr "__f__(__x__, __a__)" {1,51,71,72,89}
-                expr "fold_l" {1,49,71,72,89}
-                  [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {1,49,71,72,89}
-                ( "(" {1,51,71,72,89}
-                args "__x__, __a__" {1,51,71,72,89}
-                  expr "ws" {1,49,71,72,89}
-                    [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,49,71,72,89}
-                  args__12 ", __a__" {1,51,71,72,89}
-                    , "," {1,51,71,72,89}
+  |> rev_l" {1,73,74}
+          ( "(" {1,73,74}
+          params "ws" {1,51,73,74,91}
+            [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,51,73,74,91}
+            params__16 "" {1,51,73,74,91}
+          ) ")" {1,73,74}
+          = "=" {1,73,74}
+          expr "__f__(__x__)" {2,52,73,74,91}
+            expr "rev_l" {1,51,73,74,91}
+              [a-zA-Z_][a-zA-Z0-9_]* "rev_l" {1,51,73,74,91}
+            ( "(" {2,52,73,74,91}
+            args "__x__" {2,52,73,74,91}
+              expr "__f__(__x__, __a__)" {2,53,73,74,91}
+                expr "fold_l" {1,51,73,74,91}
+                  [a-zA-Z_][a-zA-Z0-9_]* "fold_l" {1,51,73,74,91}
+                ( "(" {2,53,73,74,91}
+                args "__x__, __a__" {2,53,73,74,91}
+                  expr "ws" {1,51,73,74,91}
+                    [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,51,73,74,91}
+                  args__12 ", __a__" {2,53,73,74,91}
+                    , "," {2,53,73,74,91}
                     args "MNil, fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end" {1,49,71,72,89}
-                      expr "MNil" {1,49,71,72,89}
-                        [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,49,71,72,89}
+       end" {1,51,73,74,91}
+                      expr "MNil" {1,51,73,74,91}
+                        [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,51,73,74,91}
                       args__12 ", fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end" {1,49,71,72,89}
-                        , "," {1,49,71,72,89}
+       end" {1,51,73,74,91}
+                        , "," {1,51,73,74,91}
                         expr "fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end" {1,49,71,72,89}
-                          fn "fn" {1,49,71,72,89}
-                          ( "(" {1,49,71,72,89}
-                          params "entries, w" {1,49,52,71,72,89,90}
-                            [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,49,52,71,72,89,90}
-                            params__15 ", w" {1,49,52,71,72,89,90}
-                              , "," {1,49,52,71,72,89,90}
-                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,49,52,71,72,89,90}
-                          ) ")" {1,49,71,72,89}
-                          => "=>" {1,49,71,72,89}
-                          expr "let val __m__ = __s__ in __body__ end" {1,53,71,72,89,90}
-                            let "let" {1,53,71,72,89,90}
-                            val "val" {1,53,71,72,89,90}
-                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,53,54,71,72,89,90,91}
-                            = "=" {1,53,71,72,89,90}
-                            expr "find_entry(entries, w)" {1,49,52,71,72,89,90}
-                              expr "find_entry" {1,49,52,71,72,89,90}
-                                [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,49,52,71,72,89,90}
-                              ( "(" {1,49,52,71,72,89,90}
-                              args "entries, w" {1,49,52,71,72,89,90}
-                                expr "entries" {1,49,52,71,72,89,90}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,49,52,71,72,89,90}
-                                args__12 ", w" {1,49,52,71,72,89,90}
-                                  , "," {1,49,52,71,72,89,90}
-                                  expr "w" {1,49,52,71,72,89,90}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "w" {1,49,52,71,72,89,90}
-                              ) ")" {1,49,52,71,72,89,90}
-                            in "in" {1,53,71,72,89,90}
-                            expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, _)") then __b__ else __n__" {1,53,54,71,72,89,90,91}
-                              if "if" {1,53,54,71,72,89,90,91}
-                              expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, _)")" {1,53,54,71,72,89,90,91}
-                                expr "__wb_is_variant" {1,53,54,71,72,89,90,91}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,53,54,71,72,89,90,91}
-                                ( "(" {1,53,54,71,72,89,90,91}
-                                args "__m__, "MCons", 2, "MCons(e, _)"" {1,53,54,71,72,89,90,91}
-                                  expr "__m__" {1,53,54,71,72,89,90,91}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,53,54,71,72,89,90,91}
-                                  args__13 ", "MCons", 2, "MCons(e, _)"" {1,53,54,71,72,89,90,91}
-                                    args__12 ", "MCons"" {1,53,54,71,72,89,90,91}
-                                      , "," {1,53,54,71,72,89,90,91}
-                                      expr ""MCons"" {1,53,54,71,72,89,90,91}
-                                        \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,53,54,71,72,89,90,91}
-                                    args__12 ", 2" {1,53,54,71,72,89,90,91}
-                                      , "," {1,53,54,71,72,89,90,91}
-                                      expr "2" {1,53,54,71,72,89,90,91}
-                                        [0-9]+ "2" {1,53,54,71,72,89,90,91}
-                                    args__12 ", "MCons(e, _)"" {1,53,54,71,72,89,90,91}
-                                      , "," {1,53,54,71,72,89,90,91}
-                                      expr ""MCons(e, _)"" {1,53,54,71,72,89,90,91}
-                                        \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, _)"" {1,53,54,71,72,89,90,91}
-                                ) ")" {1,53,54,71,72,89,90,91}
-                              then "then" {1,53,54,71,72,89,90,91}
-                              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {1,53,54,71,72,89,90,91}
-                                let "let" {1,53,54,71,72,89,90,91}
-                                val "val" {1,53,54,71,72,89,90,91}
-                                [a-z_][a-zA-Z0-9_]* "e" {1,49,52,54,55,71,72,89,90,91,92}
-                                = "=" {1,53,54,71,72,89,90,91}
-                                expr "__wb_variant_field(__m__, "MCons", 0)" {1,53,54,71,72,89,90,91}
-                                  expr "__wb_variant_field" {1,53,54,71,72,89,90,91}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {1,53,54,71,72,89,90,91}
-                                  ( "(" {1,53,54,71,72,89,90,91}
-                                  args "__m__, "MCons", 0" {1,53,54,71,72,89,90,91}
-                                    expr "__m__" {1,53,54,71,72,89,90,91}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,53,54,71,72,89,90,91}
-                                    args__13 ", "MCons", 0" {1,53,54,71,72,89,90,91}
-                                      args__12 ", "MCons"" {1,53,54,71,72,89,90,91}
-                                        , "," {1,53,54,71,72,89,90,91}
-                                        expr ""MCons"" {1,53,54,71,72,89,90,91}
-                                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,53,54,71,72,89,90,91}
-                                      args__12 ", 0" {1,53,54,71,72,89,90,91}
-                                        , "," {1,53,54,71,72,89,90,91}
-                                        expr "0" {1,53,54,71,72,89,90,91}
-                                          [0-9]+ "0" {1,53,54,71,72,89,90,91}
-                                  ) ")" {1,53,54,71,72,89,90,91}
-                                in "in" {1,53,54,71,72,89,90,91}
-                                expr "do e.count := e.count + 1; entries end" {1,49,52,54,55,71,72,89,90,91,92}
-                                  expr "e.count := e.count + 1" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    field_lhs "e" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "e" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    . "." {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "count" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    := ":=" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    expr "e.count + 1" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                      expr "e.count" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                        expr "e" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                          [a-zA-Z_][a-zA-Z0-9_]* "e" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                        . "." {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                        [a-zA-Z_][a-zA-Z0-9_]* "count" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                      add_op "+" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                        + "+" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                      expr "1" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                        [0-9]+ "1" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                  expr "entries" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,49,52,54,55,56,71,72,89,90,91,92,93}
-                                end "end" {1,53,54,71,72,89,90,91}
-                              else "else" {1,53,54,71,72,89,90,91}
-                              expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {1,53,54,71,72,89,90,91}
-                                if "if" {1,53,54,71,72,89,90,91}
-                                expr "__wb_is_variant(__m__, "MNil", 0)" {1,53,54,71,72,89,90,91}
-                                  expr "__wb_is_variant" {1,53,54,71,72,89,90,91}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,53,54,71,72,89,90,91}
-                                  ( "(" {1,53,54,71,72,89,90,91}
-                                  args "__m__, "MNil", 0" {1,53,54,71,72,89,90,91}
-                                    expr "__m__" {1,53,54,71,72,89,90,91}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,53,54,71,72,89,90,91}
-                                    args__13 ", "MNil", 0" {1,53,54,71,72,89,90,91}
-                                      args__12 ", "MNil"" {1,53,54,71,72,89,90,91}
-                                        , "," {1,53,54,71,72,89,90,91}
-                                        expr ""MNil"" {1,53,54,71,72,89,90,91}
-                                          \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {1,53,54,71,72,89,90,91}
-                                      args__12 ", 0" {1,53,54,71,72,89,90,91}
-                                        , "," {1,53,54,71,72,89,90,91}
-                                        expr "0" {1,53,54,71,72,89,90,91}
-                                          [0-9]+ "0" {1,53,54,71,72,89,90,91}
-                                  ) ")" {1,53,54,71,72,89,90,91}
-                                then "then" {1,53,54,71,72,89,90,91}
-                                expr "MCons({ word: w, count: 1 }, entries)" {1,49,52,54,71,72,89,90,91}
-                                  expr "MCons" {1,49,52,54,71,72,89,90,91}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,49,52,54,71,72,89,90,91}
-                                  ( "(" {1,49,52,54,71,72,89,90,91}
-                                  args "{ word: w, count: 1 }, entries" {1,49,52,54,71,72,89,90,91}
-                                    expr "{ word: w, count: 1 }" {1,49,52,54,71,72,89,90,91}
-                                      { "{" {1,49,52,54,71,72,89,90,91}
-                                      fields "word: w, count: 1" {1,49,52,54,71,72,89,90,91}
-                                        field_init "word: w" {1,49,52,54,71,72,89,90,91}
-                                          [a-zA-Z_][a-zA-Z0-9_]* "word" {1,49,52,54,71,72,89,90,91}
-                                          : ":" {1,49,52,54,71,72,89,90,91}
-                                          expr "w" {1,49,52,54,71,72,89,90,91}
-                                            [a-zA-Z_][a-zA-Z0-9_]* "w" {1,49,52,54,71,72,89,90,91}
-                                        fields__18 ", count: 1" {1,49,52,54,71,72,89,90,91}
-                                          , "," {1,49,52,54,71,72,89,90,91}
-                                          field_init "count: 1" {1,49,52,54,71,72,89,90,91}
-                                            [a-zA-Z_][a-zA-Z0-9_]* "count" {1,49,52,54,71,72,89,90,91}
-                                            : ":" {1,49,52,54,71,72,89,90,91}
-                                            expr "1" {1,49,52,54,71,72,89,90,91}
-                                              [0-9]+ "1" {1,49,52,54,71,72,89,90,91}
-                                      } "}" {1,49,52,54,71,72,89,90,91}
-                                    args__12 ", entries" {1,49,52,54,71,72,89,90,91}
-                                      , "," {1,49,52,54,71,72,89,90,91}
-                                      expr "entries" {1,49,52,54,71,72,89,90,91}
-                                        [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,49,52,54,71,72,89,90,91}
-                                  ) ")" {1,49,52,54,71,72,89,90,91}
-                                else "else" {1,53,54,71,72,89,90,91}
-                                expr "wb_match_fail()" {1,53,54,71,72,89,90,91}
-                                  expr "wb_match_fail" {1,53,54,71,72,89,90,91}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {1,53,54,71,72,89,90,91}
-                                  ( "(" {1,53,54,71,72,89,90,91}
-                                  ) ")" {1,53,54,71,72,89,90,91}
-                            end "end" {1,53,71,72,89,90}
-                ) ")" {1,51,71,72,89}
-              args__13 "" {1,50,71,72,89}
-            ) ")" {1,50,71,72,89}
+       end" {1,51,73,74,91}
+                          fn "fn" {1,51,73,74,91}
+                          ( "(" {1,51,73,74,91}
+                          params "entries, w" {1,51,54,73,74,91,92}
+                            [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,51,54,73,74,91,92}
+                            params__15 ", w" {1,51,54,73,74,91,92}
+                              , "," {1,51,54,73,74,91,92}
+                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,51,54,73,74,91,92}
+                          ) ")" {1,51,73,74,91}
+                          => "=>" {1,51,73,74,91}
+                          expr "let val __m__ = __s__ in __body__ end" {2,55,73,74,91,92}
+                            let "let" {2,55,73,74,91,92}
+                            val "val" {2,55,73,74,91,92}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
+                            = "=" {2,55,73,74,91,92}
+                            expr "find_entry(entries, w)" {1,51,54,73,74,91,92}
+                              expr "find_entry" {1,51,54,73,74,91,92}
+                                [a-zA-Z_][a-zA-Z0-9_]* "find_entry" {1,51,54,73,74,91,92}
+                              ( "(" {1,51,54,73,74,91,92}
+                              args "entries, w" {1,51,54,73,74,91,92}
+                                expr "entries" {1,51,54,73,74,91,92}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,51,54,73,74,91,92}
+                                args__12 ", w" {1,51,54,73,74,91,92}
+                                  , "," {1,51,54,73,74,91,92}
+                                  expr "w" {1,51,54,73,74,91,92}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "w" {1,51,54,73,74,91,92}
+                              ) ")" {1,51,54,73,74,91,92}
+                            in "in" {2,55,73,74,91,92}
+                            expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, _)") then __b__ else __n__" {2,55,56,73,74,91,92,93}
+                              if "if" {2,55,56,73,74,91,92,93}
+                              expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, _)")" {2,55,56,73,74,91,92,93}
+                                expr "__wb_is_variant" {2,55,56,73,74,91,92,93}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,55,56,73,74,91,92,93}
+                                ( "(" {2,55,56,73,74,91,92,93}
+                                args "__m__, "MCons", 2, "MCons(e, _)"" {2,55,56,73,74,91,92,93}
+                                  expr "__m__" {2,55,56,73,74,91,92,93}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
+                                  args__13 ", "MCons", 2, "MCons(e, _)"" {2,55,56,73,74,91,92,93}
+                                    args__12 ", "MCons"" {2,55,56,73,74,91,92,93}
+                                      , "," {2,55,56,73,74,91,92,93}
+                                      expr ""MCons"" {2,55,56,73,74,91,92,93}
+                                        \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,55,56,73,74,91,92,93}
+                                    args__12 ", 2" {2,55,56,73,74,91,92,93}
+                                      , "," {2,55,56,73,74,91,92,93}
+                                      expr "2" {2,55,56,73,74,91,92,93}
+                                        [0-9]+ "2" {2,55,56,73,74,91,92,93}
+                                    args__12 ", "MCons(e, _)"" {2,55,56,73,74,91,92,93}
+                                      , "," {2,55,56,73,74,91,92,93}
+                                      expr ""MCons(e, _)"" {2,55,56,73,74,91,92,93}
+                                        \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, _)"" {2,55,56,73,74,91,92,93}
+                                ) ")" {2,55,56,73,74,91,92,93}
+                              then "then" {2,55,56,73,74,91,92,93}
+                              expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {2,55,56,73,74,91,92,93}
+                                let "let" {2,55,56,73,74,91,92,93}
+                                val "val" {2,55,56,73,74,91,92,93}
+                                [a-z_][a-zA-Z0-9_]* "e" {1,51,54,56,57,73,74,91,92,93,94}
+                                = "=" {2,55,56,73,74,91,92,93}
+                                expr "__wb_variant_field(__m__, "MCons", 0)" {2,55,56,73,74,91,92,93}
+                                  expr "__wb_variant_field" {2,55,56,73,74,91,92,93}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,55,56,73,74,91,92,93}
+                                  ( "(" {2,55,56,73,74,91,92,93}
+                                  args "__m__, "MCons", 0" {2,55,56,73,74,91,92,93}
+                                    expr "__m__" {2,55,56,73,74,91,92,93}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
+                                    args__13 ", "MCons", 0" {2,55,56,73,74,91,92,93}
+                                      args__12 ", "MCons"" {2,55,56,73,74,91,92,93}
+                                        , "," {2,55,56,73,74,91,92,93}
+                                        expr ""MCons"" {2,55,56,73,74,91,92,93}
+                                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,55,56,73,74,91,92,93}
+                                      args__12 ", 0" {2,55,56,73,74,91,92,93}
+                                        , "," {2,55,56,73,74,91,92,93}
+                                        expr "0" {2,55,56,73,74,91,92,93}
+                                          [0-9]+ "0" {2,55,56,73,74,91,92,93}
+                                  ) ")" {2,55,56,73,74,91,92,93}
+                                in "in" {2,55,56,73,74,91,92,93}
+                                expr "do e.count := e.count + 1; entries end" {1,51,54,56,57,73,74,91,92,93,94}
+                                  expr "e.count := e.count + 1" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    field_lhs "e" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "e" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    . "." {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "count" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    := ":=" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    expr "e.count + 1" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                      expr "e.count" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                        expr "e" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                          [a-zA-Z_][a-zA-Z0-9_]* "e" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                        . "." {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                        [a-zA-Z_][a-zA-Z0-9_]* "count" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                      add_op "+" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                        + "+" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                      expr "1" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                        [0-9]+ "1" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                  expr "entries" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,51,54,56,57,58,73,74,91,92,93,94,95}
+                                end "end" {2,55,56,73,74,91,92,93}
+                              else "else" {2,55,56,73,74,91,92,93}
+                              expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {2,55,56,73,74,91,92,93}
+                                if "if" {2,55,56,73,74,91,92,93}
+                                expr "__wb_is_variant(__m__, "MNil", 0)" {2,55,56,73,74,91,92,93}
+                                  expr "__wb_is_variant" {2,55,56,73,74,91,92,93}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,55,56,73,74,91,92,93}
+                                  ( "(" {2,55,56,73,74,91,92,93}
+                                  args "__m__, "MNil", 0" {2,55,56,73,74,91,92,93}
+                                    expr "__m__" {2,55,56,73,74,91,92,93}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
+                                    args__13 ", "MNil", 0" {2,55,56,73,74,91,92,93}
+                                      args__12 ", "MNil"" {2,55,56,73,74,91,92,93}
+                                        , "," {2,55,56,73,74,91,92,93}
+                                        expr ""MNil"" {2,55,56,73,74,91,92,93}
+                                          \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,55,56,73,74,91,92,93}
+                                      args__12 ", 0" {2,55,56,73,74,91,92,93}
+                                        , "," {2,55,56,73,74,91,92,93}
+                                        expr "0" {2,55,56,73,74,91,92,93}
+                                          [0-9]+ "0" {2,55,56,73,74,91,92,93}
+                                  ) ")" {2,55,56,73,74,91,92,93}
+                                then "then" {2,55,56,73,74,91,92,93}
+                                expr "MCons({ word: w, count: 1 }, entries)" {1,51,54,56,73,74,91,92,93}
+                                  expr "MCons" {1,51,54,56,73,74,91,92,93}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "MCons" {1,51,54,56,73,74,91,92,93}
+                                  ( "(" {1,51,54,56,73,74,91,92,93}
+                                  args "{ word: w, count: 1 }, entries" {1,51,54,56,73,74,91,92,93}
+                                    expr "{ word: w, count: 1 }" {1,51,54,56,73,74,91,92,93}
+                                      { "{" {1,51,54,56,73,74,91,92,93}
+                                      fields "word: w, count: 1" {1,51,54,56,73,74,91,92,93}
+                                        field_init "word: w" {1,51,54,56,73,74,91,92,93}
+                                          [a-zA-Z_][a-zA-Z0-9_]* "word" {1,51,54,56,73,74,91,92,93}
+                                          : ":" {1,51,54,56,73,74,91,92,93}
+                                          expr "w" {1,51,54,56,73,74,91,92,93}
+                                            [a-zA-Z_][a-zA-Z0-9_]* "w" {1,51,54,56,73,74,91,92,93}
+                                        fields__18 ", count: 1" {1,51,54,56,73,74,91,92,93}
+                                          , "," {1,51,54,56,73,74,91,92,93}
+                                          field_init "count: 1" {1,51,54,56,73,74,91,92,93}
+                                            [a-zA-Z_][a-zA-Z0-9_]* "count" {1,51,54,56,73,74,91,92,93}
+                                            : ":" {1,51,54,56,73,74,91,92,93}
+                                            expr "1" {1,51,54,56,73,74,91,92,93}
+                                              [0-9]+ "1" {1,51,54,56,73,74,91,92,93}
+                                      } "}" {1,51,54,56,73,74,91,92,93}
+                                    args__12 ", entries" {1,51,54,56,73,74,91,92,93}
+                                      , "," {1,51,54,56,73,74,91,92,93}
+                                      expr "entries" {1,51,54,56,73,74,91,92,93}
+                                        [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,51,54,56,73,74,91,92,93}
+                                  ) ")" {1,51,54,56,73,74,91,92,93}
+                                else "else" {2,55,56,73,74,91,92,93}
+                                expr "wb_match_fail()" {2,55,56,73,74,91,92,93}
+                                  expr "wb_match_fail" {2,55,56,73,74,91,92,93}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,55,56,73,74,91,92,93}
+                                  ( "(" {2,55,56,73,74,91,92,93}
+                                  ) ")" {2,55,56,73,74,91,92,93}
+                            end "end" {2,55,73,74,91,92}
+                ) ")" {2,53,73,74,91}
+              args__13 "" {2,52,73,74,91}
+            ) ")" {2,52,73,74,91}
       stmt "fun print_entries(es) =
   case es of
     MNil => 0
@@ -1715,9 +1715,9 @@ end" {1,28,71,72,74}
       println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)));
       print_entries(rest)
     end
-  end" {1,71,72}
-        fun "fun" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,71,72}
+  end" {1,73,74}
+        fun "fun" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,73,74}
         fun_rhs "(es) =
   case es of
     MNil => 0
@@ -1725,365 +1725,365 @@ end" {1,28,71,72,74}
       println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)));
       print_entries(rest)
     end
-  end" {1,71,72}
-          ( "(" {1,71,72}
-          params "es" {1,57,71,72,94}
-            [a-zA-Z_][a-zA-Z0-9_]* "es" {1,57,71,72,94}
-            params__16 "" {1,57,71,72,94}
-          ) ")" {1,71,72}
-          = "=" {1,71,72}
-          expr "let val __m__ = __s__ in __body__ end" {1,58,71,72,94}
-            let "let" {1,58,71,72,94}
-            val "val" {1,58,71,72,94}
-            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,58,59,71,72,94,95}
-            = "=" {1,58,71,72,94}
-            expr "es" {1,57,71,72,94}
-              [a-zA-Z_][a-zA-Z0-9_]* "es" {1,57,71,72,94}
-            in "in" {1,58,71,72,94}
-            expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {1,58,59,71,72,94,95}
-              if "if" {1,58,59,71,72,94,95}
-              expr "__wb_is_variant(__m__, "MNil", 0)" {1,58,59,71,72,94,95}
-                expr "__wb_is_variant" {1,58,59,71,72,94,95}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,58,59,71,72,94,95}
-                ( "(" {1,58,59,71,72,94,95}
-                args "__m__, "MNil", 0" {1,58,59,71,72,94,95}
-                  expr "__m__" {1,58,59,71,72,94,95}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,58,59,71,72,94,95}
-                  args__13 ", "MNil", 0" {1,58,59,71,72,94,95}
-                    args__12 ", "MNil"" {1,58,59,71,72,94,95}
-                      , "," {1,58,59,71,72,94,95}
-                      expr ""MNil"" {1,58,59,71,72,94,95}
-                        \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {1,58,59,71,72,94,95}
-                    args__12 ", 0" {1,58,59,71,72,94,95}
-                      , "," {1,58,59,71,72,94,95}
-                      expr "0" {1,58,59,71,72,94,95}
-                        [0-9]+ "0" {1,58,59,71,72,94,95}
-                ) ")" {1,58,59,71,72,94,95}
-              then "then" {1,58,59,71,72,94,95}
-              expr "0" {1,57,59,71,72,94,95}
-                [0-9]+ "0" {1,57,59,71,72,94,95}
-              else "else" {1,58,59,71,72,94,95}
-              expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)") then __b__ else __n__" {1,58,59,71,72,94,95}
-                if "if" {1,58,59,71,72,94,95}
-                expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)")" {1,58,59,71,72,94,95}
-                  expr "__wb_is_variant" {1,58,59,71,72,94,95}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {1,58,59,71,72,94,95}
-                  ( "(" {1,58,59,71,72,94,95}
-                  args "__m__, "MCons", 2, "MCons(e, rest)"" {1,58,59,71,72,94,95}
-                    expr "__m__" {1,58,59,71,72,94,95}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,58,59,71,72,94,95}
-                    args__13 ", "MCons", 2, "MCons(e, rest)"" {1,58,59,71,72,94,95}
-                      args__12 ", "MCons"" {1,58,59,71,72,94,95}
-                        , "," {1,58,59,71,72,94,95}
-                        expr ""MCons"" {1,58,59,71,72,94,95}
-                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,58,59,71,72,94,95}
-                      args__12 ", 2" {1,58,59,71,72,94,95}
-                        , "," {1,58,59,71,72,94,95}
-                        expr "2" {1,58,59,71,72,94,95}
-                          [0-9]+ "2" {1,58,59,71,72,94,95}
-                      args__12 ", "MCons(e, rest)"" {1,58,59,71,72,94,95}
-                        , "," {1,58,59,71,72,94,95}
-                        expr ""MCons(e, rest)"" {1,58,59,71,72,94,95}
-                          \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {1,58,59,71,72,94,95}
-                  ) ")" {1,58,59,71,72,94,95}
-                then "then" {1,58,59,71,72,94,95}
-                expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {1,58,59,71,72,94,95}
-                  let "let" {1,58,59,71,72,94,95}
-                  val "val" {1,58,59,71,72,94,95}
-                  [a-z_][a-zA-Z0-9_]* "rest" {1,57,59,60,71,72,94,95,96}
-                  = "=" {1,58,59,71,72,94,95}
-                  expr "__wb_variant_field(__m__, "MCons", 1)" {1,58,59,71,72,94,95}
-                    expr "__wb_variant_field" {1,58,59,71,72,94,95}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {1,58,59,71,72,94,95}
-                    ( "(" {1,58,59,71,72,94,95}
-                    args "__m__, "MCons", 1" {1,58,59,71,72,94,95}
-                      expr "__m__" {1,58,59,71,72,94,95}
-                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,58,59,71,72,94,95}
-                      args__13 ", "MCons", 1" {1,58,59,71,72,94,95}
-                        args__12 ", "MCons"" {1,58,59,71,72,94,95}
-                          , "," {1,58,59,71,72,94,95}
-                          expr ""MCons"" {1,58,59,71,72,94,95}
-                            \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,58,59,71,72,94,95}
-                        args__12 ", 1" {1,58,59,71,72,94,95}
-                          , "," {1,58,59,71,72,94,95}
-                          expr "1" {1,58,59,71,72,94,95}
-                            [0-9]+ "1" {1,58,59,71,72,94,95}
-                    ) ")" {1,58,59,71,72,94,95}
-                  in "in" {1,58,59,71,72,94,95}
-                  expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {1,58,59,60,71,72,94,95,96}
-                    let "let" {1,58,59,60,71,72,94,95,96}
-                    val "val" {1,58,59,60,71,72,94,95,96}
-                    [a-z_][a-zA-Z0-9_]* "e" {1,57,59,60,61,71,72,94,95,96,97}
-                    = "=" {1,58,59,60,71,72,94,95,96}
-                    expr "__wb_variant_field(__m__, "MCons", 0)" {1,58,59,60,71,72,94,95,96}
-                      expr "__wb_variant_field" {1,58,59,60,71,72,94,95,96}
-                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {1,58,59,60,71,72,94,95,96}
-                      ( "(" {1,58,59,60,71,72,94,95,96}
-                      args "__m__, "MCons", 0" {1,58,59,60,71,72,94,95,96}
-                        expr "__m__" {1,58,59,60,71,72,94,95,96}
-                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {1,58,59,60,71,72,94,95,96}
-                        args__13 ", "MCons", 0" {1,58,59,60,71,72,94,95,96}
-                          args__12 ", "MCons"" {1,58,59,60,71,72,94,95,96}
-                            , "," {1,58,59,60,71,72,94,95,96}
-                            expr ""MCons"" {1,58,59,60,71,72,94,95,96}
-                              \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {1,58,59,60,71,72,94,95,96}
-                          args__12 ", 0" {1,58,59,60,71,72,94,95,96}
-                            , "," {1,58,59,60,71,72,94,95,96}
-                            expr "0" {1,58,59,60,71,72,94,95,96}
-                              [0-9]+ "0" {1,58,59,60,71,72,94,95,96}
-                      ) ")" {1,58,59,60,71,72,94,95,96}
-                    in "in" {1,58,59,60,71,72,94,95,96}
+  end" {1,73,74}
+          ( "(" {1,73,74}
+          params "es" {1,59,73,74,96}
+            [a-zA-Z_][a-zA-Z0-9_]* "es" {1,59,73,74,96}
+            params__16 "" {1,59,73,74,96}
+          ) ")" {1,73,74}
+          = "=" {1,73,74}
+          expr "let val __m__ = __s__ in __body__ end" {2,60,73,74,96}
+            let "let" {2,60,73,74,96}
+            val "val" {2,60,73,74,96}
+            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
+            = "=" {2,60,73,74,96}
+            expr "es" {1,59,73,74,96}
+              [a-zA-Z_][a-zA-Z0-9_]* "es" {1,59,73,74,96}
+            in "in" {2,60,73,74,96}
+            expr "if __wb_is_variant(__m__, "MNil", 0) then __b__ else __n__" {2,60,61,73,74,96,97}
+              if "if" {2,60,61,73,74,96,97}
+              expr "__wb_is_variant(__m__, "MNil", 0)" {2,60,61,73,74,96,97}
+                expr "__wb_is_variant" {2,60,61,73,74,96,97}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,60,61,73,74,96,97}
+                ( "(" {2,60,61,73,74,96,97}
+                args "__m__, "MNil", 0" {2,60,61,73,74,96,97}
+                  expr "__m__" {2,60,61,73,74,96,97}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
+                  args__13 ", "MNil", 0" {2,60,61,73,74,96,97}
+                    args__12 ", "MNil"" {2,60,61,73,74,96,97}
+                      , "," {2,60,61,73,74,96,97}
+                      expr ""MNil"" {2,60,61,73,74,96,97}
+                        \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,60,61,73,74,96,97}
+                    args__12 ", 0" {2,60,61,73,74,96,97}
+                      , "," {2,60,61,73,74,96,97}
+                      expr "0" {2,60,61,73,74,96,97}
+                        [0-9]+ "0" {2,60,61,73,74,96,97}
+                ) ")" {2,60,61,73,74,96,97}
+              then "then" {2,60,61,73,74,96,97}
+              expr "0" {1,59,61,73,74,96,97}
+                [0-9]+ "0" {1,59,61,73,74,96,97}
+              else "else" {2,60,61,73,74,96,97}
+              expr "if __wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)") then __b__ else __n__" {2,60,61,73,74,96,97}
+                if "if" {2,60,61,73,74,96,97}
+                expr "__wb_is_variant(__m__, "MCons", 2, "MCons(e, rest)")" {2,60,61,73,74,96,97}
+                  expr "__wb_is_variant" {2,60,61,73,74,96,97}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,60,61,73,74,96,97}
+                  ( "(" {2,60,61,73,74,96,97}
+                  args "__m__, "MCons", 2, "MCons(e, rest)"" {2,60,61,73,74,96,97}
+                    expr "__m__" {2,60,61,73,74,96,97}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
+                    args__13 ", "MCons", 2, "MCons(e, rest)"" {2,60,61,73,74,96,97}
+                      args__12 ", "MCons"" {2,60,61,73,74,96,97}
+                        , "," {2,60,61,73,74,96,97}
+                        expr ""MCons"" {2,60,61,73,74,96,97}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,60,61,73,74,96,97}
+                      args__12 ", 2" {2,60,61,73,74,96,97}
+                        , "," {2,60,61,73,74,96,97}
+                        expr "2" {2,60,61,73,74,96,97}
+                          [0-9]+ "2" {2,60,61,73,74,96,97}
+                      args__12 ", "MCons(e, rest)"" {2,60,61,73,74,96,97}
+                        , "," {2,60,61,73,74,96,97}
+                        expr ""MCons(e, rest)"" {2,60,61,73,74,96,97}
+                          \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {2,60,61,73,74,96,97}
+                  ) ")" {2,60,61,73,74,96,97}
+                then "then" {2,60,61,73,74,96,97}
+                expr "let val __v__ = __wb_variant_field(__m__, "MCons", 1) in __b__ end" {2,60,61,73,74,96,97}
+                  let "let" {2,60,61,73,74,96,97}
+                  val "val" {2,60,61,73,74,96,97}
+                  [a-z_][a-zA-Z0-9_]* "rest" {1,59,61,62,73,74,96,97,98}
+                  = "=" {2,60,61,73,74,96,97}
+                  expr "__wb_variant_field(__m__, "MCons", 1)" {2,60,61,73,74,96,97}
+                    expr "__wb_variant_field" {2,60,61,73,74,96,97}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,60,61,73,74,96,97}
+                    ( "(" {2,60,61,73,74,96,97}
+                    args "__m__, "MCons", 1" {2,60,61,73,74,96,97}
+                      expr "__m__" {2,60,61,73,74,96,97}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
+                      args__13 ", "MCons", 1" {2,60,61,73,74,96,97}
+                        args__12 ", "MCons"" {2,60,61,73,74,96,97}
+                          , "," {2,60,61,73,74,96,97}
+                          expr ""MCons"" {2,60,61,73,74,96,97}
+                            \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,60,61,73,74,96,97}
+                        args__12 ", 1" {2,60,61,73,74,96,97}
+                          , "," {2,60,61,73,74,96,97}
+                          expr "1" {2,60,61,73,74,96,97}
+                            [0-9]+ "1" {2,60,61,73,74,96,97}
+                    ) ")" {2,60,61,73,74,96,97}
+                  in "in" {2,60,61,73,74,96,97}
+                  expr "let val __v__ = __wb_variant_field(__m__, "MCons", 0) in __b__ end" {2,60,61,62,73,74,96,97,98}
+                    let "let" {2,60,61,62,73,74,96,97,98}
+                    val "val" {2,60,61,62,73,74,96,97,98}
+                    [a-z_][a-zA-Z0-9_]* "e" {1,59,61,62,63,73,74,96,97,98,99}
+                    = "=" {2,60,61,62,73,74,96,97,98}
+                    expr "__wb_variant_field(__m__, "MCons", 0)" {2,60,61,62,73,74,96,97,98}
+                      expr "__wb_variant_field" {2,60,61,62,73,74,96,97,98}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,60,61,62,73,74,96,97,98}
+                      ( "(" {2,60,61,62,73,74,96,97,98}
+                      args "__m__, "MCons", 0" {2,60,61,62,73,74,96,97,98}
+                        expr "__m__" {2,60,61,62,73,74,96,97,98}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,62,73,74,96,97,98}
+                        args__13 ", "MCons", 0" {2,60,61,62,73,74,96,97,98}
+                          args__12 ", "MCons"" {2,60,61,62,73,74,96,97,98}
+                            , "," {2,60,61,62,73,74,96,97,98}
+                            expr ""MCons"" {2,60,61,62,73,74,96,97,98}
+                              \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,60,61,62,73,74,96,97,98}
+                          args__12 ", 0" {2,60,61,62,73,74,96,97,98}
+                            , "," {2,60,61,62,73,74,96,97,98}
+                            expr "0" {2,60,61,62,73,74,96,97,98}
+                              [0-9]+ "0" {2,60,61,62,73,74,96,97,98}
+                      ) ")" {2,60,61,62,73,74,96,97,98}
+                    in "in" {2,60,61,62,73,74,96,97,98}
                     expr "do
       println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)));
       print_entries(rest)
-    end" {1,57,59,60,61,71,72,94,95,96,97}
-                      expr "println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)))" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        expr "println" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        ( "(" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        args "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          expr "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                            expr "str_concat" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                              [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                            ( "(" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                            args "str_concat(e.word, " -> "), int_to_str(e.count)" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                              expr "str_concat(e.word, " -> ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                expr "str_concat" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                ( "(" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                args "e.word, " -> "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  expr "e.word" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    expr "e" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "e" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    . "." {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "word" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  args__12 ", " -> "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    , "," {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    expr "" -> "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                      \"([^\"\\\\]|\\\\[^])*\" "" -> "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                ) ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                              args__12 ", int_to_str(e.count)" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                , "," {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                expr "int_to_str(e.count)" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  expr "int_to_str" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  ( "(" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  args "e.count" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    expr "e.count" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                      expr "e" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                        [a-zA-Z_][a-zA-Z0-9_]* "e" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                      . "." {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                      [a-zA-Z_][a-zA-Z0-9_]* "count" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                    args__13 "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                                  ) ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                            ) ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          args__13 "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        ) ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                      expr "print_entries(rest)" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        expr "print_entries" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        ( "(" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        args "rest" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          expr "rest" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                            [a-zA-Z_][a-zA-Z0-9_]* "rest" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                          args__13 "" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                        ) ")" {1,57,59,60,61,62,71,72,94,95,96,97,98}
-                    end "end" {1,58,59,60,71,72,94,95,96}
-                  end "end" {1,58,59,71,72,94,95}
-                else "else" {1,58,59,71,72,94,95}
-                expr "wb_match_fail()" {1,58,59,71,72,94,95}
-                  expr "wb_match_fail" {1,58,59,71,72,94,95}
-                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {1,58,59,71,72,94,95}
-                  ( "(" {1,58,59,71,72,94,95}
-                  ) ")" {1,58,59,71,72,94,95}
-            end "end" {1,58,71,72,94}
-      stmt "val text = "the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,71,72}
-        val "val" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "text" {1,71,72}
-        = "=" {1,71,72}
-        expr ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,71,72}
-          \"([^\"\\\\]|\\\\[^])*\" ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,71,72}
-      stmt "val ws = words(text)" {1,71,72}
-        val "val" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,71,72}
-        = "=" {1,71,72}
-        expr "words(text)" {1,71,72}
-          expr "words" {1,71,72}
-            [a-zA-Z_][a-zA-Z0-9_]* "words" {1,71,72}
-          ( "(" {1,71,72}
-          args "text" {1,71,72}
-            expr "text" {1,71,72}
-              [a-zA-Z_][a-zA-Z0-9_]* "text" {1,71,72}
-            args__13 "" {1,71,72}
-          ) ")" {1,71,72}
-      stmt "val counts = count_words(ws)" {1,71,72}
-        val "val" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "counts" {1,71,72}
-        = "=" {1,71,72}
-        expr "count_words(ws)" {1,71,72}
-          expr "count_words" {1,71,72}
-            [a-zA-Z_][a-zA-Z0-9_]* "count_words" {1,71,72}
-          ( "(" {1,71,72}
-          args "ws" {1,71,72}
-            expr "ws" {1,71,72}
-              [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,71,72}
-            args__13 "" {1,71,72}
-          ) ")" {1,71,72}
-      expr "print_entries(counts)" {1,71,72}
-        expr "print_entries" {1,71,72}
-          [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,71,72}
-        ( "(" {1,71,72}
-        args "counts" {1,71,72}
-          expr "counts" {1,71,72}
-            [a-zA-Z_][a-zA-Z0-9_]* "counts" {1,71,72}
-          args__13 "" {1,71,72}
-        ) ")" {1,71,72}
-      stmt "val long_words = ws |> filter_l(fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps"))" {1,71,72}
-        val "val" {1,71,72}
-        [a-zA-Z_][a-zA-Z0-9_]* "long_words" {1,71,72}
-        = "=" {1,71,72}
-        expr "__f__(__x__, __a__)" {1,63,71,72}
-          expr "filter_l" {1,71,72}
-            [a-zA-Z_][a-zA-Z0-9_]* "filter_l" {1,71,72}
-          ( "(" {1,63,71,72}
-          args "__x__, __a__" {1,63,71,72}
-            expr "ws" {1,71,72}
-              [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,71,72}
-            args__12 ", __a__" {1,63,71,72}
-              , "," {1,63,71,72}
-              args "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" {1,71,72}
-                expr "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" {1,71,72}
-                  fn "fn" {1,71,72}
-                  ( "(" {1,71,72}
-                  params "w" {1,64,71,72,99}
-                    [a-zA-Z_][a-zA-Z0-9_]* "w" {1,64,71,72,99}
-                    params__16 "" {1,64,71,72,99}
-                  ) ")" {1,71,72}
-                  => "=>" {1,71,72}
-                  expr "if __a__ then __b__ else false" {1,65,71,72,99}
-                    if "if" {1,65,71,72,99}
-                    expr "str_len(w) > 4" {1,64,71,72,99}
-                      expr "str_len(w)" {1,64,71,72,99}
-                        expr "str_len" {1,64,71,72,99}
-                          [a-zA-Z_][a-zA-Z0-9_]* "str_len" {1,64,71,72,99}
-                        ( "(" {1,64,71,72,99}
-                        args "w" {1,64,71,72,99}
-                          expr "w" {1,64,71,72,99}
-                            [a-zA-Z_][a-zA-Z0-9_]* "w" {1,64,71,72,99}
-                          args__13 "" {1,64,71,72,99}
-                        ) ")" {1,64,71,72,99}
-                      rel_op ">" {1,64,71,72,99}
-                        > ">" {1,64,71,72,99}
-                      expr "4" {1,64,71,72,99}
-                        [0-9]+ "4" {1,64,71,72,99}
-                    then "then" {1,65,71,72,99}
-                    expr "if __a__ then true else false" {1,65,71,72,99}
-                      if "if" {1,65,71,72,99}
-                      expr "if __a__ then false else true" {1,66,71,72,99}
-                        if "if" {1,66,71,72,99}
-                        expr "str_eq(w, "sleeps")" {1,64,71,72,99}
-                          expr "str_eq" {1,64,71,72,99}
-                            [a-zA-Z_][a-zA-Z0-9_]* "str_eq" {1,64,71,72,99}
-                          ( "(" {1,64,71,72,99}
-                          args "w, "sleeps"" {1,64,71,72,99}
-                            expr "w" {1,64,71,72,99}
-                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,64,71,72,99}
-                            args__12 ", "sleeps"" {1,64,71,72,99}
-                              , "," {1,64,71,72,99}
-                              expr ""sleeps"" {1,64,71,72,99}
-                                \"([^\"\\\\]|\\\\[^])*\" ""sleeps"" {1,64,71,72,99}
-                          ) ")" {1,64,71,72,99}
-                        then "then" {1,66,71,72,99}
-                        expr "false" {1,66,71,72,99}
-                          [a-zA-Z_][a-zA-Z0-9_]* "false" {1,66,71,72,99}
-                        else "else" {1,66,71,72,99}
-                        expr "true" {1,66,71,72,99}
-                          [a-zA-Z_][a-zA-Z0-9_]* "true" {1,66,71,72,99}
-                      then "then" {1,65,71,72,99}
-                      expr "true" {1,65,71,72,99}
-                        [a-zA-Z_][a-zA-Z0-9_]* "true" {1,65,71,72,99}
-                      else "else" {1,65,71,72,99}
-                      expr "false" {1,65,71,72,99}
-                        [a-zA-Z_][a-zA-Z0-9_]* "false" {1,65,71,72,99}
-                    else "else" {1,65,71,72,99}
-                    expr "false" {1,65,71,72,99}
-                      [a-zA-Z_][a-zA-Z0-9_]* "false" {1,65,71,72,99}
-                args__13 "" {1,71,72}
-          ) ")" {1,63,71,72}
+    end" {1,59,61,62,63,73,74,96,97,98,99}
+                      expr "println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)))" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        expr "println" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        ( "(" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        args "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          expr "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                            expr "str_concat" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                              [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                            ( "(" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                            args "str_concat(e.word, " -> "), int_to_str(e.count)" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                              expr "str_concat(e.word, " -> ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                expr "str_concat" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                ( "(" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                args "e.word, " -> "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  expr "e.word" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    expr "e" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "e" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    . "." {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "word" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  args__12 ", " -> "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    , "," {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    expr "" -> "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                      \"([^\"\\\\]|\\\\[^])*\" "" -> "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                ) ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                              args__12 ", int_to_str(e.count)" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                , "," {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                expr "int_to_str(e.count)" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  expr "int_to_str" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  ( "(" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  args "e.count" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    expr "e.count" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                      expr "e" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                        [a-zA-Z_][a-zA-Z0-9_]* "e" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                      . "." {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "count" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                    args__13 "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                                  ) ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                            ) ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          args__13 "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        ) ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                      expr "print_entries(rest)" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        expr "print_entries" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        ( "(" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        args "rest" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          expr "rest" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                            [a-zA-Z_][a-zA-Z0-9_]* "rest" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                          args__13 "" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                        ) ")" {1,59,61,62,63,64,73,74,96,97,98,99,100}
+                    end "end" {2,60,61,62,73,74,96,97,98}
+                  end "end" {2,60,61,73,74,96,97}
+                else "else" {2,60,61,73,74,96,97}
+                expr "wb_match_fail()" {2,60,61,73,74,96,97}
+                  expr "wb_match_fail" {2,60,61,73,74,96,97}
+                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,60,61,73,74,96,97}
+                  ( "(" {2,60,61,73,74,96,97}
+                  ) ")" {2,60,61,73,74,96,97}
+            end "end" {2,60,73,74,96}
+      stmt "val text = "the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,73,74}
+        val "val" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "text" {1,73,74}
+        = "=" {1,73,74}
+        expr ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,73,74}
+          \"([^\"\\\\]|\\\\[^])*\" ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" {1,73,74}
+      stmt "val ws = words(text)" {1,73,74}
+        val "val" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,73,74}
+        = "=" {1,73,74}
+        expr "words(text)" {1,73,74}
+          expr "words" {1,73,74}
+            [a-zA-Z_][a-zA-Z0-9_]* "words" {1,73,74}
+          ( "(" {1,73,74}
+          args "text" {1,73,74}
+            expr "text" {1,73,74}
+              [a-zA-Z_][a-zA-Z0-9_]* "text" {1,73,74}
+            args__13 "" {1,73,74}
+          ) ")" {1,73,74}
+      stmt "val counts = count_words(ws)" {1,73,74}
+        val "val" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "counts" {1,73,74}
+        = "=" {1,73,74}
+        expr "count_words(ws)" {1,73,74}
+          expr "count_words" {1,73,74}
+            [a-zA-Z_][a-zA-Z0-9_]* "count_words" {1,73,74}
+          ( "(" {1,73,74}
+          args "ws" {1,73,74}
+            expr "ws" {1,73,74}
+              [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,73,74}
+            args__13 "" {1,73,74}
+          ) ")" {1,73,74}
+      expr "print_entries(counts)" {1,73,74}
+        expr "print_entries" {1,73,74}
+          [a-zA-Z_][a-zA-Z0-9_]* "print_entries" {1,73,74}
+        ( "(" {1,73,74}
+        args "counts" {1,73,74}
+          expr "counts" {1,73,74}
+            [a-zA-Z_][a-zA-Z0-9_]* "counts" {1,73,74}
+          args__13 "" {1,73,74}
+        ) ")" {1,73,74}
+      stmt "val long_words = ws |> filter_l(fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps"))" {1,73,74}
+        val "val" {1,73,74}
+        [a-zA-Z_][a-zA-Z0-9_]* "long_words" {1,73,74}
+        = "=" {1,73,74}
+        expr "__f__(__x__, __a__)" {2,65,73,74}
+          expr "filter_l" {1,73,74}
+            [a-zA-Z_][a-zA-Z0-9_]* "filter_l" {1,73,74}
+          ( "(" {2,65,73,74}
+          args "__x__, __a__" {2,65,73,74}
+            expr "ws" {1,73,74}
+              [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,73,74}
+            args__12 ", __a__" {2,65,73,74}
+              , "," {2,65,73,74}
+              args "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" {1,73,74}
+                expr "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" {1,73,74}
+                  fn "fn" {1,73,74}
+                  ( "(" {1,73,74}
+                  params "w" {1,66,73,74,101}
+                    [a-zA-Z_][a-zA-Z0-9_]* "w" {1,66,73,74,101}
+                    params__16 "" {1,66,73,74,101}
+                  ) ")" {1,73,74}
+                  => "=>" {1,73,74}
+                  expr "if __a__ then __b__ else false" {2,67,73,74,101}
+                    if "if" {2,67,73,74,101}
+                    expr "str_len(w) > 4" {1,66,73,74,101}
+                      expr "str_len(w)" {1,66,73,74,101}
+                        expr "str_len" {1,66,73,74,101}
+                          [a-zA-Z_][a-zA-Z0-9_]* "str_len" {1,66,73,74,101}
+                        ( "(" {1,66,73,74,101}
+                        args "w" {1,66,73,74,101}
+                          expr "w" {1,66,73,74,101}
+                            [a-zA-Z_][a-zA-Z0-9_]* "w" {1,66,73,74,101}
+                          args__13 "" {1,66,73,74,101}
+                        ) ")" {1,66,73,74,101}
+                      rel_op ">" {1,66,73,74,101}
+                        > ">" {1,66,73,74,101}
+                      expr "4" {1,66,73,74,101}
+                        [0-9]+ "4" {1,66,73,74,101}
+                    then "then" {2,67,73,74,101}
+                    expr "if __a__ then true else false" {2,67,73,74,101}
+                      if "if" {2,67,73,74,101}
+                      expr "if __a__ then false else true" {2,68,73,74,101}
+                        if "if" {2,68,73,74,101}
+                        expr "str_eq(w, "sleeps")" {1,66,73,74,101}
+                          expr "str_eq" {1,66,73,74,101}
+                            [a-zA-Z_][a-zA-Z0-9_]* "str_eq" {1,66,73,74,101}
+                          ( "(" {1,66,73,74,101}
+                          args "w, "sleeps"" {1,66,73,74,101}
+                            expr "w" {1,66,73,74,101}
+                              [a-zA-Z_][a-zA-Z0-9_]* "w" {1,66,73,74,101}
+                            args__12 ", "sleeps"" {1,66,73,74,101}
+                              , "," {1,66,73,74,101}
+                              expr ""sleeps"" {1,66,73,74,101}
+                                \"([^\"\\\\]|\\\\[^])*\" ""sleeps"" {1,66,73,74,101}
+                          ) ")" {1,66,73,74,101}
+                        then "then" {2,68,73,74,101}
+                        expr "false" {2,68,73,74,101}
+                          [a-zA-Z_][a-zA-Z0-9_]* "false" {2,68,73,74,101}
+                        else "else" {2,68,73,74,101}
+                        expr "true" {2,68,73,74,101}
+                          [a-zA-Z_][a-zA-Z0-9_]* "true" {2,68,73,74,101}
+                      then "then" {2,67,73,74,101}
+                      expr "true" {2,67,73,74,101}
+                        [a-zA-Z_][a-zA-Z0-9_]* "true" {2,67,73,74,101}
+                      else "else" {2,67,73,74,101}
+                      expr "false" {2,67,73,74,101}
+                        [a-zA-Z_][a-zA-Z0-9_]* "false" {2,67,73,74,101}
+                    else "else" {2,67,73,74,101}
+                    expr "false" {2,67,73,74,101}
+                      [a-zA-Z_][a-zA-Z0-9_]* "false" {2,67,73,74,101}
+                args__13 "" {1,73,74}
+          ) ")" {2,65,73,74}
       expr "println(
   let val label = "long words: ";
       val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end)" {1,71,72}
-        expr "println" {1,71,72}
-          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,71,72}
-        ( "(" {1,71,72}
+  in str_concat(label, int_to_str(n)) end)" {1,73,74}
+        expr "println" {1,73,74}
+          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,73,74}
+        ( "(" {1,73,74}
         args "let val label = "long words: ";
       val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end" {1,71,72}
+  in str_concat(label, int_to_str(n)) end" {1,73,74}
           expr "let val label = "long words: ";
       val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end" {1,71,72}
-            let "let" {1,71,72}
-            val "val" {1,71,72}
-            [a-zA-Z_][a-zA-Z0-9_]* "label" {1,67,71,72,100}
-            = "=" {1,71,72}
-            expr ""long words: "" {1,71,72}
-              \"([^\"\\\\]|\\\\[^])*\" ""long words: "" {1,71,72}
-            ; ";" {1,71,72}
+  in str_concat(label, int_to_str(n)) end" {1,73,74}
+            let "let" {1,73,74}
+            val "val" {1,73,74}
+            [a-zA-Z_][a-zA-Z0-9_]* "label" {1,69,73,74,102}
+            = "=" {1,73,74}
+            expr ""long words: "" {1,73,74}
+              \"([^\"\\\\]|\\\\[^])*\" ""long words: "" {1,73,74}
+            ; ";" {1,73,74}
             let_tail "val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end" {1,67,71,72,100}
-              val "val" {1,67,71,72,100}
-              [a-zA-Z_][a-zA-Z0-9_]* "n" {1,67,68,71,72,100,101}
-              = "=" {1,67,71,72,100}
-              expr "len_l(long_words)" {1,67,71,72,100}
-                expr "len_l" {1,67,71,72,100}
-                  [a-zA-Z_][a-zA-Z0-9_]* "len_l" {1,67,71,72,100}
-                ( "(" {1,67,71,72,100}
-                args "long_words" {1,67,71,72,100}
-                  expr "long_words" {1,67,71,72,100}
-                    [a-zA-Z_][a-zA-Z0-9_]* "long_words" {1,67,71,72,100}
-                  args__13 "" {1,67,71,72,100}
-                ) ")" {1,67,71,72,100}
-              in "in" {1,67,71,72,100}
-              expr "str_concat(label, int_to_str(n))" {1,67,68,71,72,100,101}
-                expr "str_concat" {1,67,68,71,72,100,101}
-                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,67,68,71,72,100,101}
-                ( "(" {1,67,68,71,72,100,101}
-                args "label, int_to_str(n)" {1,67,68,71,72,100,101}
-                  expr "label" {1,67,68,71,72,100,101}
-                    [a-zA-Z_][a-zA-Z0-9_]* "label" {1,67,68,71,72,100,101}
-                  args__12 ", int_to_str(n)" {1,67,68,71,72,100,101}
-                    , "," {1,67,68,71,72,100,101}
-                    expr "int_to_str(n)" {1,67,68,71,72,100,101}
-                      expr "int_to_str" {1,67,68,71,72,100,101}
-                        [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,67,68,71,72,100,101}
-                      ( "(" {1,67,68,71,72,100,101}
-                      args "n" {1,67,68,71,72,100,101}
-                        expr "n" {1,67,68,71,72,100,101}
-                          [a-zA-Z_][a-zA-Z0-9_]* "n" {1,67,68,71,72,100,101}
-                        args__13 "" {1,67,68,71,72,100,101}
-                      ) ")" {1,67,68,71,72,100,101}
-                ) ")" {1,67,68,71,72,100,101}
-              end "end" {1,67,71,72,100}
-          args__13 "" {1,71,72}
-        ) ")" {1,71,72}
-      expr "__f__(__x__)" {1,69,71,72}
-        expr "int_to_str" {1,71,72}
-          [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,71,72}
-        ( "(" {1,69,71,72}
-        args "__x__" {1,69,71,72}
-          expr "len_l(ws)" {1,71,72}
-            expr "len_l" {1,71,72}
-              [a-zA-Z_][a-zA-Z0-9_]* "len_l" {1,71,72}
-            ( "(" {1,71,72}
-            args "ws" {1,71,72}
-              expr "ws" {1,71,72}
-                [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,71,72}
-              args__13 "" {1,71,72}
-            ) ")" {1,71,72}
-          args__13 "" {1,69,71,72}
-        ) ")" {1,69,71,72}
-    end "end" {70}
+  in str_concat(label, int_to_str(n)) end" {1,69,73,74,102}
+              val "val" {1,69,73,74,102}
+              [a-zA-Z_][a-zA-Z0-9_]* "n" {1,69,70,73,74,102,103}
+              = "=" {1,69,73,74,102}
+              expr "len_l(long_words)" {1,69,73,74,102}
+                expr "len_l" {1,69,73,74,102}
+                  [a-zA-Z_][a-zA-Z0-9_]* "len_l" {1,69,73,74,102}
+                ( "(" {1,69,73,74,102}
+                args "long_words" {1,69,73,74,102}
+                  expr "long_words" {1,69,73,74,102}
+                    [a-zA-Z_][a-zA-Z0-9_]* "long_words" {1,69,73,74,102}
+                  args__13 "" {1,69,73,74,102}
+                ) ")" {1,69,73,74,102}
+              in "in" {1,69,73,74,102}
+              expr "str_concat(label, int_to_str(n))" {1,69,70,73,74,102,103}
+                expr "str_concat" {1,69,70,73,74,102,103}
+                  [a-zA-Z_][a-zA-Z0-9_]* "str_concat" {1,69,70,73,74,102,103}
+                ( "(" {1,69,70,73,74,102,103}
+                args "label, int_to_str(n)" {1,69,70,73,74,102,103}
+                  expr "label" {1,69,70,73,74,102,103}
+                    [a-zA-Z_][a-zA-Z0-9_]* "label" {1,69,70,73,74,102,103}
+                  args__12 ", int_to_str(n)" {1,69,70,73,74,102,103}
+                    , "," {1,69,70,73,74,102,103}
+                    expr "int_to_str(n)" {1,69,70,73,74,102,103}
+                      expr "int_to_str" {1,69,70,73,74,102,103}
+                        [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,69,70,73,74,102,103}
+                      ( "(" {1,69,70,73,74,102,103}
+                      args "n" {1,69,70,73,74,102,103}
+                        expr "n" {1,69,70,73,74,102,103}
+                          [a-zA-Z_][a-zA-Z0-9_]* "n" {1,69,70,73,74,102,103}
+                        args__13 "" {1,69,70,73,74,102,103}
+                      ) ")" {1,69,70,73,74,102,103}
+                ) ")" {1,69,70,73,74,102,103}
+              end "end" {1,69,73,74,102}
+          args__13 "" {1,73,74}
+        ) ")" {1,73,74}
+      expr "__f__(__x__)" {2,71,73,74}
+        expr "int_to_str" {1,73,74}
+          [a-zA-Z_][a-zA-Z0-9_]* "int_to_str" {1,73,74}
+        ( "(" {2,71,73,74}
+        args "__x__" {2,71,73,74}
+          expr "len_l(ws)" {1,73,74}
+            expr "len_l" {1,73,74}
+              [a-zA-Z_][a-zA-Z0-9_]* "len_l" {1,73,74}
+            ( "(" {1,73,74}
+            args "ws" {1,73,74}
+              expr "ws" {1,73,74}
+                [a-zA-Z_][a-zA-Z0-9_]* "ws" {1,73,74}
+              args__13 "" {1,73,74}
+            ) ")" {1,73,74}
+          args__13 "" {2,71,73,74}
+        ) ")" {2,71,73,74}
+    end "end" {72}
 the -> 4
 quick -> 1
 brown -> 1

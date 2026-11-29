@@ -209,6 +209,7 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       syntax_exts_(parent.syntax_exts_),
       static_checks_(parent.static_checks_),
       decl_scope_(parent.decl_scope_),
+      lang_scope_(parent.lang_scope_),
       cur_file_(parent.cur_file_),
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
@@ -242,7 +243,8 @@ void Workbench::init_using_syntax_hook() {
           child.stage0_.merge_from(it->second.stage0_delta);
           if (it->second.unscoped && child.decl_scope_ != 0) {
             for (const LangMacroReg &r : it->second.macro_regs) {
-              child.register_scoped_macro(child.stage0_, r.is_form, r.name, r.fn);
+              child.register_scoped_macro(child.stage0_, r.is_form, r.name, r.fn,
+                                          child.lang_scope_ ? child.lang_scope_ : child.decl_scope_);
             }
           }
         } else if (!child.load_lang(ext_name)) {
@@ -2620,16 +2622,23 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
   return true;
 }
 
-void Workbench::rescope_lang_macros() {
+void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   if (decl_scope_ == 0) return;
+  lang_scope_ = scopes.fresh(syntax::ScopeKind::Lang);
   const std::vector<LangMacroReg> regs = lang_macro_regs_;
   for (const LangMacroReg &r : regs) {
-    register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn);
+    register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);
   }
 }
 
+std::vector<uint32_t> Workbench::module_visibility(syntax::ScopeId scope) const {
+  std::vector<uint32_t> out{scope};
+  if (lang_scope_ != 0 && scope == decl_scope_) out.push_back(lang_scope_);
+  return out;
+}
+
 void Workbench::register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
-                                      macro::MacroFn fn) {
+                                      macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope) {
   if (loading_lang_depth_ > 0) {
     lang_macro_regs_.push_back(LangMacroReg{.is_stage1 = &target == &stage1_,
                                             .is_form = is_form,
@@ -2640,7 +2649,8 @@ void Workbench::register_scoped_macro(macro::MacroExpander &target, bool is_form
     recording_ext_macros_->push_back(
         LangMacroReg{.is_stage1 = false, .is_form = is_form, .name = name, .fn = fn});
   }
-  macro::MacroFn scoped_fn = macro::MacroExpander::with_def_scope(std::move(fn), decl_scope_);
+  macro::MacroFn scoped_fn =
+      macro::MacroExpander::with_def_scope(std::move(fn), def_scope.value_or(decl_scope_));
   if (recording_ext_stage0_ && &target == &stage0_) {
     if (is_form) {
       recording_ext_stage0_->register_form_macro(name, scoped_fn);
@@ -3151,7 +3161,9 @@ bool Workbench::import_module_file(
         // where `mod` exports the constructor.
         for (const auto &v : raw_adt.variants) {
           std::vector<uint32_t> add = v.visible_in;
-          if (mod.exported_ctors.count(v.name)) add.push_back(importer_scope);
+          if (mod.exported_ctors.count(v.name)) {
+            for (uint32_t s : module_visibility(importer_scope)) add.push_back(s);
+          }
           prims_.add_variant_visibility(v.name, add);
         }
         continue;
@@ -3169,7 +3181,7 @@ bool Workbench::import_module_file(
       ifa_bridge::AdtDef adt = raw_adt;
       for (auto &v : adt.variants) {
         if (!v.visible_in.empty() && mod.exported_ctors.count(v.name)) {
-          v.add_visible_in(importer_scope);
+          for (uint32_t s : module_visibility(importer_scope)) v.add_visible_in(s);
         }
       }
       if (name_collision) {
@@ -3305,7 +3317,7 @@ bool Workbench::import_module_file(
   mod_wb.cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
   // As if the language had been loaded into this module (see LangMacroReg).
-  mod_wb.rescope_lang_macros();
+  mod_wb.rescope_lang_macros(scopes);
   if (!mod_lang) mod_wb.prims_.clear_adts();  // a `#lang` snapshot already holds only its own
   ImportedModule mod;
   mod.mod_scope = mod_scope;
@@ -3336,6 +3348,9 @@ bool Workbench::import_module_file(
   if (!decl_gram) return false;
 
   std::vector<syntax::SyntaxObj *> mod_stmts;
+  // The module's top-level bindings so far (its imports and definitions): a
+  // call to one of them is not a macro use (see MacroExpander::expand).
+  syntax::BindingEnv<uint64_t> top_env;
   while (!rest.empty()) {
     size_t imp_consumed = 0;
     if (parse::CstNode *imp_cst =
@@ -3348,10 +3363,14 @@ bool Workbench::import_module_file(
         child_spec = id->text;
       }
       int child_id = -1;
+      size_t stmts_before = out_stmts.size();
       if (child_spec.empty() ||
           !mod_wb.import_module_file(child_spec, mod_dir, scopes, mod_scope, out_stmts,
                                      imported_cache, import_stack, mod_imported_vals, &child_id)) {
         return false;
+      }
+      for (size_t i = stmts_before; i < out_stmts.size(); ++i) {
+        macro::MacroExpander::bind_definition(out_stmts[i], top_env);
       }
       if (comp) {
         CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Import, cur_line,
@@ -3440,7 +3459,7 @@ bool Workbench::import_module_file(
     syntax::SyntaxObj *parsed = stx;
     syntax::SyntaxObj *stx0 = mod_wb.stage0_.expand(
         stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
-        &mod_wb.grammar_def_);
+        &mod_wb.grammar_def_, &top_env);
     if (!stx0) return false;
     mod_stmts.push_back(stx0);
     if (comp) {
@@ -3479,7 +3498,7 @@ bool Workbench::import_module_file(
     bool any_visible = false;
     for (auto &v : adt.variants) {
       if (defined_here) {
-        if (v.visible_in.empty()) v.visible_in.push_back(mod_scope);
+        if (v.visible_in.empty()) v.visible_in = mod_wb.module_visibility(mod_scope);
         bool exported = type_exported || mod.exported_names.count(v.name);
         if (exported && v.export_name.empty()) v.export_name = type_exported ? type_name : v.name;
         if (exported) mod.exported_ctors.insert(v.name);
@@ -3704,7 +3723,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     // module's scope, so constructors they name (`case` patterns) are
     // resolved as this module's (FL-15). The language is the `#lang` header's
     // or, with none, the one loaded into this workbench (`--repl`, embedders).
-    session.rescope_lang_macros();
+    session.rescope_lang_macros(scopes);
     std::unordered_map<std::string, ImportedModule> imported_cache;
     std::vector<std::string> import_stack;
     std::unordered_map<std::string, std::string> imported_val_sources;
@@ -3715,6 +3734,9 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
 
     int cur_line = base_line;
     int cur_col = base_col;
+    // The entry's top-level bindings so far (its imports and definitions): a
+    // call to one of them is not a macro use (see MacroExpander::expand).
+    syntax::BindingEnv<uint64_t> top_env;
 
     while (!rest.empty()) {
       size_t imp_consumed = 0;
@@ -3728,11 +3750,15 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
           mod_spec = id->text;
         }
         int imported_id = -1;
+        size_t stmts_before = imported_stmts.size();
         if (mod_spec.empty() ||
             !session.import_module_file(mod_spec, importer_dir, scopes, mod_scope, imported_stmts,
                                         imported_cache, import_stack, imported_val_sources,
                                         &imported_id)) {
           return false;
+        }
+        for (size_t i = stmts_before; i < imported_stmts.size(); ++i) {
+          macro::MacroExpander::bind_definition(imported_stmts[i], top_env);
         }
         CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Import, cur_line, cur_col,
                                         rest.substr(0, imp_consumed));
@@ -3835,7 +3861,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       // Run datum/app/field/record hooks per form, but defer module_begin to the assembled Seq.
       syntax::SyntaxObj *stx0 = session.stage0_.expand(
           stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
-          &session.grammar_def_);
+          &session.grammar_def_, &top_env);
       if (!stx0) return false;
       own_stmts.push_back(stx0);
       CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,

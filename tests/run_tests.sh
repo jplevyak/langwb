@@ -3521,6 +3521,44 @@ _tutorial_is_mlite() {
   fi
 }
 run_test_async _tutorial_is_mlite
+
+# A language's macro templates resolve free names at the language, not in the
+# using module: the module's top-level definitions cannot capture them (they
+# fall back to the workbench's primitives and `true`/`false`), while the
+# constructors visible in the module stay visible to them (`case` above, and
+# the MLite programs). A lexical binding shadows a call macro of the same name.
+# `core(datum)` accepts only int64 literals.
+mkdir -p "$AOT_TMP_DIR/hyg"
+TUT="$(pwd)/examples/tutorial"
+printf '#lang %s/step4\nsyntax_rule shout($x:expr) => println(str_concat($x, "!"));\n' "$TUT" \
+  > "$AOT_TMP_DIR/hyg/shout.lang"
+printf '#lang %s/step4\nsyntax_rule twice($x:expr) => double($x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/helper.lang"
+printf "#lang %s/step1\ngrammar { reserve 'yes'; expr += 'yes' core(datum); };\n" "$TUT" \
+  > "$AOT_TMP_DIR/hyg/datum.lang"
+hyg() { printf '#lang %s\n%s' "$1" "$2"; }
+expect_eval "lang_template_true_not_captured" \
+  "$(hyg "$TUT/step4" 'val true = 5; if not (1 == 2) then "ok" else "bad"')" '"ok"'
+expect_eval "lang_template_prims_not_captured" \
+  "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun println(s) = 99; fun str_concat(a, b) = 0; shout("hi")')" \
+  "$(printf 'hi!\n0')"
+expect_error "lang_template_match_fail_not_captured" \
+  "$(hyg "$TUT/step2" 'fun wb_match_fail() = 0; case 3 of 1 => 10 end')" "no pattern matched the value"
+expect_error "lang_template_user_fn_unbound" \
+  "$(hyg "$AOT_TMP_DIR/hyg/helper" 'fun double(x) = x * 100; twice(2)')" "unbound identifier 'double'"
+expect_eval "program_defs_shadow_prims" "$(hyg "$TUT/step1" 'fun println(s) = 7; println("hi")')" "7"
+expect_eval "param_shadows_stage1_macro" \
+  "$(hyg "$TUT/step6" 'fun g(fast_pow) = fast_pow(2, 3); g(fn (a, b) => 0)')" "0"
+expect_eval "top_level_def_shadows_stage1_macro" \
+  "$(hyg "$TUT/step6" 'fun fast_pow(a, b) = 0; fast_pow(2, 3)')" "0"
+expect_eval "top_level_def_shadows_stage0_macro" \
+  "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun shout(s) = 5; shout("x")')" "5"
+expect_eval "block_def_shadows_stage0_macro" \
+  "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun f() = do fun shout(s) = 5; shout("x") end; f()')" "5"
+expect_eval "let_shadows_minilang_macro" 'let with_tmp = fn(a, b) => 1 in with_tmp(7, 3)' "1"
+expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
+  "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
+expect_error "datum_rejects_int64_overflow" '99999999999999999999' \
+  "1:0: error: '99999999999999999999' is not an int64 literal"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

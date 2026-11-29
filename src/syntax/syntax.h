@@ -19,7 +19,7 @@ namespace langwb::syntax {
 using ScopeId = uint32_t;
 
 // What a scope was made for (Step 13 R3), as the compilation record shows it.
-enum class ScopeKind : uint8_t { Other, Module, MacroIntro, Let, LetRec, Lambda, Block, Clone, Meta };
+enum class ScopeKind : uint8_t { Other, Module, MacroIntro, Let, LetRec, Lambda, Block, Clone, Meta, Lang };
 const char *scope_kind_name(ScopeKind k);
 
 struct SyntaxObj;

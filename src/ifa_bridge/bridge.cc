@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <charconv>
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -339,7 +341,29 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       return bad_core_role("missing or out-of-range 'inner' role");
 
-    case CoreFormKind::Datum:
+    case CoreFormKind::Datum: {
+      // A datum is an int64 literal; any other text (a grammar rule
+      // `'true' core(datum)`) would silently lower to 0.
+      const syntax::SyntaxObj *t =
+          (!node->is_terminal && node->children.size() == 1) ? node->children[0] : node;
+      std::string_view text = t->text;
+      std::string_view digits = text.starts_with('-') ? text.substr(1) : text;
+      bool ok = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char ch) {
+        return ch >= '0' && ch <= '9';
+      });
+      int64_t value = 0;
+      if (ok) {
+        auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        ok = ec == std::errc() && ptr == text.data() + text.size();
+      }
+      if (!ok) {
+        diag::Builder b(diag::Severity::Error, "lower", syntax::range_of(node));
+        b.printf("'%s' is not an int64 literal (a datum must be one)", t->text.c_str());
+        print_origin_suffix(b, node);
+        return false;
+      }
+      return true;
+    }
     case CoreFormKind::String:
       return true;
 

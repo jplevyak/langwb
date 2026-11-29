@@ -322,6 +322,13 @@ class Workbench {
   // while it is set are wrapped with it, so their templates resolve to that
   // file's top-level `def`s. 0 (e.g. while loading a `.lang`) means no wrapping.
   syntax::ScopeId decl_scope_ = 0;
+  // The definition-site scope of this module's language: its macros (and a
+  // `.lang` `syntax_ext`'s) are wrapped with it, not with `decl_scope_`, so
+  // their templates' free identifiers cannot be captured by the module's
+  // top-level definitions (they fall back to the workbench's primitives),
+  // while constructors visible in the module are visible to it too (the
+  // nodes `case` builds name the user's constructors). 0 outside a module.
+  syntax::ScopeId lang_scope_ = 0;
   // Call macros declared while `decl_scope_` is set (this file's own), so an
   // import can make the unexported ones visible to the module's exported macros.
   std::vector<std::string> declared_call_macros_;
@@ -354,11 +361,15 @@ class Workbench {
   // process instead of once per module.
   mutable std::unordered_map<std::string, std::shared_ptr<Workbench>> lang_snapshots_;
   std::vector<LangMacroReg> lang_macro_regs_;
+  // Registers `fn` wrapped with `def_scope` (by default `decl_scope_`).
   void register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
-                             macro::MacroFn fn);
-  // Re-registers `lang_macro_regs_` wrapped with `decl_scope_` (a module
-  // started from a workbench with a loaded language).
-  void rescope_lang_macros();
+                             macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope = {});
+  // Re-registers `lang_macro_regs_` wrapped with a fresh `lang_scope_` (a
+  // module started from a workbench with a loaded language).
+  void rescope_lang_macros(syntax::ScopeAllocator &scopes);
+  // The scope a module's constructors are visible in, plus its language's
+  // scope when `scope` is this module's (see `lang_scope_`).
+  std::vector<uint32_t> module_visibility(syntax::ScopeId scope) const;
   // `out_module_id`, during an evaluation: the language's module in its
   // `Compilation` (recorded as `cached` when the snapshot already existed).
   std::shared_ptr<Workbench> lang_snapshot(std::string_view lang_name,

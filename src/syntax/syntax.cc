@@ -81,6 +81,7 @@ const char *scope_kind_name(ScopeKind k) {
     case ScopeKind::Block: return "block";
     case ScopeKind::Clone: return "clone";
     case ScopeKind::Meta: return "meta";
+    case ScopeKind::Lang: return "lang";
   }
   return "other";
 }
