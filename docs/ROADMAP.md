@@ -86,7 +86,7 @@ Plan, baseline, and milestones: [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_S
 
 ### Step 13 — Inspecting a Language Under Construction
 Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md). **Done** (M0–M5): `langwb explore <file>` records a compilation in SQLite and serves pages over it; `--export <dir>` writes them as files, `--serve` serves a record, `--query` gives read-only SQL.
-- **The record:** modules (including the `.lang`s read, with each module's cache key), forms, grammar rules, syntax nodes of every stage and every macro step, scopes with their kinds, expansion steps (hooks, macros, `using syntax` regions, nesting through `stx_local_expand`), every IFA run labelled by what asked for it with IFA's explorer data and generated IR, attributes, Stage-1 clone decisions, Tier-2 and Tier-3 `Amb` resolution, and diagnostics. Recording changes no output (`tests/golden.sh`) and costs up to ~12%.
+- **The record:** modules (including the `.lang`s read, with each module's cache key), forms, grammar rules, syntax nodes of every stage and every macro step, scopes with their kinds, expansion steps (hooks, macros, `using syntax` regions, nesting through `stx_local_expand`), every IFA run labelled by what asked for it with IFA's explorer data and generated IR, attributes, Stage-1 clone decisions, the parser's own precedence and associativity decisions (Tier 1, through a new DParser `disambiguation_fn`), Tier-2 and Tier-3 `Amb` resolution, and diagnostics. Recording changes no output (`tests/golden.sh`) and costs up to ~12%.
 - **The pages:** a macro stepper (the workbench analogue of Racket's), source with each node's history and IFA's types, parse trees with `Amb` outcomes, the runs (each opening IFA's explorer, now multi-file), and Stage 1.
 - **Found and fixed along the way:** the garbage collector was 85–90% of an MLite evaluation (ordered finalization of syntax nodes and a small initial heap); MLite programs now run 2.5–3.9× faster and `make test` takes 37 s instead of 86 s (FL-16's cycle warnings are gone with it). IFA's explorer showed nothing for a failed run, and jumped to the entry file's line for functions in other modules.
 
@@ -104,7 +104,6 @@ Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md). **
   - pyc recording too: moving the record's neutral part (`src/explore/`) into `ifa/common/` when it does (§5.1);
   - IFA's page fetching a run's passes on demand, and periodic keyframes (snapshots while recording), once runs are long again;
   - offline graphs (vendoring cytoscape / elkjs, which IFA's explorer loads from a CDN);
-  - Tier-1 (precedence) disambiguation in the record, which needs a DParser conflict hook;
   - the collector's remaining ~40% of an MLite evaluation (a smaller live set, or a loaded `#lang` kept out of the traced heap).
 - **Benchmark / profiling harness:** measure grammar recompilation, `GrammarCache` hit rates, and per-macro / `comptime` JIT cost. Prerequisite for the next item.
 - **Speculative unioned tables (Phase 2 of Step 5.1):** if profiling shows many small `using syntax` regions needing a single unioned table, compile unioned library extensions with speculative guards (`${reject}`) via DParser's `D_Scope`. Balanced-span re-parsing stays the default isolation mode.

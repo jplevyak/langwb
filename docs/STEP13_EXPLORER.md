@@ -229,7 +229,8 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `source` | `module_id`, `text` |
 | `form` | `module_id`, `form_index`, `kind` (lang / import / decl / stmt / expr), `line`, `col`, `text`, `parsed_occ` (the form's `parsed` tree), `amb_count`, `imported_id` (for `lang` and `import`: that module). The parsed tree is built node for node from the CST, so the CST itself is not stored. |
 | `grammar_rule` | `module_id`, `form_index`, `op` (add / clear / reserve), `production`, `rhs` (the rule, or the reserved word): what each declaration did to the grammar |
-| `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `stage0` trees), `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it; recording it would need a DParser conflict hook. |
+| `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `stage0` trees), `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it: see `parse_choice`. |
+| `parse_choice` | `module_id`, `form_index`, `kind` (rule-priority, operator-priority, deep-priority, greediness, height, stack-priority), `dropped` / `dropped_rule` (the derivation not made, or that lost), `kept` / `kept_rule` (what won; for rule-priority, the child that could not appear there), `child` (left / right), `kept_priority`, `dropped_priority`, `line`, `col`, `end_line`, `end_col`, `text`: Tier-1 decisions, from DParser's `disambiguation_fn` |
 | `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro`. `kind` is the core form (or `terminal`); `text` is kept for terminals only. |
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
@@ -762,3 +763,39 @@ that is not needed for Step 13.
   - the collector's remaining share of an MLite evaluation.
 - **Final suite:** 34 goldens unchanged, 601 tests passed; `ifa-test`
   passes with its new `explorer` phase.
+
+### After M5: Tier 1 in the record (2026-11-28)
+
+- **The hook, in `dparser/`** (its own commit, for `git subtree push`):
+  `D_Parser.disambiguation_fn`, optional, told of each decision DParser
+  makes by itself with a `D_Disambiguation` (kind, kept and dropped symbol
+  and production, the priorities that decided, the span, and for rule
+  priority which child). Four places report:
+  - `make_PNode`: a derivation whose first or last child's rule priority
+    or associativity (`$left N`, `$right N`) may not appear there is not
+    made (`rule-priority`). This is how langwb's grammars decide
+    `1 - 2 - 3` and `1 - 2 * 3`, and most decisions are here.
+  - `reduce_one`: a reduction violating operator priority
+    (`$binary_left` ... on terminals) is not made (`operator-priority`).
+  - `add_PNode` / `cmp_pnodes`: of two derivations of one span, the one
+    with lower deep priority, less greediness or more height loses.
+  - `cmp_stacks`: a stack with a lower-priority binary operator on top is
+    dropped.
+  Null by default (one pointer test per decision); `dparser/`'s tests pass,
+  with a new `test_disambiguation`.
+- **langwb:** `parse::ScopedParseChoices` collects decisions only around
+  the parse of a recorded form (not the parses macros make while it
+  expands, nor a failed `stmt` attempt before the `expr` retry), each
+  distinct one once, with the rule text from the compiled grammar
+  (`DynamicGrammar::rule_text`). They land in `parse_choice` in the
+  module's coordinates. The Parse page explains each: "Did not build
+  `expr '-' expr $left 3` over `1 - 2 - 3`: its right operand would be
+  `expr '-' expr $left 3`, which has the same priority on the wrong side
+  for its associativity."
+- **Volume and cost:** 44 decisions for `wordcount.mlite`, 15 for
+  `scoped_glr.ml`; recording time unchanged (wordcount 1.09–1.12 s against
+  0.94–1.02 s plain).
+- **Tests:** `s13_record_parser_choices` pins `1 - 2 - 3 * 4`'s four
+  decisions; traces count each form's decisions (`parser-choices=N`, 13
+  trace goldens rewritten). Suite: 607 passed.
+
