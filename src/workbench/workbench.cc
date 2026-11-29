@@ -1202,6 +1202,10 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     if (!type_id) return false;
     ifa_bridge::AdtDef adt;
     adt.name = type_id->text;
+    // A type a `.lang` declares belongs to the `.lang`: a module in that
+    // language that imports another must not take it for its own (an empty
+    // origin means "declared in the module being evaluated").
+    if (loading_lang_depth_ > 0 && defining_module_) adt.origin_module = *defining_module_;
     std::vector<const parse::CstNode *> vnodes;
     collect_cst_sym(d, "type_variant", vnodes);
     if (vnodes.empty()) return false;
@@ -1224,7 +1228,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       }
       // A constructor of an imported type of this name is not this type's.
       const ifa_bridge::AdtDef *same_name = prims_.find_adt(adt.name);
-      bool redeclares = same_name && same_name->origin_module.empty();
+      bool redeclares = same_name && same_name->origin_module == adt.origin_module;
       if (const auto *prev = prims_.find_variant(var.name);
           prev && (prev->type_name != adt.name || !redeclares)) {
         const ifa_bridge::AdtDef *owner = prims_.find_adt(prev->type_name);

@@ -3555,6 +3555,17 @@ expect_eval "top_level_def_shadows_stage0_macro" \
 expect_eval "block_def_shadows_stage0_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun f() = do fun shout(s) = 5; shout("x") end; f()')" "5"
 expect_eval "let_shadows_minilang_macro" 'let with_tmp = fn(a, b) => 1 in with_tmp(7, 3)' "1"
+# A type the `.lang` declares belongs to the `.lang`: a module in the language
+# that imports another module in it sees one type, not a conflict, and a
+# program can't silently redeclare it.
+printf '#lang %s/step4\ntype LangOpt = LNone | LSome(x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/adtlang.lang"
+hyg "$AOT_TMP_DIR/hyg/adtlang" 'fun helper(x) = x + 1; export helper;' > "$AOT_TMP_DIR/hyg/adtlib.mlite"
+expect_eval "lang_type_survives_import" \
+  "$(hyg "$AOT_TMP_DIR/hyg/adtlang" "import \"$AOT_TMP_DIR/hyg/adtlib.mlite\";
+case LSome(helper(41)) of LSome(x) => x | LNone => 0 end")" "42"
+expect_error "lang_type_not_redeclared_by_program" \
+  "$(hyg "$AOT_TMP_DIR/hyg/adtlang" 'type LangOpt = LNone | LSome(x); 1')" \
+  "variant 'LNone' is already defined by type 'LangOpt' of module 'adtlang.lang'"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \
