@@ -160,6 +160,12 @@ std::string ExploreSite::module_json(int64_t id) {
              "SELECT form_index, kind, line, col, text, parsed_occ, amb_count, imported_id FROM form "
              "WHERE module_id = ? ORDER BY form_index",
              {id});
+  out += ",\"choices\":" +
+         db_.rows_json(
+             "SELECT form_index, kind, kept, kept_rule, dropped, dropped_rule, kept_priority, dropped_priority, "
+             "child, line, col, end_line, end_col, text FROM parse_choice WHERE module_id = ? "
+             "ORDER BY form_index, line, col, end_line, end_col",
+             {id});
   out += ",\"grammar\":" +
          db_.rows_json(
              "SELECT form_index, op, production, rhs FROM grammar_rule WHERE module_id = ? ORDER BY rowid",

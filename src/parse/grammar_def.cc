@@ -297,6 +297,9 @@ std::shared_ptr<DynamicGrammar> GrammarCache::compile_or_get(const GrammarDef &d
       if (p.rules[i].core.kind != CoreFormKind::None) {
         gram->set_rule_meta(p.name, static_cast<int>(i), p.rules[i].core);
       }
+      std::string text = p.rules[i].rhs;
+      if (!p.rules[i].modifier.empty()) text += " " + p.rules[i].modifier;
+      gram->set_rule_text(p.name, static_cast<int>(i), std::move(text));
     }
   }
   bucket.push_back(Entry{.rendered = std::move(key), .grammar = gram});

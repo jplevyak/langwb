@@ -53,6 +53,9 @@ struct CompiledForm {
     std::string rhs;  // "add": the rule; "reserve": the word
   };
   std::vector<GrammarChange> grammar;
+  // Stmt / Expr, while recording: the parser's own disambiguation decisions
+  // (Tier 1), in the module's coordinates.
+  std::vector<parse::ParseChoice> choices;
 };
 
 struct CompiledModule {

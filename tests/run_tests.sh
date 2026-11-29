@@ -3214,8 +3214,8 @@ S13="$AOT_TMP_DIR/s13"
 mkdir -p "$S13"
 fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
   'module 0 <input> lang=- scope=1 source_bytes=42' \
-  '  form 0 stmt 1:0 cst=stmt/18 stage0=stmt/18 "def f = fn(x) => x + 1"' \
-  '  form 0 stmt 1:24 cst=stmt/29 stage0=stmt/29 "f(2) + f({ a: 1 })"' \
+  '  form 0 stmt 1:0 parser-choices=1 cst=stmt/18 stage0=stmt/18 "def f = fn(x) => x + 1"' \
+  '  form 0 stmt 1:24 parser-choices=1 cst=stmt/29 stage0=stmt/29 "f(2) + f({ a: 1 })"' \
   'stage0 module/48' \
   "diagnostic error type -:1:19 invalid operand to '+': record { a }" \
   'run 0 stage0 failed passes=3' \
@@ -3418,6 +3418,17 @@ fl20_check "s13_record_cache_keys" "$(printf '%s\n' 'entry.ml|changed' 'd_b.ml|s
       select replace(m.path, rtrim(m.path, replace(m.path, '/', '')), ''),
         case when m.cache_key = n.cache_key then 'same' else 'changed' end
       from module m join k2.module n on n.id = m.id where length(m.cache_key) = 16 order by m.id\" k1.db"
+# Tier 1: the parser's own decisions (DParser's disambiguation_fn). Each
+# derivation `$left N` priorities rule out is recorded with the child that
+# could not appear there.
+fl20_check "s13_record_parser_choices" "$(printf '%s\n' \
+  "rule-priority|expr '-' expr \$left 3|right|expr '-' expr \$left 3|1:0-1:9|1 - 2 - 3" \
+  "rule-priority|expr '*' expr \$left 4|left|expr '-' expr \$left 3|1:0-1:13|1 - 2 - 3 * 4" \
+  "rule-priority|expr '-' expr \$left 3|right|expr '-' expr \$left 3|1:0-1:13|1 - 2 - 3 * 4" \
+  "rule-priority|expr '*' expr \$left 4|left|expr '-' expr \$left 3|1:4-1:13|2 - 3 * 4")" \
+  s13_rq "$S13/choices.db" "select kind, dropped_rule, child, kept_rule, line || ':' || col || '-' || end_line || ':' || end_col, text
+      from parse_choice order by col, end_col, dropped_rule" \
+  -e '1 - 2 - 3 * 4'
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

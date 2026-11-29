@@ -46,27 +46,27 @@ module 2 examples/mlite/std/list.mlite lang=mlite scope=2 source_bytes=836
 run 4 form-macro-jit case_expr ok passes=2
   form 2 stmt 7:0 cst=stmt/77 stage0=stmt/156 "fun fold_l(xs, acc, f) = ..."
 run 5 form-macro-jit pipe_e ok passes=2
-  form 2 stmt 13:0 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
-  form 2 stmt 15:0 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
-  form 2 stmt 17:0 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
-  form 2 stmt 19:0 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
-  form 2 stmt 23:0 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
+  form 2 stmt 13:0 parser-choices=2 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
+  form 2 stmt 15:0 parser-choices=2 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
+  form 2 stmt 17:0 parser-choices=3 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
+  form 2 stmt 19:0 parser-choices=2 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
+  form 2 stmt 23:0 parser-choices=1 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
   form 2 stmt 26:0 cst=stmt/36 stage0=stmt/36 "fun range_l(lo, hi) = range_acc(lo, hi -..."
   form 2 decl 28:0 "export MList, fold_l, rev_l, len_l, map_..."
 end module 2 ok forms=10
   form 0 import 4:0 -> module 2 "import "std/list.mlite";"
 run 6 form-macro-jit or_e ok passes=2
-  form 0 stmt 6:0 cst=stmt/51 stage0=stmt/84 "fun is_sep(c) = c == " " or c == "," or ..."
+  form 0 stmt 6:0 parser-choices=13 cst=stmt/51 stage0=stmt/84 "fun is_sep(c) = c == " " or c == "," or ..."
 run 7 form-macro-jit not_e ok passes=2
-  form 0 stmt 9:0 cst=stmt/189 stage0=stmt/220 "fun words(s) = do ..."
-  form 0 stmt 23:0 cst=stmt/92 stage0=stmt/171 "fun find_entry(entries, w) = ..."
-  form 0 stmt 29:0 cst=stmt/142 stage0=stmt/192 "fun count_words(ws) = ..."
+  form 0 stmt 9:0 parser-choices=6 cst=stmt/189 stage0=stmt/220 "fun words(s) = do ..."
+  form 0 stmt 23:0 parser-choices=1 cst=stmt/92 stage0=stmt/171 "fun find_entry(entries, w) = ..."
+  form 0 stmt 29:0 parser-choices=4 cst=stmt/142 stage0=stmt/192 "fun count_words(ws) = ..."
   form 0 stmt 38:0 cst=stmt/105 stage0=stmt/176 "fun print_entries(es) = ..."
   form 0 stmt 47:0 cst=stmt/6 stage0=stmt/6 "val text = "the quick brown fox jumps ov..."
   form 0 stmt 48:0 cst=stmt/13 stage0=stmt/13 "val ws = words(text)"
   form 0 stmt 49:0 cst=stmt/13 stage0=stmt/13 "val counts = count_words(ws)"
   form 0 stmt 50:0 cst=stmt/10 stage0=stmt/10 "print_entries(counts)"
-  form 0 stmt 51:0 cst=stmt/61 stage0=stmt/78 "val long_words = ws |> filter_l(fn (w) =..."
+  form 0 stmt 51:0 parser-choices=10 cst=stmt/61 stage0=stmt/78 "val long_words = ws |> filter_l(fn (w) =..."
   form 0 stmt 52:0 cst=stmt/51 stage0=stmt/51 "println( ..."
   form 0 stmt 56:0 cst=stmt/16 stage0=stmt/18 "len_l(ws) |> int_to_str"
 run 8 hook-jit module_begin ok passes=2

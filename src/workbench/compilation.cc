@@ -120,6 +120,7 @@ void TraceRecorder::form(const Compilation &, int id, const CompiledForm &f) {
     std::fprintf(fp_, " -> module %d", f.imported);
   }
   if (!f.grammar.empty()) std::fprintf(fp_, " grammar=%zu", f.grammar.size());
+  if (!f.choices.empty()) std::fprintf(fp_, " parser-choices=%zu", f.choices.size());
   if (f.cst) std::fprintf(fp_, " cst=%s/%zu", f.cst->symbol.c_str(), count_cst(f.cst));
   if (f.stage0) std::fprintf(fp_, " stage0=%s/%zu", f.stage0->symbol.c_str(), count_nodes(f.stage0));
   std::fprintf(fp_, " \"%s\"\n", first_line(f.text, 40).c_str());

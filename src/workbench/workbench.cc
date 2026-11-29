@@ -160,6 +160,8 @@ std::vector<std::string> with_source_dir(const std::vector<std::string> &paths,
 namespace {
 void advance_line_col(std::string_view chunk, int &line, int &col);
 void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_col_delta);
+std::vector<parse::ParseChoice> choices_at(std::optional<parse::ScopedParseChoices> &collected,
+                                           int form_line, int form_col);
 std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
 std::string display_module_path(const std::string &path);
 }  // namespace
@@ -2861,6 +2863,22 @@ std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col) {
   return sv.substr(i);
 }
 
+// The parser's decisions for a form parsed at (form_line, form_col), moved
+// into the file's coordinates as offset_syntax_loc moves its nodes.
+std::vector<parse::ParseChoice> choices_at(std::optional<parse::ScopedParseChoices> &collected,
+                                           int form_line, int form_col) {
+  std::vector<parse::ParseChoice> out;
+  if (!collected) return out;
+  out = std::move(collected->choices);
+  for (parse::ParseChoice &c : out) {
+    if (c.line == 1) c.col += form_col;
+    if (c.end_line == 1) c.end_col += form_col;
+    c.line += form_line - 1;
+    c.end_line += form_line - 1;
+  }
+  return out;
+}
+
 void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_col_delta) {
   if (!node) return;
   if (node->line == 1) node->col += first_line_col_delta;
@@ -3335,10 +3353,16 @@ bool Workbench::import_module_file(
     auto gram = mod_wb.compiled_grammar();
     if (!gram) return false;
     size_t consumed = 0;
+    std::optional<parse::ScopedParseChoices> collected;
+    if (comp && comp->recording()) collected.emplace();
     parse::CstNode *cst = gram->parse_prefix(rest, &consumed, "stmt", /*quiet=*/true);
     if (!cst || consumed == 0) {
+      if (collected) collected->clear();  // the `stmt` attempt's decisions
       cst = gram->parse_prefix(rest, &consumed, "expr", /*quiet=*/true);
     }
+    // Only this parse's decisions: macros parse their templates while the form expands.
+    std::vector<parse::ParseChoice> form_choices = choices_at(collected, cur_line, cur_col);
+    collected.reset();
     if (!cst || consumed == 0) {
       report_top_level_form_error(*gram, rest, cur_line, cur_col, mod_wb.cur_file_);
       return false;
@@ -3369,6 +3393,7 @@ bool Workbench::import_module_file(
       CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, form_line, form_col,
                                        form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
+      f.choices = std::move(form_choices);
       if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
     }
   }
@@ -3694,10 +3719,16 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       // Grammar-driven prefix parse: parse one complete `stmt` (or `expr`) prefix
       // using the active grammar rather than splitting on `;` beforehand.
       size_t consumed = 0;
+      std::optional<parse::ScopedParseChoices> collected;
+      if (comp.recording()) collected.emplace();
       parse::CstNode *cst = gram->parse_prefix(rest, &consumed, "stmt", /*quiet=*/true);
       if (!cst || consumed == 0) {
+        if (collected) collected->clear();  // the `stmt` attempt's decisions
         cst = gram->parse_prefix(rest, &consumed, "expr", /*quiet=*/true);
       }
+      // Only this parse's decisions: macros parse their templates while the form expands.
+      std::vector<parse::ParseChoice> form_choices = choices_at(collected, cur_line, cur_col);
+      collected.reset();
       if (!cst || consumed == 0) {
         report_top_level_form_error(*gram, rest, cur_line, cur_col, nullptr);
         return false;
@@ -3729,6 +3760,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,
                                       form_rest.substr(0, consumed), cst, parsed);
       f.stage0 = stx0;
+      f.choices = std::move(form_choices);
       if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
 
@@ -3786,7 +3818,11 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   auto gram = compiled_grammar();
   if (!gram) return false;
 
+  std::optional<parse::ScopedParseChoices> collected;
+  if (compilation_ && compilation_->recording()) collected.emplace();
   parse::CstNode *cst = gram->parse(rest, {}, /*quiet=*/true);
+  std::vector<parse::ParseChoice> form_choices = choices_at(collected, line_offset + 1, col_offset);
+  collected.reset();
   if (!cst) {
     report_top_level_form_error(*gram, rest, line_offset + 1, col_offset, nullptr,
                                 "expected an expression (a program must end with one)");
@@ -3817,6 +3853,7 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
     CompiledForm &f =
         comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst, parsed);
     f.stage0 = stx0;
+    f.choices = std::move(form_choices);
     comp->stage0_program = stx0;
     if (comp->recorder) {
       comp->recorder->form(*comp, 0, f);

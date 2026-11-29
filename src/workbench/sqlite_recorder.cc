@@ -11,6 +11,11 @@ const char *kLangwbSchema = R"SQL(
 CREATE TABLE form (module_id INTEGER, form_index INTEGER, kind TEXT, line INTEGER,
                    col INTEGER, text TEXT, parsed_occ INTEGER, amb_count INTEGER,
                    imported_id INTEGER);
+CREATE TABLE parse_choice (module_id INTEGER, form_index INTEGER, kind TEXT, kept TEXT,
+                           kept_rule TEXT, kept_index INTEGER, dropped TEXT, dropped_rule TEXT,
+                           dropped_index INTEGER, kept_priority INTEGER, dropped_priority INTEGER,
+                           child TEXT, line INTEGER, col INTEGER, end_line INTEGER, end_col INTEGER,
+                           text TEXT);
 CREATE TABLE grammar_rule (module_id INTEGER, form_index INTEGER, op TEXT, production TEXT,
                            rhs TEXT);
 CREATE TABLE node (occ_id INTEGER PRIMARY KEY, syntax_id INTEGER, stage TEXT,
@@ -139,6 +144,10 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
   step_ = db_.prepare(
       "INSERT INTO expansion_step (id, phase, kind, macro, outcome, before_occ, after_occ, "
       "intro_scope, def_scope, parent_step, module_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  choice_ = db_.prepare(
+      "INSERT INTO parse_choice (module_id, form_index, kind, kept, kept_rule, kept_index, dropped, "
+      "dropped_rule, dropped_index, kept_priority, dropped_priority, child, line, col, end_line, end_col, "
+      "text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   grammar_ = db_.prepare(
       "INSERT INTO grammar_rule (module_id, form_index, op, production, rhs) VALUES (?, ?, ?, ?, ?)");
   run_ = db_.prepare(
@@ -186,6 +195,17 @@ void SqliteRecorder::form(const Compilation &c, int id, const CompiledForm &f) {
   form_.run();
   if (f.kind == CompiledForm::Kind::Import && f.imported >= 0) {
     db_.add_module_import(id, f.imported, index);
+  }
+  for (const parse::ParseChoice &ch : f.choices) {
+    choice_.bind(1, static_cast<int64_t>(id)).bind(2, index).bind(3, ch.kind);
+    if (ch.kept.empty()) choice_.bind_null(4).bind_null(5).bind_null(6);
+    else choice_.bind(4, ch.kept).bind(5, ch.kept_rule).bind(6, static_cast<int64_t>(ch.kept_index));
+    choice_.bind(7, ch.dropped).bind(8, ch.dropped_rule).bind(9, static_cast<int64_t>(ch.dropped_index));
+    choice_.bind(10, static_cast<int64_t>(ch.kept_priority)).bind(11, static_cast<int64_t>(ch.dropped_priority));
+    if (ch.child.empty()) choice_.bind_null(12); else choice_.bind(12, ch.child);
+    choice_.bind(13, static_cast<int64_t>(ch.line)).bind(14, static_cast<int64_t>(ch.col));
+    choice_.bind(15, static_cast<int64_t>(ch.end_line)).bind(16, static_cast<int64_t>(ch.end_col));
+    choice_.bind(17, ch.text).run();
   }
   for (const CompiledForm::GrammarChange &g : f.grammar) {
     grammar_.bind(1, static_cast<int64_t>(id)).bind(2, index).bind(3, g.op);

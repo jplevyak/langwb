@@ -256,6 +256,66 @@ CstNode *build_cst(const DynamicGrammar *gram, const D_ParserTables *tables, D_P
   return amb;
 }
 
+ScopedParseChoices *g_parse_choices = nullptr;
+
+std::string symbol_name(const D_ParserTables *t, int sym) {
+  if (!t || sym < 0 || static_cast<unsigned>(sym) >= t->nsymbols || !t->symbols[sym].name) return {};
+  const D_Symbol &s = t->symbols[sym];
+  return std::string(s.name, s.name_len > 0 ? static_cast<size_t>(s.name_len) : std::strlen(s.name));
+}
+
+const char *disambiguation_kind(D_DisambiguationKind k) {
+  switch (k) {
+    case D_DISAMB_OPERATOR_PRIORITY: return "operator-priority";
+    case D_DISAMB_RULE_PRIORITY: return "rule-priority";
+    case D_DISAMB_DEEP_PRIORITY: return "deep-priority";
+    case D_DISAMB_GREEDINESS: return "greediness";
+    case D_DISAMB_HEIGHT: return "height";
+    case D_DISAMB_STACK_PRIORITY: return "stack-priority";
+  }
+  return "?";
+}
+
+void wb_disambiguation_fn(D_Parser *p, const D_Disambiguation *d) {
+  ScopedParseChoices *out = g_parse_choices;
+  auto *st = static_cast<ParseAmbState *>(p->initial_globals);
+  if (!out || !st || !d || !d->start_loc.s || !d->end) return;
+  const char *end = d->end;  // spans end after trailing whitespace
+  while (end > d->start_loc.s && std::isspace(static_cast<unsigned char>(end[-1]))) --end;
+  ParseChoice c;
+  c.kind = disambiguation_kind(d->kind);
+  c.kept = symbol_name(st->tables, d->kept_symbol);
+  c.kept_index = d->kept_production;
+  c.dropped = symbol_name(st->tables, d->dropped_symbol);
+  c.dropped_index = d->dropped_production;
+  if (st->gram) {
+    if (!c.kept.empty()) c.kept_rule = st->gram->rule_text(c.kept, c.kept_index);
+    if (!c.dropped.empty()) c.dropped_rule = st->gram->rule_text(c.dropped, c.dropped_index);
+  }
+  c.kept_priority = d->kept_priority;
+  c.dropped_priority = d->dropped_priority;
+  if (d->child_position == 0) c.child = "left";
+  if (d->child_position == 1) c.child = "right";
+  c.line = d->start_loc.line;
+  c.col = d->start_loc.col;
+  c.end_line = c.line;
+  c.end_col = c.col;
+  for (const char *q = d->start_loc.s; q < end; ++q) {
+    if (*q == '\n') {
+      ++c.end_line;
+      c.end_col = 0;
+    } else {
+      ++c.end_col;
+    }
+  }
+  std::string_view span(d->start_loc.s, end > d->start_loc.s ? static_cast<size_t>(end - d->start_loc.s) : 0);
+  span = span.substr(0, span.find('\n'));
+  c.text = std::string(span.substr(0, 60));
+  if (span.size() > 60) c.text += "...";
+  out->add(std::move(c));
+}
+
+
 D_ParseNode *wb_ambiguity_fn(D_Parser *p, int n, D_ParseNode **v) {
   if (!p || n <= 0 || !v) return nullptr;
   auto *st = static_cast<ParseAmbState *>(p->initial_globals);
@@ -460,6 +520,19 @@ void DynamicGrammar::set_rule_meta(std::string prod_name, int rule_index, CoreRu
   vec[static_cast<size_t>(rule_index)] = meta;
 }
 
+void DynamicGrammar::set_rule_text(std::string prod_name, int rule_index, std::string text) {
+  if (rule_index < 0) return;
+  auto &vec = rule_text_[std::move(prod_name)];
+  if (static_cast<size_t>(rule_index) >= vec.size()) vec.resize(static_cast<size_t>(rule_index) + 1);
+  vec[static_cast<size_t>(rule_index)] = std::move(text);
+}
+
+std::string DynamicGrammar::rule_text(const std::string &prod_name, int rule_index) const {
+  auto it = rule_text_.find(prod_name);
+  if (rule_index < 0 || it == rule_text_.end() || static_cast<size_t>(rule_index) >= it->second.size()) return {};
+  return it->second[static_cast<size_t>(rule_index)];
+}
+
 CoreRuleMeta DynamicGrammar::lookup_rule_meta(const std::string &prod_name, int rule_index) const {
   if (rule_index < 0) return {};
   auto it = rule_meta_.find(prod_name);
@@ -530,6 +603,7 @@ bool DynamicGrammar::blame_reserved(std::string &copy, int start_state, bool par
   p->error_recovery = 0;
   p->initial_globals = &st;
   p->ambiguity_fn = wb_ambiguity_fn;
+  if (g_parse_choices) p->disambiguation_fn = wb_disambiguation_fn;
   p->syntax_error_fn = quiet_syntax_error;
   if (start_state >= 0) p->start_state = start_state;
   D_ParseNode *pn = dparse(p, copy.data(), static_cast<int>(copy.size()));
@@ -559,6 +633,7 @@ CstNode *DynamicGrammar::parse(std::string_view input, std::string_view start_sy
   p->error_recovery = 0;
   p->initial_globals = &amb_state;
   p->ambiguity_fn = wb_ambiguity_fn;
+  if (g_parse_choices) p->disambiguation_fn = wb_disambiguation_fn;
   p->syntax_error_fn = quiet_syntax_error;
   if (!start_symbol.empty()) {
     int st = find_start_state(tables_->parser_tables_gram, start_symbol);
@@ -608,6 +683,7 @@ CstNode *DynamicGrammar::parse_prefix(std::string_view input, size_t *out_consum
   p->error_recovery = 0;
   p->initial_globals = &amb_state;
   p->ambiguity_fn = wb_ambiguity_fn;
+  if (g_parse_choices) p->disambiguation_fn = wb_disambiguation_fn;
   p->syntax_error_fn = quiet_syntax_error;
   if (!start_symbol.empty()) {
     int st = find_start_state(tables_->parser_tables_gram, start_symbol);
@@ -654,5 +730,19 @@ bool DynamicGrammar::has_start_symbol(std::string_view sym) const {
   return tables_ && tables_->parser_tables_gram &&
          find_start_state(tables_->parser_tables_gram, sym) >= 0;
 }
+
+ScopedParseChoices::ScopedParseChoices() : prev_(g_parse_choices) { g_parse_choices = this; }
+ScopedParseChoices::~ScopedParseChoices() { g_parse_choices = prev_; }
+void ScopedParseChoices::clear() {
+  choices.clear();
+  seen_.clear();
+}
+void ScopedParseChoices::add(ParseChoice c) {
+  std::string key = c.kind + "|" + c.kept + "#" + std::to_string(c.kept_index) + "|" + c.dropped + "#" +
+                    std::to_string(c.dropped_index) + "|" + std::to_string(c.line) + ":" + std::to_string(c.col) +
+                    "-" + std::to_string(c.end_line) + ":" + std::to_string(c.end_col);
+  if (seen_.insert(key).second) choices.push_back(std::move(c));
+}
+ScopedParseChoices *active_parse_choices() { return g_parse_choices; }
 
 }  // namespace langwb::parse

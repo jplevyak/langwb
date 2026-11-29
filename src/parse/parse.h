@@ -140,6 +140,44 @@ struct CstNode : public GcFinalized {
 
 void dump_cst(const CstNode *node, FILE *fp = stdout, int indent = 0);
 
+// A decision the parser made by itself (DParser's D_Disambiguation): which
+// derivation of a span it kept, or which reduction it refused, and why.
+// Positions are in the parsed text (1-based lines, 0-based columns, like a
+// CstNode's).
+struct ParseChoice {
+  // operator-priority, rule-priority, deep-priority, greediness, height,
+  // stack-priority (DParser's D_DisambiguationKind).
+  std::string kind;
+  // Production and rule text of what was kept: for rule-priority, the child
+  // that could not appear there; empty for operator-priority.
+  std::string kept, kept_rule;
+  int kept_index = -1;
+  std::string dropped, dropped_rule;
+  int dropped_index = -1;
+  int kept_priority = 0, dropped_priority = 0;
+  std::string child;  // rule-priority: "left" or "right" (the child that could not appear there)
+  int line = 0, col = 0, end_line = 0, end_col = 0;
+  std::string text;  // the span's text (its first line, shortened)
+};
+
+// While one is alive, DynamicGrammar's parses report their decisions into
+// `choices` (each distinct decision once). Used only while recording.
+class ScopedParseChoices {
+ public:
+  ScopedParseChoices();
+  ~ScopedParseChoices();
+  ScopedParseChoices(const ScopedParseChoices &) = delete;
+  ScopedParseChoices &operator=(const ScopedParseChoices &) = delete;
+  void clear();
+  void add(ParseChoice c);
+  std::vector<ParseChoice> choices;
+
+ private:
+  ScopedParseChoices *prev_;
+  std::unordered_set<std::string> seen_;
+};
+ScopedParseChoices *active_parse_choices();
+
 // Compiles a DParser grammar from an in-memory string into relocatable binary
 // tables and parses input strings into a CstNode tree.
 class DynamicGrammar {
@@ -157,6 +195,10 @@ class DynamicGrammar {
   }
   void set_rule_meta(std::string prod_name, int rule_index, CoreRuleMeta meta);
   CoreRuleMeta lookup_rule_meta(const std::string &prod_name, int rule_index) const;
+  // The text of rule `rule_index` of `prod_name` (its right-hand side and
+  // modifier), for explaining the parser's choices; "" when unknown.
+  void set_rule_text(std::string prod_name, int rule_index, std::string text);
+  std::string rule_text(const std::string &prod_name, int rule_index) const;
 
   // DParser's message when `compile` failed (e.g. "unresolved identifier: 'x'").
   const std::string &last_error() const { return last_error_; }
@@ -172,6 +214,7 @@ class DynamicGrammar {
  private:
   BinaryTables *tables_ = nullptr;
   std::unordered_map<std::string, std::vector<CoreRuleMeta>> rule_meta_;
+  std::unordered_map<std::string, std::vector<std::string>> rule_text_;
   std::string last_error_;
   std::unordered_set<std::string> reserved_;
   bool compile_tables(std::string &grammar_src);

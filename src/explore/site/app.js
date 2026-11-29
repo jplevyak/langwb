@@ -287,11 +287,34 @@ async function parse(moduleId, formIndex) {
   left.appendChild(renderTree(tree, { open: 6 }));
   const ambIds = [];
   walk(tree, n => { if (n.k === 'amb') ambIds.push(n.s); });
-  right.innerHTML = ambIds.length ? '<h3>Ambiguities in this form</h3>' + ambIds.map(id => {
+  const choices = (mod.choices || []).filter(c => c.form_index === formIndex);
+  const rule = (prod, text) => `<span class="mono">${esc(prod)}: ${esc(text || '?')}</span>`;
+  const why = c => {
+    const span = `<span class="mono">${esc(c.text)}</span> <span class="muted">${c.line}:${c.col}–${c.end_line}:${c.end_col}</span>`;
+    if (c.kind === 'rule-priority') {
+      return `Did not build ${rule(c.dropped, c.dropped_rule)} over ${span}: its ${esc(c.child || '')} operand would be
+        ${rule(c.kept, c.kept_rule)}, which ${c.kept_priority === c.dropped_priority ? 'has the same priority on the wrong side for its associativity'
+        : 'binds ' + (c.kept_priority < c.dropped_priority ? 'more loosely' : 'more tightly') + ` (priority ${c.kept_priority} against ${c.dropped_priority})`}.`;
+    }
+    if (c.kind === 'operator-priority') {
+      return `Did not reduce ${rule(c.dropped, c.dropped_rule)} over ${span}: an operator's priority or associativity forbids it.`;
+    }
+    if (c.kind === 'stack-priority') {
+      return `Dropped a parse with ${esc(c.dropped)} on top for one with ${esc(c.kept)}: operator priority ${c.dropped_priority} is below ${c.kept_priority}.`;
+    }
+    const reason = { 'deep-priority': 'its rules have higher priorities', greediness: 'it is greedier (longer earlier matches)',
+      height: 'its tree is shallower' }[c.kind] || c.kind;
+    return `For ${span}, kept ${rule(c.kept, c.kept_rule)} over ${rule(c.dropped, c.dropped_rule)}: ${reason}.`;
+  };
+  const choicesHtml = choices.length
+    ? `<h3>The parser’s own decisions (${choices.length})</h3><p class="muted">Precedence, associativity, greediness:
+        settled inside DParser before any Amb node exists (Tier 1).</p><ul>${choices.map(c => `<li>${why(c)}</li>`).join('')}</ul>`
+    : '<h3>The parser’s own decisions</h3><p class="muted">None: nothing in this form needed precedence or associativity to parse.</p>';
+  right.innerHTML = choicesHtml + (ambIds.length ? '<h3>Ambiguities in this form</h3>' + ambIds.map(id => {
     const rows = m.ambs.filter(a => a.amb_syntax_id === id);
     return `<p class="mono">Amb node (syntax ${id})</p><table><tr><th>tier</th><th>alternative</th><th>outcome</th><th>reason</th><th>probe</th></tr>${rows.map(a =>
       `<tr><td>${a.tier === 2 ? '2 (expansion)' : '3 (IFA)'}</td><td class="num">${a.alt_index + 1}</td><td>${badge(a.outcome)}</td><td>${esc(a.reason || '')}</td><td>${runLink(a.probe_run_id)}</td></tr>`).join('')}</table>`;
-  }).join('') : '<p class="muted">No ambiguity in this form. Precedence and associativity (Tier 1) are settled inside the parser and leave no Amb node.</p>';
+  }).join('') : '<h3>Ambiguities</h3><p class="muted">No Amb node in this form.</p>');
 }
 
 function runs(runId) {

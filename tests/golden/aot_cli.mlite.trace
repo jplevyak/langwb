@@ -46,11 +46,11 @@ module 2 examples/mlite/std/list.mlite lang=mlite scope=2 source_bytes=836
 run 4 form-macro-jit case_expr ok passes=2
   form 2 stmt 7:0 cst=stmt/77 stage0=stmt/156 "fun fold_l(xs, acc, f) = ..."
 run 5 form-macro-jit pipe_e ok passes=2
-  form 2 stmt 13:0 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
-  form 2 stmt 15:0 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
-  form 2 stmt 17:0 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
-  form 2 stmt 19:0 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
-  form 2 stmt 23:0 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
+  form 2 stmt 13:0 parser-choices=2 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
+  form 2 stmt 15:0 parser-choices=2 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
+  form 2 stmt 17:0 parser-choices=3 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
+  form 2 stmt 19:0 parser-choices=2 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
+  form 2 stmt 23:0 parser-choices=1 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
   form 2 stmt 26:0 cst=stmt/36 stage0=stmt/36 "fun range_l(lo, hi) = range_acc(lo, hi -..."
   form 2 decl 28:0 "export MList, fold_l, rev_l, len_l, map_..."
 end module 2 ok forms=10
@@ -62,8 +62,8 @@ module 3 examples/mlite/std/assert.mlite lang=mlite scope=24 source_bytes=286
 end module 3 ok forms=3
   form 0 import 7:0 -> module 3 "import "std/assert.mlite";"
   form 0 stmt 9:0 cst=stmt/52 stage0=stmt/52 "fun show(label, v) = println(str_concat(..."
-  form 0 stmt 12:0 cst=stmt/59 stage0=stmt/60 "fun spread(xs) = xs |> fold_l(0, fn (acc..."
-  form 0 stmt 13:0 cst=stmt/70 stage0=stmt/71 "fun spread_sq(xs) = xs |> fold_l(0, fn (..."
+  form 0 stmt 12:0 parser-choices=5 cst=stmt/59 stage0=stmt/60 "fun spread(xs) = xs |> fold_l(0, fn (acc..."
+  form 0 stmt 13:0 parser-choices=5 cst=stmt/70 stage0=stmt/71 "fun spread_sq(xs) = xs |> fold_l(0, fn (..."
   form 0 stmt 15:0 cst=stmt/9 stage0=stmt/9 "val t0 = clock_ticks()"
   form 0 stmt 16:0 cst=stmt/17 stage0=stmt/17 "val xs = range_l(0, 100)"
   form 0 stmt 17:0 cst=stmt/14 stage0=stmt/14 "show("mlite_version", mlite_version)"
@@ -72,7 +72,7 @@ end module 3 ok forms=3
   form 0 stmt 20:0 cst=stmt/21 stage0=stmt/21 "show("spread_sq", spread_sq(xs))"
   form 0 stmt 21:0 cst=stmt/25 stage0=stmt/43 "show("cubes", using syntax power in { 2 ..."
   form 0 stmt 23:0 cst=stmt/6 stage0=stmt/6 "var busy = 0"
-  form 0 stmt 24:0 cst=stmt/32 stage0=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
+  form 0 stmt 24:0 parser-choices=4 cst=stmt/32 stage0=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
   form 0 stmt 25:0 cst=stmt/14 stage0=stmt/14 "show("busy", busy)"
   form 0 stmt 26:0 cst=stmt/14 stage0=stmt/14 "val elapsed = clock_ticks() - t0"
   form 0 stmt 27:0 cst=stmt/19 stage0=stmt/19 "assert(elapsed >= 0, "clock went backwar..."
