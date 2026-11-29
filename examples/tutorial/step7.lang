@@ -1,0 +1,16 @@
+#lang step6
+# Step 7 of docs/TUTORIAL.md: a scoped syntax extension, `using syntax power
+# in { a ** b }`. With it, the steps add up to examples/langs/mlite.lang.
+
+grammar { reserve 'syntax', 'using'; };
+
+# `using syntax power in { a ** b }`: right-associative `**` binding tighter
+# than `*` and unary `-`, lowered to `fast_pow`.
+grammar expr += 'using' 'syntax' "[a-zA-Z_][a-zA-Z0-9_]*" 'in' raw_block $right 0 core(using_syntax, bind=2, body=4);
+
+syntax_ext power {
+  grammar expr += pow_e core(passthrough);
+  grammar pow_e : expr pow_op expr;
+  grammar pow_op : '**' $binary_op_right 9;
+  syntax_rule form pow_e($a:expr, _, $b:expr) => fast_pow($a, $b);
+};

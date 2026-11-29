@@ -1,0 +1,14 @@
+#lang step4
+# Step 4's program. See docs/TUTORIAL.md.
+fun double(x) = x * 2;
+fun add(x, y) = x + y;
+fun in_range(x, lo, hi) = x >= lo and x <= hi;
+
+var calls = 0;
+fun noisy() = do calls := calls + 1; true end;
+
+println(int_to_str(3 |> double |> add(4)));
+println(if in_range(5, 1, 10) and not in_range(50, 1, 10) then "ok" else "wrong");
+println(if true or noisy() then "short-circuit" else "no");
+println(int_to_str(calls));
+10 |> add(1) |> double

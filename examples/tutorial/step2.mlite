@@ -1,0 +1,17 @@
+#lang step2
+# Step 2's program. See docs/TUTORIAL.md.
+type Shape = Circle(r) | Rect(w, h) | Unit;
+
+fun area(s) =
+  case s of
+    Circle(r)  => 3 * r * r
+  | Rect(w, h) => w * h
+  | Unit       => 1
+  end;
+
+fun describe(n) = case n of 0 => "zero" | 1 => "one" | _ => "many" end;
+
+println(int_to_str(area(Circle(2))));
+println(int_to_str(area(Rect(3, 4))));
+println(describe(area(Unit)));
+area(Rect(2, 5)) + area(Unit)

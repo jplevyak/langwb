@@ -1,0 +1,651 @@
+# Tutorial: Build a Language with `langwb`
+
+This tutorial builds **MLite**, a small ML-family language, in seven steps.
+Each step is a `.lang` file of declarations: grammar rules, macros, checks,
+primitives. None of it is C++. By the end, the steps add up to the language in
+[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), and the four
+MLite example programs run unchanged on it.
+
+You will see how `langwb` lets a language author:
+
+- replace or extend a grammar, and lower each rule to a small set of core
+  forms (step 1);
+- write macros in the language being defined (steps 2–4);
+- share code between modules (step 5);
+- write macros and static checks that read the results of whole-program
+  flow analysis (IFA), and add C primitives (step 6);
+- scope a syntax extension to one block (step 7);
+- get an ahead-of-time compiler, a language server and a compilation explorer
+  without writing any more code (step 8).
+
+Everything is in [`examples/tutorial/`](../examples/tutorial/):
+
+| Step | Language | Program | Adds |
+|---|---|---|---|
+| 1 | `step1.lang` | `step1.mlite` | the grammar: `val`, `fun`, `fn`, `if`, `let`, calls, operators |
+| 2 | `step2.lang` | `step2.mlite` | `case … of … end` over ADTs, as a `form_macro` |
+| 3 | `step3.lang` | `step3.mlite` | `var`, `:=`, `while`, `do`, records; `for`, `unless`, unary `-` as `syntax_rule`s |
+| 4 | `step4.lang` | `step4.mlite` | `\|>`, `and`, `or`, `not`, as `form_macro`s |
+| 5 | (none) | `step5.mlite`, `list.mlite` | modules: `import`, `export` |
+| 6 | `step6.lang` | `step6.mlite`, `checked.mlite` | `fast_pow`, `check call`, C primitives, a `module_begin` hook |
+| 7 | `step7.lang` | `step7.mlite` | `using syntax power in { a ** b }` |
+
+Each step's language starts with `#lang` naming the step before it, so it
+holds only what that step adds. A step's program prints what the step's
+section below shows, and `tests/run_tests.sh` checks each against its
+`.expected` file (`tutorial_step*` tests). The `tutorial_step7_is_mlite` test
+runs the MLite programs on step 7's language. If a code excerpt here and a
+file disagree, the file is right.
+
+Build `langwb` first (`make`; see the [README](../README.md)), then run any
+step from the repository root:
+
+```bash
+./langwb examples/tutorial/step1.mlite
+```
+
+A program's `#lang` is looked up next to the program first, and a `.lang`
+file's own `#lang` next to that `.lang` file, so the steps find each other
+from any working directory.
+
+---
+
+## Step 1: Replace the grammar
+
+[`step1.lang`](../examples/tutorial/step1.lang) has no `#lang` line, so it
+starts from `langwb`'s default language, minilang. Its one declaration is a
+`grammar { … }` block:
+
+```text
+grammar {
+  reserve 'else', 'end', 'fn', 'fun', 'if', 'in', 'let', 'then', 'val';
+  expr := 'fn' '(' params? ')' '=>' expr                  $right 0 core(lambda, bind=2, body=5)
+        | 'if' expr 'then' expr 'else' expr               $right 0 core(if, test=1, then=3, else=5)
+        | 'let' 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' expr 'end'
+                                                                   core(let, bind=2, rhs=4, body=6, const)
+        | expr add_op expr                                         core(binop, lhs=0, op=1, rhs=2)
+        | expr '(' args ')'                               $left 10 core(app, fn=0, args=2)
+        | expr '(' ')'                                    $left 10 core(app, fn=0)
+        | "[0-9]+"                                                 core(datum)
+        | "[a-zA-Z_][a-zA-Z0-9_]*"                                 core(ident)
+        | …;
+  stmt := 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr        $right 0 core(define, bind=1, rhs=3, const)
+        | 'fun' "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs                  core(define, bind=1, rhs=2)
+        | expr                                                     core(passthrough, inner=0);
+  add_op  : '+' $binary_op_left 6 | '-' $binary_op_left 6;
+  fun_rhs : '(' params? ')' '=' expr                      $right 0 core(lambda, bind=1, body=4);
+  …
+};
+```
+
+The rules are [DParser](../dparser/) rules: `'fn'` is a keyword, a
+double-quoted string is a regular expression, `?` makes an element optional,
+`$left` / `$right` set rule priorities. A program is a sequence of `stmt`s
+separated by `;`, and its value is the value of the last one.
+
+- **`:=` replaces a production; `+=` extends it.** Replacing `expr` and
+  `stmt` means minilang's syntax is gone: `let x = 1 in x` is now a syntax
+  error. Every declaration that comes after this block, in this file or in a
+  language that builds on it, is parsed with the new grammar. Later steps
+  write their macros in MLite.
+- **`core(kind, role=index, …)` says what a rule means.** The workbench
+  lowers every parse to a few core forms, and the indexes (counting from 0)
+  say which of the rule's elements plays which role. `'if' expr 'then' expr
+  'else' expr` is `core(if, test=1, then=3, else=5)`. The core forms are
+  `let`, `letrec`, `lambda`, `if`, `app`, `binop`, `paren`, `record`,
+  `field`, `datum`, `string`, `ident`, `seq`, `define`, `assign`,
+  `set_field` and `while`; `passthrough` stands for its one child. `const`
+  makes a binding immutable, so `val x = 1; x := 2` is rejected once step 3
+  adds `:=`.
+- **Reuse is allowed.** `params` and `args` are non-terminals minilang
+  already defined, and the new rules use them.
+- **Put operator priorities on one-token operator rules.** Write
+  `expr add_op expr` with `add_op : '+' $binary_op_left 6`, not a `$left 6`
+  on the `expr` rule. The two kinds of priority do not mix (friction log
+  [FL-2](STEP11_DOGFOOD_LANG.md)), and step 4's macro-lowered operators need
+  the one-token form, so every operator uses it.
+- **Reserve keywords.** DParser has no separate scanner, so without
+  `reserve`, `if` also matches the identifier regex and `val if = 1` parses
+  ([FL-4](STEP11_DOGFOOD_LANG.md)). Each step reserves the keywords it adds.
+- **Zero-argument functions need care.** A grammar alternative cannot be
+  empty ([FL-5](STEP11_DOGFOOD_LANG.md)), so `fun f() = …` uses an optional
+  `params?` as its binder, and a call with no arguments has its own rule,
+  `expr '(' ')' core(app, fn=0)`.
+
+[`step1.mlite`](../examples/tutorial/step1.mlite):
+
+```text
+#lang step1
+fun fact(n) = if n == 0 then 1 else n * fact(n - 1);
+val square = fn (x) => x * x;
+fun is_even(n) = if n == 0 then true else is_odd(n - 1);
+fun is_odd(n) = if n == 0 then false else is_even(n - 1);
+println(int_to_str(fact(5)));
+println(if is_even(10) then "10 is even" else "10 is odd");
+let val y = square(7) in y + 1 end
+```
+
+```bash
+$ ./langwb examples/tutorial/step1.mlite
+120
+10 is even
+50
+```
+
+`println`, `int_to_str`, `str_concat`, `true` and `false` are workbench
+primitives, available in every language. Top-level `fun`s can call each
+other in either order. A keyword is not a name:
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step1
+val if = 1; if'
+<input>:2:4: error: syntax error: 'if' is a reserved keyword
+```
+
+---
+
+## Step 2: Pattern matching, as a macro
+
+[`step2.lang`](../examples/tutorial/step2.lang) starts with `#lang step1`.
+From here on, the language's own code is written in MLite.
+
+Algebraic data types need no language code: `type Shape = Circle(r) |
+Rect(w, h) | Unit;` is a workbench declaration in every language, and
+`Circle(2)` builds a value. What MLite adds is the `case` syntax:
+
+```text
+grammar {
+  reserve 'case', 'of';
+  expr += case_expr core(passthrough);
+  case_expr    : 'case' expr 'of' case_arms 'end';
+  case_arms    : case_arm ('|' case_arm)*;
+  case_arm     : case_pat '=>' expr;
+  case_pat     : pat_int | pat_ctor | pat_ctor_app | pat_var;
+  pat_int      : "[0-9]+";
+  pat_ctor     : "[A-Z][a-zA-Z0-9_]*";
+  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
+  pat_vars     : pat_var | pat_var ',' pat_vars;
+  pat_var      : "[a-z_][a-zA-Z0-9_]*";
+};
+```
+
+`case_expr` has no `core(...)`, so it has no meaning of its own: a **form
+macro** named after the non-terminal rewrites every `case_expr` into core
+forms. Constructors and variables are told apart by their first letter,
+which is unambiguous because these regexes apply only in pattern position.
+
+A `case` lowers to a chain of `if`s over two workbench primitives,
+`__wb_is_variant(m, "C", arity, "shown")` and `__wb_variant_field(m, "C", i)`:
+
+```text
+case s of Circle(r) => 3 * r * r | Unit => 1 end
+  ==>
+let val __m__ = s in
+  if __wb_is_variant(__m__, "Circle", 1, "Circle(r)") then
+    let val r = __wb_variant_field(__m__, "Circle", 0) in 3 * r * r end
+  else if __wb_is_variant(__m__, "Unit", 0) then 1
+  else wb_match_fail()
+end
+```
+
+The macro runs at compile time and works on syntax objects. Its helpers are
+`for_syntax` declarations: compile-time functions, which may be recursive.
+They use the syntax API (`stx_…` functions). Here is the macro, and the
+helper's case for an integer pattern:
+
+```text
+form_macro case_expr =>
+  let val c = stx_call() in
+  let val arms = stx_child(c, 3) in
+    stx_splice(
+      stx_splice(stx_parse("expr", "let val __m__ = __s__ in __body__ end"),
+                 "__s__", stx_child(c, 1)),
+      "__body__",
+      case_fold(arms, stx_num_children(arms) - 1, stx_parse("expr", "wb_match_fail()")))
+  end end;
+
+for_syntax case_arm_lower => fn (arm, acc) =>
+  let val p = stx_child(stx_child(arm, 0), 0) in
+  let val body = stx_child(arm, 2) in
+    if stx_symbol_eq(p, "pat_int") == 1 then
+      stx_splice(
+        stx_splice(
+          stx_splice(stx_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
+                     "__k__", stx_parse("expr", stx_text(stx_child(p, 0)))),
+          "__b__", body),
+        "__n__", acc)
+    else …
+```
+
+- `stx_call()` is the form being expanded; `stx_child(n, i)` is its `i`th
+  element, in grammar order (`stx_child(c, 1)` is the scrutinee, `3` the
+  arms).
+- `stx_parse("expr", text)` parses a template **with the current grammar**,
+  MLite's, and `stx_splice(t, "__x__", node)` replaces the placeholder
+  identifier `__x__` with a node.
+- `stx_symbol_eq(n, "pat_int")` tests which rule a node came from;
+  `stx_text(n)` is its source text. These predicates return `1` or `0`, not
+  booleans, so the tests read `== 1`.
+- **Hygiene is automatic.** The `__m__` that the template introduces cannot
+  capture a user's variable of the same name, and the user's `r` in an arm
+  body is the `r` the arm binds.
+- **Errors point at the user's code.** The macro copies each pattern's
+  location onto the test it generates (`stx_copy_loc`, in the `case_at`
+  helper), so an error about a pattern names the pattern:
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step2
+type T = A(x) | B;
+case B of A(x, y) => 1 | B => 2 end'
+<input>:3:10: error: pattern 'A(x, y)' has 2 field(s); constructor 'A' has 1
+```
+
+[`step2.mlite`](../examples/tutorial/step2.mlite) defines `Shape` and an
+`area` function over it, and matches integers with a `_` fallback:
+
+```bash
+$ ./langwb examples/tutorial/step2.mlite
+12
+12
+one
+11
+```
+
+A value that no arm matches stops the program at run time (`no pattern
+matched the value`).
+
+---
+
+## Step 3: Imperative forms, and declarative macros
+
+[`step3.lang`](../examples/tutorial/step3.lang) adds mutable variables,
+loops, blocks and records. These are grammar rules lowered straight to core
+forms (`assign`, `set_field`, `while`, `seq`, `record`, `field`):
+
+```text
+stmt += 'var' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr          $right 0 core(define, bind=1, rhs=3);
+expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                $right 0 core(assign, lhs=0, rhs=2)
+      | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr  $right 0 core(set_field, obj=0, field=2, rhs=4)
+      | 'while' expr 'do' block 'end'                              core(while, test=1, body=3)
+      | 'do' stmts 'end'                                           core(seq, inner=1)
+      | '{' fields '}'                                             core(record, fields=1)
+      | …
+```
+
+`var` is `define` without `const`, so it can be assigned. A `var` that a
+closure captures is boxed, so the closure and the function that declared it
+share one variable, as `make_counter` in the program shows.
+
+A `let` with several bindings, `let val a = 2; val b = a * 10; fun f(x) =
+x + b in f(a) end`, needs no macro. The right-recursive non-terminal
+`let_tail` nests one `core(let)` or `core(letrec)` per binding.
+
+`for`, `unless` and unary `-` are sugar over what exists, so they are
+`syntax_rule`s: a pattern and a template.
+
+```text
+syntax_rule form for_e(_, $i:ident, _, $lo:expr, _, $hi:expr, _, $body:block, _) =>
+  let val lo = $lo in let val hi = $hi in
+    do var $i = lo; while $i <= hi do $body; $i := $i + 1 end end
+  end end;
+
+syntax_rule form unless_e(_, $c:expr, _, $body:block, _) =>
+  if $c then 0 else do $body; 0 end;
+
+syntax_rule form neg_e(_, $a:expr) => (0 - $a);
+```
+
+- `syntax_rule form for_e(...)` matches the elements of a `for_e` parse in
+  order. `_` skips an element (here, the keywords), and `$name:class` binds
+  one, checked against a syntax class: any non-terminal, such as `expr`,
+  `ident` or `block`.
+- The template is MLite, and hygienic: the loop's `lo` and `hi` cannot
+  capture the user's, and `hi` is evaluated once.
+- Use a `syntax_rule` when the rewrite is a fixed template, and a
+  `form_macro` (step 2) when it depends on what the syntax looks like.
+
+```bash
+$ ./langwb examples/tutorial/step3.mlite
+55
+3
+6
+6
+{ owner: "ada", balance: 6 }
+21
+```
+
+---
+
+## Step 4: Operators that need a macro
+
+[`step4.lang`](../examples/tutorial/step4.lang) adds `x |> f`, `and`, `or`
+and `not`. None of them is a core `binop`: `|>` builds a call, and `and` /
+`or` must not evaluate their right operand when the left decides the
+result. Each lives in its own non-terminal, with its priority on a one-token
+operator rule, so a form macro can rewrite it:
+
+```text
+grammar {
+  reserve 'and', 'not', 'or';
+  expr += pipe_e core(passthrough) | or_e core(passthrough)
+        | and_e core(passthrough)  | not_e core(passthrough);
+  pipe_e : expr pipe_op expr;   pipe_op : '|>'  $binary_op_left 1;
+  or_e   : expr or_op expr;     or_op   : 'or'  $binary_op_left 2;
+  and_e  : expr and_op expr;    and_op  : 'and' $binary_op_left 3;
+  not_e  : not_op expr;         not_op  : 'not' $unary_op_right 8;
+};
+```
+
+From lowest to highest, MLite's priorities are `|>` 1, `or` 2, `and` 3,
+`==` / `!=` 4, comparisons 5, `+` / `-` 6, `*` / `/` / `%` 7, and prefix
+`not` / `-` 8.
+
+`x |> f(a)` means `f(x, a)`, so the macro has to look at the right-hand side:
+
+```text
+form_macro pipe_e =>
+  let val c = stx_call() in
+  let val x = stx_child(c, 0) in
+  let val f = stx_child(c, 2) in
+    if stx_is_core(f, "app") == 1 then
+      if stx_num_children(f) == 4 then           # f(a, …): insert x first
+        stx_splice(stx_splice(stx_splice(stx_parse("expr", "__f__(__x__, __a__)"),
+                                         "__f__", stx_child(f, 0)),
+                              "__x__", x),
+                   "__a__", stx_child(f, 2))
+      else …                                     # f(): f(x)
+    else …                                       # a plain f: f(x)
+  end end end;
+```
+
+`a or b` becomes `if a then true else (if b then true else false)`. The
+inner `if` makes sure `b` is a boolean too. A type error inside the
+generated `if` would be confusing, because the user never wrote an `if`.
+`stx_describe(node, what)` tells the workbench what that condition is, so
+the error is about the operator instead:
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step4
+not 5'
+<input>:2:0: error: operand of 'not' must be bool, got int64
+<input>:2:0: note: in expansion of 'not'
+```
+
+```bash
+$ ./langwb examples/tutorial/step4.mlite
+10
+ok
+short-circuit
+0
+22
+```
+
+The `0` shows that `true or noisy()` never called `noisy`.
+
+---
+
+## Step 5: Modules
+
+Step 5 adds no language code: `import`, `export` and `type` are workbench
+declarations in every language. [`list.mlite`](../examples/tutorial/list.mlite)
+is a module written in step 4's language:
+
+```text
+#lang step4
+type List = Nil | Cons(head, tail);
+
+fun fold_l(xs, acc, f) =
+  case xs of
+    Nil        => acc
+  | Cons(h, t) => fold_l(t, f(acc, h), f)
+  end;
+…
+fun range_acc(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, Cons(i, acc));
+fun range_l(lo, hi) = range_acc(lo, hi - 1, Nil);
+
+export List, fold_l, rev_l, map_l, sum_l, range_l;
+```
+
+[`step5.mlite`](../examples/tutorial/step5.mlite) imports it:
+
+```text
+#lang step4
+import "list.mlite";
+
+val xs = range_l(1, 6);
+println(xs);
+println(xs |> map_l(fn (x) => x * x));
+xs |> map_l(fn (x) => x * x) |> sum_l
+```
+
+```bash
+$ ./langwb examples/tutorial/step5.mlite
+Cons(1, Cons(2, Cons(3, Cons(4, Cons(5, Nil)))))
+Cons(1, Cons(4, Cons(9, Cons(16, Cons(25, Nil)))))
+55
+```
+
+- **Each module names its own language.** A step 6 program can import
+  `list.mlite`, a step 4 module. Importing a module whose `#lang` matches the importer's does
+  not load the language twice.
+- **Names are private unless exported.** `range_acc` is not exported, so an
+  importer gets `error: unbound identifier 'range_acc'`. Exporting a type
+  exports its constructors. A `syntax_rule` can be exported too:
+  [`examples/mlite/std/result.mlite`](../examples/mlite/std/result.mlite)
+  exports `ok_or` while its helper `pick_ok` stays private.
+- **`import "path"` is relative to the importing file.** Import graphs may
+  share modules, like `expr_eval.mlite`'s imports of `result` and `option`;
+  each module is loaded once.
+
+---
+
+## Step 6: Using the analysis
+
+`langwb` compiles a program in stages:
+
+```text
+parse → stage-0 macros → IFA → stage-1 macros and checks → IFA again → LLVM
+```
+
+IFA is a whole-program flow analysis: it computes types and constant values
+for every expression in every *contour* (an analysis context, roughly a
+specialization of a function). Stage-1 macros and checks can read its
+results. [`step6.lang`](../examples/tutorial/step6.lang) starts from step 4
+and uses that.
+
+**A stage-1 macro: `fast_pow(b, e)`.** When IFA knows that `e` is a constant
+from 0 to 8, the macro unrolls the power; otherwise it emits a loop:
+
+```text
+stage1_macro fast_pow =>
+  let val c = stx_call() in
+  let val b = stx_arg(c, 0) in
+  let val e = stx_arg(c, 1) in
+    if attr_is_const_i64(e) == 1 and attr_const_i64(e) >= 0 and attr_const_i64(e) <= 8 then
+      … let val t = b in t * t * … end …
+    else
+      … let val b = …; val e = … in do var r = 1; … while i < e do … end; r end …
+  end end end;
+```
+
+`stx_arg(c, i)` is a call's `i`th argument, and `attr_is_const_i64` /
+`attr_const_i64` ask IFA about it. In
+[`step6.mlite`](../examples/tutorial/step6.mlite), `fun cube(x) =
+fast_pow(x, 3)` becomes `let val t = x in t * t * t end`. Use
+`--dump-expanded` to see it. `fun pow_n(x, n) = fast_pow(x, n)`, called
+with `n = 10`, stays a loop. The answer is per contour: a function called
+only as `p(2, 3)` and `p(3, 3)` unrolls inside `p`.
+
+**Static checks: `check call`.** `check call safe_div => …` runs on every
+call of `safe_div` after the analysis and may reject it with
+`stx_error(node, message)`:
+
+```text
+check call safe_div =>
+  let val d = stx_arg(stx_call(), 1) in
+    if (attr_is_const_i64(d) == 1 and attr_const_i64(d) == 0)
+       or zero_in_some_contour(d, 0, attr_contour_count(d)) then
+      stx_error(d, "safe_div: divisor is always zero")
+    else 0
+  end;
+```
+
+`zero_in_some_contour` walks the contours (`attr_contour_count`,
+`attr_contour_is_const_i64`), so a zero passed through a helper is caught
+too:
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step6
+import "examples/tutorial/checked.mlite";
+fun half(x) = safe_div(x, 0);
+half(4)'
+<input>:3:26: error: safe_div: divisor is always zero
+```
+
+A check sees only what
+the analysis proves: when two calls of a helper share a contour, one with
+`0` and one with `5`, the divisor is not a constant there, and the check
+passes. The run-time half of `safe_div` returns `Err`, so the program stays
+safe. `check call assert` is purely syntactic: it rejects
+`assert(false, …)`.
+
+`safe_div` and `assert` themselves are ordinary functions, so they live in a
+module, [`checked.mlite`](../examples/tutorial/checked.mlite), not in the
+`.lang` file: a `.lang` file holds declarations, not run-time code. The
+checks find them by name.
+
+**C primitives: `prim`.** A primitive calls a C function and tells IFA what
+it returns with a *transfer function*:
+
+```text
+prim abs_i c_call "llabs" transfer =>
+  if fa_arg_is_const_i64(0) == 1 then
+    let val v = fa_arg_const_i64(0) in fa_emit_const_i64(if v < 0 then 0 - v else v) end
+  else fa_emit_i64();
+prim clock_ticks c_call "clock" transfer => fa_emit_i64();
+prim exit_with c_call "exit" transfer => fa_emit_i64();
+```
+
+`abs_i(- 7)` is folded to `7` during analysis; other calls return an
+`int64`. A transfer function must be monotonic: if an argument can take more
+values, the result may only take more values too. Debug builds check this.
+
+**A hook: `module_begin`.** Hooks let a language intercept core forms.
+`module_begin` receives the entry module's own top-level forms and returns
+what to compile instead. MLite wraps them in a binding of `mlite_version`.
+`stx_unhygienic_id` makes the binding visible to the program, which hygiene
+would otherwise prevent:
+
+```text
+hook module_begin =>
+  stx_splice(
+    stx_splice(stx_parse("expr", "let val __id__ = 4 in __body__ end"),
+               "__id__", stx_unhygienic_id("mlite_version")),
+    "__body__", stx_call());
+```
+
+Only the entry module sees it; imported modules do not.
+
+```bash
+$ ./langwb examples/tutorial/step6.mlite
+cube(4): 64
+pow_n(2, 10): 1024
+abs_i(-7): 7
+mlite_version: 4
+5
+0
+```
+
+---
+
+## Step 7: A scoped syntax extension
+
+[`step7.lang`](../examples/tutorial/step7.lang) adds `**`, but only inside
+`using syntax power in { … }`. Outside it, `2 ** 3` is a syntax error.
+
+```text
+grammar expr += 'using' 'syntax' "[a-zA-Z_][a-zA-Z0-9_]*" 'in' raw_block $right 0
+                core(using_syntax, bind=2, body=4);
+
+syntax_ext power {
+  grammar expr += pow_e core(passthrough);
+  grammar pow_e : expr pow_op expr;
+  grammar pow_op : '**' $binary_op_right 9;
+  syntax_rule form pow_e($a:expr, _, $b:expr) => fast_pow($a, $b);
+};
+```
+
+A `syntax_ext` is a named bundle of grammar rules and macros. The
+`using_syntax` core form parses its block (`raw_block`) with the bundle
+added to the current grammar. `**` is right-associative and binds tighter
+than unary `-`, and it lowers to step 6's `fast_pow`, so a constant exponent
+unrolls.
+
+```bash
+$ ./langwb examples/tutorial/step7.mlite
+9
+512
+-4
+```
+
+That is all of MLite. Step 7's language is
+[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), split into
+steps, and the `tutorial_step7_is_mlite` test runs `expr_eval`, `wordcount`,
+`graph_cycle` and `aot_cli` (with their stdlib modules) under
+`#lang …/step7` and compares their output with their `.expected` files.
+
+---
+
+## Step 8: Tools you get for free
+
+Nothing in this step needs language code.
+
+**Ahead-of-time compilation.** `langwb build` produces a standalone native
+executable (or LLVM IR with `--emit-llvm`):
+
+```bash
+$ ./langwb build examples/tutorial/step6.mlite -o step6 && ./step6
+cube(4): 64
+…
+```
+
+**A language server.** `./langwb --lsp` speaks LSP over stdio: diagnostics
+(the errors above, at the same positions), hover with IFA's types, and
+go-to-definition, including across imports.
+Point an editor's generic LSP client at it for `*.mlite` files.
+
+**Seeing what the compiler did.** `--dump-cst`, `--dump-expanded` and
+`--dump-attrs` print the parse, the program after macro expansion, and IFA's
+results. `langwb explore` records a whole compilation (every parse, macro
+expansion, analysis run and generated code) in a SQLite file, and serves
+pages over it:
+
+```bash
+$ ./langwb explore examples/tutorial/step6.mlite                  # record, then serve on localhost
+$ ./langwb explore --export /tmp/step6 examples/tutorial/step6.mlite   # or write the pages as files
+$ ./langwb explore --query "select kind, macro, outcome, count(*) from expansion_step
+    group by kind, macro, outcome" /tmp/step6/record.db
+macro|fast_pow|rewrote|2
+form|case_expr|rewrote|1
+form|neg_e|rewrote|1
+hook|module_begin|rewrote|1
+```
+
+[STEP13_EXPLORER.md](STEP13_EXPLORER.md) describes the record and the
+pages.
+
+---
+
+## Where to go next
+
+- [`examples/langs/mlite.lang`](../examples/langs/mlite.lang): the whole
+  language in one file, with comments.
+- [`examples/mlite/`](../examples/mlite/): larger MLite programs and the
+  stdlib (`option`, `result`, `list`, `assert`).
+- [STEP11_DOGFOOD_LANG.md](STEP11_DOGFOOD_LANG.md): why MLite looks the way
+  it does, and the friction log (§9) of every workaround and fix found while
+  writing it. Read it before writing a language of your own.
+- [`examples/langs/`](../examples/langs/): smaller languages that extend
+  minilang instead of replacing it (`mydsl.lang`, `racket_demo.lang`,
+  `scaled.lang`), with more hooks, `macro` (a call macro) and syntax
+  properties.

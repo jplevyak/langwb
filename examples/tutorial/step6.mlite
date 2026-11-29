@@ -1,0 +1,16 @@
+#lang step6
+# Step 6's program. See docs/TUTORIAL.md.
+import "checked.mlite";
+
+fun cube(x) = fast_pow(x, 3);
+fun pow_n(x, n) = fast_pow(x, n);
+fun show(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)));
+fun show_div(r) = case r of Ok(v) => int_to_str(v) | Err(m) => m end;
+
+show("cube(4)", cube(4));
+show("pow_n(2, 10)", pow_n(2, 10));
+show("abs_i(-7)", abs_i(- 7));
+show("mlite_version", mlite_version);
+println(show_div(safe_div(10, 2)));
+assert(clock_ticks() >= 0, "the clock runs forward");
+0

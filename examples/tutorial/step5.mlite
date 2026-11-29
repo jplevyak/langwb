@@ -1,0 +1,8 @@
+#lang step4
+# Step 5's program: a module in step 4's language. See docs/TUTORIAL.md.
+import "list.mlite";
+
+val xs = range_l(1, 6);
+println(xs);
+println(xs |> map_l(fn (x) => x * x));
+xs |> map_l(fn (x) => x * x) |> sum_l

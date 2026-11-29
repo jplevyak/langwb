@@ -1,0 +1,18 @@
+#lang step6
+# checked.mlite: the run-time halves of step 6's checks. `check call
+# safe_div` and `check call assert` reject provably bad calls at compile time;
+# these functions handle everything else at run time.
+
+type Result = Ok(value) | Err(msg);
+
+fun safe_div(a, b) = if b == 0 then Err("division by zero") else Ok(a / b);
+
+fun assert(c, msg) =
+  if c then true
+  else do
+    println(str_concat("assertion failed: ", msg));
+    exit_with(1);
+    false
+  end;
+
+export Result, safe_div, assert;

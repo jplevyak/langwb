@@ -1,0 +1,23 @@
+#lang step4
+# list.mlite: immutable lists for the step 5 program. A module picks its own
+# language; this one is written in step 4's.
+
+type List = Nil | Cons(head, tail);
+
+fun fold_l(xs, acc, f) =
+  case xs of
+    Nil        => acc
+  | Cons(h, t) => fold_l(t, f(acc, h), f)
+  end;
+
+fun rev_l(xs) = xs |> fold_l(Nil, fn (acc, x) => Cons(x, acc));
+fun map_l(xs, f) = xs |> fold_l(Nil, fn (acc, x) => Cons(f(x), acc)) |> rev_l;
+fun sum_l(xs) = xs |> fold_l(0, fn (acc, x) => acc + x);
+
+# Private: not exported, so importers cannot call it.
+fun range_acc(lo, i, acc) = if i < lo then acc else range_acc(lo, i - 1, Cons(i, acc));
+
+# The integers in [lo, hi).
+fun range_l(lo, hi) = range_acc(lo, hi - 1, Nil);
+
+export List, fold_l, rev_l, map_l, sum_l, range_l;

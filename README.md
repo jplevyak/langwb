@@ -5,7 +5,7 @@
 - **[DParser](dparser/)** — scannerless GLR parsing with in-memory grammar compilation and binary table linking (`mkdparse_from_string` → `write_binary_tables_to_string` → `read_binary_tables_from_string`).
 - **[IFA](ifa/)** — whole-program iterative flow analysis, type-directed cloning/monomorphisation, optimization, and C / LLVM / ORCv2 LLJIT code generation.
 
-For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–13), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
+To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](docs/TUTORIAL.md), which builds MLite in seven steps. For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–13), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
 
 ---
 
@@ -173,7 +173,7 @@ $ ./langwb examples/minilang/use_racket_demo.ml  # `for_syntax`, `syntax_rule`, 
 ```
 `mydsl.lang` defines its own grammar rule (`when..do..otherwise`), hygienic form/call macros (`when_expr`, `triple`), IFA-driven Stage-1 macro (`pick_const`), foreign C primitive + custom IFA transfer function (`my_abs` → libc `labs`), and `#%module-begin` prelude hook (`magic = 10`) — all in `langwb` with zero C++. `racket_demo.lang` demonstrates `for_syntax` shared Phase-1 helpers, declarative `syntax_rule` pattern macros with DParser syntax classes (`$x:expr`), and Turnstile-style cooperative macros using `stx_local_expand` + `stx_set_prop`/`stx_get_prop`/`stx_has_prop`.
 
-`#lang <name>` is looked up as `<name>.lang` in the source file's directory (and its `langs/`), the working directory (`.`, `langs/`, `examples/langs/`), each `LANGWB_LANG_PATH` entry (`:`-separated), and `langs/` / `examples/langs/` next to the `langwb` executable. `import "path";` resolves relative to the importing file first.
+`#lang <name>` is looked up as `<name>.lang` in the source file's directory (and its `langs/`), the working directory (`.`, `langs/`, `examples/langs/`), each `LANGWB_LANG_PATH` entry (`:`-separated), and `langs/` / `examples/langs/` next to the `langwb` executable. A `.lang` file's own `#lang` line is looked up next to that file first, so a language can build on another in the same directory. `import "path";` resolves relative to the importing file first.
 
 ### 6. MLite: a small ML written entirely in `.lang` ([`examples/langs/mlite.lang`](examples/langs/mlite.lang), [`examples/mlite/`](examples/mlite/))
 ```text
@@ -195,7 +195,7 @@ Add(Lit(40), Div(Lit(6), Lit(3))) |> eval_expr |> unwrap_ok_or(0)
 $ ./langwb examples/mlite/expr_eval.mlite                         # JIT
 $ ./langwb build examples/mlite/aot_cli.mlite -o aot_cli && ./aot_cli   # standalone binary
 ```
-MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`.
+MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
 
 ---
 
@@ -226,6 +226,7 @@ langwb/
 ├── Makefile
 ├── README.md
 ├── docs/
+│   ├── TUTORIAL.md            # Build a language: MLite in seven steps
 │   ├── SKETCH.md              # Architecture & resolved design decisions
 │   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–13)
 │   ├── STEP11_DOGFOOD_LANG.md # Step 11 dogfood language (MLite) & friction log
@@ -243,6 +244,7 @@ langwb/
 ├── examples/
 │   ├── langs/                 # Zero-C++ #lang language modules (prelude, mydsl, scaled, racket_demo, mlite)
 │   ├── minilang/              # Runnable minilang & #lang example programs
-│   └── mlite/                 # MLite target programs (+ .expected) and stdlib (std/)
+│   ├── mlite/                 # MLite target programs (+ .expected) and stdlib (std/)
+│   └── tutorial/              # docs/TUTORIAL.md's steps: step<N>.lang, programs, .expected
 └── tests/
 ```

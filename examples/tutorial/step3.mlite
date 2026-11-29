@@ -1,0 +1,28 @@
+#lang step3
+# Step 3's program. See docs/TUTORIAL.md.
+fun sum_to(n) = do
+  var total = 0;
+  for i = 1 to n do total := total + i end;
+  total
+end;
+
+fun make_counter() = do
+  var n = 0;
+  fn () => do n := n + 1; n end
+end;
+
+val acct = { owner: "ada", balance: 10 };
+fun withdraw(a, amt) = do
+  unless amt > a.balance do a.balance := a.balance - amt end;
+  a.balance
+end;
+
+val tick = make_counter();
+tick();
+tick();
+println(int_to_str(sum_to(10)));
+println(int_to_str(tick()));
+println(int_to_str(withdraw(acct, 4)));
+println(int_to_str(withdraw(acct, 100)));
+println(acct);
+let val a = 2; val b = a * 10; fun f(x) = x + b in f(a) end + - 1

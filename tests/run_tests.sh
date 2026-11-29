@@ -3482,6 +3482,45 @@ fl20_check "s13_record_binder_in_dead_code" "x|20|14" \
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"
+
+# The tutorial (docs/TUTORIAL.md): each step's program prints what the
+# chapter shows, each error the chapter shows is reported, and the last step
+# is MLite: the four MLite programs and their stdlib, switched to
+# `#lang <...>/step7`, print exactly their `.expected`.
+for i in 1 2 3 4 5 6 7; do
+  expect_file "tutorial_step$i" "examples/tutorial/step$i.mlite"
+done
+tut() { printf '#lang examples/tutorial/%s\n%s' "$1" "$2"; }
+expect_error "tutorial_step1_reserved" "$(tut step1 'val if = 1; if')" "2:4: error: syntax error: 'if' is a reserved keyword"
+expect_error "tutorial_step2_pattern_arity" "$(tut step2 'type T = A(x) | B;
+case B of A(x, y) => 1 | B => 2 end')" "3:10: error: pattern 'A(x, y)' has 2 field(s); constructor 'A' has 1"
+expect_error "tutorial_step4_not_bool" "$(tut step4 'not 5')" "2:0: error: operand of 'not' must be bool, got int64"
+expect_error "tutorial_step5_private" "$(tut step4 'import "examples/tutorial/list.mlite";
+range_acc(1, 3, Nil)')" "3:0: error: unbound identifier 'range_acc'"
+expect_error "tutorial_step6_safe_div" "$(tut step6 'import "examples/tutorial/checked.mlite";
+fun half(x) = safe_div(x, 0);
+half(4)')" "3:26: error: safe_div: divisor is always zero"
+expect_error "tutorial_step6_assert" "$(tut step6 'import "examples/tutorial/checked.mlite";
+assert(false, "never")')" "3:7: error: assert: condition is always false"
+expect_error "tutorial_step7_scoped" "$(tut step7 '2 ** 3')" "2:3: error: syntax error"
+_tutorial_is_mlite() {
+  local d="$AOT_TMP_DIR/tutorial_is_mlite" f p ok=1
+  mkdir -p "$d" && cp -r examples/mlite/. "$d/" || ok=0
+  for f in "$d"/*.mlite "$d"/std/*.mlite; do
+    sed -i.bak "1s|^#lang mlite\$|#lang $(pwd)/examples/tutorial/step7|" "$f" && rm -f "$f.bak"
+  done
+  for p in expr_eval wordcount graph_cycle aot_cli; do
+    [[ "$(head -1 "$d/$p.mlite")" == "#lang $(pwd)/examples/tutorial/step7" ]] || ok=0
+    [[ "$("$LANGWB" "$d/$p.mlite" 2>&1)" == "$(cat "$d/$p.expected")" ]] || ok=0
+  done
+  if [[ "$ok" -eq 1 ]]; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [tutorial_step7_is_mlite]: an MLite program differs under examples/tutorial/step7" >&2
+    FAIL=$((FAIL + 1))
+  fi
+}
+run_test_async _tutorial_is_mlite
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2
