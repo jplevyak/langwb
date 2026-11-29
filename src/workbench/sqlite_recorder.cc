@@ -85,26 +85,7 @@ const char *outcome_name(syntax::ExpansionObserver::Outcome o) {
   return "?";
 }
 
-std::string json_escape(std::string_view s) {
-  std::string out;
-  for (char c : s) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\t': out += "\\t"; break;
-      default:
-        if (static_cast<unsigned char>(c) < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof buf, "\\u%04x", c);
-          out += buf;
-        } else {
-          out += c;
-        }
-    }
-  }
-  return out;
-}
+using explore::json_escape;
 
 size_t count_amb(const syntax::SyntaxObj *n) {
   if (!n) return 0;
@@ -403,8 +384,10 @@ void SqliteRecorder::analysis_run(const Compilation &c, int id, const ifa_bridge
 void SqliteRecorder::analysis_attrs(const Compilation &, int id,
                                     const ifa_bridge::AnalysisAttrs &attrs) {
   const auto &binders = attrs.all_ref_binders();
+  std::unordered_set<uint64_t> written;
   for (const auto &[syntax_id, a] : attrs.all()) {
     if (!a.analyzed && a.type_names.empty() && !a.has_const_i64) continue;
+    written.insert(syntax_id);
     attr_.bind_id(1, id).bind(2, static_cast<int64_t>(syntax_id)).bind(3, json_list(a.type_names));
     if (a.has_const_i64) attr_.bind(4, a.const_i64); else attr_.bind_null(4);
     attr_.bind(5, int64_t{a.is_monomorphic ? 1 : 0});
@@ -412,6 +395,14 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
     attr_.bind(7, static_cast<int64_t>(a.contour_count));
     auto b = binders.find(syntax_id);
     if (b != binders.end()) attr_.bind(8, static_cast<int64_t>(b->second)); else attr_.bind_null(8);
+    attr_.run();
+  }
+  // References IFA has no attributes for (in dead code, or a run that
+  // failed) still have their binders, which lowering resolved.
+  for (const auto &[ref, binder] : binders) {
+    if (written.count(ref)) continue;
+    attr_.bind_id(1, id).bind(2, static_cast<int64_t>(ref)).bind(3, std::string_view("[]")).bind_null(4);
+    attr_.bind(5, int64_t{0}).bind_null(6).bind(7, int64_t{0}).bind(8, static_cast<int64_t>(binder));
     attr_.run();
   }
 }

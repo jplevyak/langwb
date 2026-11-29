@@ -831,6 +831,7 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
     if (devnull >= 0) dup2(devnull, STDOUT_FILENO);
     close(STDIN_FILENO);
     std::string data;
+    reserve_evaluation_heap();
     {
       Workbench wb = opts.bare ? Workbench::create_bare() : Workbench();
       InspectResult res;

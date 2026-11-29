@@ -55,6 +55,13 @@ struct InspectResult {
 // Reusable workbench engine packaging an extensible DParser grammar,
 // PrimRegistry, Stage-0 hygienic/comptime macros, IFA analysis-attribute
 // extraction, Stage-1 attribute-driven macros, and LLVM LLJIT execution.
+// Most of what an evaluation allocates stays live (a `#lang`'s grammar and
+// macros, the trees of every stage), so from Boehm's small default heap it
+// collects over and over, freeing little each time. Call before evaluating:
+// it starts the heap at 128 MB (MLite evaluations ~1.4x faster for ~30 MB
+// more resident memory; Step 13 M0). GC_INITIAL_HEAP_SIZE overrides.
+void reserve_evaluation_heap();
+
 class Workbench {
  public:
   Workbench();

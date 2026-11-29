@@ -166,6 +166,13 @@ std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
 std::string display_module_path(const std::string &path);
 }  // namespace
 
+void reserve_evaluation_heap() {
+  if (std::getenv("GC_INITIAL_HEAP_SIZE")) return;
+  constexpr std::size_t kInitialHeap = std::size_t{128} << 20;
+  const std::size_t heap = GC_get_heap_size();
+  if (heap < kInitialHeap) GC_expand_hp(kInitialHeap - heap);
+}
+
 Workbench::Workbench()
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),

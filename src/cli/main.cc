@@ -145,6 +145,7 @@ int run_diag_unit_tests(langwb::Workbench &wb) {
 }
 
 int run_smoke_test() {
+  langwb::reserve_evaluation_heap();
   langwb::Workbench wb;
   if (run_diag_unit_tests(wb) != 0) return 1;
 
@@ -437,16 +438,6 @@ void print_usage() {
 
 int main(int argc, char **argv) {
   GC_INIT();
-  // Most of what an evaluation allocates stays live (a `#lang`'s grammar and
-  // macros, the trees of every stage), so from Boehm's small default heap it
-  // collects over and over, freeing little each time. Starting at 128 MB
-  // made MLite evaluations about 1.4x faster for ~30 MB more resident memory
-  // (Step 13 M0, docs/STEP13_EXPLORER.md §7). GC_INITIAL_HEAP_SIZE overrides.
-  if (!std::getenv("GC_INITIAL_HEAP_SIZE")) {
-    constexpr std::size_t kInitialHeap = std::size_t{128} << 20;
-    const std::size_t heap = GC_get_heap_size();
-    if (heap < kInitialHeap) GC_expand_hp(kInitialHeap - heap);
-  }
   // With LANGWB_IFA_RUNS (see run_ifa_analyze in bridge.cc), also report the
   // collector's work at exit (Step 13 M0).
   if (const char *e = std::getenv("LANGWB_IFA_RUNS"); e && *e && std::strcmp(e, "0") != 0) {
@@ -599,6 +590,9 @@ int main(int argc, char **argv) {
       }
     }
   }
+  // Only evaluations want the large heap (not --lsp's router, --query or
+  // serving a record); LSP workers reserve it after they fork.
+  langwb::reserve_evaluation_heap();
   langwb::Workbench wb = want_bare ? langwb::Workbench::create_bare() : langwb::Workbench();
   if (want_repl) {
     return run_repl(wb);

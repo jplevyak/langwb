@@ -3465,6 +3465,13 @@ fl20_check "s13_record_failed_parse_choices" "$(printf '%s\n' \
     select form_index, kind, coalesce(child, ''), line || ':' || col || '-' || end_line || ':' || end_col
       from parse_choice order by kind desc" \
   "$S13/nonassoc.ml"
+# A reference in code IFA never analyzed (a function nobody calls) still
+# records its binder (review 2026-11-28 0f6204e..1e8503d9 §3.1).
+fl20_check "s13_record_binder_in_dead_code" "x|20|14" \
+  s13_rq "$S13/binder.db" "select n.text, n.col, (select b.col from node b where b.syntax_id = a.binder and b.stage = 'parsed')
+      from attr a join node n on n.syntax_id = a.syntax_id and n.stage = 'parsed'
+      where n.text = 'x' and a.binder is not null" \
+  -e 'def dead = fn(x) => x + 1; def y = 2; y'
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"

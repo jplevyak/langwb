@@ -157,7 +157,10 @@ async function source(moduleId) {
   const lines = mod.source.split('\n');
   const code = el('div', { class: 'code' });
   const file = m.modules.find(x => x.id === moduleId).path;
-  const diagLines = new Set(m.diagnostics.filter(d => (moduleId === 0 ? !d.file : base(d.file) === base(file))).map(d => d.line));
+  // A diagnostic's file is the module's path as shown (relative under the
+  // working directory); match by path, not by name, so two `util.ml`s differ.
+  const sameFile = f => !!f && (f === file || file.endsWith('/' + f) || f.endsWith('/' + file));
+  const diagLines = new Set(m.diagnostics.filter(d => (moduleId === 0 ? !d.file : sameFile(d.file))).map(d => d.line));
   lines.forEach((text, i) => {
     const row = el('div', { class: 'row' + (diagLines.has(i + 1) ? ' diag' : ''), 'data-line': i + 1 });
     row.innerHTML = `<span class="ln">${i + 1}</span><span class="t">${esc(text)}</span>`;
@@ -172,6 +175,13 @@ async function source(moduleId) {
   const covers = (n, line, col) => {
     const el2 = n.el || n.l, ec = n.el ? n.ec : n.c + String(n.t || '').length;
     return (line > n.l || (line === n.l && col >= n.c)) && (line < el2 || (line === el2 && col <= ec));
+  };
+  // The binder a reference resolves to: its text and position when it is
+  // one of this module's parsed nodes.
+  const binderOf = sid => {
+    if (sid == null) return '';
+    const b = nodes.find(x => x.s === sid);
+    return b ? `<span class="mono">${esc(b.t != null ? b.t : b.y)}</span> at ${b.l}:${b.c}` : `<span class="mono muted">syntax ${sid}</span>`;
   };
   const showNode = n => {
     code.querySelectorAll('.row.span, .row.hl').forEach(r => r.classList.remove('span', 'hl'));
@@ -192,9 +202,11 @@ async function source(moduleId) {
         `<tr><td>${esc(stage)}</td><td>${step != null ? stepLink(step) + ' ' + esc((m.steps.find(s => s.id === step) || {}).macro || '') : ''}</td><td class="mono">${occ}</td></tr>`).join('')}</table>`
         : '<p class="muted">Only in the parse: Stage 0 rewrote it away.</p>'}
       <h3>What IFA found</h3>
-      ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>contours</th></tr>${attrs.map(a =>
-        `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td><td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}</td>
-          <td class="mono">${a.constant == null ? '' : a.constant}</td><td class="num">${a.contours}</td></tr>`).join('')}</table>`
+      ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th></tr>${attrs.map(a =>
+        `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td>
+          <td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}${a.monomorphic ? '' : (JSON.parse(a.types || '[]').length ? ' <span class="muted">(not monomorphic)</span>' : '')}</td>
+          <td class="mono">${a.constant == null ? '' : a.constant}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
+          <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}`;
   };
   code.addEventListener('click', e => {
