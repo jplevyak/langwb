@@ -59,21 +59,21 @@ starts from `langwb`'s default language, minilang. Its one declaration is a
 ```text
 grammar {
   reserve 'else', 'end', 'fn', 'fun', 'if', 'in', 'let', 'then', 'val';
-  expr := 'fn' '(' params? ')' '=>' expr                  $right 0 core(lambda, bind=2, body=5)
-        | 'if' expr 'then' expr 'else' expr               $right 0 core(if, test=1, then=3, else=5)
+  expr := 'fn' '(' params? ')' '=>' expr                  right(0) core(lambda, bind=2, body=5)
+        | 'if' expr 'then' expr 'else' expr               right(0) core(if, test=1, then=3, else=5)
         | 'let' 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' expr 'end'
                                                                    core(let, bind=2, rhs=4, body=6, const)
         | expr add_op expr                                         core(binop, lhs=0, op=1, rhs=2)
-        | expr '(' args ')'                               $left 10 core(app, fn=0, args=2)
-        | expr '(' ')'                                    $left 10 core(app, fn=0)
+        | expr '(' args ')'                               left(10) core(app, fn=0, args=2)
+        | expr '(' ')'                                    left(10) core(app, fn=0)
         | "[0-9]+"                                                 core(datum)
         | "[a-zA-Z_][a-zA-Z0-9_]*"                                 core(ident)
         | …;
-  stmt := 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr        $right 0 core(define, bind=1, rhs=3, const)
+  stmt := 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr        right(0) core(define, bind=1, rhs=3, const)
         | 'fun' "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs                  core(define, bind=1, rhs=2)
         | expr                                                     core(passthrough, inner=0);
-  add_op  : '+' $binary_op_left 6 | '-' $binary_op_left 6;
-  fun_rhs : '(' params? ')' '=' expr                      $right 0 core(lambda, bind=1, body=4);
+  add_op  : '+' op_left(6) | '-' op_left(6);
+  fun_rhs : '(' params? ')' '=' expr                      right(0) core(lambda, bind=1, body=4);
   …
 };
 ```
@@ -100,7 +100,7 @@ separated by `;`, and its value is the value of the last one.
 - **Reuse is allowed.** `params` and `args` are non-terminals minilang
   already defined, and the new rules use them.
 - **Put operator priorities on one-token operator rules.** Write
-  `expr add_op expr` with `add_op : '+' $binary_op_left 6`, not a `$left 6`
+  `expr add_op expr` with `add_op : '+' op_left(6)`, not a `left(6)`
   on the `expr` rule. The two kinds of priority do not mix (friction log
   [FL-2](STEP11_DOGFOOD_LANG.md)), and step 4's macro-lowered operators need
   the one-token form, so every operator uses it.
@@ -277,9 +277,9 @@ loops, blocks and records. These are grammar rules lowered straight to core
 forms (`assign`, `set_field`, `while`, `seq`, `record`, `field`):
 
 ```text
-stmt += 'var' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr          $right 0 core(define, bind=1, rhs=3);
-expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                $right 0 core(assign, lhs=0, rhs=2)
-      | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr  $right 0 core(set_field, obj=0, field=2, rhs=4)
+stmt += 'var' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr          right(0) core(define, bind=1, rhs=3);
+expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                right(0) core(assign, lhs=0, rhs=2)
+      | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr  right(0) core(set_field, obj=0, field=2, rhs=4)
       | 'while' expr 'do' block 'end'                              core(while, test=1, body=3)
       | 'do' stmts 'end'                                           core(seq, inner=1)
       | '{' fields '}'                                             core(record, fields=1)
@@ -347,10 +347,10 @@ grammar {
   reserve 'and', 'not', 'or';
   expr += pipe_e core(passthrough) | or_e core(passthrough)
         | and_e core(passthrough)  | not_e core(passthrough);
-  pipe_e : expr pipe_op expr;   pipe_op : '|>'  $binary_op_left 1;
-  or_e   : expr or_op expr;     or_op   : 'or'  $binary_op_left 2;
-  and_e  : expr and_op expr;    and_op  : 'and' $binary_op_left 3;
-  not_e  : not_op expr;         not_op  : 'not' $unary_op_right 8;
+  pipe_e : expr pipe_op expr;   pipe_op : '|>'  op_left(1);
+  or_e   : expr or_op expr;     or_op   : 'or'  op_left(2);
+  and_e  : expr and_op expr;    and_op  : 'and' op_left(3);
+  not_e  : not_op expr;         not_op  : 'not' unary_op_right(8);
 };
 ```
 
@@ -582,13 +582,13 @@ mlite_version: 4
 `using syntax power in { … }`. Outside it, `2 ** 3` is a syntax error.
 
 ```text
-grammar expr += 'using' 'syntax' "[a-zA-Z_][a-zA-Z0-9_]*" 'in' raw_block $right 0
+grammar expr += 'using' 'syntax' "[a-zA-Z_][a-zA-Z0-9_]*" 'in' raw_block right(0)
                 core(using_syntax, bind=2, body=4);
 
 syntax_ext power {
   grammar expr += pow_e core(passthrough);
   grammar pow_e : expr pow_op expr;
-  grammar pow_op : '**' $binary_op_right 9;
+  grammar pow_op : '**' op_right(9);
   syntax_rule form pow_e($a:expr, _, $b:expr) => fast_pow($a, $b);
 };
 ```

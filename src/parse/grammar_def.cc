@@ -162,11 +162,35 @@ RuleShape rule_shape(const std::string &text) {
       pending = nullptr;
       continue;
     }
+    // A bare priority (`nonassoc(N)` in a `.lang`) is a modifier, not an
+    // element.
+    if (std::isdigit(static_cast<unsigned char>(tok[0])) ||
+        (tok[0] == '-' && tok.size() > 1 && std::isdigit(static_cast<unsigned char>(tok[1])))) {
+      in_mods = true;
+      continue;
+    }
     if (in_mods) continue;
     if (tok.find_first_of("()*+?|{}") != std::string::npos) out.simple = false;
     out.elems.push_back(tok);
   }
   return out;
+}
+
+}  // namespace
+
+namespace {
+
+// A DParser modifier as a `.lang` writes it (Step 15 M1): `$left 5` ->
+// `left(5)`, `$binary_op_left 5` -> `op_left(5)`. N for no number.
+std::string annotation_spelling(const std::string &modifier) {
+  std::string name = modifier, num = "N";
+  if (size_t sp = modifier.find(' '); sp != std::string::npos) {
+    name = modifier.substr(0, sp);
+    num = modifier.substr(sp + 1);
+  }
+  if (!name.empty() && name[0] == '$') name.erase(0, 1);
+  if (name.rfind("binary_op_", 0) == 0) name = "op_" + name.substr(10);
+  return name + "(" + num + ")";
 }
 
 }  // namespace
@@ -219,10 +243,11 @@ int GrammarDef::report_priority_warnings() const {
         diag::emitf(diag::Severity::Warning, "grammar", at,
                     "rule-level '%s' on '%s : %s' has no effect: neither end of the rule is "
                     "'%s'; give the operator its own production with an operator priority "
-                    "(e.g. '%s : %s %s_op %s; %s_op : ... $binary_op_%s')",
-                    sh.rule_assoc.c_str(), p.name.c_str(), shown.c_str(), p.name.c_str(),
-                    p.name.c_str(), sh.elems.front().c_str(), p.name.c_str(), sh.elems.back().c_str(),
-                    p.name.c_str(), sh.rule_assoc.rfind("$left", 0) == 0 ? "left N" : "right N");
+                    "(e.g. '%s : %s %s_op %s; %s_op : ... %s')",
+                    annotation_spelling(sh.rule_assoc).c_str(), p.name.c_str(), shown.c_str(),
+                    p.name.c_str(), p.name.c_str(), sh.elems.front().c_str(), p.name.c_str(),
+                    sh.elems.back().c_str(), p.name.c_str(),
+                    sh.rule_assoc.rfind("$left", 0) == 0 ? "op_left(N)" : "op_right(N)");
         ++count;
       }
       // `Q : P X P` with an operator-priority X, where P also has rule-level
@@ -241,9 +266,10 @@ int GrammarDef::report_priority_warnings() const {
                     "operator production '%s' ('%s') is used between '%s' operands, but '%s' "
                     "also has rule-level '%s' rules, and the two forms do not group correctly "
                     "together: write every binary operator of '%s' as '%s <op> %s' with an "
-                    "operator priority ('$binary_op_left N') on '<op>'",
-                    sh.elems[1].c_str(), op_assoc.c_str(), sh.elems[0].c_str(), sh.elems[0].c_str(),
-                    rule_assoc.c_str(), sh.elems[0].c_str(), sh.elems[0].c_str(), sh.elems[0].c_str());
+                    "operator priority ('op_left(N)') on '<op>'",
+                    sh.elems[1].c_str(), annotation_spelling(op_assoc).c_str(), sh.elems[0].c_str(),
+                    sh.elems[0].c_str(), annotation_spelling(rule_assoc).c_str(), sh.elems[0].c_str(),
+                    sh.elems[0].c_str(), sh.elems[0].c_str());
         ++count;
       }
     }

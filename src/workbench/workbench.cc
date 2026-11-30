@@ -161,6 +161,7 @@ namespace {
 void advance_line_col(std::string_view chunk, int &line, int &col);
 void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_col_delta);
 void set_missing_file(syntax::SyntaxObj *node, const char *file);
+std::string grammar_annotations_to_dparser(std::string_view rhs);
 std::vector<parse::ParseChoice> choices_at(std::optional<parse::ScopedParseChoices> &collected,
                                            int form_line, int form_col);
 std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
@@ -409,6 +410,15 @@ void Workbench::init_decl_grammar() {
   decl_grammar_.add_rule("gram_quant", "'?'");
   decl_grammar_.add_rule("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*" "-?[0-9]+")d");
   decl_grammar_.add_rule("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*")d");
+  // Step 15 M1: `left(10)`, `op_left(20)`, `nonassoc(5)`, … in place of
+  // DParser's `$left 10`, `$binary_op_left 20` and a bare priority
+  // (grammar_annotations_to_dparser translates them).
+  decl_grammar_.add_rule("gram_mod", R"d(gram_assoc_kw '(' "-?[0-9]+" ')')d");
+  for (const char *kw : {"left", "right", "binary_left", "binary_right", "unary_left",
+                         "unary_right", "nonassoc", "op_left", "op_right", "unary_op_left",
+                         "unary_op_right"}) {
+    decl_grammar_.add_rule("gram_assoc_kw", std::string("'") + kw + "'");
+  }
   decl_grammar_.add_rule("sstr", R"d("'([^'\\]|\\[^])*'")d");
   decl_grammar_.add_rule("core_ann", "'core' '(' core_body ')'");
   decl_grammar_.add_rule("core_body", "\"[^)]+\"");
@@ -1101,7 +1111,33 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
         if (const parse::CstNode *cb = find_cst_sym(alt, "core_body")) {
           if (!parse::parse_core_annotation(cb->text, &core)) return false;
         }
-        grammar_def_.add_rule(id->text, rhs_node->text, "", core);
+        const std::string rhs_text = grammar_annotations_to_dparser(rhs_node->text);
+        // Step 15 M1: DParser's `$left 10` / `$binary_op_left 20` in a `.lang`
+        // still work, and warn once per file and modifier (until M5).
+        if (loading_lang_depth_ > 0) {
+          std::vector<const parse::CstNode *> mods;
+          collect_cst_sym(rhs_node, "gram_mod", mods);
+          for (const parse::CstNode *m : mods) {
+            std::string_view mt = trim_ws(m->text);
+            if (mt.empty() || mt[0] != '$') continue;
+            std::string spelled(mt);
+            std::string name = spelled.substr(1, spelled.find_first_of(" \t\n") - 1);
+            std::string num = "N";
+            if (size_t sp = spelled.find_first_of(" \t\n"); sp != std::string::npos) {
+              num = std::string(trim_ws(std::string_view(spelled).substr(sp)));
+            }
+            if (name.rfind("binary_op_", 0) == 0) name = "op_" + name.substr(10);
+            static std::set<std::pair<std::string, std::string>> warned;
+            std::string file = cur_file_ ? cur_file_ : "";
+            if (!warned.emplace(file, name).second) continue;
+            diag::emitf(diag::Severity::Warning, "deprecated",
+                        diag::SourceRange{cur_file_, decl_base_line_ - 1 + m->line,
+                                          m->line == 1 ? decl_base_col_ + m->col : m->col},
+                        "'%s' is deprecated; use '%s(%s)'\n", spelled.c_str(), name.c_str(),
+                        num.c_str());
+          }
+        }
+        grammar_def_.add_rule(id->text, rhs_text, "", core);
         {
           std::vector<const parse::CstNode *> idents;
           collect_cst_sym(rhs_node, "ident", idents);
@@ -1120,7 +1156,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
         }
         if (recording_gram_ops_) {
           recording_gram_ops_->push_back(
-              GrammarOp{.clear = false, .prod = id->text, .rhs = rhs_node->text, .core = core});
+              GrammarOp{.clear = false, .prod = id->text, .rhs = rhs_text, .core = core});
         }
       }
     }
@@ -3232,6 +3268,71 @@ void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_c
   for (syntax::SyntaxObj *c : node->children) {
     offset_syntax_loc(c, line_delta, first_line_col_delta);
   }
+}
+
+// A grammar rule's right-hand side with the Step 15 M1 annotations written
+// as DParser modifiers: `left(10)` -> `$left 10`, `op_left(20)` ->
+// `$binary_op_left 20`, `nonassoc(5)` -> `5` (a priority with no
+// associativity is DParser's non-associative one). Quoted text is kept.
+std::string grammar_annotations_to_dparser(std::string_view rhs) {
+  static const std::pair<std::string_view, std::string_view> kAnnotations[] = {
+      {"left", "$left"},
+      {"right", "$right"},
+      {"binary_left", "$binary_left"},
+      {"binary_right", "$binary_right"},
+      {"unary_left", "$unary_left"},
+      {"unary_right", "$unary_right"},
+      {"nonassoc", ""},
+      {"op_left", "$binary_op_left"},
+      {"op_right", "$binary_op_right"},
+      {"unary_op_left", "$unary_op_left"},
+      {"unary_op_right", "$unary_op_right"},
+  };
+  auto is_ident_char = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$';
+  };
+  std::string out;
+  size_t i = 0;
+  while (i < rhs.size()) {
+    char c = rhs[i];
+    if (c == '\'' || c == '"') {
+      size_t j = i + 1;
+      while (j < rhs.size() && rhs[j] != c) j += (rhs[j] == '\\') ? 2 : 1;
+      j = std::min(j + 1, rhs.size());
+      out.append(rhs.substr(i, j - i));
+      i = j;
+      continue;
+    }
+    if (is_ident_char(c) && (i == 0 || !is_ident_char(rhs[i - 1]))) {
+      size_t j = i;
+      while (j < rhs.size() && is_ident_char(rhs[j])) ++j;
+      std::string_view word = rhs.substr(i, j - i);
+      for (const auto &[name, modifier] : kAnnotations) {
+        if (word != name) continue;
+        size_t k = j;
+        while (k < rhs.size() && std::isspace(static_cast<unsigned char>(rhs[k]))) ++k;
+        if (k >= rhs.size() || rhs[k] != '(') break;
+        size_t close = rhs.find(')', k);
+        if (close == std::string_view::npos) break;
+        std::string_view num = trim_ws(rhs.substr(k + 1, close - k - 1));
+        if (num.empty()) break;
+        out.append(modifier);
+        if (!modifier.empty()) out.push_back(' ');
+        out.append(num);
+        i = close + 1;
+        word = {};
+        break;
+      }
+      if (!word.empty()) {
+        out.append(word);
+        i = j;
+      }
+      continue;
+    }
+    out.push_back(c);
+    ++i;
+  }
+  return out;
 }
 
 void set_missing_file(syntax::SyntaxObj *node, const char *file) {

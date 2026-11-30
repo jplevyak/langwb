@@ -617,8 +617,13 @@ internal names they need):
   keep the old names, so they exercise the aliases.
 - Also fixed: a declaration body's nodes now carry their file and position
   in it (they were relative to the body and named the program's file).
-- Still to do in M1: the `grammar` annotations (§5.2.3) and `use primitive`
-  (§5.2.2).
+- `grammar` annotations (§5.2.3): a rule's right-hand side is translated to
+  DParser's modifiers before it is compiled (`grammar_annotations_to_dparser`);
+  `nonassoc(N)` is a bare priority. The `$` modifiers still work and warn in
+  a `.lang`. The priority warnings spell rules as annotations. The parser
+  decisions the explorer records still quote the DParser rule text
+  (`$left 3`).
+- Still to do in M1: `use primitive` (§5.2.2).
 
 ---
 

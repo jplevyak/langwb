@@ -275,7 +275,7 @@ expect_eval "general_call_record_field" \
   "let p = { f: fn(x) => x + 1 } in p.f(41)" "42"
 
 expect_eval "custom_core_let_surface" \
-  'grammar expr += "[a-zA-Z_][a-zA-Z0-9_]*" '\'':='\'' expr '\'';'\'' expr $right 0 core(let, bind=0, rhs=2, body=4); x := 10; y := x * 4; y + 2' \
+  'grammar expr += "[a-zA-Z_][a-zA-Z0-9_]*" '\'':='\'' expr '\'';'\'' expr right(0) core(let, bind=0, rhs=2, body=4); x := 10; y := x * 4; y + 2' \
   "42"
 
 expect_error "neg_unexpanded_3child_form" \
@@ -400,11 +400,11 @@ expect_eval "contour_attr_meta_abi_queries" '
 
 # 8. Copilot PR #3 regression tests
 expect_error "copilot_invalid_binop_role" \
-  'grammar expr += expr '\''@'\'' expr $left 3 core(binop, lhs=0, rhs=2); 1 @ 2' \
+  'grammar expr += expr '\''@'\'' expr left(3) core(binop, lhs=0, rhs=2); 1 @ 2' \
   "invalid core(binop)"
 
 expect_error "copilot_invalid_field_role" \
-  'grammar expr += expr '\''->'\'' "[a-zA-Z_][a-zA-Z0-9_]*" $left 5 core(field, obj=0); let p = { a: 1 } in p->a' \
+  'grammar expr += expr '\''->'\'' "[a-zA-Z_][a-zA-Z0-9_]*" left(5) core(field, obj=0); let p = { a: 1 } in p->a' \
   "invalid core(field)"
 
 expect_eval "copilot_const_contour_attr" '
@@ -415,7 +415,7 @@ expect_eval "copilot_const_contour_attr" '
 ' "42"
 
 expect_eval "copilot_custom_core_app_args" '
-  grammar expr += '\''invoke'\'' expr '\''with'\'' args $right 0 core(app, fn=1, args=3);
+  grammar expr += '\''invoke'\'' expr '\''with'\'' args right(0) core(app, fn=1, args=3);
   syntax_rule first($a:expr, $b:expr) => "$a";
   invoke first with 42, 99
 ' "42"
@@ -448,7 +448,7 @@ expect_eval "copilot_forward_ref_guest_macro" '
 ' "42"
 
 expect_eval "copilot_grammar_prefix_custom_semi_after_def" \
-  'grammar expr += "[a-zA-Z_][a-zA-Z0-9_]*" '\'':='\'' expr '\'';'\'' expr $right 0 core(let, bind=0, rhs=2, body=4); def a = 2; x := 10; x * a' \
+  'grammar expr += "[a-zA-Z_][a-zA-Z0-9_]*" '\'':='\'' expr '\'';'\'' expr right(0) core(let, bind=0, rhs=2, body=4); def a = 2; x := 10; x * a' \
   "20"
 
 expect_eval "copilot_module_begin_once_on_seq" \
@@ -1343,7 +1343,7 @@ fl20_check "lsp_newer_version_cancels_evaluation" \
 printf "grammar expr += pipe_e core(passthrough);\ngrammar pipe_e : expr '|>' expr \$left 1;\nsyntax_rule form pipe_e(\$a:expr, _, \$b:expr) => \$b(\$a);\ncheck nonexistent_fn => 0;\n42\n" \
   > "$AOT_TMP_DIR/lspfix/warn.ml"
 lsp_expect "lsp_warnings_on_successful_document" "$AOT_TMP_DIR/lspfix/warn.ml" '[]' \
-  "DIAG 1:17 rule-level '\$left 1' on 'pipe_e : expr '|>' expr' has no effect: neither end of the rule is 'pipe_e'; give the operator its own production with an operator priority (e.g. 'pipe_e : expr pipe_e_op expr; pipe_e_op : ... \$binary_op_left N') | 0:0 check target 'nonexistent_fn' did not match any core form, primitive, or function"
+  "DIAG 1:17 rule-level 'left(1)' on 'pipe_e : expr '|>' expr' has no effect: neither end of the rule is 'pipe_e'; give the operator its own production with an operator priority (e.g. 'pipe_e : expr pipe_e_op expr; pipe_e_op : ... op_left(N)') | 0:0 check target 'nonexistent_fn' did not match any core form, primitive, or function"
 printf 'type Opt = None | Some(v);\n# Some comment\ndef s = "Some string";\ndef r = { Some: 1 };\nmatch Some(1) { None => 0, Some(x) => x }\n' \
   > "$AOT_TMP_DIR/lspfix/ctor_words.ml"
 lsp_expect "lsp_ctor_definition_not_in_comments_strings_fields" "$AOT_TMP_DIR/lspfix/ctor_words.ml" \
@@ -2298,15 +2298,15 @@ for_syntax mk_plus_bias => fn(x) =>
   syntax_replace(syntax_parse("expr", "(__x__ + 10)"), "__x__", x);
 
 grammar {
-  expr := 'bind' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr 'within' expr $right 0 core(let, bind=1, rhs=3, body=5)
-        | 'lam' '(' params ')' '->' expr                          $right 0 core(lambda, bind=2, body=5)
-        | 'cond' expr 'then' expr 'else' expr                     $right 0 core(if, test=1, then=3, else=5)
-        | expr '==' expr                                          $left 1  core(binop, lhs=0, op=1, rhs=2)
-        | expr '+' expr                                           $left 3  core(binop, lhs=0, op=1, rhs=2)
-        | expr '-' expr                                           $left 3  core(binop, lhs=0, op=1, rhs=2)
-        | expr '*' expr                                           $left 4  core(binop, lhs=0, op=1, rhs=2)
-        | expr '(' args ')'                                       $left 5  core(app, fn=0, args=2)
-        | expr '(' ')'                                            $left 5  core(app, fn=0)
+  expr := 'bind' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr 'within' expr right(0) core(let, bind=1, rhs=3, body=5)
+        | 'lam' '(' params ')' '->' expr                          right(0) core(lambda, bind=2, body=5)
+        | 'cond' expr 'then' expr 'else' expr                     right(0) core(if, test=1, then=3, else=5)
+        | expr '==' expr                                          left(1)  core(binop, lhs=0, op=1, rhs=2)
+        | expr '+' expr                                           left(3)  core(binop, lhs=0, op=1, rhs=2)
+        | expr '-' expr                                           left(3)  core(binop, lhs=0, op=1, rhs=2)
+        | expr '*' expr                                           left(4)  core(binop, lhs=0, op=1, rhs=2)
+        | expr '(' args ')'                                       left(5)  core(app, fn=0, args=2)
+        | expr '(' ')'                                            left(5)  core(app, fn=0)
         | '(' expr ')'                                                     core(paren, inner=1)
         | "\"([^\"\\]|\\[^])*\""                                           core(string)
         | "[0-9]+"                                                         core(datum)
@@ -2396,9 +2396,9 @@ expect_eval "for_syntax_paren_recursive_capturing_helper" \
 # prefix `-` stand-ins lower to subtraction so the grouping is observable:
 # left-assoc `10 |> 3 |> 1` = 6, right-assoc = 8.
 op_prio_grammar_head='grammar {
-  expr := expr '"'"'+'"'"' expr $left 6 core(binop, lhs=0, op=1, rhs=2)
-        | expr '"'"'-'"'"' expr $left 6 core(binop, lhs=0, op=1, rhs=2)
-        | expr '"'"'*'"'"' expr $left 7 core(binop, lhs=0, op=1, rhs=2)
+  expr := expr '"'"'+'"'"' expr left(6) core(binop, lhs=0, op=1, rhs=2)
+        | expr '"'"'-'"'"' expr left(6) core(binop, lhs=0, op=1, rhs=2)
+        | expr '"'"'*'"'"' expr left(7) core(binop, lhs=0, op=1, rhs=2)
         | '"'"'('"'"' expr '"'"')'"'"' core(paren, inner=1)
         | "[0-9]+" core(datum)
         | "[a-zA-Z_][a-zA-Z0-9_]*" core(ident);'
@@ -2408,16 +2408,16 @@ syntax_rule form pow_e($a:expr, _, $b:expr) => "($a - $b)";'
 cat > "$AOT_TMP_DIR/rev3/op_prio.lang" <<LANGEOF
 $op_prio_grammar_head
   expr += pipe_e core(passthrough) | neg_e core(passthrough) | pow_e core(passthrough);
-  pipe_e : expr pipe_op expr;   pipe_op : '|>' \$binary_op_left 1;
-  neg_e  : neg_op expr;         neg_op  : '-'  \$unary_op_right 8;
-  pow_e  : expr pow_op expr;    pow_op  : '**' \$binary_op_right 9;
+  pipe_e : expr pipe_op expr;   pipe_op : '|>' op_left(1);
+  neg_e  : neg_op expr;         neg_op  : '-'  unary_op_right(8);
+  pow_e  : expr pow_op expr;    pow_op  : '**' op_right(9);
 };
 $op_prio_grammar_macros
 LANGEOF
 cat > "$AOT_TMP_DIR/rev3/rule_prio.lang" <<LANGEOF
 $op_prio_grammar_head
-  expr += pipe_e \$left 1 core(passthrough);
-  pipe_e : expr '|>' expr \$left 1;
+  expr += pipe_e left(1) core(passthrough);
+  pipe_e : expr '|>' expr left(1);
 };
 $op_prio_grammar_macros
 LANGEOF
@@ -2438,7 +2438,7 @@ op_prio_case binary_minus_unaffected '1 - - 2' "3"
 # `|>` groups to the right. If this starts returning 6, revisit FL-2.
 expect_stdout "op_priority_subproduction_rule_level_left_is_right_assoc" \
   "$(printf '#lang %s/rev3/rule_prio.lang\n10 |> 3 |> 1' "$AOT_TMP_DIR")" "8"
-# Also recorded: mixing rule-level `$left 7` on `*` with a lower-priority
+# Also recorded: mixing rule-level `left(7)` on `*` with a lower-priority
 # operator production to its right groups wrongly (`2 * (10 |> 3)` = 14, not
 # 17). With every binary operator as an operator-priority production, all
 # combinations group correctly.
@@ -2447,10 +2447,10 @@ expect_stdout "op_priority_mixed_rule_level_lhs_groups_wrongly" \
 # Step 12 M3 (FL-2): both shapes above are reported as warnings at the rule;
 # the uniform operator-priority form below is not.
 fl20_check "fl2_warns_rule_level_left_without_effect" \
-  "rule_prio.lang:9:11: warning: rule-level '\$left 1' on 'pipe_e : expr '|>' expr' has no effect: neither end of the rule is 'pipe_e'; give the operator its own production with an operator priority (e.g. 'pipe_e : expr pipe_e_op expr; pipe_e_op : ... \$binary_op_left N')" \
+  "rule_prio.lang:9:11: warning: rule-level 'left(1)' on 'pipe_e : expr '|>' expr' has no effect: neither end of the rule is 'pipe_e'; give the operator its own production with an operator priority (e.g. 'pipe_e : expr pipe_e_op expr; pipe_e_op : ... op_left(N)')" \
   bash -c "printf '#lang %s/rev3/rule_prio.lang\n1' '$AOT_TMP_DIR' > '$AOT_TMP_DIR/rev3/use_rule_prio.ml'; '$LANGWB_ABS' '$AOT_TMP_DIR/rev3/use_rule_prio.ml' 2>&1 >/dev/null | grep warning | sed 's|^.*/||'"
 fl20_check "fl2_warns_mixed_rule_level_and_operator_priority" "1" \
-  bash -c "printf '#lang %s/rev3/op_prio.lang\n1' '$AOT_TMP_DIR' > '$AOT_TMP_DIR/rev3/use_op_prio.ml'; '$LANGWB_ABS' '$AOT_TMP_DIR/rev3/use_op_prio.ml' 2>&1 >/dev/null | grep -c \"op_prio.lang:9:42: warning: operator production 'pipe_op' (.\\\$binary_op_left 1.) is used between 'expr' operands, but 'expr' also has rule-level\""
+  bash -c "printf '#lang %s/rev3/op_prio.lang\n1' '$AOT_TMP_DIR' > '$AOT_TMP_DIR/rev3/use_op_prio.ml'; '$LANGWB_ABS' '$AOT_TMP_DIR/rev3/use_op_prio.ml' 2>&1 >/dev/null | grep -c \"op_prio.lang:9:42: warning: operator production 'pipe_op' (.op_left(1).) is used between 'expr' operands, but 'expr' also has rule-level\""
 cat > "$AOT_TMP_DIR/rev3/op_prio_uniform.lang" <<LANGEOF
 grammar {
   expr := expr add_op expr core(binop, lhs=0, op=1, rhs=2)
@@ -2458,12 +2458,12 @@ grammar {
         | '(' expr ')' core(paren, inner=1)
         | "[0-9]+" core(datum)
         | "[a-zA-Z_][a-zA-Z0-9_]*" core(ident);
-  add_op : '+' \$binary_op_left 6 | '-' \$binary_op_left 6;
-  mul_op : '*' \$binary_op_left 7;
+  add_op : '+' op_left(6) | '-' op_left(6);
+  mul_op : '*' op_left(7);
   expr += pipe_e core(passthrough) | neg_e core(passthrough) | pow_e core(passthrough);
-  pipe_e : expr pipe_op expr;   pipe_op : '|>' \$binary_op_left 1;
-  neg_e  : neg_op expr;         neg_op  : '-'  \$unary_op_right 8;
-  pow_e  : expr pow_op expr;    pow_op  : '**' \$binary_op_right 9;
+  pipe_e : expr pipe_op expr;   pipe_op : '|>' op_left(1);
+  neg_e  : neg_op expr;         neg_op  : '-'  unary_op_right(8);
+  pow_e  : expr pow_op expr;    pow_op  : '**' op_right(9);
 };
 $op_prio_grammar_macros
 LANGEOF
@@ -3129,11 +3129,11 @@ expect_eval "s125_m2_c4q_collision_diamond_both_types" \
 # `.lang`'s `syntax_ext` (review 2026-11-27 §2.2).
 cat > "$S125/issom.lang" <<'EOF'
 grammar expr += issom_e core(passthrough);
-grammar issom_e : 'issom' expr $right 0;
+grammar issom_e : 'issom' expr right(0);
 syntax_rule form issom_e(_, $x:expr) => if variant_matches($x, "Som", 1) then 1 else 0;
 syntax_ext issom_x {
   grammar expr += issomx_e core(passthrough);
-  grammar issomx_e : 'issomx' expr $right 0;
+  grammar issomx_e : 'issomx' expr right(0);
   syntax_rule form issomx_e(_, $x:expr) => if variant_matches($x, "Som", 1) then 1 else 0;
 };
 EOF
@@ -3689,6 +3689,34 @@ printf '#lang %s/hyg/oldnames\nold_m(x) + old_m(y)\n' "$AOT_TMP_DIR" > "$AOT_TMP
   printf "%s:1:65: warning: 'stx_int' is deprecated; use 'syntax_int64'\n2\n" "$L"
 } > "$AOT_TMP_DIR/hyg/use_oldnames.expected"
 expect_file "m1_old_names_warn_in_lang" "$AOT_TMP_DIR/hyg/use_oldnames.ml"
+# Step 15 M1: `grammar` priority annotations in place of DParser's `$`
+# modifiers. `$left 10` and friends still work and warn in a `.lang`.
+cat > "$AOT_TMP_DIR/hyg/annot.lang" <<'LANGEOF'
+grammar {
+  expr += sub_o core(passthrough);
+  sub_o : expr sub_op expr core(passthrough);
+  sub_op : '-|' op_left(5);
+  expr += expr '<<<' expr nonassoc(4) core(binop, lhs=0, op=1, rhs=2);
+}
+form_macro sub_o => syntax_replace(syntax_replace(syntax_parse("expr", "__a__ - __b__"),
+  "__a__", syntax_child(syntax_form(), 0)), "__b__", syntax_child(syntax_form(), 2));
+LANGEOF
+printf '#lang %s/hyg/annot\n10 -| 4 -| 3\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_op_left.ml"
+{
+  printf "%s/hyg/annot.lang:4:11: warning: operator production 'sub_op' ('op_left(5)') is used between 'expr' operands, " "$AOT_TMP_DIR"
+  printf "but 'expr' also has rule-level 'left(1)' rules, and the two forms do not group correctly together: "
+  printf "write every binary operator of 'expr' as 'expr <op> expr' with an operator priority ('op_left(N)') on '<op>'\n3\n"
+} > "$AOT_TMP_DIR/hyg/annot_op_left.expected"
+expect_file "m1_grammar_op_left" "$AOT_TMP_DIR/hyg/annot_op_left.ml"
+printf '#lang %s/hyg/annot\n1 <<< 2 <<< 3\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_nonassoc.ml"
+expect_file_error "m1_grammar_nonassoc_rejects_chain" "$AOT_TMP_DIR/hyg/annot_nonassoc.ml" "2:13: error: syntax error"
+printf '#lang %s/hyg/annot\n1 <<< 2\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_nonassoc1.ml"
+expect_flag_contains "m1_grammar_nonassoc_single" --dump-cst "$AOT_TMP_DIR/hyg/annot_nonassoc1.ml" "<<<"
+printf 'grammar expr += expr %s expr $left 4 core(binop, lhs=0, op=1, rhs=2);\n' "'~~'" > "$AOT_TMP_DIR/hyg/oldmod.lang"
+printf '#lang %s/hyg/oldmod\n1\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_oldmod.ml"
+printf '%s/hyg/oldmod.lang:1:31: warning: %s is deprecated; use %s\n1\n' "$AOT_TMP_DIR" "'\$left 4'" "'left(4)'" \
+  > "$AOT_TMP_DIR/hyg/use_oldmod.expected"
+expect_file "m1_grammar_old_modifier_warns" "$AOT_TMP_DIR/hyg/use_oldmod.ml"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/graph_cycle.mlite lang=mlite scope=1 source_bytes=1577
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18019
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17914
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=14 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."

@@ -4,13 +4,13 @@
 
 grammar {
   reserve 'do', 'for', 'to', 'unless', 'var', 'while';
-  stmt += 'var' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                $right 0 core(define, bind=1, rhs=3);
-  expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                      $right 0 core(assign, lhs=0, rhs=2)
-        | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr        $right 0 core(set_field, obj=0, field=2, rhs=4)
+  stmt += 'var' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                right(0) core(define, bind=1, rhs=3);
+  expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                      right(0) core(assign, lhs=0, rhs=2)
+        | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr        right(0) core(set_field, obj=0, field=2, rhs=4)
         | 'while' expr 'do' block 'end'                                    core(while, test=1, body=3)
         | 'do' stmts 'end'                                                 core(seq, inner=1)
         | '{' fields '}'                                                   core(record, fields=1)
-        | expr '.' "[a-zA-Z_][a-zA-Z0-9_]*"                       $left 10 core(field, obj=0, field=2)
+        | expr '.' "[a-zA-Z_][a-zA-Z0-9_]*"                       left(10) core(field, obj=0, field=2)
         | 'let' 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' let_tail  core(let, bind=2, rhs=4, body=6, const)
         | 'let' 'fun' "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs ';' let_tail   core(letrec, bind=2, rhs=3, body=5)
         | for_e    core(passthrough)
@@ -23,7 +23,7 @@ grammar {
            | 'fun' "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs 'in' expr 'end'     core(letrec, bind=1, rhs=2, body=4);
   for_e    : 'for' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'to' expr 'do' block 'end';
   unless_e : 'unless' expr 'do' block 'end';
-  neg_e    : neg_op expr;   neg_op : '-' $unary_op_right 8;
+  neg_e    : neg_op expr;   neg_op : '-' unary_op_right(8);
 };
 
 syntax_rule form neg_e(_, $a:expr) => (0 - $a);
