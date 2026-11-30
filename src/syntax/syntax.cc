@@ -241,7 +241,11 @@ void dump_syntax(const SyntaxObj *stx, FILE *fp, int indent) {
   const auto &raw = stx->scopes.raw();
   for (size_t i = 0; i < raw.size(); ++i) {
     if (i > 0) std::fputc(',', fp);
-    std::fprintf(fp, "%u", raw[i]);
+    if (raw[i] == kWorkbenchInternalScope) {
+      std::fprintf(fp, "internal");
+    } else {
+      std::fprintf(fp, "%u", raw[i]);
+    }
   }
   std::fprintf(fp, "}\n");
   for (const SyntaxObj *c : stx->children) {

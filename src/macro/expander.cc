@@ -80,7 +80,7 @@ void collect_param_binders(syntax::SyntaxObj *node, std::vector<syntax::SyntaxOb
 
 syntax::SyntaxObj *MacroContext::parse_template(
     std::string_view start_symbol, std::string_view template_src,
-    const std::unordered_map<std::string, syntax::SyntaxObj *> &splices) const {
+    const std::unordered_map<std::string, syntax::SyntaxObj *> &splices, bool internal) const {
   parse::CstNode *cst = grammar_.parse(template_src, start_symbol);
   if (!cst) {
     diag::emitf(diag::Severity::Error, "macro", diag::SourceRange{},
@@ -91,6 +91,17 @@ syntax::SyntaxObj *MacroContext::parse_template(
   }
   syntax::SyntaxObj *stx = syntax::SyntaxObj::from_cst(cst);
   stx->mark_synthetic();
+  if (internal) {
+    std::function<void(syntax::SyntaxObj *)> mark = [&](syntax::SyntaxObj *n) {
+      if (n->is_terminal && (n->text.starts_with("wb_") || n->text.starts_with("__wb_"))) {
+        n->scopes.add(syntax::kWorkbenchInternalScope);
+      }
+      for (syntax::SyntaxObj *c : n->children) {
+        if (c) mark(c);
+      }
+    };
+    mark(stx);
+  }
   if (!splices.empty()) {
     stx = apply_splices(stx, splices);
   }

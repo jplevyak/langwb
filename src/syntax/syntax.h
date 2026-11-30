@@ -17,6 +17,12 @@
 namespace langwb::syntax {
 
 using ScopeId = uint32_t;
+// Carried by the lowering's internal names (`wb_match_fail`,
+// `__wb_is_variant`) in the workbench's own templates
+// (`MacroContext::parse_template(..., internal)`), so only those resolve:
+// source writes `match_failure` and `variant_matches`. No allocator reaches
+// it.
+constexpr ScopeId kWorkbenchInternalScope = UINT32_MAX;
 
 // What a scope was made for (Step 13 R3), as the compilation record shows it.
 enum class ScopeKind : uint8_t { Other, Module, MacroIntro, Let, LetRec, Lambda, Block, Clone, Meta, Lang };

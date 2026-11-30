@@ -1797,7 +1797,7 @@ void Workbench::init_default_minilang() {
     gather_arms(form->children[3]);
     if (arms.empty()) return nullptr;
 
-    SyntaxObj *cur = ctx.parse_template("expr", "wb_match_fail()");
+    SyntaxObj *cur = ctx.parse_template("expr", "wb_match_fail()", {}, true);
     for (size_t i = arms.size(); i-- > 0;) {
       SyntaxObj *arm = arms[i];
       if (arm->children.size() < 3) return nullptr;
@@ -1816,7 +1816,7 @@ void Workbench::init_default_minilang() {
         } else if (!tok.empty() && tok[0] >= 'A' && tok[0] <= 'Z') {
           std::string tmpl =
               "if __wb_is_variant(__m__, \"" + tok + "\", 0) then __b__ else __n__";
-          cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}});
+          cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}}, true);
           if (cur && cur->core.test >= 0 &&
               static_cast<size_t>(cur->core.test) < cur->children.size()) {
             auto *t = cur->children[static_cast<size_t>(cur->core.test)];
@@ -1836,7 +1836,7 @@ void Workbench::init_default_minilang() {
         const std::string &ctor = pat->children[0]->text;
         std::string tmpl =
             "if __wb_is_variant(__m__, \"" + ctor + "\", 0) then __b__ else __n__";
-        cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}});
+        cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}}, true);
         if (cur && cur->core.test >= 0 &&
             static_cast<size_t>(cur->core.test) < cur->children.size()) {
           auto *t = cur->children[static_cast<size_t>(cur->core.test)];
@@ -1865,7 +1865,8 @@ void Workbench::init_default_minilang() {
           if (pvars[pi]->text == "_") continue;
           std::string bind_tmpl = "let __v__ = __wb_variant_field(__m__, \"" + ctor + "\", " +
                                   std::to_string(pi) + ") in __b__";
-          inner = ctx.parse_template("expr", bind_tmpl, {{"__v__", pvars[pi]}, {"__b__", inner}});
+          inner = ctx.parse_template("expr", bind_tmpl, {{"__v__", pvars[pi]}, {"__b__", inner}},
+                                     true);
         }
         std::string shown = ctor + "(";
         for (size_t pi = 0; pi < pvars.size(); ++pi) {
@@ -1876,7 +1877,7 @@ void Workbench::init_default_minilang() {
         std::string guard_tmpl = "if __wb_is_variant(__m__, \"" + ctor + "\", " +
                                  std::to_string(pvars.size()) + ", \"" + shown +
                                  "\") then __b__ else __n__";
-        cur = ctx.parse_template("expr", guard_tmpl, {{"__b__", inner}, {"__n__", cur}});
+        cur = ctx.parse_template("expr", guard_tmpl, {{"__b__", inner}, {"__n__", cur}}, true);
         if (cur && cur->core.test >= 0 &&
             static_cast<size_t>(cur->core.test) < cur->children.size()) {
           auto *t = cur->children[static_cast<size_t>(cur->core.test)];
@@ -2153,8 +2154,9 @@ namespace {
 // - Predicate: the new name returns `bool` (the C entry point returns int64).
 // - RunTime: registered under the new name.
 // - Internal: names the lowering emits or matches (`wb_eq`,
-//   `__wb_is_variant`) keep their spelling, reserved for the workbench's
-//   own templates; the new name (`equal`) is the one source writes.
+//   `__wb_is_variant`) keep their spelling, which resolves only in the
+//   workbench's own templates (`kWorkbenchInternalScope`); source writes the
+//   new name (`equal`).
 enum class RenameKind { Meta, Predicate, RunTime, Internal };
 struct Rename {
   const char *old_name;
@@ -2302,8 +2304,9 @@ void register_primitive_names(ifa_bridge::PrimRegistry &prims) {
         break;
       }
       case RenameKind::Internal:
-        // The lowering's spelling stays registered (and isn't retired).
+        // The lowering's spelling stays registered, for its own templates.
         prims.add_alias(r.new_name, r.old_name);
+        prims.mark_internal(r.old_name, r.new_name);
         continue;
       case RenameKind::RunTime:
         break;

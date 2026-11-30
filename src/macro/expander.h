@@ -46,9 +46,13 @@ class MacroContext {
   // Parses `template_src` using the active grammar starting at `start_symbol`,
   // then replaces any identifier whose text matches a key in `splices` with
   // the corresponding SyntaxObj* (preserving the spliced node's ScopeSet).
+  // `internal`: a workbench template, whose `wb_` / `__wb_` identifiers get
+  // `kWorkbenchInternalScope` (the lowering's internal names resolve only
+  // there).
   syntax::SyntaxObj *parse_template(
       std::string_view start_symbol, std::string_view template_src,
-      const std::unordered_map<std::string, syntax::SyntaxObj *> &splices = {}) const;
+      const std::unordered_map<std::string, syntax::SyntaxObj *> &splices = {},
+      bool internal = false) const;
 
   // Explicit hygiene opt-out (datum->syntax): constructs an identifier node
   // carrying the macro call-site's flipped scopes so that after the expander's

@@ -141,6 +141,16 @@ class PrimRegistry {
     auto it = retired_.find(std::string(name));
     return it != retired_.end() ? &it->second : nullptr;
   }
+  // `name` is the lowering's internal spelling of `source_name` (`wb_eq` of
+  // `equal`): it resolves only for an identifier carrying
+  // `kWorkbenchInternalScope`.
+  void mark_internal(std::string name, std::string source_name) {
+    internal_[std::move(name)] = std::move(source_name);
+  }
+  const std::string *internal_source_name(std::string_view name) const {
+    auto it = internal_.find(std::string(name));
+    return it != internal_.end() ? &it->second : nullptr;
+  }
   // Step 15 M1 `use primitive`: names a language's own code (identifiers
   // carrying one of `language_scopes`, or written in a `.lang`) may use for a
   // workbench primitive, in addition to its name.
@@ -293,6 +303,7 @@ class PrimRegistry {
   std::unordered_map<std::string, PrimitiveHandler> handlers_;
   std::unordered_map<std::string, std::string> aliases_;
   std::unordered_map<std::string, std::string> retired_;
+  std::unordered_map<std::string, std::string> internal_;
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   std::vector<uint32_t> language_scopes_;

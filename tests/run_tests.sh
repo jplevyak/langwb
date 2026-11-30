@@ -3687,6 +3687,15 @@ expect_error "m5_old_runtime_name_unbound" 'str_len("abc") + string_length("de")
   "<input>:1:0: note: 'str_len' was renamed 'string_length'"
 expect_eval "m1_internal_names" \
   'type O = N | S(v); def o = S(4); if variant_matches(o, "S", 1) then variant_field(o, "S", 0) else 0' "4"
+# The lowering's internal spellings resolve only in the workbench's own
+# templates (minilang's `match`), not in source.
+expect_error "m5_internal_name_in_source" '__wb_is_variant(1, "S", 0)' \
+  "note: '__wb_is_variant' is the workbench's internal name; write 'variant_matches'"
+expect_error "m5_internal_eq_in_source" 'wb_eq(1, 1)' \
+  "note: 'wb_eq' is the workbench's internal name; write 'equal'"
+expect_eval "m5_internal_name_in_match_template" \
+  'type O = N | S(v); match S(3) { N => 0, S(x) => x } + match 5 { 1 => 0, _ => 2 }' "5"
+expect_eval "m5_program_may_define_internal_spelling" 'def wb_eq = fn(a, b) => 7; wb_eq(1, 2)' "7"
 expect_error "m1_new_name_keeps_phase" 'syntax_is_identifier(1)' "'syntax_is_identifier' is a compile-time function"
 printf 'macro old_m => if syntax_is_identifier(stx_arg(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0);\n' \
   > "$AOT_TMP_DIR/hyg/oldnames.lang"

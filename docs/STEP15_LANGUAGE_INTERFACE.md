@@ -706,9 +706,15 @@ internal names they need):
   recorded as retired (`PrimRegistry::retire`), so its unbound-identifier
   error has a "was renamed" note instead of a "did you mean" guess.
 - The lowering's internal spellings (`wb_eq`, `wb_ne`, `wb_match_fail`,
-  `__wb_is_variant`, `__wb_variant_field`) are not retired: the workbench's
-  own templates (minilang's `case`) write them, and source writes `equal`,
-  `match_failure` and `variant_matches`. They are never suggested.
+  `__wb_is_variant`, `__wb_variant_field`) stay registered, because the
+  workbench's own templates (minilang's `match`) write them. They resolve
+  only for an identifier carrying `kWorkbenchInternalScope`, a reserved
+  scope `parse_template(…, internal)` puts on a template's `wb_` / `__wb_`
+  identifiers (the dump prints it as `internal`). Written anywhere else, in a
+  program or a `.lang`, one is unbound:
+  `note: '__wb_is_variant' is the workbench's internal name; write 'variant_matches'`.
+  A template's other identifiers (`__m__`) are untouched, so hygiene is as
+  before, and a program may still bind the spelling itself (`def wb_eq = …`).
 - A `$` modifier in a `grammar` rule is an error naming its annotation, in
   any file. `grammar_add_rule`'s third argument is DParser's modifier text,
   unchanged (§5.4).

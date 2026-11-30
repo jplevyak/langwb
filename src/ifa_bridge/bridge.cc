@@ -354,6 +354,10 @@ std::string resolve_language_alias(const PrimRegistry *prims, const syntax::Synt
 // provided name mapped to the language's. "" when the view hides it.
 std::string fallback_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
   if (!prims) return id->text;
+  if (prims->internal_source_name(id->text) &&
+      !id->scopes.contains(syntax::kWorkbenchInternalScope)) {
+    return {};
+  }
   if (is_language_code(prims, id)) return resolve_language_alias(prims, id);
   const ModuleView *view = prims->view_for(id->scopes);
   if (!view) return std::string(prims->canonical(id->text));
@@ -425,6 +429,9 @@ void report_unbound(const PrimRegistry *prims, const ResolveEnv &env, const synt
   print_origin_suffix(b, id);
   if (const std::string *now = prims ? prims->renamed_to(id->text) : nullptr) {
     b.note(syntax::range_of(id), "'" + id->text + "' was renamed '" + *now + "'");
+  } else if (const std::string *src = prims ? prims->internal_source_name(id->text) : nullptr) {
+    b.note(syntax::range_of(id),
+           "'" + id->text + "' is the workbench's internal name; write '" + *src + "'");
   } else if (std::string s = suggest_name(prims, env, id); !s.empty()) {
     b.note(syntax::range_of(id), "did you mean '" + s + "'?");
   }
