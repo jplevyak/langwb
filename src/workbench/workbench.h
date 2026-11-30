@@ -272,6 +272,9 @@ class Workbench {
     std::string language;
     bool restrict = false;
     std::vector<std::pair<std::string, std::string>> provided;
+    // `allow declarations` (Step 15 M3): restricted to `allowed_decls`.
+    bool restrict_decls = false;
+    std::set<std::string> allowed_decls;
   };
   struct LangHookReg {
     std::string kind;
@@ -397,6 +400,16 @@ class Workbench {
   // and whether it declared `provide` yet (the first one starts its own).
   std::optional<LangInterface> frame_parent_iface_;
   bool frame_has_provide_ = false;
+  bool frame_has_allow_ = false;
+  bool apply_allow(const parse::CstNode *d);
+  void build_decl_grammar(parse::GrammarDef &g, const std::set<std::string> *allowed);
+  // The declaration grammar of a program module whose language restricts
+  // declarations (built when it starts).
+  parse::GrammarDef program_decl_grammar_;
+  bool restrict_program_decls_ = false;
+ public:
+  void note_disallowed_declaration(std::string_view rest, diag::SourceRange at);
+ private:
   // The syntax extensions the module's language defined when it started:
   // under an explicit interface, the program may use only provided ones.
   std::unordered_set<std::string> language_syntax_exts_;

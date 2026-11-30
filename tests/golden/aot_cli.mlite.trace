@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/aot_cli.mlite lang=mlite scope=1 source_bytes=1164
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18471
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18686
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=14 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -39,7 +39,8 @@ run 3 prim-transfer exit_with ok passes=2
   form 1 decl 341:0 grammar=8 "grammar { ..."
   form 1 decl 353:0 "syntax_rule form unless_e(_, $c:expr, _,..."
   form 1 decl 360:0 "provide print, println, true, false, ..."
-end module 1 ok forms=34
+  form 1 decl 369:0 "allow declarations import, export, type,..."
+end module 1 ok forms=35
   form 0 lang 1:0 -> module 1 "#lang mlite"
 module 2 examples/mlite/std/list.mlite lang=mlite scope=3 source_bytes=836
   form 2 lang 1:0 -> module 1 "#lang mlite"

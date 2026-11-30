@@ -3398,7 +3398,7 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
-  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 34 trees 0' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 35 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
   'run 9 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 10 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
@@ -3810,6 +3810,39 @@ fl20_check "m2_print_interface" "  str_concat               primitive string_con
 printf '#lang %s/examples/langs/mlite\nstr_concat("a", "b")\n' "$(pwd)" > "$AOT_TMP_DIR/lspfix/provided.mlite"
 lsp_expect "m2_lsp_hover_provided_name" "$AOT_TMP_DIR/lspfix/provided.mlite" '[["h",1,2]]' \
   "$(printf 'DIAG \nH `str_concat`: primitive `string_concat`, provided by mlite')"
+# Step 15 M3: `allow declarations`. A disallowed head isn't detected, so its
+# words go back to the language; a failed parse there gets a note.
+mkdir -p "$AOT_TMP_DIR/m3d"
+cat > "$AOT_TMP_DIR/m3d/ck.lang" <<LANGEOF
+#lang $TUT/step4
+grammar {
+  expr += check_e core(passthrough);
+  check_e : 'check' expr '=>' expr;
+}
+form_macro check_e => syntax_replace(syntax_replace(syntax_parse("expr", "if __a__ == __b__ then 1 else 0"),
+  "__a__", syntax_child(syntax_form(), 1)), "__b__", syntax_child(syntax_form(), 3));
+allow declarations import, export, type;
+LANGEOF
+printf '#lang ck\nallow declarations inherited, macro;\nmacro two => syntax_int64(2);\n' > "$AOT_TMP_DIR/m3d/ckmacro.lang"
+printf '#lang %s/step4\nallow declarations none;\n' "$TUT" > "$AOT_TMP_DIR/m3d/nodecl.lang"
+m3() { printf '#lang %s/m3d/%s\n%s\n' "$AOT_TMP_DIR" "$1" "$2"; }
+expect_diag "m3_prim_in_mlite_program" "$(printf '#lang mlite\nprim getpid_ c_call "getpid";\n1')" \
+  "$(printf "<input>:2:5: error: syntax error\n<input>:2:0: note: 'prim' declarations are not available in mlite programs")"
+expect_error "m3_macro_in_mlite_program" "$(printf '#lang mlite\nmacro m => syntax_int64(1);\nm()')" \
+  "note: 'macro' declarations are not available in mlite programs"
+expect_eval "m3_mlite_allows_type" "$(printf '#lang mlite\ntype T = A | B(x);\ncase B(3) of B(y) => y | A => 0 end')" "3"
+expect_eval "m3_mlite_ok_or_syntax_rule" \
+  "$(printf '#lang mlite\nimport "%s/examples/mlite/std/result.mlite";\nok_or(Err("x"), 7)' "$(pwd)")" "7"
+expect_eval "m3_freed_word_is_language_syntax" "$(m3 ck 'val x = 3;
+check x => 3')" "1"
+expect_eval "m3_word_usable_as_identifier" "$(m3 ck 'val hook = 2; hook * 21')" "42"
+expect_eval "m3_inherited_plus_macro" "$(m3 ckmacro 'macro m => syntax_int64(5); m() + two()')" "7"
+expect_error "m3_none" "$(m3 nodecl 'type T = A;
+1')" "note: 'type' declarations are not available in nodecl programs"
+expect_eval "m3_none_definitions_still_work" "$(m3 nodecl 'fun f(x) = x; f(3)')" "3"
+expect_error "m3_allow_lang_only" 'allow declarations import; 1' "'allow declarations' is a .lang declaration"
+printf '#lang %s/step4\nallow declarations imports;\n' "$TUT" > "$AOT_TMP_DIR/m3d/badkind.lang"
+expect_error "m3_allow_unknown_kind" "$(m3 badkind '1')" "'imports' is not a kind of declaration"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

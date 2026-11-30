@@ -218,6 +218,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       lang_macro_regs_(parent.lang_macro_regs_),
       lang_hook_regs_(parent.lang_hook_regs_),
       iface_(parent.iface_),
+      program_decl_grammar_(parent.program_decl_grammar_),
+      restrict_program_decls_(parent.restrict_program_decls_),
       language_syntax_exts_(parent.language_syntax_exts_),
       loaded_langs_(parent.loaded_langs_),
       loaded_lang_order_(parent.loaded_lang_order_) {
@@ -389,113 +391,178 @@ void Workbench::init_using_syntax_hook() {
       });
 }
 
-void Workbench::init_decl_grammar() {
-  decl_grammar_.add_rule("decl", "decl_grammar");
-  decl_grammar_.add_rule("decl", "decl_prim_simple");
-  decl_grammar_.add_rule("decl", "decl_prim_transfer_head");
-  decl_grammar_.add_rule("decl", "decl_hook_head");
-  decl_grammar_.add_rule("decl", "decl_for_syntax_head");
-  decl_grammar_.add_rule("decl", "decl_syntax_rule");
-  decl_grammar_.add_rule("decl", "decl_syntax_rule_head");
-  decl_grammar_.add_rule("decl", "decl_syntax_ext");
-  decl_grammar_.add_rule("decl", "decl_check_head");
-  decl_grammar_.add_rule("decl", "decl_macro_head");
-  decl_grammar_.add_rule("decl", "decl_import");
-  decl_grammar_.add_rule("decl", "decl_export");
-  decl_grammar_.add_rule("decl", "decl_type");
-  decl_grammar_.add_rule("decl", "decl_use_primitive");
-  decl_grammar_.add_rule("decl", "decl_provide");
+void Workbench::init_decl_grammar() { build_decl_grammar(decl_grammar_, nullptr); }
+
+// The declaration grammar into `g`. With `allowed` (a program module of a
+// language that declares `allow declarations`, Step 15 M3), only the heads of
+// those kinds: a disallowed head isn't detected, so its words go back to the
+// language's grammar. The `.lang`-only heads (provide, use primitive, allow
+// declarations) are left out too.
+void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::string> *allowed) {
+  static const std::unordered_map<std::string, std::vector<std::string>> kDeclKinds = {
+      {"decl_grammar", {"grammar"}},
+      {"decl_prim_simple", {"prim"}},
+      {"decl_prim_transfer_head", {"prim"}},
+      {"decl_hook_head", {"hook"}},
+      {"decl_for_syntax_head", {"for_syntax"}},
+      {"decl_syntax_rule", {"syntax_rule"}},
+      {"decl_syntax_rule_head", {"syntax_rule"}},
+      {"decl_syntax_ext", {"syntax_ext"}},
+      {"decl_check_head", {"check"}},
+      {"decl_macro_head", {"macro", "form_macro", "stage1_macro", "stage1_form_macro"}},
+      {"decl_import", {"import"}},
+      {"decl_export", {"export"}},
+      {"decl_type", {"type"}},
+      {"decl_use_primitive", {}},
+      {"decl_provide", {}},
+      {"decl_allow", {}},
+  };
+  bool any_decl = false;
+  auto add = [&](const std::string &prod, const std::string &rhs, const std::string &mod = "") {
+    if (allowed && prod == "decl") {
+      auto it = kDeclKinds.find(rhs);
+      bool ok = false;
+      if (it != kDeclKinds.end()) {
+        for (const std::string &k : it->second) ok = ok || allowed->count(k);
+      }
+      if (!ok) return;
+      any_decl = true;
+    }
+    if (allowed && prod == "decl_macro_head" && !allowed->count("macro") &&
+        !allowed->count("form_macro") && !allowed->count("stage1_macro") &&
+        !allowed->count("stage1_form_macro")) {
+      return;  // macro_kw has no alternatives
+    }
+    if (allowed && prod == "macro_kw") {
+      std::string kw = rhs.size() >= 2 ? rhs.substr(1, rhs.size() - 2) : rhs;
+      if (!allowed->count(kw)) return;
+    }
+    g.add_rule(prod, rhs, mod);
+  };
+  add("decl", "decl_grammar");
+  add("decl", "decl_prim_simple");
+  add("decl", "decl_prim_transfer_head");
+  add("decl", "decl_hook_head");
+  add("decl", "decl_for_syntax_head");
+  add("decl", "decl_syntax_rule");
+  add("decl", "decl_syntax_rule_head");
+  add("decl", "decl_syntax_ext");
+  add("decl", "decl_check_head");
+  add("decl", "decl_macro_head");
+  add("decl", "decl_import");
+  add("decl", "decl_export");
+  add("decl", "decl_type");
+  add("decl", "decl_use_primitive");
+  add("decl", "decl_provide");
+  add("decl", "decl_allow");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
   //   grammar int_lit : "[0-9]+" core(datum);
   //   grammar { expr += a | b; foo : 'x' expr; };
-  decl_grammar_.add_rule("decl_grammar", "'grammar' gram_rule");
-  decl_grammar_.add_rule("decl_grammar", "'grammar' '{' gram_rule+ '}' ';'?");
-  decl_grammar_.add_rule("gram_rule", "ident gram_op gram_alts ';'");
+  add("decl_grammar", "'grammar' gram_rule");
+  add("decl_grammar", "'grammar' '{' gram_rule+ '}' ';'?");
+  add("gram_rule", "ident gram_op gram_alts ';'");
   //   grammar { reserve 'if', 'then'; ... }   (FL-4)
-  decl_grammar_.add_rule("gram_rule", "'reserve' gram_reserve_words ';'");
-  decl_grammar_.add_rule("gram_reserve_words", "sstr (',' sstr)*");
-  decl_grammar_.add_rule("gram_op", "'+='");
-  decl_grammar_.add_rule("gram_op", "':='");
-  decl_grammar_.add_rule("gram_op", "':'");
-  decl_grammar_.add_rule("gram_alts", "gram_alt ('|' gram_alt)*");
-  decl_grammar_.add_rule("gram_alt", "gram_rhs core_ann", "$right 2");
-  decl_grammar_.add_rule("gram_alt", "gram_rhs", "$right 1");
-  decl_grammar_.add_rule("gram_rhs", "gram_elem+");
-  decl_grammar_.add_rule("gram_elem", "gram_atom gram_quant?");
-  decl_grammar_.add_rule("gram_elem", "gram_mod");
-  decl_grammar_.add_rule("gram_atom", "ident");
-  decl_grammar_.add_rule("gram_atom", "sstr");
-  decl_grammar_.add_rule("gram_atom", "str");
-  decl_grammar_.add_rule("gram_atom", "'(' gram_inner ')'");
-  decl_grammar_.add_rule("gram_inner", "gram_rhs ('|' gram_rhs)*");
-  decl_grammar_.add_rule("gram_quant", "'*'");
-  decl_grammar_.add_rule("gram_quant", "'+'");
-  decl_grammar_.add_rule("gram_quant", "'?'");
-  decl_grammar_.add_rule("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*" "-?[0-9]+")d");
-  decl_grammar_.add_rule("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*")d");
+  add("gram_rule", "'reserve' gram_reserve_words ';'");
+  add("gram_reserve_words", "sstr (',' sstr)*");
+  add("gram_op", "'+='");
+  add("gram_op", "':='");
+  add("gram_op", "':'");
+  add("gram_alts", "gram_alt ('|' gram_alt)*");
+  add("gram_alt", "gram_rhs core_ann", "$right 2");
+  add("gram_alt", "gram_rhs", "$right 1");
+  add("gram_rhs", "gram_elem+");
+  add("gram_elem", "gram_atom gram_quant?");
+  add("gram_elem", "gram_mod");
+  add("gram_atom", "ident");
+  add("gram_atom", "sstr");
+  add("gram_atom", "str");
+  add("gram_atom", "'(' gram_inner ')'");
+  add("gram_inner", "gram_rhs ('|' gram_rhs)*");
+  add("gram_quant", "'*'");
+  add("gram_quant", "'+'");
+  add("gram_quant", "'?'");
+  add("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*" "-?[0-9]+")d");
+  add("gram_mod", R"d("\$[a-zA-Z_][a-zA-Z0-9_]*")d");
   // Step 15 M1: `left(10)`, `op_left(20)`, `nonassoc(5)`, … in place of
   // DParser's `$left 10`, `$binary_op_left 20` and a bare priority
   // (grammar_annotations_to_dparser translates them).
-  decl_grammar_.add_rule("gram_mod", R"d(gram_assoc_kw '(' "-?[0-9]+" ')')d");
+  add("gram_mod", R"d(gram_assoc_kw '(' "-?[0-9]+" ')')d");
   for (const char *kw : {"left", "right", "binary_left", "binary_right", "unary_left",
                          "unary_right", "nonassoc", "op_left", "op_right", "unary_op_left",
                          "unary_op_right"}) {
-    decl_grammar_.add_rule("gram_assoc_kw", std::string("'") + kw + "'");
+    add("gram_assoc_kw", std::string("'") + kw + "'");
   }
-  decl_grammar_.add_rule("sstr", R"d("'([^'\\]|\\[^])*'")d");
-  decl_grammar_.add_rule("core_ann", "'core' '(' core_body ')'");
-  decl_grammar_.add_rule("core_body", "\"[^)]+\"");
+  add("sstr", R"d("'([^'\\]|\\[^])*'")d");
+  add("core_ann", "'core' '(' core_body ')'");
+  add("core_body", "\"[^)]+\"");
 
-  decl_grammar_.add_rule("decl_prim_simple", "'prim' ident 'c_call' str ';'");
-  decl_grammar_.add_rule("decl_prim_transfer_head", "'prim' ident 'c_call' str 'transfer' '=>'");
-  decl_grammar_.add_rule("decl_hook_head", "'hook' ident '=>'");
-  decl_grammar_.add_rule("decl_for_syntax_head", "'for_syntax' ident '=>'");
-  decl_grammar_.add_rule("decl_syntax_rule",
+  add("decl_prim_simple", "'prim' ident 'c_call' str ';'");
+  add("decl_prim_transfer_head", "'prim' ident 'c_call' str 'transfer' '=>'");
+  add("decl_hook_head", "'hook' ident '=>'");
+  add("decl_for_syntax_head", "'for_syntax' ident '=>'");
+  add("decl_syntax_rule",
                          "'syntax_rule' 'form'? ident '(' slot_list? ')' '=>' str ';'");
-  decl_grammar_.add_rule("decl_syntax_rule_head",
+  add("decl_syntax_rule_head",
                          "'syntax_rule' 'form'? ident '(' slot_list? ')' '=>'");
-  decl_grammar_.add_rule("decl_syntax_ext", "'syntax_ext' ident '{' nested_text? '}' ';'");
-  decl_grammar_.add_rule("decl_check_head", "'check' 'core' ident '=>'");
-  decl_grammar_.add_rule("decl_check_head", "'check' 'call' ident '=>'");
-  decl_grammar_.add_rule("decl_check_head", "'check' ident '=>'");
+  add("decl_syntax_ext", "'syntax_ext' ident '{' nested_text? '}' ';'");
+  add("decl_check_head", "'check' 'core' ident '=>'");
+  add("decl_check_head", "'check' 'call' ident '=>'");
+  add("decl_check_head", "'check' ident '=>'");
   // Step 15 M1 (.lang only): `use primitive print as emit;` and
   // `use primitive prefix wb_;`.
   // Step 15 M2 (.lang only): `provide println, string_concat as concat, inherited;`
-  decl_grammar_.add_rule("decl_provide", "'provide' provide_item (',' provide_item)* ';'");
-  decl_grammar_.add_rule("provide_item", "ident 'as' ident");
-  decl_grammar_.add_rule("provide_item", "ident");
-  decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' 'prefix' ident ';'");
-  decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' ident 'as' ident ';'");
-  decl_grammar_.add_rule("decl_import", "'import' str ';'");
-  decl_grammar_.add_rule("decl_import", "'import' ident ';'");
-  decl_grammar_.add_rule("decl_export", "'export' export_list ';'");
-  decl_grammar_.add_rule("export_list", "export_item (',' export_item)*");
-  decl_grammar_.add_rule("export_item", "'grammar'");
-  decl_grammar_.add_rule("export_item", "ident");
-  decl_grammar_.add_rule("decl_type", "'type' ident '=' type_variant ('|' type_variant)* ';'");
-  decl_grammar_.add_rule("type_variant", "ident '(' type_fields ')'");
-  decl_grammar_.add_rule("type_variant", "ident");
-  decl_grammar_.add_rule("type_fields", "ident (',' ident)*");
-  decl_grammar_.add_rule("slot_list", "\"[^)]+\"");
-  decl_grammar_.add_rule("decl_macro_head", "macro_kw ident '=>'");
-  decl_grammar_.add_rule("macro_kw", "'macro'");
-  decl_grammar_.add_rule("macro_kw", "'form_macro'");
-  decl_grammar_.add_rule("macro_kw", "'stage1_macro'");
-  decl_grammar_.add_rule("macro_kw", "'stage1_form_macro'");
+  add("decl_provide", "'provide' provide_item (',' provide_item)* ';'");
+  // Step 15 M3 (.lang only): `allow declarations import, export, type;`
+  add("decl_allow", "'allow' 'declarations' allow_item (',' allow_item)* ';'");
+  add("allow_item", "ident");
+  for (const char *kw : {"grammar", "macro", "form_macro", "stage1_macro", "stage1_form_macro",
+                         "type", "import", "export", "prim", "hook", "check", "for_syntax",
+                         "syntax_ext", "syntax_rule"}) {
+    add("allow_item", std::string("'") + kw + "'");
+  }
+  add("provide_item", "ident 'as' ident");
+  add("provide_item", "ident");
+  add("decl_use_primitive", "'use' 'primitive' 'prefix' ident ';'");
+  add("decl_use_primitive", "'use' 'primitive' ident 'as' ident ';'");
+  add("decl_import", "'import' str ';'");
+  add("decl_import", "'import' ident ';'");
+  add("decl_export", "'export' export_list ';'");
+  add("export_list", "export_item (',' export_item)*");
+  add("export_item", "'grammar'");
+  add("export_item", "ident");
+  add("decl_type", "'type' ident '=' type_variant ('|' type_variant)* ';'");
+  add("type_variant", "ident '(' type_fields ')'");
+  add("type_variant", "ident");
+  add("type_fields", "ident (',' ident)*");
+  add("slot_list", "\"[^)]+\"");
+  add("decl_macro_head", "macro_kw ident '=>'");
+  add("macro_kw", "'macro'");
+  add("macro_kw", "'form_macro'");
+  add("macro_kw", "'stage1_macro'");
+  add("macro_kw", "'stage1_form_macro'");
 
-  decl_grammar_.add_rule("nested_text", "nested_atom+");
-  decl_grammar_.add_rule("nested_atom", "'(' nested_text? ')'");
-  decl_grammar_.add_rule("nested_atom", "'{' nested_text? '}'");
-  decl_grammar_.add_rule("nested_atom", "str");
-  decl_grammar_.add_rule("nested_atom", "\"[^(){}\\\"]+\"");
+  add("nested_text", "nested_atom+");
+  add("nested_atom", "'(' nested_text? ')'");
+  add("nested_atom", "'{' nested_text? '}'");
+  add("nested_atom", "str");
+  add("nested_atom", "\"[^(){}\\\"]+\"");
 
-  decl_grammar_.add_rule("ident", R"d("[a-zA-Z_][a-zA-Z0-9_]*")d");
-  decl_grammar_.add_rule("str", R"d("\"([^\"\\]|\\[^])*\"")d");
+  add("ident", R"d("[a-zA-Z_][a-zA-Z0-9_]*")d");
+  add("str", R"d("\"([^\"\\]|\\[^])*\"")d");
+  if (allowed && !any_decl) {
+    // No declarations at all: `decl` can't match anything a program writes.
+    g.add_rule("decl", "'@@no declarations@@'");
+  }
 }
 
 std::shared_ptr<parse::DynamicGrammar> Workbench::compiled_decl_grammar() {
+  // A program module of a language with `allow declarations` (Step 15 M3);
+  // `.lang` files are never restricted.
+  if (restrict_program_decls_ && loading_lang_depth_ == 0) {
+    return cache_->compile_or_get(program_decl_grammar_);
+  }
   return cache_->compile_or_get(decl_grammar_);
 }
 
@@ -770,6 +837,13 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   } iface_frame{frame_parent_iface_, frame_has_provide_, frame_parent_iface_, frame_has_provide_};
   frame_parent_iface_ = iface_;
   frame_has_provide_ = false;
+  bool saved_has_allow = frame_has_allow_;
+  frame_has_allow_ = false;
+  struct AllowFrameGuard {
+    bool &has;
+    bool saved;
+    ~AllowFrameGuard() { has = saved; }
+  } allow_frame{frame_has_allow_, saved_has_allow};
   ++loading_lang_depth_;
   const char *saved_file = cur_file_;
   cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
@@ -1387,6 +1461,12 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
         module_exports_.insert(it->text);
       }
     }
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  if (d->symbol == "decl_allow") {
+    if (!apply_allow(d)) return false;
     ++stats_->decls_applied;
     return true;
   }
@@ -3061,6 +3141,11 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
 }
 
 void Workbench::install_module_view() {
+  if (iface_.restrict_decls) {
+    program_decl_grammar_ = parse::GrammarDef();
+    build_decl_grammar(program_decl_grammar_, &iface_.allowed_decls);
+    restrict_program_decls_ = true;
+  }
   if (!iface_.restrict && iface_.provided.empty()) return;
   auto view = std::make_shared<ifa_bridge::ModuleView>();
   view->language = iface_.language;
@@ -3138,6 +3223,69 @@ std::vector<InspectResult::ProvidedName> Workbench::interface_rows() const {
     out.push_back(std::move(r));
   }
   return out;
+}
+
+bool Workbench::apply_allow(const parse::CstNode *d) {
+  if (loading_lang_depth_ == 0) {
+    diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                "'allow declarations' is a .lang declaration\n");
+    return false;
+  }
+  if (!frame_has_allow_) {
+    iface_.restrict_decls = true;
+    iface_.allowed_decls.clear();
+    frame_has_allow_ = true;
+  }
+  static const std::set<std::string> kKinds = {
+      "import", "export", "type", "syntax_rule", "macro", "form_macro", "stage1_macro",
+      "stage1_form_macro", "for_syntax", "check", "grammar", "syntax_ext", "hook", "prim"};
+  std::vector<const parse::CstNode *> items;
+  collect_cst_sym(d, "allow_item", items);
+  for (const parse::CstNode *item : items) {
+    std::string kind(trim_ws(item->text));
+    if (kind == "none") continue;
+    if (kind == "inherited") {
+      if (frame_parent_iface_) {
+        if (!frame_parent_iface_->restrict_decls) iface_.restrict_decls = false;
+        iface_.allowed_decls.insert(frame_parent_iface_->allowed_decls.begin(),
+                                    frame_parent_iface_->allowed_decls.end());
+      }
+      continue;
+    }
+    if (!kKinds.count(kind)) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(item),
+                  "'%s' is not a kind of declaration (import, export, type, syntax_rule, macro, "
+                  "form_macro, stage1_macro, stage1_form_macro, for_syntax, check, grammar, "
+                  "syntax_ext, hook, prim)\n",
+                  kind.c_str());
+      return false;
+    }
+    iface_.allowed_decls.insert(kind);
+  }
+  return true;
+}
+
+// After a program's top-level form failed to parse: when it starts with a
+// declaration its language doesn't allow, a note says so (Step 15 M3).
+void Workbench::note_disallowed_declaration(std::string_view rest, diag::SourceRange at) {
+  if (!restrict_program_decls_) return;
+  auto full = cache_->compile_or_get(decl_grammar_);
+  if (!full) return;
+  size_t consumed = 0;
+  parse::CstNode *cst = full->parse_prefix(rest, &consumed, "decl", /*quiet=*/true);
+  if (!cst || consumed == 0) return;
+  const parse::CstNode *head =
+      (cst->symbol == "decl" && cst->children.size() == 1) ? cst->children[0] : cst;
+  std::string kind;
+  if (const parse::CstNode *kw = find_cst_sym(head, "macro_kw")) {
+    kind = std::string(trim_ws(kw->text));
+  } else if (!head->children.empty()) {
+    kind = std::string(trim_ws(head->children[0]->text));
+  }
+  if (kind.empty() || iface_.allowed_decls.count(kind)) return;
+  std::string lang = iface_.language.empty() ? "this language's" : iface_.language;
+  diag::emitf(diag::Severity::Note, "workbench", at, "'%s' declarations are not available in %s programs\n",
+              kind.c_str(), lang.c_str());
 }
 
 bool Workbench::apply_provide(const parse::CstNode *d) {
@@ -4068,6 +4216,7 @@ bool Workbench::import_module_file(
     collected.reset();
     if (!cst || consumed == 0) {
       report_top_level_form_error(*gram, rest, cur_line, cur_col, mod_wb.cur_file_);
+      mod_wb.note_disallowed_declaration(rest, diag::SourceRange{mod_wb.cur_file_, cur_line, cur_col});
       if (comp && comp->recording() && !form_choices.empty()) {
         // The decisions that may explain the syntax error ($nonassoc ...).
         CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, cur_line, cur_col,
@@ -4086,6 +4235,8 @@ bool Workbench::import_module_file(
       rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
     } else if (!rest.empty()) {
       report_top_level_form_error(*gram, form_rest, form_line, form_col, mod_wb.cur_file_);
+      mod_wb.note_disallowed_declaration(form_rest,
+                                         diag::SourceRange{mod_wb.cur_file_, form_line, form_col});
       if (comp && comp->recording() && !form_choices.empty()) {
         // A prefix parsed, and the rest does not follow: the decisions may
         // explain where it stopped ($nonassoc ...).
@@ -4355,8 +4506,6 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
         if (!present) session.prims_.register_adt(adt);
       }
     }
-    auto decl_gram = session.compiled_decl_grammar();
-    if (!decl_gram) return false;
     // Imported modules' statements and this module's `import_alias`
     // definitions, in import order, kept apart from the entry module's own
     // forms: `module_begin` wraps only the latter (FL-18), and every import
@@ -4369,6 +4518,10 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     // resolved as this module's (FL-15). The language is the `#lang` header's
     // or, with none, the one loaded into this workbench (`--repl`, embedders).
     session.rescope_lang_macros(scopes);
+    // After the language's interface is installed: a program's declaration
+    // grammar may be restricted (Step 15 M3).
+    auto decl_gram = session.compiled_decl_grammar();
+    if (!decl_gram) return false;
     if (out_inspect) {
       out_inspect->language = session.iface_.language;
       out_inspect->provided = session.interface_rows();
@@ -4472,6 +4625,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       collected.reset();
       if (!cst || consumed == 0) {
         report_top_level_form_error(*gram, rest, cur_line, cur_col, nullptr);
+        session.note_disallowed_declaration(rest, diag::SourceRange{nullptr, cur_line, cur_col});
         if (comp.recording() && !form_choices.empty()) {
           // The decisions that may explain the syntax error ($nonassoc ...).
           CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, cur_line, cur_col,
@@ -4492,6 +4646,8 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
         rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
       } else if (!rest.empty()) {
         report_top_level_form_error(*gram, form_rest, form_line, form_col, nullptr);
+        session.note_disallowed_declaration(form_rest,
+                                            diag::SourceRange{nullptr, form_line, form_col});
         if (comp.recording() && !form_choices.empty()) {
           // A prefix parsed, and the rest does not follow: the decisions may
           // explain where it stopped ($nonassoc ...).

@@ -363,3 +363,7 @@ provide print, println, true, false,
         int64_to_string as int_to_str, string_to_int64 as str_to_int,
         abs_i, clock_ticks, exit_with,
         fast_pow, power;
+# The declarations its programs may write (Step 15 M3, §3): `check`, `prim`,
+# `macro`, `hook`, `grammar` and the rest are the language's, not its
+# programs'.
+allow declarations import, export, type, syntax_rule;
