@@ -352,3 +352,14 @@ grammar {
 # `unless c do body end` runs `body` when `c` is false; its value is 0.
 syntax_rule form unless_e(_, $c:expr, _, $body:block, _) =>
   if $c then 0 else do $body; 0 end;
+
+# ---------------------------------------------------------------------------
+# The interface (Step 15 M2, docs/STEP15_LANGUAGE_INTERFACE.md §2): MLite's
+# programs see only these names, besides their own; the declarations above
+# still see the whole workbench.
+provide print, println, true, false,
+        string_concat as str_concat, string_length as str_len,
+        string_slice as str_slice, string_equal as str_eq,
+        int64_to_string as int_to_str, string_to_int64 as str_to_int,
+        abs_i, clock_ticks, exit_with,
+        fast_pow, power;

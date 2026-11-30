@@ -1,0 +1,12 @@
+#lang step7
+# Step 8: seal the language. MLite's programs see only the names it provides
+# (docs/STEP15_LANGUAGE_INTERFACE.md §2); its own templates, macros and checks
+# still see the whole workbench. The workbench's string primitives are
+# provided under the names MLite's programs already use. With it, the steps
+# add up to examples/langs/mlite.lang.
+provide print, println, true, false,
+        string_concat as str_concat, string_length as str_len,
+        string_slice as str_slice, string_equal as str_eq,
+        int64_to_string as int_to_str, string_to_int64 as str_to_int,
+        abs_i, clock_ticks, exit_with,
+        fast_pow, power;

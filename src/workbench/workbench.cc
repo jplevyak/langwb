@@ -217,6 +217,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
       lang_hook_regs_(parent.lang_hook_regs_),
+      iface_(parent.iface_),
+      language_syntax_exts_(parent.language_syntax_exts_),
       loaded_langs_(parent.loaded_langs_),
       loaded_lang_order_(parent.loaded_lang_order_) {
   init_using_syntax_hook();
@@ -243,7 +245,27 @@ void Workbench::init_using_syntax_hook() {
           return nullptr;
         }
         Workbench child(*this, /*share_cache=*/true);
-        auto it = syntax_exts_.find(std::string(ext_name));
+        std::string ext(ext_name);
+        if (iface_.restrict) {
+          // Step 15 M2: under an explicit interface a program uses the
+          // syntax extensions its language provides (under their provided
+          // names) and its own; it doesn't load `.lang` files from disk.
+          bool provided = false;
+          for (const auto &[visible, target] : iface_.provided) {
+            if (visible == ext && (language_syntax_exts_.count(target) || syntax_exts_.count(target))) {
+              ext = target;
+              provided = true;
+              break;
+            }
+          }
+          if ((!provided && language_syntax_exts_.count(ext)) || !syntax_exts_.count(ext)) {
+            diag::emitf(diag::Severity::Error, "workbench",
+                        body_node ? syntax::range_of(body_node) : diag::SourceRange{},
+                        "unknown syntax extension '%s'\n", std::string(ext_name).c_str());
+            return nullptr;
+          }
+        }
+        auto it = syntax_exts_.find(ext);
         if (it != syntax_exts_.end()) {
           for (const auto &op : it->second.gram_ops) {
             if (!op.reserve.empty()) {
@@ -382,6 +404,7 @@ void Workbench::init_decl_grammar() {
   decl_grammar_.add_rule("decl", "decl_export");
   decl_grammar_.add_rule("decl", "decl_type");
   decl_grammar_.add_rule("decl", "decl_use_primitive");
+  decl_grammar_.add_rule("decl", "decl_provide");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -439,6 +462,10 @@ void Workbench::init_decl_grammar() {
   decl_grammar_.add_rule("decl_check_head", "'check' ident '=>'");
   // Step 15 M1 (.lang only): `use primitive print as emit;` and
   // `use primitive prefix wb_;`.
+  // Step 15 M2 (.lang only): `provide println, string_concat as concat, inherited;`
+  decl_grammar_.add_rule("decl_provide", "'provide' provide_item (',' provide_item)* ';'");
+  decl_grammar_.add_rule("provide_item", "ident 'as' ident");
+  decl_grammar_.add_rule("provide_item", "ident");
   decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' 'prefix' ident ';'");
   decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' ident 'as' ident ';'");
   decl_grammar_.add_rule("decl_import", "'import' str ';'");
@@ -729,6 +756,20 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.back()))) {
     rest.remove_suffix(1);
   }
+  // `provide` in this file starts its own interface; until then it passes on
+  // its parent's.
+  struct IfaceFrameGuard {
+    std::optional<LangInterface> &parent;
+    bool &has;
+    std::optional<LangInterface> saved_parent;
+    bool saved_has;
+    ~IfaceFrameGuard() {
+      parent = std::move(saved_parent);
+      has = saved_has;
+    }
+  } iface_frame{frame_parent_iface_, frame_has_provide_, frame_parent_iface_, frame_has_provide_};
+  frame_parent_iface_ = iface_;
+  frame_has_provide_ = false;
   ++loading_lang_depth_;
   const char *saved_file = cur_file_;
   cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
@@ -771,6 +812,7 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   }
   lang_guard.ok = true;
   lang_module_id_ = lang_id;
+  iface_.language = std::filesystem::path(found_path).stem().string();
   loaded_langs_.insert(lang_path);
   loaded_lang_order_.push_back(lang_path);
   return true;
@@ -1345,6 +1387,12 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
         module_exports_.insert(it->text);
       }
     }
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  if (d->symbol == "decl_provide") {
+    if (!apply_provide(d)) return false;
     ++stats_->decls_applied;
     return true;
   }
@@ -3009,6 +3057,145 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   for (const LangHookReg &h : lang_hook_regs_) {
     set_stage0_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, lang_scope_));
   }
+  install_module_view();
+}
+
+void Workbench::install_module_view() {
+  if (!iface_.restrict && iface_.provided.empty()) return;
+  auto view = std::make_shared<ifa_bridge::ModuleView>();
+  view->language = iface_.language;
+  view->restrict = iface_.restrict;
+  for (const auto &[visible, target] : iface_.provided) view->provided[visible] = target;
+  // What the language and the workbench define now: hidden from the
+  // program unless provided.
+  for (std::string &n : prims_.names()) view->language_names.insert(std::move(n));
+  for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
+    for (const ifa_bridge::AdtVariant &v : adt.variants) view->language_names.insert(v.name);
+  }
+  for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field"}) {
+    view->language_names.insert(n);
+  }
+  for (const auto &[n, _] : stage0_.call_macros()) view->language_names.insert(n);
+  for (const auto &[n, _] : stage1_.call_macros()) view->language_names.insert(n);
+  language_syntax_exts_.clear();
+  for (const auto &[n, _] : syntax_exts_) {
+    view->language_names.insert(n);
+    language_syntax_exts_.insert(n);
+  }
+  prims_.set_module_view(decl_scope_, view);
+  prims_.set_default_view(view);
+  auto macros = std::make_shared<macro::MacroExpander::Interface>();
+  macros->restrict = view->restrict;
+  macros->provided = view->provided;
+  macros->hidden = view->language_names;
+  macros->language_scopes.push_back(lang_scope_);
+  stage0_.set_interface(macros);
+  stage1_.set_interface(macros);
+}
+
+bool Workbench::print_interface(std::string_view lang_name, FILE *out) {
+  std::vector<std::string> paths = with_source_dir(lang_search_paths_, ".");
+  std::shared_ptr<Workbench> lang = lang_snapshot(lang_name, paths);
+  if (!lang) return false;
+  const LangInterface &iface = lang->iface_;
+  std::string shown = iface.language.empty() ? std::string(lang_name) : iface.language;
+  if (!iface.restrict) {
+    std::fprintf(out, "%s: no explicit interface: its programs see every name of the language and "
+                      "the workbench\n", shown.c_str());
+    if (iface.provided.empty()) return true;
+    std::fprintf(out, "and also:\n");
+  } else {
+    std::fprintf(out, "%s: explicit interface: its programs see these names (and their own)\n",
+                 shown.c_str());
+  }
+  for (const InspectResult::ProvidedName &r : lang->interface_rows()) {
+    std::fprintf(out, "  %-24s %s%s\n", r.visible.c_str(), r.kind.c_str(),
+                 r.target != r.visible ? (" " + r.target).c_str() : "");
+  }
+  return true;
+}
+
+std::vector<InspectResult::ProvidedName> Workbench::interface_rows() const {
+  std::vector<std::pair<std::string, std::string>> rows = iface_.provided;
+  std::sort(rows.begin(), rows.end());
+  rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+  std::vector<InspectResult::ProvidedName> out;
+  for (const auto &[visible, target] : rows) {
+    InspectResult::ProvidedName r;
+    r.visible = visible;
+    r.target = std::string(prims_.canonical(target));
+    if (target == "true" || target == "false") {
+      r.kind = "literal";
+    } else if (const ifa_bridge::AdtVariant *v = prims_.find_variant(target)) {
+      r.kind = "constructor of " + v->type_name;
+    } else if (stage0_.call_macros().count(target) || stage1_.call_macros().count(target)) {
+      r.kind = "macro";
+    } else if (syntax_exts_.count(target)) {
+      r.kind = "syntax extension";
+    } else {
+      r.kind = "primitive";
+    }
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+bool Workbench::apply_provide(const parse::CstNode *d) {
+  if (loading_lang_depth_ == 0) {
+    diag::emitf(diag::Severity::Error, "workbench", decl_range(d), "'provide' is a .lang declaration\n");
+    return false;
+  }
+  if (!frame_has_provide_) {
+    iface_.restrict = true;
+    iface_.provided.clear();
+    frame_has_provide_ = true;
+  }
+  std::vector<const parse::CstNode *> items;
+  collect_cst_sym(d, "provide_item", items);
+  auto is_special = [](const std::string &n) {
+    return n == "__wb_is_variant" || n == "__wb_variant_field";
+  };
+  for (const parse::CstNode *item : items) {
+    std::vector<const parse::CstNode *> ids;
+    collect_cst_sym(item, "ident", ids);
+    if (ids.empty()) return false;
+    const std::string &name = ids[0]->text;
+    const std::string &visible = ids.size() > 1 ? ids[1]->text : name;
+    if (ids.size() == 1 && name == "none") continue;
+    if (ids.size() == 1 && name == "inherited") {
+      if (frame_parent_iface_) {
+        if (!frame_parent_iface_->restrict) iface_.restrict = false;
+        for (const auto &e : frame_parent_iface_->provided) iface_.provided.push_back(e);
+      }
+      continue;
+    }
+    // A type: all of its constructors.
+    if (const ifa_bridge::AdtDef *adt = prims_.find_adt(name)) {
+      if (visible != name) {
+        diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[1]),
+                    "a type can't be provided under another name; provide its constructors\n");
+        return false;
+      }
+      for (const ifa_bridge::AdtVariant &v : adt->variants) iface_.provided.emplace_back(v.name, v.name);
+      continue;
+    }
+    if (prims_.find_variant(name) && visible != name) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[1]),
+                  "constructor '%s' can't be provided under another name\n", name.c_str());
+      return false;
+    }
+    std::string canonical(prims_.canonical(name));
+    bool known = name == "true" || name == "false" || prims_.has(canonical) || is_special(canonical) ||
+                 prims_.find_variant(name) || stage0_.call_macros().count(name) ||
+                 stage1_.call_macros().count(name) || syntax_exts_.count(name);
+    if (!known) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[0]),
+                  "'%s' is not defined by this language, so it can't be provided\n", name.c_str());
+      return false;
+    }
+    iface_.provided.emplace_back(visible, name);
+  }
+  return true;
 }
 
 std::vector<uint32_t> Workbench::module_visibility(syntax::ScopeId scope) const {
@@ -3575,6 +3762,9 @@ bool Workbench::import_module_file(
   }
 
   auto apply_exports = [&](const ImportedModule &mod) -> bool {
+    // Its code is lowered with this module's: its view of its language goes
+    // with it.
+    if (mod.owner) prims_.merge_language_info(mod.owner->prims_);
     if (mod.export_grammar) {
       for (const auto &op : mod.gram_ops) {
         if (!op.reserve.empty()) {
@@ -4179,6 +4369,10 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     // resolved as this module's (FL-15). The language is the `#lang` header's
     // or, with none, the one loaded into this workbench (`--repl`, embedders).
     session.rescope_lang_macros(scopes);
+    if (out_inspect) {
+      out_inspect->language = session.iface_.language;
+      out_inspect->provided = session.interface_rows();
+    }
     std::unordered_map<std::string, ImportedModule> imported_cache;
     std::vector<std::string> import_stack;
     std::unordered_map<std::string, std::string> imported_val_sources;

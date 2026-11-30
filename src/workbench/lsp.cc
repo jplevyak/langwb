@@ -449,6 +449,24 @@ void index_hovers(const syntax::SyntaxObj *node, const ifa_bridge::AnalysisAttrs
   }
 }
 
+// Hovers for the language's names the document uses (Step 15 M2): a
+// lexically unbound identifier the language provides shows what it is and
+// the language's name for it ("`str_concat`: primitive `string_concat`,
+// provided by mlite").
+void index_provided(const syntax::SyntaxObj *node, const InspectResult &res, DocIndex &out) {
+  if (!node || res.provided.empty()) return;
+  for (const syntax::SyntaxObj *c : node->children) index_provided(c, res, out);
+  if (!node->is_terminal || !indexable(node) || res.attrs.binder_of(node->node_id) != 0) return;
+  for (const InspectResult::ProvidedName &p : res.provided) {
+    if (p.visible != node->text) continue;
+    std::string md = "`" + p.visible + "`: " + p.kind;
+    if (p.target != p.visible) md += " `" + p.target + "`";
+    if (!res.language.empty()) md += ", provided by " + res.language;
+    out.hovers.push_back(HoverEntry{node_range(node), md});
+    return;
+  }
+}
+
 // The document's tokens in a binder position (a parameter list's too).
 void collect_binder_tokens(const syntax::SyntaxObj *node, DocIndex &out) {
   if (!node) return;
@@ -515,6 +533,7 @@ DocIndex build_doc_index(const std::string &uri, const InspectResult &res) {
   // Warnings are published for a document that evaluates, too.
   idx.diagnostics_json = format_diagnostics_json(uri, res.diagnostics);
   if (res.ok && res.expanded) {
+    index_provided(res.expanded, res, idx);
     index_hovers(res.expanded, res.attrs, idx);
     index_defs(res.expanded, nullptr, res.expanded, res, uri, idx);
     // The text fallback for words the index has no entry for (pattern

@@ -1,6 +1,7 @@
 #lang step6
 # Step 7 of docs/TUTORIAL.md: a scoped syntax extension, `using syntax power
-# in { a ** b }`. With it, the steps add up to examples/langs/mlite.lang.
+# in { a ** b }`. Step 8 seals the language; then the steps add up to
+# examples/langs/mlite.lang.
 
 grammar { reserve 'syntax', 'using'; };
 

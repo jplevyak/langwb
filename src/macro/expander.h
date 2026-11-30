@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <memory>
 #include <vector>
 
 #include "parse/parse.h"
@@ -202,14 +204,39 @@ class MacroExpander {
                                  const ifa_bridge::AnalysisAttrs *attrs = nullptr) const;
   const MacroFn *find_call_macro(const syntax::SyntaxObj *callee) const {
     if (!callee) return nullptr;
-    if (auto it = scoped_call_macros_.find(callee->text); it != scoped_call_macros_.end()) {
+    const std::string *name = &callee->text;
+    if (interface_ && !interface_->is_language_code(callee)) {
+      if (auto pit = interface_->provided.find(callee->text); pit != interface_->provided.end()) {
+        name = &pit->second;
+      } else if (interface_->restrict && interface_->hidden.count(callee->text)) {
+        return nullptr;
+      }
+    }
+    if (auto it = scoped_call_macros_.find(*name); it != scoped_call_macros_.end()) {
       for (const ScopedMacro &sm : it->second) {
         if (callee->scopes.contains(sm.scope)) return &sm.fn;
       }
     }
-    auto it = call_macros_.find(callee->text);
+    auto it = call_macros_.find(*name);
     return it == call_macros_.end() ? nullptr : &it->second;
   }
+
+  // Step 15 M2: which of the language's call macros a module's program code
+  // may use (`provide`), and under which names. Language code (carrying one
+  // of `language_scopes`, or written in a `.lang`) sees them all.
+  struct Interface {
+    bool restrict = false;
+    std::unordered_map<std::string, std::string> provided;  // visible -> macro
+    std::unordered_set<std::string> hidden;  // the language's names, unless provided
+    std::vector<syntax::ScopeId> language_scopes;
+    bool is_language_code(const syntax::SyntaxObj *id) const {
+      for (syntax::ScopeId s : language_scopes) {
+        if (id->scopes.contains(s)) return true;
+      }
+      return id->file && std::string_view(id->file).ends_with(".lang");
+    }
+  };
+  void set_interface(std::shared_ptr<const Interface> iface) { interface_ = std::move(iface); }
 
   // Copies only the form macro for grammar production `symbol` from `other`.
   bool copy_form_macro_from(const MacroExpander &other, const std::string &symbol) {
@@ -265,6 +292,7 @@ class MacroExpander {
 
   std::unordered_map<std::string, MacroFn> form_macros_;
   std::unordered_map<std::string, MacroFn> call_macros_;
+  std::shared_ptr<const Interface> interface_;
   // Call macros visible only to identifiers carrying `scope`: an imported
   // module's unexported macros, reachable from its exported macros' templates
   // (whose identifiers carry the module's scope) but not from importer code.

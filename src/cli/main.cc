@@ -425,6 +425,7 @@ void print_usage() {
   std::printf("  langwb --smoke\n");
   std::printf("  langwb --repl\n");
   std::printf("  langwb --lsp\n");
+  std::printf("  langwb --print-interface <lang>  (the names programs in <lang> see)\n");
   std::printf("  langwb build <file.ml> [-o <out>] [--emit-llvm] [--bare]\n");
   std::printf("  langwb [--bare] [-e <expr> | <file.ml>] [--dump-cst] [--dump-expanded] [--dump-attrs]\n");
   std::printf("  langwb explore [--port N] [--bare] [-e <expr> | <file.ml>]  (record into <file>.explore.db and serve its pages)\n");
@@ -472,6 +473,7 @@ int main(int argc, char **argv) {
   bool want_serve = false;
   int port = 8417;
   bool emit_llvm = false;
+  std::string interface_lang;
 
   for (int i = 1; i < argc; ++i) {
     std::string_view arg(argv[i]);
@@ -497,6 +499,8 @@ int main(int argc, char **argv) {
       want_serve = true;
     } else if (want_explore && arg == "--port" && i + 1 < argc) {
       port = std::atoi(argv[++i]);
+    } else if (arg == "--print-interface" && i + 1 < argc) {
+      interface_lang = argv[++i];
     } else if (arg == "--emit-llvm") {
       emit_llvm = true;
     } else if (arg == "-o" && i + 1 < argc) {
@@ -598,6 +602,9 @@ int main(int argc, char **argv) {
   langwb::Workbench wb = want_bare ? langwb::Workbench::create_bare() : langwb::Workbench();
   if (want_repl) {
     return run_repl(wb);
+  }
+  if (!interface_lang.empty()) {
+    return wb.print_interface(interface_lang, stdout) ? 0 : 1;
   }
 
   std::string source = eval_expr;

@@ -195,6 +195,19 @@ class BindingEnv {
     entries.push_back(Entry{.scopes = std::move(scopes), .value = std::move(value)});
   }
 
+  // Calls `f(name)` for each name with a binding visible from `use_scopes`.
+  template <class F>
+  void for_each_visible(const ScopeSet &use_scopes, F &&f) const {
+    for (const auto &[name, entries] : table_) {
+      for (const auto &e : entries) {
+        if (e.scopes.is_subset_of(use_scopes)) {
+          f(name);
+          break;
+        }
+      }
+    }
+  }
+
   std::optional<T> resolve(const std::string &name, const ScopeSet &use_scopes) const {
     auto it = table_.find(name);
     if (it == table_.end()) return std::nullopt;

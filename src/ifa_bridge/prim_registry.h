@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <memory>
 #include <vector>
 
 #include "ifa.h"
@@ -84,6 +86,24 @@ struct AdtDef {
 // Manages frontend-injected primitives across ifa_reset() boundaries and
 // bridges IFA's bare C function pointers (prim_reg) to C++23 handlers,
 // with a debug-mode monotonicity check on custom transfer functions.
+// What a module's program code sees of its language (Step 15 M2, §2): the
+// names its language `provide`s (visible name -> the name the `.lang` uses),
+// and, when the interface is explicit (`restrict`), which names are hidden:
+// those the language and the workbench defined when the module started
+// (`language_names`). A name the program adds later (its own definitions,
+// imports, `prim`s) is not among them and stays visible.
+struct ModuleView {
+  std::string language;  // the `.lang`'s name, for messages
+  bool restrict = false;
+  std::unordered_map<std::string, std::string> provided;
+  std::unordered_set<std::string> language_names;
+  // Hidden from the module's code: `name` is a language or workbench name it
+  // may not use.
+  bool hides(const std::string &name) const {
+    return restrict && !provided.count(name) && language_names.count(name);
+  }
+};
+
 class PrimRegistry {
  public:
   void register_prim(std::string name, PrimitiveHandler handler);
@@ -133,6 +153,34 @@ class PrimRegistry {
     return out;
   }
   void add_language_scope(uint32_t scope) { language_scopes_.push_back(scope); }
+  // Step 15 M2: each module's view of its language, by module scope, and
+  // the view of syntax with no module scope (a single expression, --repl).
+  void set_module_view(uint32_t module_scope, std::shared_ptr<const ModuleView> view) {
+    module_views_[module_scope] = std::move(view);
+  }
+  void set_default_view(std::shared_ptr<const ModuleView> view) { default_view_ = std::move(view); }
+  template <class Scopes>
+  const ModuleView *view_for(const Scopes &scopes) const {
+    for (const auto &[s, v] : module_views_) {
+      if (scopes.contains(s)) return v.get();
+    }
+    return default_view_.get();
+  }
+  const std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> &module_views() const {
+    return module_views_;
+  }
+  // An imported module's views, language scopes and language aliases join
+  // its importer's (the entry's registry lowers every module's code).
+  void merge_language_info(const PrimRegistry &other) {
+    for (const auto &[s, v] : other.module_views_) module_views_.emplace(s, v);
+    for (uint32_t s : other.language_scopes_) {
+      if (std::find(language_scopes_.begin(), language_scopes_.end(), s) == language_scopes_.end()) {
+        language_scopes_.push_back(s);
+      }
+    }
+    for (const auto &[a, t] : other.language_aliases_) language_aliases_.emplace(a, t);
+    for (const std::string &p : other.language_prefixes_) add_language_prefix(p);
+  }
   const std::vector<uint32_t> &language_scopes() const { return language_scopes_; }
 
   void set_phase_by_prefix(std::string_view prefix, PrimPhase phase) {
@@ -236,6 +284,8 @@ class PrimRegistry {
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   std::vector<uint32_t> language_scopes_;
+  std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
+  std::shared_ptr<const ModuleView> default_view_;
   std::vector<AdtDef> adts_;
   std::unordered_map<std::string, AdtVariant> variant_map_;
 };

@@ -50,6 +50,14 @@ struct InspectResult {
   // The entry module's scope (0 for a single expression): the constructors
   // its own code can name are those `visible_to` it.
   syntax::ScopeId entry_scope = 0;
+  // What the entry module's language provides (Step 15 M2), for hover.
+  struct ProvidedName {
+    std::string visible;
+    std::string kind;    // "primitive", "macro", "constructor of T", ...
+    std::string target;  // the language's (canonical) name
+  };
+  std::string language;
+  std::vector<ProvidedName> provided;
 };
 
 // Reusable workbench engine packaging an extensible DParser grammar,
@@ -111,6 +119,11 @@ class Workbench {
   // Loads a `#lang <name>` language module file along `lang_search_paths_`
   // (supporting nested `#lang` inheritance) and applies all of its declarations.
   bool load_lang(std::string_view lang_name, int depth = 0);
+  // Step 15 M2: writes what programs in `lang_name` see (`--print-interface`):
+  // each provided name, its kind and the language's name for it.
+  bool print_interface(std::string_view lang_name, FILE *out);
+  // This workbench's language's interface, one row per provided name.
+  std::vector<InspectResult::ProvidedName> interface_rows() const;
   void add_lang_search_path(std::string dir) { lang_search_paths_.push_back(std::move(dir)); }
 
   // Applies a single top-level declaration (`grammar`, `macro`, `form_macro`,
@@ -252,6 +265,14 @@ class Workbench {
   };
   // A hook a `.lang` declares (`hook datum => …`), re-installed with each
   // module's fresh `lang_scope_` as the language's macros are.
+  // A language's interface (Step 15 M2, `provide`): the names its programs
+  // see, as `visible -> the name the .lang uses`. Not `restrict`ed: every
+  // name is visible (a language without `provide`, and the root).
+  struct LangInterface {
+    std::string language;
+    bool restrict = false;
+    std::vector<std::pair<std::string, std::string>> provided;
+  };
   struct LangHookReg {
     std::string kind;
     macro::MacroFn fn;
@@ -371,6 +392,16 @@ class Workbench {
   mutable std::unordered_map<std::string, std::shared_ptr<Workbench>> lang_snapshots_;
   std::vector<LangMacroReg> lang_macro_regs_;
   std::vector<LangHookReg> lang_hook_regs_;
+  LangInterface iface_;
+  // While a `.lang` loads: its parent's interface (for `provide inherited`)
+  // and whether it declared `provide` yet (the first one starts its own).
+  std::optional<LangInterface> frame_parent_iface_;
+  bool frame_has_provide_ = false;
+  // The syntax extensions the module's language defined when it started:
+  // under an explicit interface, the program may use only provided ones.
+  std::unordered_set<std::string> language_syntax_exts_;
+  bool apply_provide(const parse::CstNode *d);
+  void install_module_view();
   // Installs `fn` as the Stage-0 hook `kind` (`datum`, `app`, `field`,
   // `record` or `module_begin`); false for an unknown kind.
   bool set_stage0_hook(std::string_view kind, macro::MacroFn fn);

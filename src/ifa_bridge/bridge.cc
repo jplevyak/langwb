@@ -348,6 +348,86 @@ std::string resolve_language_alias(const PrimRegistry *prims, const syntax::Synt
   return name;
 }
 
+// The name `id` (lexically unbound) stands for among the language's and the
+// workbench's: language code sees them all (and its `use primitive`
+// aliases); program code sees its module's view (Step 15 M2), with a
+// provided name mapped to the language's. "" when the view hides it.
+std::string fallback_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
+  if (!prims) return id->text;
+  if (is_language_code(prims, id)) return resolve_language_alias(prims, id);
+  const ModuleView *view = prims->view_for(id->scopes);
+  if (!view) return std::string(prims->canonical(id->text));
+  if (auto it = view->provided.find(id->text); it != view->provided.end()) {
+    return std::string(prims->canonical(it->second));
+  }
+  if (view->hides(id->text)) return {};
+  return std::string(prims->canonical(id->text));
+}
+
+size_t edit_distance(std::string_view a, std::string_view b) {
+  std::vector<size_t> row(b.size() + 1);
+  for (size_t j = 0; j <= b.size(); ++j) row[j] = j;
+  for (size_t i = 1; i <= a.size(); ++i) {
+    size_t prev = row[0];
+    row[0] = i;
+    for (size_t j = 1; j <= b.size(); ++j) {
+      size_t cur = row[j];
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] == b[j - 1] ? 0 : 1)});
+      prev = cur;
+    }
+  }
+  return row[b.size()];
+}
+
+// A close match for the unbound `id` among the names it can see (its
+// lexical bindings, and the language's and workbench's names its module's
+// view shows), or "". Never a hidden name (§2.3).
+std::string suggest_name(const PrimRegistry *prims, const ResolveEnv &env,
+                         const syntax::SyntaxObj *id) {
+  const std::string &want = id->text;
+  size_t limit = want.size() <= 4 ? 1 : 2;
+  std::string best;
+  size_t best_d = limit + 1;
+  auto consider = [&](const std::string &name) {
+    if (name == want || name.empty() || name[0] == '_' || name.rfind("wb_", 0) == 0) return;
+    size_t d = edit_distance(want, name);
+    if (d < best_d || (d == best_d && name < best)) {
+      best = name;
+      best_d = d;
+    }
+  };
+  env.for_each_visible(id->scopes, consider);
+  if (prims) {
+    bool language = is_language_code(prims, id);
+    const ModuleView *view = language ? nullptr : prims->view_for(id->scopes);
+    auto visible = [&](const std::string &n) { return !view || !view->hides(n); };
+    for (const std::string &n : prims->names()) {
+      if (!prims->replacement_for(n) && visible(n)) consider(n);
+    }
+    for (const AdtDef &adt : prims->adts()) {
+      for (const AdtVariant &v : adt.variants) {
+        if (v.visible_to(id->scopes) && visible(v.name)) consider(v.name);
+      }
+    }
+    if (view) {
+      for (const auto &[n, _] : view->provided) consider(n);
+    }
+    for (const char *lit : {"true", "false"}) {
+      if (visible(lit)) consider(lit);
+    }
+  }
+  return best_d <= limit ? best : std::string();
+}
+
+void report_unbound(const PrimRegistry *prims, const ResolveEnv &env, const syntax::SyntaxObj *id) {
+  diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
+  b.printf("unbound identifier '%s'", id->text.c_str());
+  print_origin_suffix(b, id);
+  if (std::string s = suggest_name(prims, env, id); !s.empty()) {
+    b.note(syntax::range_of(id), "did you mean '" + s + "'?");
+  }
+}
+
 // The registered name a call to `id` (unbound lexically) names: an alias's
 // target, or its own text. A deprecated spelling written in a `.lang` file
 // warns, once per file and name (Step 15 M1; the aliases go in M5).
@@ -374,7 +454,7 @@ std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) 
       }
     }
   }
-  return resolve_language_alias(prims, id);
+  return fallback_name(prims, id);
 }
 
 // Marks the right-hand side of a `for_syntax_let` as a helper's.
@@ -489,11 +569,12 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         note_ref(*bound);
         return true;
       }
-      if (id->text == "true" || id->text == "false") {
+      const std::string name = fallback_name(prims, id);
+      if (name == "true" || name == "false") {
         return true;
       }
       if (prims) {
-        if (const AdtVariant *v = prims->find_variant(id->text);
+        if (const AdtVariant *v = prims->find_variant(name);
             v && v->visible_to(id->scopes)) {
           if (v->fields.empty()) return true;
           diag::emitf(diag::Severity::Error, "adt", syntax::range_of(id),
@@ -505,12 +586,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         diag::emitf(diag::Severity::Error, "lower", syntax::range_of(id), "%s\n", note.c_str());
         return false;
       }
-      {
-        diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
-        b.printf("unbound identifier '%s'",
-                   id->text.c_str());
-        print_origin_suffix(b, id);
-      }
+      report_unbound(prims, env, id);
       return false;
     }
 
@@ -701,9 +777,9 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
               }
             }
           }
-        } else if (prims && prims->find_variant(id->text) &&
-                   prims->find_variant(id->text)->visible_to(id->scopes)) {
-          const AdtVariant *v = prims->find_variant(id->text);
+        } else if (prims && prims->find_variant(cname) &&
+                   prims->find_variant(cname)->visible_to(id->scopes)) {
+          const AdtVariant *v = prims->find_variant(cname);
           std::vector<const syntax::SyntaxObj *> args;
           if (node->core.args >= 0 && static_cast<size_t>(node->core.args) < node->children.size()) {
             collect_call_args(node->children[static_cast<size_t>(node->core.args)], args);
@@ -714,8 +790,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
                          "expected %zu, got %zu\n", id->text.c_str(), v->fields.size(), args.size());
             return false;
           }
-        } else if (prims && prims->has(resolve_language_alias(prims, id))) {
-          std::string cname = resolve_language_alias(prims, id);
+        } else if (prims && prims->has(cname)) {
           if (std::string msg = misplaced_prim_message(id->text, prims->find(cname)->phase);
               !msg.empty()) {
             diag::Builder b(diag::Severity::Error, "phase", syntax::range_of(id));
@@ -729,12 +804,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           diag::emitf(diag::Severity::Error, "lower", syntax::range_of(id), "%s\n", note.c_str());
           return false;
         } else {
-          {
-            diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
-            b.printf("unbound identifier '%s'",
-                       id->text.c_str());
-            print_origin_suffix(b, id);
-          }
+          report_unbound(prims, env, id);
           return false;
         }
       } else {
@@ -1303,10 +1373,11 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
         }
         return record(*bound);
       }
-      if (id->text == "true") return record(sym_true);
-      if (id->text == "false") return record(sym_false);
+      const std::string name = fallback_name(lctx.prims, id);
+      if (name == "true") return record(sym_true);
+      if (name == "false") return record(sym_false);
       if (lctx.prims) {
-        if (const AdtVariant *v = lctx.prims->find_variant(id->text);
+        if (const AdtVariant *v = lctx.prims->find_variant(name);
             v && v->fields.empty() && v->visible_to(id->scopes)) {
           auto vit = lctx.adt_variant_syms.find(v->name);
           if (vit != lctx.adt_variant_syms.end()) {
@@ -1426,9 +1497,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (const syntax::SyntaxObj *fn_id =
               unwrap_ident_node(node->children[static_cast<size_t>(node->core.fn)]);
           fn_id && !env.resolve(fn_id->text, fn_id->scopes)) {
-        const std::string fn_name = PrimRegistry::active()
-                                        ? resolve_language_alias(PrimRegistry::active(), fn_id)
-                                        : fn_id->text;
+        const std::string fn_name = fallback_name(PrimRegistry::active(), fn_id);
         if (fn_name == "__wb_is_variant" && (arg_nodes.size() == 3 || arg_nodes.size() == 4)) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);
           if (!scrut) return nullptr;
@@ -1506,7 +1575,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           return record(res);
         }
         if (!env.resolve(fn_id->text, fn_id->scopes) && lctx.prims) {
-          if (const AdtVariant *v = lctx.prims->find_variant(fn_id->text);
+          if (const AdtVariant *v = lctx.prims->find_variant(fn_name);
               v && v->visible_to(fn_id->scopes)) {
             auto vit = lctx.adt_variant_syms.find(v->name);
             if (vit != lctx.adt_variant_syms.end()) {
@@ -2997,6 +3066,18 @@ bool guest_message(const ATypeViolation *v, const syntax::SyntaxObj *node, Guest
     return true;
   }
   std::string prim = primitive_name(v);
+  // In the name the program sees it by (`provide string_concat as
+  // str_concat;`).
+  if (const PrimRegistry *reg = PrimRegistry::active(); reg && !prim.empty()) {
+    if (const ModuleView *view = reg->view_for(node->scopes)) {
+      for (const auto &[visible, target] : view->provided) {
+        if (reg->canonical(target) == prim) {
+          prim = visible;
+          break;
+        }
+      }
+    }
+  }
   if (!prim.empty()) {
     *out = GuestMessage{"invalid argument to '" + prim + "'", ": ", got};
     return true;

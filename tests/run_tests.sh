@@ -2613,6 +2613,7 @@ for_syntax fact_stx => fn (n) => if n == 0 then 1 else n * fact_stx(n - 1);
 macro fact5 => syntax_int64(fact_stx(5));
 macro twice => let val c = syntax_form() in
   syntax_replace(syntax_parse("expr", "(__a__ + __a__)"), "__a__", syntax_argument(c, 0)) end;
+provide inherited, fact5, twice;
 LANGEOF
 expect_eval "mlite_m0_phase1_in_mlite_syntax" \
   "$(printf '#lang %s/mlite/m0_phase1.lang\nfact5() + twice(1)' "$AOT_TMP_DIR")" "122"
@@ -2688,7 +2689,7 @@ mlite_m2_case unary_minus_call '- inc(1)' "-2"
 mlite_m2_case left_assoc '10 - 2 - 3' "5"
 mlite_m2_case mul_div_left_assoc '10 / 2 * 3' "15"
 mlite_m2_case if_else_extends_right 'if true then 1 else 2 + 3' "1"
-mlite_m2_case strings 'val s = "ab"; string_concat(s, int64_to_string(string_length(s)))' '"ab2"'
+mlite_m2_case strings 'val s = "ab"; str_concat(s, int_to_str(str_len(s)))' '"ab2"'
 # `not` binds like unary `-` (ML-style), so `not 1 == 2` is `(not 1) == 2`.
 # Review 2026-11-27 §2.3.3: both operands of `or` / `and` must be bools.
 expect_diag "mlite_m2_or_right_operand_bool" "$(printf '#lang mlite\n(false or 5) + 1')" \
@@ -2699,7 +2700,7 @@ expect_error "mlite_m2_and_right_operand_bool" "$(printf '#lang mlite\nnot (true
 # call edge on an unanalyzed contour, and this program's `len_l(ws)` called
 # the wrong `fold_l` clone (a pointer-sized garbage value instead of 3).
 mkdir -p "$AOT_TMP_DIR/m2d"
-printf '#lang mlite\nimport "%s/examples/mlite/std/list.mlite";\nfun words(s) = do\n  var acc = MNil;\n  for i = 0 to 2 do acc := MCons(s, acc) end;\n  rev_l(acc)\nend;\nval ws = words("abcdef");\nval counts = ws |> fold_l(MNil, fn (entries, w) => MCons({ word: w, count: 1 }, entries)) |> rev_l;\nval lw = ws |> filter_l(fn (w) => if string_length(w) > 4 then (if true then true else false) else false);\nval n = len_l(lw);\nlen_l(ws)\n' "$(pwd)" \
+printf '#lang mlite\nimport "%s/examples/mlite/std/list.mlite";\nfun words(s) = do\n  var acc = MNil;\n  for i = 0 to 2 do acc := MCons(s, acc) end;\n  rev_l(acc)\nend;\nval ws = words("abcdef");\nval counts = ws |> fold_l(MNil, fn (entries, w) => MCons({ word: w, count: 1 }, entries)) |> rev_l;\nval lw = ws |> filter_l(fn (w) => if str_len(w) > 4 then (if true then true else false) else false);\nval n = len_l(lw);\nlen_l(ws)\n' "$(pwd)" \
   > "$AOT_TMP_DIR/m2d/split_cap.mlite"
 fl20_check "mlite_ifa_pass_cap_settles_split_edges" "3" \
   bash -c "'$LANGWB_ABS' '$AOT_TMP_DIR/m2d/split_cap.mlite' 2>/dev/null | tail -1"
@@ -2751,7 +2752,7 @@ mlite_m3_case result_and_then_chain \
   "import \"$M3_STD/result.mlite\"; Ok(2) |> and_then(fn (x) => if x > 1 then Ok(x * 10) else Err(\"small\")) |> map_ok(fn (x) => x + 1) |> unwrap_ok_or(0)" \
   "21"
 mlite_m3_case result_show_err \
-  "import \"$M3_STD/result.mlite\"; show_result(Err(\"boom\"), fn (v) => int64_to_string(v))" \
+  "import \"$M3_STD/result.mlite\"; show_result(Err(\"boom\"), fn (v) => int_to_str(v))" \
   '"Err boom"'
 # Diamond: result imports option; importing both registers `Option` once.
 mlite_m3_case diamond_import \
@@ -3397,7 +3398,7 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
-  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 33 trees 0' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 34 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
   'run 9 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 10 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
@@ -3530,16 +3531,16 @@ _tutorial_is_mlite() {
   local d="$AOT_TMP_DIR/tutorial_is_mlite" f p ok=1
   mkdir -p "$d" && cp -r examples/mlite/. "$d/" || ok=0
   for f in "$d"/*.mlite "$d"/std/*.mlite; do
-    sed -i.bak "1s|^#lang mlite\$|#lang $(pwd)/examples/tutorial/step7|" "$f" && rm -f "$f.bak"
+    sed -i.bak "1s|^#lang mlite\$|#lang $(pwd)/examples/tutorial/step8|" "$f" && rm -f "$f.bak"
   done
   for p in expr_eval wordcount graph_cycle aot_cli; do
-    [[ "$(head -1 "$d/$p.mlite")" == "#lang $(pwd)/examples/tutorial/step7" ]] || ok=0
+    [[ "$(head -1 "$d/$p.mlite")" == "#lang $(pwd)/examples/tutorial/step8" ]] || ok=0
     [[ "$("$LANGWB" "$d/$p.mlite" 2>&1)" == "$(cat "$d/$p.expected")" ]] || ok=0
   done
   if [[ "$ok" -eq 1 ]]; then
     PASS=$((PASS + 1))
   else
-    echo "FAIL [tutorial_step7_is_mlite]: an MLite program differs under examples/tutorial/step7" >&2
+    echo "FAIL [tutorial_step8_is_mlite]: an MLite program differs under examples/tutorial/step8" >&2
     FAIL=$((FAIL + 1))
   fi
 }
@@ -3628,12 +3629,14 @@ printf '#lang %s/step7\nfun println(x) = 999;\nusing syntax pinger4 in { ping4("
 printf 'hello\n0\n' > "$AOT_TMP_DIR/hyg/use_pinger4.expected"
 expect_file "using_syntax_lang_on_same_parent" "$AOT_TMP_DIR/hyg/use_pinger4.mlite"
 # A `.lang` built on another chain than the module's language: one error
-# naming the mismatch, not the grammar conflict inside the merge.
-printf '#lang %s/step4\nsyntax_rule ping4($x:expr) => println($x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/foreign4.lang"
-printf '#lang %s/mlite\nusing syntax foreign4 in { ping4("hi") }\n' "$(pwd)/examples/langs" \
+# naming the mismatch, not the grammar conflict inside the merge. (A
+# language with an explicit interface, such as MLite, doesn't load `.lang`
+# files for `using syntax` at all.)
+printf '#lang %s/mlite\nsyntax_rule ping4($x:expr) => println($x);\n' "$(pwd)/examples/langs" > "$AOT_TMP_DIR/hyg/foreign4.lang"
+printf '#lang %s/step7\nusing syntax foreign4 in { ping4("hi") }\n' "$TUT" \
   > "$AOT_TMP_DIR/hyg/use_foreign4.mlite"
 expect_file_error "using_syntax_foreign_lang_explained" "$AOT_TMP_DIR/hyg/use_foreign4.mlite" \
-  "cannot use syntax 'foreign4' here: foreign4.lang builds on '$TUT/step4', which is not part of this module's language 'mlite'"
+  "cannot use syntax 'foreign4' here: foreign4.lang builds on '$(pwd)/examples/langs/mlite', which is not part of this module's language 'step7'"
 # Step 15 M0: the compile-time API is an error where it can't run, instead
 # of evaluating to 0. `stx_*` belongs in macro, check, hook and for_syntax
 # bodies; `attr_*` in Stage-1 macros and checks (and helpers they call);
@@ -3748,6 +3751,65 @@ printf "grammar { reserve 'print'; };\nfor_syntax f => fn(x) => print(x);\n" > "
 hyg "$AOT_TMP_DIR/hyg/kwnote" '1' > "$AOT_TMP_DIR/hyg/kw_note.ml"
 expect_file_error "m1_reserved_primitive_note" "$AOT_TMP_DIR/hyg/kw_note.ml" \
   "kwnote.lang:2:25: note: 'print' is a keyword in this language; to call the workbench primitive, add 'use primitive print as <alias>;' to the .lang and call <alias>"
+# Step 15 M2: `provide`. Programs see only what their language provides
+# (and their own names); the language's own code sees everything.
+mkdir -p "$AOT_TMP_DIR/m2"
+cat > "$AOT_TMP_DIR/m2/pv.lang" <<LANGEOF
+#lang $TUT/step6
+type Opt = Non | Som(v);
+type Hid = HA | HB;
+syntax_rule shout(\$x:expr) => println(string_concat(\$x, "!"));
+provide println, int64_to_string, string_concat as concat, fast_pow as fp, Opt, shout,
+        true as yes, false;
+LANGEOF
+printf '#lang pv\nprovide inherited, string_length as len;\n' > "$AOT_TMP_DIR/m2/pvchild.lang"
+printf '#lang pvchild\ncheck call string_length => syntax_error(syntax_form(), "no string_length");\n' \
+  > "$AOT_TMP_DIR/m2/pvcheck.lang"
+printf '#lang %s/step4\nprovide none;\n' "$TUT" > "$AOT_TMP_DIR/m2/sealed.lang"
+m2() { printf '#lang %s/m2/%s\n%s\n' "$AOT_TMP_DIR" "$1" "$2"; }
+expect_eval "m2_provided" "$(m2 pv 'println(concat("a", "b"))')" "$(printf 'ab\n0')"
+expect_error "m2_canonical_of_renamed_hidden" "$(m2 pv 'string_concat("a", "b")')" "2:0: error: unbound identifier 'string_concat'"
+expect_error "m2_hidden_primitive" "$(m2 pv 'string_length("a")')" "2:0: error: unbound identifier 'string_length'"
+expect_error "m2_hidden_minilang_name" "$(m2 pv 'head(cons(1, nil()))')" "unbound identifier 'head'"
+expect_error "m2_hidden_minilang_macro" "$(m2 pv 'with_tmp(7, tmp + 1)')" "unbound identifier 'with_tmp'"
+expect_eval "m2_template_reaches_hidden" "$(m2 pv 'shout("hey")')" "$(printf 'hey!\n0')"
+expect_error "m2_spliced_syntax_cannot" "$(m2 pv 'shout(syntax_form())')" "unbound identifier 'syntax_form'"
+expect_eval "m2_own_definition" "$(m2 pv 'fun string_length(s) = 5; string_length("x")')" "5"
+expect_eval "m2_macro_renamed" "$(m2 pv 'fp(2, 10)')" "1024"
+expect_error "m2_macro_canonical_hidden" "$(m2 pv 'fast_pow(2, 10)')" "unbound identifier 'fast_pow'"
+expect_eval "m2_type_constructors" "$(m2 pv 'case Som(4) of Som(x) => x | Non => 0 end')" "4"
+expect_error "m2_unprovided_constructor" "$(m2 pv 'HA')" "unbound identifier 'HA'"
+expect_eval "m2_true_as_yes" "$(m2 pv 'if yes then 1 else 2')" "1"
+expect_error "m2_true_hidden" "$(m2 pv 'true')" "unbound identifier 'true'"
+expect_diag "m2_did_you_mean_visible_only" "$(m2 pv 'printn("x")')" \
+  "$(printf "<input>:2:0: error: unbound identifier 'printn'\n<input>:2:0: note: did you mean 'println'?")"
+expect_eval "m2_inherited" "$(m2 pvchild 'len("abc") + fp(2, 2)')" "7"
+expect_error "m2_check_call_follows_rename" "$(m2 pvcheck 'len("abc")')" "no string_length"
+expect_eval "m2_none_own_names" "$(m2 sealed 'fun f(x) = x + 1; f(1)')" "2"
+expect_error "m2_none_hides_println" "$(m2 sealed 'println("x")')" "unbound identifier 'println'"
+expect_error "m2_provide_lang_only" 'provide println; 1' "'provide' is a .lang declaration"
+printf '#lang %s/step4\nprovide nosuch;\n' "$TUT" > "$AOT_TMP_DIR/m2/bad.lang"
+expect_error "m2_provide_unknown_name" "$(m2 bad '1')" "'nosuch' is not defined by this language, so it can't be provided"
+# An imported module in the language is held to its interface too.
+printf '#lang pv\nfun g(x) = string_length(x); export g;\n' > "$AOT_TMP_DIR/m2/pvlib.mlite"
+printf '#lang %s/step6\nimport "pvlib.mlite";\ng("abc")\n' "$TUT" > "$AOT_TMP_DIR/m2/pvmain.mlite"
+expect_file_error "m2_imported_module_interface" "$AOT_TMP_DIR/m2/pvmain.mlite" "pvlib.mlite:2:11: error: unbound identifier 'string_length'"
+# Syntax extensions: only provided ones, under their provided names; a
+# program's own still work; no `.lang` is loaded from disk.
+printf '#lang %s/step7\nprovide println;\n' "$TUT" > "$AOT_TMP_DIR/m2/nopow.lang"
+printf '#lang %s/step7\nprovide println, power as pw;\n' "$TUT" > "$AOT_TMP_DIR/m2/pw.lang"
+expect_error "m2_syntax_ext_hidden" "$(m2 nopow 'using syntax power in { 2 ** 3 }')" "unknown syntax extension 'power'"
+expect_eval "m2_syntax_ext_renamed" "$(m2 pw 'using syntax pw in { 2 ** 3 }')" "8"
+expect_error "m2_syntax_ext_no_disk_load" "$(m2 pw 'using syntax prelude in { 1 }')" "unknown syntax extension 'prelude'"
+# MLite: its programs keep their names; the workbench's are hidden, and a
+# type error names the primitive as the program does.
+expect_error "m2_mlite_hides_workbench_name" "$(printf '#lang mlite\nstring_concat("a", "b")')" "unbound identifier 'string_concat'"
+expect_error "m2_mlite_type_error_provided_name" "$(printf '#lang mlite\nstr_concat(1, "x")')" "invalid argument to 'str_concat': int64"
+fl20_check "m2_print_interface" "  str_concat               primitive string_concat" \
+  bash -c "'$LANGWB_ABS' --print-interface '$(pwd)/examples/langs/mlite' | grep -F ' str_concat '"
+printf '#lang %s/examples/langs/mlite\nstr_concat("a", "b")\n' "$(pwd)" > "$AOT_TMP_DIR/lspfix/provided.mlite"
+lsp_expect "m2_lsp_hover_provided_name" "$AOT_TMP_DIR/lspfix/provided.mlite" '[["h",1,2]]' \
+  "$(printf 'DIAG \nH `str_concat`: primitive `string_concat`, provided by mlite')"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

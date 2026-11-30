@@ -1269,7 +1269,13 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
       note_binder(fn_node);
     }
     if (fn_node && fn_node->is_terminal && !local) {
-      if (!run_for_key(fn_node->text, /*is_core_match=*/false)) return false;
+      // A provided name is checked as the name the language provides it as
+      // (`provide abs_i as abs;` -> `check call abs_i` checks `abs(...)`).
+      std::string key = fn_node->text;
+      if (const ifa_bridge::ModuleView *view = prims_.view_for(fn_node->scopes)) {
+        if (auto it = view->provided.find(key); it != view->provided.end()) key = it->second;
+      }
+      if (!run_for_key(key, /*is_core_match=*/false)) return false;
     }
   }
   for (syntax::SyntaxObj *c : node->children) {
