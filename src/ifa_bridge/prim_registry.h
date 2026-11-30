@@ -91,6 +91,23 @@ class PrimRegistry {
   void set_phase(std::string_view name, PrimPhase phase) {
     if (auto it = handlers_.find(std::string(name)); it != handlers_.end()) it->second.phase = phase;
   }
+  // Step 15 M1 names. `name` resolves to the registered primitive `target`
+  // (a new name for an existing one, or an old name for a renamed one).
+  void add_alias(std::string name, std::string target) { aliases_[std::move(name)] = std::move(target); }
+  // The registered name `name` stands for, or `name` itself.
+  std::string_view canonical(std::string_view name) const {
+    auto it = aliases_.find(std::string(name));
+    return it != aliases_.end() ? std::string_view(it->second) : name;
+  }
+  // `name` is a deprecated spelling of `replacement` (warned about in
+  // `.lang` files; the alias goes in M5).
+  void deprecate(std::string name, std::string replacement) {
+    deprecated_[std::move(name)] = std::move(replacement);
+  }
+  const std::string *replacement_for(std::string_view name) const {
+    auto it = deprecated_.find(std::string(name));
+    return it != deprecated_.end() ? &it->second : nullptr;
+  }
   void set_phase_by_prefix(std::string_view prefix, PrimPhase phase) {
     for (auto &[name, h] : handlers_) {
       if (std::string_view(name).starts_with(prefix)) h.phase = phase;
@@ -187,6 +204,8 @@ class PrimRegistry {
 
  private:
   std::unordered_map<std::string, PrimitiveHandler> handlers_;
+  std::unordered_map<std::string, std::string> aliases_;
+  std::unordered_map<std::string, std::string> deprecated_;
   std::vector<AdtDef> adts_;
   std::unordered_map<std::string, AdtVariant> variant_map_;
 };

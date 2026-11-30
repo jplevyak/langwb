@@ -138,7 +138,9 @@ $ ./langwb examples/tutorial/step1.mlite
 ```
 
 `println`, `int_to_str`, `str_concat`, `true` and `false` are workbench
-primitives, available in every language. They are names, not keywords: a
+primitives, available in every language (`int_to_str` and `str_concat` are
+the older spellings of `int64_to_string` and `string_concat`, which MLite's
+programs keep). They are names, not keywords: a
 name bound in the program (`fun println(s) = …`) shadows the primitive.
 Top-level `fun`s can call each other in either order. A keyword is not a name:
 
@@ -181,16 +183,16 @@ forms. Constructors and variables are told apart by their first letter,
 which is unambiguous because these regexes apply only in pattern position.
 
 A `case` lowers to a chain of `if`s over two workbench primitives,
-`__wb_is_variant(m, "C", arity, "shown")` and `__wb_variant_field(m, "C", i)`:
+`variant_matches(m, "C", arity, "shown")` and `variant_field(m, "C", i)`:
 
 ```text
 case s of Circle(r) => 3 * r * r | Unit => 1 end
   ==>
 let val __m__ = s in
-  if __wb_is_variant(__m__, "Circle", 1, "Circle(r)") then
-    let val r = __wb_variant_field(__m__, "Circle", 0) in 3 * r * r end
-  else if __wb_is_variant(__m__, "Unit", 0) then 1
-  else wb_match_fail()
+  if variant_matches(__m__, "Circle", 1, "Circle(r)") then
+    let val r = variant_field(__m__, "Circle", 0) in 3 * r * r end
+  else if variant_matches(__m__, "Unit", 0) then 1
+  else match_failure()
 end
 ```
 
@@ -201,48 +203,48 @@ helper's case for an integer pattern:
 
 ```text
 form_macro case_expr =>
-  let val c = stx_call() in
-  let val arms = stx_child(c, 3) in
-    stx_splice(
-      stx_splice(stx_parse("expr", "let val __m__ = __s__ in __body__ end"),
-                 "__s__", stx_child(c, 1)),
+  let val c = syntax_form() in
+  let val arms = syntax_child(c, 3) in
+    syntax_replace(
+      syntax_replace(syntax_parse("expr", "let val __m__ = __s__ in __body__ end"),
+                 "__s__", syntax_child(c, 1)),
       "__body__",
-      case_fold(arms, stx_num_children(arms) - 1, stx_parse("expr", "wb_match_fail()")))
+      case_fold(arms, syntax_child_count(arms) - 1, syntax_parse("expr", "match_failure()")))
   end end;
 
 for_syntax case_arm_lower => fn (arm, acc) =>
-  let val p = stx_child(stx_child(arm, 0), 0) in
-  let val body = stx_child(arm, 2) in
-    if stx_symbol_eq(p, "pat_int") == 1 then
-      stx_splice(
-        stx_splice(
-          stx_splice(stx_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
-                     "__k__", stx_parse("expr", stx_text(stx_child(p, 0)))),
+  let val p = syntax_child(syntax_child(arm, 0), 0) in
+  let val body = syntax_child(arm, 2) in
+    if syntax_production_is(p, "pat_int") then
+      syntax_replace(
+        syntax_replace(
+          syntax_replace(syntax_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
+                     "__k__", syntax_parse("expr", syntax_text(syntax_child(p, 0)))),
           "__b__", body),
         "__n__", acc)
     else …
 ```
 
-- `stx_call()` is the form being expanded; `stx_child(n, i)` is its `i`th
-  element, in grammar order (`stx_child(c, 1)` is the scrutinee, `3` the
+- `syntax_form()` is the form being expanded; `syntax_child(n, i)` is its `i`th
+  element, in grammar order (`syntax_child(c, 1)` is the scrutinee, `3` the
   arms).
-- `stx_parse("expr", text)` parses a template **with the current grammar**,
-  MLite's, and `stx_splice(t, "__x__", node)` replaces the placeholder
+- `syntax_parse("expr", text)` parses a template **with the current grammar**,
+  MLite's, and `syntax_replace(t, "__x__", node)` replaces the placeholder
   identifier `__x__` with a node.
-- `stx_symbol_eq(n, "pat_int")` tests which rule a node came from;
-  `stx_text(n)` is its source text. These predicates return `1` or `0`, not
-  booleans, so the tests read `== 1`.
+- `syntax_production_is(n, "pat_int")` tests which rule a node came from;
+  `syntax_text(n)` is its source text. Predicates such as
+  `syntax_production_is` return `bool`, so they are conditions on their own.
 - **Hygiene is automatic.** The `__m__` that the template introduces cannot
   capture a user's variable of the same name, and the user's `r` in an arm
   body is the `r` the arm binds. In the other direction, a free name in a
-  language's template (`wb_match_fail`, `true`, `println`) means the
-  workbench's, even in a program that defines its own `wb_match_fail`: the
+  language's template (`match_failure`, `true`, `println`) means the
+  workbench's, even in a program that defines its own `match_failure`: the
   program's definitions are not in scope at the language. That also means a
   template cannot call a function the program defines. The constructors a
   program can see are visible to the language's templates, which is why
   `case` works on constructors the program imports.
 - **Errors point at the user's code.** The macro copies each pattern's
-  location onto the test it generates (`stx_copy_loc`, in the `case_at`
+  location onto the test it generates (`syntax_copy_location`, in the `case_at`
   helper), so an error about a pattern names the pattern:
 
 ```bash
@@ -360,15 +362,15 @@ From lowest to highest, MLite's priorities are `|>` 1, `or` 2, `and` 3,
 
 ```text
 form_macro pipe_e =>
-  let val c = stx_call() in
-  let val x = stx_child(c, 0) in
-  let val f = stx_child(c, 2) in
-    if stx_is_core(f, "app") == 1 then
-      if stx_num_children(f) == 4 then           # f(a, …): insert x first
-        stx_splice(stx_splice(stx_splice(stx_parse("expr", "__f__(__x__, __a__)"),
-                                         "__f__", stx_child(f, 0)),
+  let val c = syntax_form() in
+  let val x = syntax_child(c, 0) in
+  let val f = syntax_child(c, 2) in
+    if syntax_core_form_is(f, "app") then
+      if syntax_child_count(f) == 4 then           # f(a, …): insert x first
+        syntax_replace(syntax_replace(syntax_replace(syntax_parse("expr", "__f__(__x__, __a__)"),
+                                         "__f__", syntax_child(f, 0)),
                               "__x__", x),
-                   "__a__", stx_child(f, 2))
+                   "__a__", syntax_child(f, 2))
       else …                                     # f(): f(x)
     else …                                       # a plain f: f(x)
   end end end;
@@ -377,7 +379,7 @@ form_macro pipe_e =>
 `a or b` becomes `if a then true else (if b then true else false)`. The
 inner `if` makes sure `b` is a boolean too. A type error inside the
 generated `if` would be confusing, because the user never wrote an `if`.
-`stx_describe(node, what)` tells the workbench what that condition is, so
+`syntax_describe(node, what)` tells the workbench what that condition is, so
 the error is about the operator instead:
 
 ```bash
@@ -474,18 +476,18 @@ from 0 to 8, the macro unrolls the power; otherwise it emits a loop:
 
 ```text
 stage1_macro fast_pow =>
-  let val c = stx_call() in
-  let val b = stx_arg(c, 0) in
-  let val e = stx_arg(c, 1) in
-    if attr_is_const_i64(e) == 1 and attr_const_i64(e) >= 0 and attr_const_i64(e) <= 8 then
+  let val c = syntax_form() in
+  let val b = syntax_argument(c, 0) in
+  let val e = syntax_argument(c, 1) in
+    if analysis_is_constant_int64(e) and analysis_constant_int64(e) >= 0 and analysis_constant_int64(e) <= 8 then
       … let val t = b in t * t * … end …
     else
       … let val b = …; val e = … in do var r = 1; … while i < e do … end; r end …
   end end end;
 ```
 
-`stx_arg(c, i)` is a call's `i`th argument, and `attr_is_const_i64` /
-`attr_const_i64` ask IFA about it. In
+`syntax_argument(c, i)` is a call's `i`th argument, and `analysis_is_constant_int64` /
+`analysis_constant_int64` ask IFA about it. In
 [`step6.mlite`](../examples/tutorial/step6.mlite), `fun cube(x) =
 fast_pow(x, 3)` becomes `let val t = x in t * t * t end`. Use
 `--dump-expanded` to see it. `fun pow_n(x, n) = fast_pow(x, n)`, called
@@ -494,20 +496,20 @@ only as `p(2, 3)` and `p(3, 3)` unrolls inside `p`.
 
 **Static checks: `check call`.** `check call safe_div => …` runs on every
 call of `safe_div` after the analysis and may reject it with
-`stx_error(node, message)`:
+`syntax_error(node, message)`:
 
 ```text
 check call safe_div =>
-  let val d = stx_arg(stx_call(), 1) in
-    if (attr_is_const_i64(d) == 1 and attr_const_i64(d) == 0)
-       or zero_in_some_contour(d, 0, attr_contour_count(d)) then
-      stx_error(d, "safe_div: divisor is always zero")
+  let val d = syntax_argument(syntax_form(), 1) in
+    if (analysis_is_constant_int64(d) and analysis_constant_int64(d) == 0)
+       or zero_in_some_contour(d, 0, analysis_contour_count(d)) then
+      syntax_error(d, "safe_div: divisor is always zero")
     else 0
   end;
 ```
 
-`zero_in_some_contour` walks the contours (`attr_contour_count`,
-`attr_contour_is_const_i64`), so a zero passed through a helper is caught
+`zero_in_some_contour` walks the contours (`analysis_contour_count`,
+`analysis_contour_is_constant_int64`), so a zero passed through a helper is caught
 too:
 
 ```bash
@@ -535,11 +537,11 @@ it returns with a *transfer function*:
 
 ```text
 prim abs_i c_call "llabs" transfer =>
-  if fa_arg_is_const_i64(0) == 1 then
-    let val v = fa_arg_const_i64(0) in fa_emit_const_i64(if v < 0 then 0 - v else v) end
-  else fa_emit_i64();
-prim clock_ticks c_call "clock" transfer => fa_emit_i64();
-prim exit_with c_call "exit" transfer => fa_emit_i64();
+  if transfer_argument_is_constant_int64(0) then
+    let val v = transfer_argument_constant_int64(0) in transfer_result_constant_int64(if v < 0 then 0 - v else v) end
+  else transfer_result_int64();
+prim clock_ticks c_call "clock" transfer => transfer_result_int64();
+prim exit_with c_call "exit" transfer => transfer_result_int64();
 ```
 
 `abs_i(- 7)` is folded to `7` during analysis; other calls return an
@@ -549,15 +551,15 @@ values, the result may only take more values too. Debug builds check this.
 **A hook: `module_begin`.** Hooks let a language intercept core forms.
 `module_begin` receives the entry module's own top-level forms and returns
 what to compile instead. MLite wraps them in a binding of `mlite_version`.
-`stx_unhygienic_id` makes the binding visible to the program, which hygiene
+`syntax_unhygienic_identifier` makes the binding visible to the program, which hygiene
 would otherwise prevent:
 
 ```text
 hook module_begin =>
-  stx_splice(
-    stx_splice(stx_parse("expr", "let val __id__ = 4 in __body__ end"),
-               "__id__", stx_unhygienic_id("mlite_version")),
-    "__body__", stx_call());
+  syntax_replace(
+    syntax_replace(syntax_parse("expr", "let val __id__ = 4 in __body__ end"),
+               "__id__", syntax_unhygienic_identifier("mlite_version")),
+    "__body__", syntax_form());
 ```
 
 Only the entry module sees it; imported modules do not.

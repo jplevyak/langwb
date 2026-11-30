@@ -1,12 +1,12 @@
 begin
-module 0 examples/minilang/use_racket_demo.ml lang=racket_demo scope=1 source_bytes=581
-module 1 examples/langs/racket_demo.lang lang=- scope=0 source_bytes=1488
+module 0 examples/minilang/use_racket_demo.ml lang=racket_demo scope=1 source_bytes=588
+module 1 examples/langs/racket_demo.lang lang=- scope=0 source_bytes=1568
   form 1 decl 8:0 grammar=1 "grammar expr += when_expr;"
   form 1 decl 9:0 grammar=1 "grammar when_expr : 'when' expr 'do' exp..."
   form 1 decl 12:0 "for_syntax wrap_add1 => fn(h) => ..."
   form 1 decl 16:0 "syntax_rule form when_expr(_ $c:expr _ $..."
   form 1 decl 17:0 "syntax_rule triple($x:expr) => "let tmp ..."
-  form 1 decl 20:0 "macro bump => wrap_add1(stx_arg(stx_call..."
+  form 1 decl 20:0 "macro bump => wrap_add1(syntax_argument(..."
   form 1 decl 23:0 "macro tagged => ..."
   form 1 decl 27:0 "macro require_tagged => ..."
 end module 1 ok forms=8

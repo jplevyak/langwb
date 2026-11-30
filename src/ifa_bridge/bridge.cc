@@ -308,6 +308,38 @@ LowerPhase g_lower_phase = LowerPhase::Program;
 // and analysis API whichever body it is inlined into.
 int g_for_syntax_depth = 0;
 
+// The module the code being compiled belongs to (ScopedAnalysisPurpose).
+std::optional<std::string> current_defining_module();
+
+// The registered name a call to `id` (unbound lexically) names: an alias's
+// target, or its own text. A deprecated spelling written in a `.lang` file
+// warns, once per file and name (Step 15 M1; the aliases go in M5).
+std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
+  if (!prims) return id->text;
+  if (const std::string *repl = prims->replacement_for(id->text)) {
+    diag::SourceRange r = syntax::range_of(id);
+    // Syntax parsed from a `.lang` has no file of its own; the code being
+    // compiled belongs to the `.lang` (a macro, check, hook or transfer body).
+    std::optional<std::string> defining = current_defining_module();
+    std::string_view file = r.file ? std::string_view(r.file)
+                            : defining ? std::string_view(*defining)
+                                       : std::string_view();
+    static std::set<std::pair<std::string, std::string>> warned;
+    if (file.ends_with(".lang") && warned.emplace(std::string(file), id->text).second) {
+      if (!r.file) r.file = syntax::SyntaxObj::intern_file(std::string(file));
+      diag::Builder b(diag::Severity::Warning, "deprecated", r);
+      b.printf("'%s' is deprecated; use '%s'", id->text.c_str(), repl->c_str());
+      const PrimitiveHandler *now = prims->find(*repl);
+      const PrimitiveHandler *was = prims->find(prims->canonical(id->text));
+      if (now && was && now != was) {
+        b.note(r, "'" + *repl + "' returns bool: write '" + *repl + "(…)' for '" + id->text +
+                      "(…) == 1'");
+      }
+    }
+  }
+  return std::string(prims->canonical(id->text));
+}
+
 // Marks the right-hand side of a `for_syntax_let` as a helper's.
 struct ForSyntaxHelper {
   bool on;
@@ -577,9 +609,10 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           out.ref_to_binder[fn_node->node_id] = *bound;
           out.ref_to_binder[id->node_id] = *bound;
           note_ref(*bound);
-        } else if (id->text == "__wb_is_variant" || id->text == "__wb_variant_field") {
+        } else if (std::string cname = callee_name(prims, id);
+                   cname == "__wb_is_variant" || cname == "__wb_variant_field") {
           // Built-in ADT match helpers lowered directly in lower_expr.
-          if (id->text == "__wb_is_variant" && prims && node->core.args >= 0 &&
+          if (cname == "__wb_is_variant" && prims && node->core.args >= 0 &&
               static_cast<size_t>(node->core.args) < node->children.size()) {
             std::vector<const syntax::SyntaxObj *> args;
             collect_call_args(node->children[static_cast<size_t>(node->core.args)], args);
@@ -644,15 +677,16 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
                          "expected %zu, got %zu\n", id->text.c_str(), v->fields.size(), args.size());
             return false;
           }
-        } else if (prims && prims->has(id->text)) {
-          if (std::string msg = misplaced_prim_message(id->text, prims->find(id->text)->phase);
+        } else if (prims && prims->has(prims->canonical(id->text))) {
+          std::string cname(prims->canonical(id->text));
+          if (std::string msg = misplaced_prim_message(id->text, prims->find(cname)->phase);
               !msg.empty()) {
             diag::Builder b(diag::Severity::Error, "phase", syntax::range_of(id));
             b.append(msg);
             print_origin_suffix(b, id);
             return false;
           }
-          out.prim_calls[node->node_id] = id->text;
+          out.prim_calls[node->node_id] = cname;
         } else if (std::string note = private_variant_note(prims, id->text, id->scopes);
                    !note.empty()) {
           diag::emitf(diag::Severity::Error, "lower", syntax::range_of(id), "%s\n", note.c_str());
@@ -1355,7 +1389,10 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (const syntax::SyntaxObj *fn_id =
               unwrap_ident_node(node->children[static_cast<size_t>(node->core.fn)]);
           fn_id && !env.resolve(fn_id->text, fn_id->scopes)) {
-        if (fn_id->text == "__wb_is_variant" && (arg_nodes.size() == 3 || arg_nodes.size() == 4)) {
+        const std::string fn_name(PrimRegistry::active()
+                                      ? PrimRegistry::active()->canonical(fn_id->text)
+                                      : std::string_view(fn_id->text));
+        if (fn_name == "__wb_is_variant" && (arg_nodes.size() == 3 || arg_nodes.size() == 4)) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);
           if (!scrut) return nullptr;
           std::string vname;
@@ -1407,7 +1444,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           attach_loc(is_send, node, res);
           return record(res);
         }
-        if (fn_id->text == "__wb_variant_field" && arg_nodes.size() == 3) {
+        if (fn_name == "__wb_variant_field" && arg_nodes.size() == 3) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);
           if (!scrut) return nullptr;
           std::string vname;
@@ -3070,6 +3107,10 @@ namespace {
 AnalysisRunObserver *g_run_observer = nullptr;
 bool g_run_capture = false;
 std::vector<std::pair<std::string, std::optional<std::string>>> g_purposes;
+
+std::optional<std::string> current_defining_module() {
+  return g_purposes.empty() ? std::nullopt : g_purposes.back().second;
+}
 
 // The run between run_ifa_analyze and end_ifa_run.
 struct PendingRun {

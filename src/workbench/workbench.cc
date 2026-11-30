@@ -160,6 +160,7 @@ std::vector<std::string> with_source_dir(const std::vector<std::string> &paths,
 namespace {
 void advance_line_col(std::string_view chunk, int &line, int &col);
 void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_col_delta);
+void set_missing_file(syntax::SyntaxObj *node, const char *file);
 std::vector<parse::ParseChoice> choices_at(std::optional<parse::ScopedParseChoices> &collected,
                                            int form_line, int form_col);
 std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
@@ -981,6 +982,12 @@ bool Workbench::parse_and_apply_decl_prefix(std::string_view src, size_t *out_co
   ++pos;  // consume ';'
 
   syntax::SyntaxObj *body_stx = syntax::SyntaxObj::from_cst(body_cst);
+  // The body was parsed on its own: put its nodes at their place in the file
+  // (diagnostics in a macro, check, hook or transfer body run later, while a
+  // program compiles, and would otherwise name the program's file and the
+  // body's own line and column).
+  offset_syntax_loc(body_stx, body_line - 1, body_col);
+  if (cur_file_) set_missing_file(body_stx, cur_file_);
   if (!apply_decl_cst(cst, body_stx)) return false;
   if (out_consumed) *out_consumed = pos;
   return true;
@@ -1920,6 +1927,148 @@ llvm::Value *emit_adt_variant_eq(Var *v1, const std::vector<Sym *> &m1, Var *v2,
   return res;
 }
 }  // namespace
+namespace {
+
+// Step 15 M1: the workbench's primitives under full-word names (§5.4 of
+// docs/STEP15_LANGUAGE_INTERFACE.md). The old names stay accepted, and warn
+// in `.lang` files, until M5.
+//
+// - Meta: the compile-time API keeps its registered (C ABI) name; the new
+//   name is an alias of it.
+// - Predicate: the new name is a separate primitive returning `bool` (the
+//   old one keeps returning int64, so `… == 1` still type-checks).
+// - RunTime: the new name is the registered one; the old is an alias.
+// - Internal: names the lowering emits or matches (`wb_eq`,
+//   `__wb_is_variant`); the new name is an alias of it.
+enum class RenameKind { Meta, Predicate, RunTime, Internal };
+struct Rename {
+  const char *old_name;
+  const char *new_name;
+  RenameKind kind;
+};
+constexpr Rename kRenames[] = {
+    {"stx_call", "syntax_form", RenameKind::Meta},
+    {"stx_arg", "syntax_argument", RenameKind::Meta},
+    {"stx_num_args", "syntax_argument_count", RenameKind::Meta},
+    {"stx_child", "syntax_child", RenameKind::Meta},
+    {"stx_num_children", "syntax_child_count", RenameKind::Meta},
+    {"stx_text", "syntax_text", RenameKind::Meta},
+    {"stx_text_eq", "syntax_text_is", RenameKind::Predicate},
+    {"stx_symbol_eq", "syntax_production_is", RenameKind::Predicate},
+    {"stx_is_core", "syntax_core_form_is", RenameKind::Predicate},
+    {"stx_is_ident", "syntax_is_identifier", RenameKind::Predicate},
+    {"stx_parse", "syntax_parse", RenameKind::Meta},
+    {"stx_splice", "syntax_replace", RenameKind::Meta},
+    {"stx_int", "syntax_int64", RenameKind::Meta},
+    {"stx_unhygienic_id", "syntax_unhygienic_identifier", RenameKind::Meta},
+    {"stx_copy_loc", "syntax_copy_location", RenameKind::Meta},
+    {"stx_describe", "syntax_describe", RenameKind::Meta},
+    {"stx_error", "syntax_error", RenameKind::Meta},
+    {"stx_set_prop", "syntax_set_property", RenameKind::Meta},
+    {"stx_get_prop", "syntax_property", RenameKind::Meta},
+    {"stx_has_prop", "syntax_has_property", RenameKind::Predicate},
+    {"stx_local_expand", "syntax_expand", RenameKind::Meta},
+    {"stx_has_same_scopes", "syntax_same_scopes", RenameKind::Predicate},
+    {"stx_bound_id_eq", "syntax_bound_identifiers_equal", RenameKind::Predicate},
+    {"stx_free_id_eq", "syntax_free_identifiers_equal", RenameKind::Predicate},
+    {"attr_is_const_i64", "analysis_is_constant_int64", RenameKind::Predicate},
+    {"attr_const_i64", "analysis_constant_int64", RenameKind::Meta},
+    {"attr_is_type", "analysis_has_type", RenameKind::Predicate},
+    {"attr_has_field", "analysis_has_field", RenameKind::Predicate},
+    {"attr_is_monomorphic", "analysis_is_monomorphic", RenameKind::Predicate},
+    {"attr_num_fields", "analysis_field_count", RenameKind::Meta},
+    {"attr_field_name", "analysis_field_name", RenameKind::Meta},
+    {"attr_contour_count", "analysis_contour_count", RenameKind::Meta},
+    {"attr_contour_is_const_i64", "analysis_contour_is_constant_int64", RenameKind::Predicate},
+    {"attr_contour_const_i64", "analysis_contour_constant_int64", RenameKind::Meta},
+    {"attr_contour_num_fields", "analysis_contour_field_count", RenameKind::Meta},
+    {"fa_num_args", "transfer_argument_count", RenameKind::Meta},
+    {"fa_arg_is_const_i64", "transfer_argument_is_constant_int64", RenameKind::Predicate},
+    {"fa_arg_const_i64", "transfer_argument_constant_int64", RenameKind::Meta},
+    {"fa_emit_const_i64", "transfer_result_constant_int64", RenameKind::Meta},
+    {"fa_emit_i64", "transfer_result_int64", RenameKind::Meta},
+    {"str_concat", "string_concat", RenameKind::RunTime},
+    {"str_len", "string_length", RenameKind::RunTime},
+    {"str_eq", "string_equal", RenameKind::RunTime},
+    {"str_slice", "string_slice", RenameKind::RunTime},
+    {"int_to_str", "int64_to_string", RenameKind::RunTime},
+    {"str_to_int", "string_to_int64", RenameKind::RunTime},
+    {"wb_eq", "equal", RenameKind::Internal},
+    {"wb_ne", "not_equal", RenameKind::Internal},
+    {"wb_match_fail", "match_failure", RenameKind::Internal},
+    {"__wb_is_variant", "variant_matches", RenameKind::Internal},
+    {"__wb_variant_field", "variant_field", RenameKind::Internal},
+};
+
+// A predicate's bool-returning primitive: calls the old name's C function
+// (`_CG_<old>`, returning int64) and tests it against 0.
+ifa_bridge::PrimitiveHandler bool_predicate(const ifa_bridge::PrimitiveHandler &old,
+                                            std::string old_name) {
+  ifa_bridge::PrimitiveHandler h;
+  h.transfer = [](PNode *pn, EntrySet *es) {
+    ifa_bridge::prim_emit_result(pn, es, make_abstract_type(sym_bool));
+  };
+  h.emit_llvm = [c_sym = "_CG_" + old_name](PNode *pn, Fun * /*f*/) {
+    llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+    std::vector<llvm::Type *> ptys;
+    std::vector<llvm::Value *> args;
+    for (int i = 2; i < pn->rvals.n; ++i) {
+      llvm::Value *v = llvm_emit_get_var(pn->rvals[i]);
+      if (!v) return;
+      args.push_back(v);
+      ptys.push_back(v->getType());
+    }
+    llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, ptys, false);
+    llvm::FunctionCallee fn = TheModule->getOrInsertFunction(c_sym, ft);
+    llvm::Value *res = Builder->CreateCall(ft, fn.getCallee(), args, "pred");
+    llvm::Value *b = Builder->CreateICmpNE(res, llvm::ConstantInt::get(i64_ty, 0), "pred.bool");
+    llvm::Type *dst_ty = llvm_emit_type(sym_bool);
+    if (dst_ty && dst_ty != b->getType()) b = Builder->CreateZExt(b, dst_ty, "pred.zext");
+    if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], b);
+  };
+  h.is_functional = old.is_functional;
+  h.is_visible = true;
+  h.phase = old.phase;
+  return h;
+}
+
+void register_primitive_names(ifa_bridge::PrimRegistry &prims) {
+  // Every entry names something that exists: a registered primitive, or one
+  // of the ADT helpers lower_expr matches by name.
+  auto exists = [&](const char *name) {
+    return prims.has(name) || std::string_view(name) == "__wb_is_variant" ||
+           std::string_view(name) == "__wb_variant_field";
+  };
+  for (const Rename &r : kRenames) {
+    const char *registered = r.kind == RenameKind::RunTime ? r.new_name : r.old_name;
+    if (!exists(registered)) {
+      std::fprintf(stderr, "langwb: internal error: kRenames names unregistered '%s'\n",
+                   registered);
+      std::abort();
+    }
+  }
+  for (const Rename &r : kRenames) {
+    switch (r.kind) {
+      case RenameKind::Meta:
+      case RenameKind::Internal:
+        prims.add_alias(r.new_name, r.old_name);
+        break;
+      case RenameKind::Predicate:
+        if (const auto *old = prims.find(r.old_name)) {
+          prims.register_prim(r.new_name, bool_predicate(*old, r.old_name));
+        }
+        break;
+      case RenameKind::RunTime:
+        prims.add_alias(r.old_name, r.new_name);
+        break;
+    }
+    prims.deprecate(r.old_name, r.new_name);
+  }
+  prims.deprecate("stx_binding_eq", "syntax_free_identifiers_equal");
+}
+
+}  // namespace
+
 void Workbench::init_builtin_prims() {
   using namespace ifa_bridge;
   using namespace macro;
@@ -2261,12 +2410,12 @@ void Workbench::init_builtin_prims() {
             .is_visible = true,
         });
   };
-  reg_str_prim("str_concat", "_CG_wb_str_concat", StrRet::String, "ss");
-  reg_str_prim("str_len", "_CG_wb_str_len", StrRet::Int64, "s");
-  reg_str_prim("str_eq", "_CG_wb_str_eq", StrRet::Bool, "ss");
-  reg_str_prim("str_slice", "_CG_wb_str_slice", StrRet::String, "sii");
-  reg_str_prim("int_to_str", "_CG_wb_int_to_str", StrRet::String, "i");
-  reg_str_prim("str_to_int", "_CG_wb_str_to_int", StrRet::Int64, "s");
+  reg_str_prim("string_concat", "_CG_wb_str_concat", StrRet::String, "ss");
+  reg_str_prim("string_length", "_CG_wb_str_len", StrRet::Int64, "s");
+  reg_str_prim("string_equal", "_CG_wb_str_eq", StrRet::Bool, "ss");
+  reg_str_prim("string_slice", "_CG_wb_str_slice", StrRet::String, "sii");
+  reg_str_prim("int64_to_string", "_CG_wb_int_to_str", StrRet::String, "i");
+  reg_str_prim("string_to_int64", "_CG_wb_str_to_int", StrRet::Int64, "s");
 
   // Polymorphic `==` / `!=` supporting int64, bool, and string (via `_CG_wb_str_eq`).
   auto reg_eq = [&](const char *name, bool is_ne) {
@@ -2418,6 +2567,7 @@ void Workbench::init_builtin_prims() {
   prims_.register_prim("if_const", make_i64_placeholder());
   prims_.register_prim("sum_fields", make_i64_placeholder());
   register_meta_abi_prims(prims_);
+  register_primitive_names(prims_);
 
   // Builtin Stage-0 comptime macro (LLJIT compile-time evaluation).
   stage0_.register_call_macro("comptime", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
@@ -3082,6 +3232,12 @@ void offset_syntax_loc(syntax::SyntaxObj *node, int line_delta, int first_line_c
   for (syntax::SyntaxObj *c : node->children) {
     offset_syntax_loc(c, line_delta, first_line_col_delta);
   }
+}
+
+void set_missing_file(syntax::SyntaxObj *node, const char *file) {
+  if (!node) return;
+  if (!node->file) node->file = file;
+  for (syntax::SyntaxObj *c : node->children) set_missing_file(c, file);
 }
 
 }  // namespace

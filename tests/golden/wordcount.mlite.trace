@@ -1,9 +1,9 @@
 begin
 module 0 examples/mlite/wordcount.mlite lang=mlite scope=1 source_bytes=1629
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17477
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18019
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=14 "grammar { ..."
-  form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => str_c..."
+  form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
   form 1 decl 79:0 "for_syntax case_q => fn (s) => cat3("\""..."
   form 1 decl 83:0 "for_syntax case_at => fn (tmpl, loc) => ..."
   form 1 decl 86:0 "for_syntax case_count_vars => fn (pv) => ..."

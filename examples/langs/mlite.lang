@@ -71,82 +71,82 @@ grammar {
 
 # Phase-1 helpers (written in MLite). `case` lowers to
 #   let val __m__ = scrut in
-#     if <arm 1 test> then <arm 1 body> else ... else wb_match_fail()
+#     if <arm 1 test> then <arm 1 body> else ... else match_failure()
 #   end
-# using the workbench's ADT primitives `__wb_is_variant(m, "C", arity, "shown")`
-# and `__wb_variant_field(m, "C", i)`.
-for_syntax cat3 => fn (a, b, c) => str_concat(str_concat(a, b), c);
+# using the workbench's ADT primitives `variant_matches(m, "C", arity, "shown")`
+# and `variant_field(m, "C", i)`.
+for_syntax cat3 => fn (a, b, c) => string_concat(string_concat(a, b), c);
 for_syntax case_q => fn (s) => cat3("\"", s, "\"");
 
-# Points the `__wb_is_variant` test of an `if` template at the pattern's
+# Points the `variant_matches` test of an `if` template at the pattern's
 # constructor, so arity / unknown-variant errors report the user's pattern.
 for_syntax case_at => fn (tmpl, loc) =>
-  let val t = stx_copy_loc(stx_child(tmpl, 1), loc) in tmpl end;
+  let val t = syntax_copy_location(syntax_child(tmpl, 1), loc) in tmpl end;
 
 for_syntax case_count_vars => fn (pv) =>
-  if stx_num_children(pv) == 3 then 1 + case_count_vars(stx_child(pv, 2)) else 1;
+  if syntax_child_count(pv) == 3 then 1 + case_count_vars(syntax_child(pv, 2)) else 1;
 
 for_syntax case_shown_vars => fn (pv) =>
-  if stx_num_children(pv) == 3
-  then cat3(stx_text(stx_child(pv, 0)), ", ", case_shown_vars(stx_child(pv, 2)))
-  else stx_text(stx_child(pv, 0));
+  if syntax_child_count(pv) == 3
+  then cat3(syntax_text(syntax_child(pv, 0)), ", ", case_shown_vars(syntax_child(pv, 2)))
+  else syntax_text(syntax_child(pv, 0));
 
-# Wraps `acc` in `let val v_i = __wb_variant_field(__m__, "C", i) in ... end`
+# Wraps `acc` in `let val v_i = variant_field(__m__, "C", i) in ... end`
 # for each non-`_` pattern variable.
 for_syntax case_bind_vars => fn (pv, ctor, i, acc) =>
-  let val v = stx_child(stx_child(pv, 0), 0) in
+  let val v = syntax_child(syntax_child(pv, 0), 0) in
     let val wrapped =
-      if stx_text_eq(v, "_") == 1 then acc
-      else stx_splice(
-             stx_splice(
-               stx_parse("expr", cat3("let val __v__ = __wb_variant_field(__m__, ", case_q(ctor),
-                                      cat3(", ", int_to_str(i), ") in __b__ end"))),
+      if syntax_text_is(v, "_") then acc
+      else syntax_replace(
+             syntax_replace(
+               syntax_parse("expr", cat3("let val __v__ = variant_field(__m__, ", case_q(ctor),
+                                      cat3(", ", int64_to_string(i), ") in __b__ end"))),
                "__v__", v),
              "__b__", acc)
     in
-      if stx_num_children(pv) == 3
-      then case_bind_vars(stx_child(pv, 2), ctor, i + 1, wrapped)
+      if syntax_child_count(pv) == 3
+      then case_bind_vars(syntax_child(pv, 2), ctor, i + 1, wrapped)
       else wrapped
     end
   end;
 
 # Lowers one arm in front of `acc` (the lowering of the arms after it).
 for_syntax case_arm_lower => fn (arm, acc) =>
-  let val p = stx_child(stx_child(arm, 0), 0) in
-  let val body = stx_child(arm, 2) in
-    if stx_symbol_eq(p, "pat_int") == 1 then
-      stx_splice(
-        stx_splice(
-          stx_splice(stx_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
-                     "__k__", stx_parse("expr", stx_text(stx_child(p, 0)))),
+  let val p = syntax_child(syntax_child(arm, 0), 0) in
+  let val body = syntax_child(arm, 2) in
+    if syntax_production_is(p, "pat_int") then
+      syntax_replace(
+        syntax_replace(
+          syntax_replace(syntax_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
+                     "__k__", syntax_parse("expr", syntax_text(syntax_child(p, 0)))),
           "__b__", body),
         "__n__", acc)
-    else if stx_symbol_eq(p, "pat_var") == 1 then
-      if stx_text_eq(stx_child(p, 0), "_") == 1 then body
-      else stx_splice(
-             stx_splice(stx_parse("expr", "let val __v__ = __m__ in __b__ end"),
-                        "__v__", stx_child(p, 0)),
+    else if syntax_production_is(p, "pat_var") then
+      if syntax_text_is(syntax_child(p, 0), "_") then body
+      else syntax_replace(
+             syntax_replace(syntax_parse("expr", "let val __v__ = __m__ in __b__ end"),
+                        "__v__", syntax_child(p, 0)),
              "__b__", body)
-    else if stx_symbol_eq(p, "pat_ctor") == 1 then
-      stx_splice(
-        stx_splice(
-          case_at(stx_parse("expr", cat3("if __wb_is_variant(__m__, ", case_q(stx_text(stx_child(p, 0))),
+    else if syntax_production_is(p, "pat_ctor") then
+      syntax_replace(
+        syntax_replace(
+          case_at(syntax_parse("expr", cat3("if variant_matches(__m__, ", case_q(syntax_text(syntax_child(p, 0))),
                                          ", 0) then __b__ else __n__")),
-                  stx_child(p, 0)),
+                  syntax_child(p, 0)),
           "__b__", body),
         "__n__", acc)
     else
-      let val ctor = stx_text(stx_child(p, 0)) in
-      let val pv = stx_child(p, 2) in
+      let val ctor = syntax_text(syntax_child(p, 0)) in
+      let val pv = syntax_child(p, 2) in
       let val shown = cat3(ctor, "(", cat3(case_shown_vars(pv), ")", "")) in
-        stx_splice(
-          stx_splice(
+        syntax_replace(
+          syntax_replace(
             case_at(
-              stx_parse("expr",
-                cat3(cat3("if __wb_is_variant(__m__, ", case_q(ctor), ", "),
-                     cat3(int_to_str(case_count_vars(pv)), ", ", case_q(shown)),
+              syntax_parse("expr",
+                cat3(cat3("if variant_matches(__m__, ", case_q(ctor), ", "),
+                     cat3(int64_to_string(case_count_vars(pv)), ", ", case_q(shown)),
                      ") then __b__ else __n__")),
-              stx_child(p, 0)),
+              syntax_child(p, 0)),
             "__b__", case_bind_vars(pv, ctor, 0, body)),
           "__n__", acc)
       end end end
@@ -156,19 +156,19 @@ for_syntax case_arm_lower => fn (arm, acc) =>
 # each `case_arm`, so a nested `case` inside an arm body is left to its own
 # expansion.
 for_syntax case_fold => fn (n, i, acc) =>
-  if stx_symbol_eq(n, "case_arm") == 1 then case_arm_lower(n, acc)
+  if syntax_production_is(n, "case_arm") then case_arm_lower(n, acc)
   else if i < 0 then acc
   else case_fold(n, i - 1,
-                 case_fold(stx_child(n, i), stx_num_children(stx_child(n, i)) - 1, acc));
+                 case_fold(syntax_child(n, i), syntax_child_count(syntax_child(n, i)) - 1, acc));
 
 form_macro case_expr =>
-  let val c = stx_call() in
-  let val arms = stx_child(c, 3) in
-    stx_splice(
-      stx_splice(stx_parse("expr", "let val __m__ = __s__ in __body__ end"),
-                 "__s__", stx_child(c, 1)),
+  let val c = syntax_form() in
+  let val arms = syntax_child(c, 3) in
+    syntax_replace(
+      syntax_replace(syntax_parse("expr", "let val __m__ = __s__ in __body__ end"),
+                 "__s__", syntax_child(c, 1)),
       "__body__",
-      case_fold(arms, stx_num_children(arms) - 1, stx_parse("expr", "wb_match_fail()")))
+      case_fold(arms, syntax_child_count(arms) - 1, syntax_parse("expr", "match_failure()")))
   end end;
 
 # ---------------------------------------------------------------------------
@@ -200,28 +200,28 @@ grammar {
 };
 
 # Short-circuiting boolean operators and prefix operators. Each names the
-# operand its generated `if` tests (`stx_describe`), so a non-bool operand is
+# operand its generated `if` tests (`syntax_describe`), so a non-bool operand is
 # reported as "operand of 'not' must be bool, got int64", not as an `if`
 # condition the user never wrote.
 for_syntax bool_op => fn (tmpl, a, b, what) =>
-  stx_describe(stx_splice(stx_splice(stx_parse("expr", tmpl), "__a__", a), "__b__", b), what);
+  syntax_describe(syntax_replace(syntax_replace(syntax_parse("expr", tmpl), "__a__", a), "__b__", b), what);
 # The right operand is tested by an `if` of its own, so it must be a bool too
 # (`(false or 5) + 1` is an error, not `6`).
 for_syntax bool_test => fn (b, what) =>
   bool_op("if __a__ then true else false", b, b, what);
 form_macro or_e =>
-  let val c = stx_call() in
-    bool_op("if __a__ then true else __b__", stx_child(c, 0),
-            bool_test(stx_child(c, 2), "right operand of 'or'"), "left operand of 'or'")
+  let val c = syntax_form() in
+    bool_op("if __a__ then true else __b__", syntax_child(c, 0),
+            bool_test(syntax_child(c, 2), "right operand of 'or'"), "left operand of 'or'")
   end;
 form_macro and_e =>
-  let val c = stx_call() in
-    bool_op("if __a__ then __b__ else false", stx_child(c, 0),
-            bool_test(stx_child(c, 2), "right operand of 'and'"), "left operand of 'and'")
+  let val c = syntax_form() in
+    bool_op("if __a__ then __b__ else false", syntax_child(c, 0),
+            bool_test(syntax_child(c, 2), "right operand of 'and'"), "left operand of 'and'")
   end;
 form_macro not_e =>
-  let val c = stx_call() in
-    bool_op("if __a__ then false else true", stx_child(c, 1), stx_child(c, 1), "operand of 'not'")
+  let val c = syntax_form() in
+    bool_op("if __a__ then false else true", syntax_child(c, 1), syntax_child(c, 1), "operand of 'not'")
   end;
 syntax_rule form neg_e(_, $a:expr) => (0 - $a);
 
@@ -235,19 +235,19 @@ syntax_rule form for_e(_, $i:ident, _, $lo:expr, _, $hi:expr, _, $body:block, _)
 
 # `x |> f` is `f(x)`; `x |> f(a, b)` is `f(x, a, b)` (`x` evaluated first).
 form_macro pipe_e =>
-  let val c = stx_call() in
-  let val x = stx_child(c, 0) in
-  let val f = stx_child(c, 2) in
-    if stx_is_core(f, "app") == 1 then
-      if stx_num_children(f) == 4 then
-        stx_splice(
-          stx_splice(stx_splice(stx_parse("expr", "__f__(__x__, __a__)"), "__f__", stx_child(f, 0)),
+  let val c = syntax_form() in
+  let val x = syntax_child(c, 0) in
+  let val f = syntax_child(c, 2) in
+    if syntax_core_form_is(f, "app") then
+      if syntax_child_count(f) == 4 then
+        syntax_replace(
+          syntax_replace(syntax_replace(syntax_parse("expr", "__f__(__x__, __a__)"), "__f__", syntax_child(f, 0)),
                      "__x__", x),
-          "__a__", stx_child(f, 2))
+          "__a__", syntax_child(f, 2))
       else
-        stx_splice(stx_splice(stx_parse("expr", "__f__(__x__)"), "__f__", stx_child(f, 0)), "__x__", x)
+        syntax_replace(syntax_replace(syntax_parse("expr", "__f__(__x__)"), "__f__", syntax_child(f, 0)), "__x__", x)
     else
-      stx_splice(stx_splice(stx_parse("expr", "__f__(__x__)"), "__f__", f), "__x__", x)
+      syntax_replace(syntax_replace(syntax_parse("expr", "__f__(__x__)"), "__f__", f), "__x__", x)
   end end end;
 
 # ---------------------------------------------------------------------------
@@ -259,23 +259,23 @@ form_macro pipe_e =>
 # once); anything else becomes a runtime loop.
 for_syntax pow_product => fn (t, n) =>
   if n == 1 then t
-  else stx_splice(stx_splice(stx_parse("expr", "__a__ * __b__"), "__a__", t),
+  else syntax_replace(syntax_replace(syntax_parse("expr", "__a__ * __b__"), "__a__", t),
                   "__b__", pow_product(t, n - 1));
 
 stage1_macro fast_pow =>
-  let val c = stx_call() in
-  let val b = stx_arg(c, 0) in
-  let val e = stx_arg(c, 1) in
-    if attr_is_const_i64(e) == 1 and attr_const_i64(e) >= 0 and attr_const_i64(e) <= 8 then
-      stx_splice(
-        stx_splice(stx_parse("expr", "let val t = __base__ in __body__ end"), "__base__", b),
+  let val c = syntax_form() in
+  let val b = syntax_argument(c, 0) in
+  let val e = syntax_argument(c, 1) in
+    if analysis_is_constant_int64(e) and analysis_constant_int64(e) >= 0 and analysis_constant_int64(e) <= 8 then
+      syntax_replace(
+        syntax_replace(syntax_parse("expr", "let val t = __base__ in __body__ end"), "__base__", b),
         "__body__",
-        if attr_const_i64(e) == 0 then stx_parse("expr", "1")
-        else pow_product(stx_parse("expr", "t"), attr_const_i64(e)))
+        if analysis_constant_int64(e) == 0 then syntax_parse("expr", "1")
+        else pow_product(syntax_parse("expr", "t"), analysis_constant_int64(e)))
     else
-      stx_splice(
-        stx_splice(
-          stx_parse("expr",
+      syntax_replace(
+        syntax_replace(
+          syntax_parse("expr",
             "let val b = __base__ in let val e = __exp__ in do var r = 1; var i = 0; while i < e do r := r * b; i := i + 1 end; r end end end"),
           "__base__", b),
         "__exp__", e)
@@ -285,41 +285,41 @@ stage1_macro fast_pow =>
 # is zero in any analysis contour of the call.
 for_syntax zero_in_some_contour => fn (d, i, n) =>
   if i >= n then false
-  else if attr_contour_is_const_i64(d, i) == 1 and attr_contour_const_i64(d, i) == 0 then true
+  else if analysis_contour_is_constant_int64(d, i) and analysis_contour_constant_int64(d, i) == 0 then true
   else zero_in_some_contour(d, i + 1, n);
 
 check call safe_div =>
-  let val d = stx_arg(stx_call(), 1) in
-    if (attr_is_const_i64(d) == 1 and attr_const_i64(d) == 0)
-       or zero_in_some_contour(d, 0, attr_contour_count(d)) then
-      stx_error(d, "safe_div: divisor is always zero")
+  let val d = syntax_argument(syntax_form(), 1) in
+    if (analysis_is_constant_int64(d) and analysis_constant_int64(d) == 0)
+       or zero_in_some_contour(d, 0, analysis_contour_count(d)) then
+      syntax_error(d, "safe_div: divisor is always zero")
     else 0
   end;
 
 # `assert(c, msg)` (std/assert.mlite) is rejected when `c` is the literal
 # `false`; otherwise it is checked at run time.
 check call assert =>
-  let val c = stx_arg(stx_call(), 0) in
-    if stx_is_ident(c) == 1 and stx_text_eq(c, "false") == 1 then
-      stx_error(c, "assert: condition is always false")
+  let val c = syntax_argument(syntax_form(), 0) in
+    if syntax_is_identifier(c) and syntax_text_is(c, "false") then
+      syntax_error(c, "assert: condition is always false")
     else 0
   end;
 
 # C primitives. `abs_i` folds constant arguments at analysis time; `clock_ticks`
 # (processor time, `clock()`) is impure; `exit_with` ends the process.
 prim abs_i c_call "llabs" transfer =>
-  if fa_arg_is_const_i64(0) == 1 then
-    let val v = fa_arg_const_i64(0) in fa_emit_const_i64(if v < 0 then 0 - v else v) end
-  else fa_emit_i64();
-prim clock_ticks c_call "clock" transfer => fa_emit_i64();
-prim exit_with c_call "exit" transfer => fa_emit_i64();
+  if transfer_argument_is_constant_int64(0) then
+    let val v = transfer_argument_constant_int64(0) in transfer_result_constant_int64(if v < 0 then 0 - v else v) end
+  else transfer_result_int64();
+prim clock_ticks c_call "clock" transfer => transfer_result_int64();
+prim exit_with c_call "exit" transfer => transfer_result_int64();
 
 # The entry module (only) sees `mlite_version`.
 hook module_begin =>
-  stx_splice(
-    stx_splice(stx_parse("expr", "let val __id__ = 4 in __body__ end"),
-               "__id__", stx_unhygienic_id("mlite_version")),
-    "__body__", stx_call());
+  syntax_replace(
+    syntax_replace(syntax_parse("expr", "let val __id__ = 4 in __body__ end"),
+               "__id__", syntax_unhygienic_identifier("mlite_version")),
+    "__body__", syntax_form());
 
 # `using syntax power in { a ** b }`: right-associative `**` binding tighter
 # than `*` and unary `-`, lowered to `fast_pow`.

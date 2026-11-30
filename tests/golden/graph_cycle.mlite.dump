@@ -1,202 +1,202 @@
 === IFA AnalysisAttrs ===
-expr "let val __id__ = 4 in __body__ end" [id=3922 type=int64]
-  [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=3933 type=int64 const=4]
-  expr "4" [id=3927 type=int64 const=4]
-  module "" [id=3901 type=int64]
-      [a-zA-Z_][a-zA-Z0-9_]* "a" [id=3036 type=record { name, next } fields={name,next}]
-      expr "{ name: "a", next: NoLink }" [id=3038 type=record { name, next } fields={name,next}]
-            expr ""a"" [id=3044 type=string]
-                expr "NoLink" [id=3052 type=Link::NoLink fields={_tag}]
-      [a-zA-Z_][a-zA-Z0-9_]* "b" [id=3057 type=record { name, next } fields={name,next}]
-      expr "{ name: "b", next: Link(a) }" [id=3059 type=record { name, next } fields={name,next}]
-            expr ""b"" [id=3065 type=string]
-                expr "Link(a)" [id=3073 type=Link::Link fields={node}]
-                    expr "a" [id=3078 type=record { name, next } fields={name,next}]
-      [a-zA-Z_][a-zA-Z0-9_]* "c" [id=3085 type=record { name, next } fields={name,next}]
-      expr "{ name: "c", next: Link(b) }" [id=3087 type=record { name, next } fields={name,next}]
-            expr ""c"" [id=3093 type=string]
-                expr "Link(b)" [id=3101 type=Link::Link fields={node}]
-                    expr "b" [id=3106 type=record { name, next } fields={name,next}]
-    expr "a.next := Link(c)" [id=3112 type=Link::Link fields={node}]
-      field_lhs "a" [id=3113 type=record { name, next } fields={name,next}]
-      expr "Link(c)" [id=3118 type=Link::Link fields={node}]
-          expr "c" [id=3123 type=record { name, next } fields={name,next}]
-      [a-zA-Z_][a-zA-Z0-9_]* "walk" [id=3129 type=__wb_deffn_walk_1]
-            [a-zA-Z_][a-zA-Z0-9_]* "node" [id=3134 type=record { name, next } fields={name,next}]
-                [a-zA-Z_][a-zA-Z0-9_]* "steps" [id=3138 type=int64]
+expr "let val __id__ = 4 in __body__ end" [id=3857 type=int64]
+  [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=3868 type=int64 const=4]
+  expr "4" [id=3862 type=int64 const=4]
+  module "" [id=3836 type=int64]
+      [a-zA-Z_][a-zA-Z0-9_]* "a" [id=2971 type=record { name, next } fields={name,next}]
+      expr "{ name: "a", next: NoLink }" [id=2973 type=record { name, next } fields={name,next}]
+            expr ""a"" [id=2979 type=string]
+                expr "NoLink" [id=2987 type=Link::NoLink fields={_tag}]
+      [a-zA-Z_][a-zA-Z0-9_]* "b" [id=2992 type=record { name, next } fields={name,next}]
+      expr "{ name: "b", next: Link(a) }" [id=2994 type=record { name, next } fields={name,next}]
+            expr ""b"" [id=3000 type=string]
+                expr "Link(a)" [id=3008 type=Link::Link fields={node}]
+                    expr "a" [id=3013 type=record { name, next } fields={name,next}]
+      [a-zA-Z_][a-zA-Z0-9_]* "c" [id=3020 type=record { name, next } fields={name,next}]
+      expr "{ name: "c", next: Link(b) }" [id=3022 type=record { name, next } fields={name,next}]
+            expr ""c"" [id=3028 type=string]
+                expr "Link(b)" [id=3036 type=Link::Link fields={node}]
+                    expr "b" [id=3041 type=record { name, next } fields={name,next}]
+    expr "a.next := Link(c)" [id=3047 type=Link::Link fields={node}]
+      field_lhs "a" [id=3048 type=record { name, next } fields={name,next}]
+      expr "Link(c)" [id=3053 type=Link::Link fields={node}]
+          expr "c" [id=3058 type=record { name, next } fields={name,next}]
+      [a-zA-Z_][a-zA-Z0-9_]* "walk" [id=3064 type=__wb_deffn_walk_1]
+            [a-zA-Z_][a-zA-Z0-9_]* "node" [id=3069 type=record { name, next } fields={name,next}]
+                [a-zA-Z_][a-zA-Z0-9_]* "steps" [id=3073 type=int64]
         expr "if steps == 0 then node.name
   else
     case node.next of
       NoLink => node.name
     | Link(n) => str_concat(str_concat(node.name, " -> "), walk(n, steps - 1))
-    end" [id=3141 type=string]
-          expr "steps == 0" [id=3143 type=bool]
-            expr "steps" [id=3144 type=int64]
-            expr "0" [id=3148 type=int64 const=0]
-          expr "node.name" [id=3151 type=string]
-            expr "node" [id=3152 type=record { name, next } fields={name,next}]
+    end" [id=3076 type=string]
+          expr "steps == 0" [id=3078 type=bool]
+            expr "steps" [id=3079 type=int64]
+            expr "0" [id=3083 type=int64 const=0]
+          expr "node.name" [id=3086 type=string]
+            expr "node" [id=3087 type=record { name, next } fields={name,next}]
           expr "case node.next of
       NoLink => node.name
     | Link(n) => str_concat(str_concat(node.name, " -> "), walk(n, steps - 1))
-    end" [id=3157 type=string]
-            expr "let val __m__ = __s__ in __body__ end" [id=3234 type=string]
-              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3237 type=Link::Link|Link::NoLink fields={_tag,node}]
-              expr "node.next" [id=3160 type=Link::Link|Link::NoLink fields={_tag,node}]
-                expr "node" [id=3161 type=record { name, next } fields={name,next}]
-              expr "if __wb_is_variant(__m__, "NoLink", 0) then __b__ else __n__" [id=3305 type=string]
-                expr "__wb_is_variant(__m__, "NoLink", 0)" [id=3307 type=bool]
-                    expr "__m__" [id=3312 type=Link::Link|Link::NoLink fields={_tag,node}]
-                expr "node.name" [id=3172 type=string]
-                  expr "node" [id=3173 type=record { name, next } fields={name,next}]
-                expr "if __wb_is_variant(__m__, "Link", 1, "Link(n)") then __b__ else __n__" [id=3250 type=string]
-                  expr "__wb_is_variant(__m__, "Link", 1, "Link(n)")" [id=3252 type=bool const=1]
-                      expr "__m__" [id=3257 type=Link::Link|Link::NoLink fields={_tag,node}]
-                  expr "let val __v__ = __wb_variant_field(__m__, "Link", 0) in __b__ end" [id=3279 type=string]
-                    [a-z_][a-zA-Z0-9_]* "n" [id=3187 type=record { name, next } fields={name,next}]
-                    expr "__wb_variant_field(__m__, "Link", 0)" [id=3284 type=record { name, next } fields={name,next}]
-                        expr "__m__" [id=3289 type=Link::Link|Link::NoLink fields={_tag,node}]
-                    expr "str_concat(str_concat(node.name, " -> "), walk(n, steps - 1))" [id=3190 type=string]
-                        expr "str_concat(node.name, " -> ")" [id=3195 type=string]
-                            expr "node.name" [id=3200 type=string]
-                              expr "node" [id=3201 type=record { name, next } fields={name,next}]
-                                expr "" -> "" [id=3208 type=string]
-                            expr "walk(n, steps - 1)" [id=3214 type=string]
-                              expr "walk" [id=3215 type=__wb_deffn_walk_1]
-                                expr "n" [id=3219 type=record { name, next } fields={name,next}]
-                                    expr "steps - 1" [id=3224 type=int64]
-                                      expr "steps" [id=3225 type=int64]
-                                      expr "1" [id=3229 type=int64 const=1]
-                  expr "wb_match_fail()" [id=3245]
-    expr "println(walk(a, 4))" [id=3331 type=int64]
-        expr "walk(a, 4)" [id=3336 type=string]
-          expr "walk" [id=3337 type=__wb_deffn_walk_1]
-            expr "a" [id=3341 type=record { name, next } fields={name,next}]
-                expr "4" [id=3346 type=int64 const=4]
-    expr "println(a)" [id=3352 type=int64]
-        expr "a" [id=3357 type=record { name, next } fields={name,next}]
-      [a-zA-Z_][a-zA-Z0-9_]* "make_counter" [id=3363 type=__wb_deffn_make_counter_2]
-            [a-zA-Z_][a-zA-Z0-9_]* "step" [id=3368 type=int64 const=5]
+    end" [id=3092 type=string]
+            expr "let val __m__ = __s__ in __body__ end" [id=3169 type=string]
+              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3172 type=Link::Link|Link::NoLink fields={_tag,node}]
+              expr "node.next" [id=3095 type=Link::Link|Link::NoLink fields={_tag,node}]
+                expr "node" [id=3096 type=record { name, next } fields={name,next}]
+              expr "if variant_matches(__m__, "NoLink", 0) then __b__ else __n__" [id=3240 type=string]
+                expr "variant_matches(__m__, "NoLink", 0)" [id=3242 type=bool]
+                    expr "__m__" [id=3247 type=Link::Link|Link::NoLink fields={_tag,node}]
+                expr "node.name" [id=3107 type=string]
+                  expr "node" [id=3108 type=record { name, next } fields={name,next}]
+                expr "if variant_matches(__m__, "Link", 1, "Link(n)") then __b__ else __n__" [id=3185 type=string]
+                  expr "variant_matches(__m__, "Link", 1, "Link(n)")" [id=3187 type=bool const=1]
+                      expr "__m__" [id=3192 type=Link::Link|Link::NoLink fields={_tag,node}]
+                  expr "let val __v__ = variant_field(__m__, "Link", 0) in __b__ end" [id=3214 type=string]
+                    [a-z_][a-zA-Z0-9_]* "n" [id=3122 type=record { name, next } fields={name,next}]
+                    expr "variant_field(__m__, "Link", 0)" [id=3219 type=record { name, next } fields={name,next}]
+                        expr "__m__" [id=3224 type=Link::Link|Link::NoLink fields={_tag,node}]
+                    expr "str_concat(str_concat(node.name, " -> "), walk(n, steps - 1))" [id=3125 type=string]
+                        expr "str_concat(node.name, " -> ")" [id=3130 type=string]
+                            expr "node.name" [id=3135 type=string]
+                              expr "node" [id=3136 type=record { name, next } fields={name,next}]
+                                expr "" -> "" [id=3143 type=string]
+                            expr "walk(n, steps - 1)" [id=3149 type=string]
+                              expr "walk" [id=3150 type=__wb_deffn_walk_1]
+                                expr "n" [id=3154 type=record { name, next } fields={name,next}]
+                                    expr "steps - 1" [id=3159 type=int64]
+                                      expr "steps" [id=3160 type=int64]
+                                      expr "1" [id=3164 type=int64 const=1]
+                  expr "match_failure()" [id=3180]
+    expr "println(walk(a, 4))" [id=3266 type=int64]
+        expr "walk(a, 4)" [id=3271 type=string]
+          expr "walk" [id=3272 type=__wb_deffn_walk_1]
+            expr "a" [id=3276 type=record { name, next } fields={name,next}]
+                expr "4" [id=3281 type=int64 const=4]
+    expr "println(a)" [id=3287 type=int64]
+        expr "a" [id=3292 type=record { name, next } fields={name,next}]
+      [a-zA-Z_][a-zA-Z0-9_]* "make_counter" [id=3298 type=__wb_deffn_make_counter_2]
+            [a-zA-Z_][a-zA-Z0-9_]* "step" [id=3303 type=int64 const=5]
         expr "do
   var n = 0;
   var history = Nil;
   val tick = fn () => do n := n + step; history := Cons(n, history); n end;
   val get_history = fn () => history;
   { tick: tick, history: get_history }
-end" [id=3372 type=record { tick, history } fields={tick,history}]
-            [a-zA-Z_][a-zA-Z0-9_]* "n" [id=3377 type=record { _val } fields={_val}]
-            expr "0" [id=3379 type=int64 const=0]
-            [a-zA-Z_][a-zA-Z0-9_]* "history" [id=3386 type=record { _val } fields={_val}]
-            expr "Nil" [id=3388 type=List::Nil fields={_tag}]
-            [a-zA-Z_][a-zA-Z0-9_]* "tick" [id=3394 type=closure]
-              expr "do n := n + step; history := Cons(n, history); n end" [id=3402 type=int64]
-                expr "n := n + step" [id=3406 type=int64]
-                  expr "n + step" [id=3409 type=int64]
-                    expr "n" [id=3410 type=int64]
-                    expr "step" [id=3414 type=int64 const=5]
-                expr "history := Cons(n, history)" [id=3420 type=List::Cons fields={head,tail}]
-                  expr "Cons(n, history)" [id=3423 type=List::Cons fields={head,tail}]
-                      expr "n" [id=3428 type=int64]
-                          expr "history" [id=3433 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                expr "n" [id=3439 type=int64]
-            [a-zA-Z_][a-zA-Z0-9_]* "get_history" [id=3446 type=closure]
-              expr "history" [id=3454 type=List::Cons|List::Nil fields={_tag,head,tail}]
-          expr "{ tick: tick, history: get_history }" [id=3459 type=record { tick, history } fields={tick,history}]
-                expr "tick" [id=3465 type=closure]
-                    expr "get_history" [id=3473 type=closure]
-      [a-zA-Z_][a-zA-Z0-9_]* "ctr" [id=3479 type=record { tick, history } fields={tick,history}]
-      expr "make_counter(5)" [id=3481 type=record { tick, history } fields={tick,history}]
-        expr "make_counter" [id=3482 type=__wb_deffn_make_counter_2]
-          expr "5" [id=3486 type=int64 const=5]
-    expr "ctr.tick()" [id=3491 type=int64]
-      expr "ctr.tick" [id=3492 type=closure]
-        expr "ctr" [id=3493 type=record { tick, history } fields={tick,history}]
-    expr "ctr.tick()" [id=3500 type=int64]
-      expr "ctr.tick" [id=3501 type=closure]
-        expr "ctr" [id=3502 type=record { tick, history } fields={tick,history}]
-    expr "println(ctr.tick())" [id=3509 type=int64]
-        expr "ctr.tick()" [id=3514 type=int64]
-          expr "ctr.tick" [id=3515 type=closure]
-            expr "ctr" [id=3516 type=record { tick, history } fields={tick,history}]
-    expr "println(ctr.history())" [id=3525 type=int64]
-        expr "ctr.history()" [id=3530 type=List::Cons|List::Nil fields={_tag,head,tail}]
-          expr "ctr.history" [id=3531 type=closure]
-            expr "ctr" [id=3532 type=record { tick, history } fields={tick,history}]
-      [a-zA-Z_][a-zA-Z0-9_]* "len" [id=3542 type=__wb_deffn_len_3]
-            [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3547 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-        expr "case xs of Nil => 0 | Cons(_, t) => 1 + len(t) end" [id=3551 type=int64 ctr=5]
-          expr "let val __m__ = __s__ in __body__ end" [id=3597 type=int64 ctr=5]
-            [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3600 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-            expr "xs" [id=3554 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-            expr "if __wb_is_variant(__m__, "Nil", 0) then __b__ else __n__" [id=3668 type=int64 ctr=5]
-              expr "__wb_is_variant(__m__, "Nil", 0)" [id=3670 type=bool ctr=5]
-                  expr "__m__" [id=3675 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-              expr "0" [id=3563 type=int64 const=0]
-              expr "if __wb_is_variant(__m__, "Cons", 2, "Cons(_, t)") then __b__ else __n__" [id=3613 type=int64 ctr=4]
-                expr "__wb_is_variant(__m__, "Cons", 2, "Cons(_, t)")" [id=3615 type=bool const=1 ctr=4]
-                    expr "__m__" [id=3620 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-                expr "let val __v__ = __wb_variant_field(__m__, "Cons", 1) in __b__ end" [id=3642 type=int64 ctr=4]
-                  [a-z_][a-zA-Z0-9_]* "t" [id=3579 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
-                  expr "__wb_variant_field(__m__, "Cons", 1)" [id=3647 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
-                      expr "__m__" [id=3652 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
-                  expr "1 + len(t)" [id=3582 type=int64 ctr=4]
-                    expr "1" [id=3583 type=int64 const=1]
-                    expr "len(t)" [id=3587 type=int64 ctr=4]
-                      expr "len" [id=3588 type=__wb_deffn_len_3]
-                        expr "t" [id=3592 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
-                expr "wb_match_fail()" [id=3608]
-      [a-zA-Z_][a-zA-Z0-9_]* "ints" [id=3695 type=List::Cons fields={head,tail}]
-      expr "Cons(1, Cons(2, Nil))" [id=3697 type=List::Cons fields={head,tail}]
-          expr "1" [id=3702 type=int64 const=1]
-              expr "Cons(2, Nil)" [id=3707 type=List::Cons fields={head,tail}]
-                  expr "2" [id=3712 type=int64 const=2]
-                      expr "Nil" [id=3717 type=List::Nil fields={_tag}]
-      [a-zA-Z_][a-zA-Z0-9_]* "strs" [id=3723 type=List::Cons fields={head,tail}]
-      expr "Cons("x", Cons("y", Cons("z", Nil)))" [id=3725 type=List::Cons fields={head,tail}]
-          expr ""x"" [id=3730 type=string]
-              expr "Cons("y", Cons("z", Nil))" [id=3735 type=List::Cons fields={head,tail}]
-                  expr ""y"" [id=3740 type=string]
-                      expr "Cons("z", Nil)" [id=3745 type=List::Cons fields={head,tail}]
-                          expr ""z"" [id=3750 type=string]
-                              expr "Nil" [id=3755 type=List::Nil fields={_tag}]
-    expr "println(ints)" [id=3761 type=int64]
-        expr "ints" [id=3766 type=List::Cons fields={head,tail}]
-    expr "println(strs)" [id=3771 type=int64]
-        expr "strs" [id=3776 type=List::Cons fields={head,tail}]
-      [a-zA-Z_][a-zA-Z0-9_]* "pick" [id=3782 type=closure]
-            [a-zA-Z_][a-zA-Z0-9_]* "flag" [id=3787 type=bool]
-        expr "if flag then ints else strs" [id=3791 type=List::Cons fields={head,tail}]
-          expr "flag" [id=3793 type=bool]
-          expr "ints" [id=3796 type=List::Cons fields={head,tail}]
-          expr "strs" [id=3799 type=List::Cons fields={head,tail}]
-      [a-zA-Z_][a-zA-Z0-9_]* "mixed" [id=3803 type=List::Cons fields={head,tail}]
-      expr "pick(clock_ticks() >= 0)" [id=3805 type=List::Cons fields={head,tail}]
-        expr "pick" [id=3806 type=__wb_deffn_pick_4]
-          expr "clock_ticks() >= 0" [id=3810 type=bool]
-            expr "clock_ticks()" [id=3811 type=int64]
-            expr "0" [id=3818 type=int64 const=0]
-    expr "println(mixed)" [id=3823 type=int64]
-        expr "mixed" [id=3828 type=List::Cons fields={head,tail}]
-    expr "println(pick(clock_ticks() < 0))" [id=3833 type=int64]
-        expr "pick(clock_ticks() < 0)" [id=3838 type=List::Cons fields={head,tail}]
-          expr "pick" [id=3839 type=closure]
-            expr "clock_ticks() < 0" [id=3843 type=bool]
-              expr "clock_ticks()" [id=3844 type=int64]
-              expr "0" [id=3851 type=int64 const=0]
-    expr "len(ints) * 10 + len(strs) + len(mixed) * 100" [id=3858 type=int64]
-      expr "len(ints) * 10 + len(strs)" [id=3859 type=int64]
-        expr "len(ints) * 10" [id=3860 type=int64 const=20]
-          expr "len(ints)" [id=3861 type=int64 const=2]
-            expr "len" [id=3862 type=__wb_deffn_len_3]
-              expr "ints" [id=3866 type=List::Cons fields={head,tail}]
-          expr "10" [id=3872 type=int64 const=10]
-        expr "len(strs)" [id=3876 type=int64]
-          expr "len" [id=3877 type=__wb_deffn_len_3]
-            expr "strs" [id=3881 type=List::Cons fields={head,tail}]
-      expr "len(mixed) * 100" [id=3887 type=int64]
-        expr "len(mixed)" [id=3888 type=int64]
-          expr "len" [id=3889 type=__wb_deffn_len_3]
-            expr "mixed" [id=3893 type=List::Cons fields={head,tail}]
-        expr "100" [id=3899 type=int64 const=100]
+end" [id=3307 type=record { tick, history } fields={tick,history}]
+            [a-zA-Z_][a-zA-Z0-9_]* "n" [id=3312 type=record { _val } fields={_val}]
+            expr "0" [id=3314 type=int64 const=0]
+            [a-zA-Z_][a-zA-Z0-9_]* "history" [id=3321 type=record { _val } fields={_val}]
+            expr "Nil" [id=3323 type=List::Nil fields={_tag}]
+            [a-zA-Z_][a-zA-Z0-9_]* "tick" [id=3329 type=closure]
+              expr "do n := n + step; history := Cons(n, history); n end" [id=3337 type=int64]
+                expr "n := n + step" [id=3341 type=int64]
+                  expr "n + step" [id=3344 type=int64]
+                    expr "n" [id=3345 type=int64]
+                    expr "step" [id=3349 type=int64 const=5]
+                expr "history := Cons(n, history)" [id=3355 type=List::Cons fields={head,tail}]
+                  expr "Cons(n, history)" [id=3358 type=List::Cons fields={head,tail}]
+                      expr "n" [id=3363 type=int64]
+                          expr "history" [id=3368 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                expr "n" [id=3374 type=int64]
+            [a-zA-Z_][a-zA-Z0-9_]* "get_history" [id=3381 type=closure]
+              expr "history" [id=3389 type=List::Cons|List::Nil fields={_tag,head,tail}]
+          expr "{ tick: tick, history: get_history }" [id=3394 type=record { tick, history } fields={tick,history}]
+                expr "tick" [id=3400 type=closure]
+                    expr "get_history" [id=3408 type=closure]
+      [a-zA-Z_][a-zA-Z0-9_]* "ctr" [id=3414 type=record { tick, history } fields={tick,history}]
+      expr "make_counter(5)" [id=3416 type=record { tick, history } fields={tick,history}]
+        expr "make_counter" [id=3417 type=__wb_deffn_make_counter_2]
+          expr "5" [id=3421 type=int64 const=5]
+    expr "ctr.tick()" [id=3426 type=int64]
+      expr "ctr.tick" [id=3427 type=closure]
+        expr "ctr" [id=3428 type=record { tick, history } fields={tick,history}]
+    expr "ctr.tick()" [id=3435 type=int64]
+      expr "ctr.tick" [id=3436 type=closure]
+        expr "ctr" [id=3437 type=record { tick, history } fields={tick,history}]
+    expr "println(ctr.tick())" [id=3444 type=int64]
+        expr "ctr.tick()" [id=3449 type=int64]
+          expr "ctr.tick" [id=3450 type=closure]
+            expr "ctr" [id=3451 type=record { tick, history } fields={tick,history}]
+    expr "println(ctr.history())" [id=3460 type=int64]
+        expr "ctr.history()" [id=3465 type=List::Cons|List::Nil fields={_tag,head,tail}]
+          expr "ctr.history" [id=3466 type=closure]
+            expr "ctr" [id=3467 type=record { tick, history } fields={tick,history}]
+      [a-zA-Z_][a-zA-Z0-9_]* "len" [id=3477 type=__wb_deffn_len_3]
+            [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3482 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+        expr "case xs of Nil => 0 | Cons(_, t) => 1 + len(t) end" [id=3486 type=int64 ctr=5]
+          expr "let val __m__ = __s__ in __body__ end" [id=3532 type=int64 ctr=5]
+            [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3535 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+            expr "xs" [id=3489 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+            expr "if variant_matches(__m__, "Nil", 0) then __b__ else __n__" [id=3603 type=int64 ctr=5]
+              expr "variant_matches(__m__, "Nil", 0)" [id=3605 type=bool ctr=5]
+                  expr "__m__" [id=3610 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+              expr "0" [id=3498 type=int64 const=0]
+              expr "if variant_matches(__m__, "Cons", 2, "Cons(_, t)") then __b__ else __n__" [id=3548 type=int64 ctr=4]
+                expr "variant_matches(__m__, "Cons", 2, "Cons(_, t)")" [id=3550 type=bool const=1 ctr=4]
+                    expr "__m__" [id=3555 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+                expr "let val __v__ = variant_field(__m__, "Cons", 1) in __b__ end" [id=3577 type=int64 ctr=4]
+                  [a-z_][a-zA-Z0-9_]* "t" [id=3514 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
+                  expr "variant_field(__m__, "Cons", 1)" [id=3582 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
+                      expr "__m__" [id=3587 type=List::Cons|List::Nil fields={_tag,head,tail} ctr=5]
+                  expr "1 + len(t)" [id=3517 type=int64 ctr=4]
+                    expr "1" [id=3518 type=int64 const=1]
+                    expr "len(t)" [id=3522 type=int64 ctr=4]
+                      expr "len" [id=3523 type=__wb_deffn_len_3]
+                        expr "t" [id=3527 type=List::Cons|List::Nil fields={head,tail,_tag} ctr=4]
+                expr "match_failure()" [id=3543]
+      [a-zA-Z_][a-zA-Z0-9_]* "ints" [id=3630 type=List::Cons fields={head,tail}]
+      expr "Cons(1, Cons(2, Nil))" [id=3632 type=List::Cons fields={head,tail}]
+          expr "1" [id=3637 type=int64 const=1]
+              expr "Cons(2, Nil)" [id=3642 type=List::Cons fields={head,tail}]
+                  expr "2" [id=3647 type=int64 const=2]
+                      expr "Nil" [id=3652 type=List::Nil fields={_tag}]
+      [a-zA-Z_][a-zA-Z0-9_]* "strs" [id=3658 type=List::Cons fields={head,tail}]
+      expr "Cons("x", Cons("y", Cons("z", Nil)))" [id=3660 type=List::Cons fields={head,tail}]
+          expr ""x"" [id=3665 type=string]
+              expr "Cons("y", Cons("z", Nil))" [id=3670 type=List::Cons fields={head,tail}]
+                  expr ""y"" [id=3675 type=string]
+                      expr "Cons("z", Nil)" [id=3680 type=List::Cons fields={head,tail}]
+                          expr ""z"" [id=3685 type=string]
+                              expr "Nil" [id=3690 type=List::Nil fields={_tag}]
+    expr "println(ints)" [id=3696 type=int64]
+        expr "ints" [id=3701 type=List::Cons fields={head,tail}]
+    expr "println(strs)" [id=3706 type=int64]
+        expr "strs" [id=3711 type=List::Cons fields={head,tail}]
+      [a-zA-Z_][a-zA-Z0-9_]* "pick" [id=3717 type=closure]
+            [a-zA-Z_][a-zA-Z0-9_]* "flag" [id=3722 type=bool]
+        expr "if flag then ints else strs" [id=3726 type=List::Cons fields={head,tail}]
+          expr "flag" [id=3728 type=bool]
+          expr "ints" [id=3731 type=List::Cons fields={head,tail}]
+          expr "strs" [id=3734 type=List::Cons fields={head,tail}]
+      [a-zA-Z_][a-zA-Z0-9_]* "mixed" [id=3738 type=List::Cons fields={head,tail}]
+      expr "pick(clock_ticks() >= 0)" [id=3740 type=List::Cons fields={head,tail}]
+        expr "pick" [id=3741 type=__wb_deffn_pick_4]
+          expr "clock_ticks() >= 0" [id=3745 type=bool]
+            expr "clock_ticks()" [id=3746 type=int64]
+            expr "0" [id=3753 type=int64 const=0]
+    expr "println(mixed)" [id=3758 type=int64]
+        expr "mixed" [id=3763 type=List::Cons fields={head,tail}]
+    expr "println(pick(clock_ticks() < 0))" [id=3768 type=int64]
+        expr "pick(clock_ticks() < 0)" [id=3773 type=List::Cons fields={head,tail}]
+          expr "pick" [id=3774 type=closure]
+            expr "clock_ticks() < 0" [id=3778 type=bool]
+              expr "clock_ticks()" [id=3779 type=int64]
+              expr "0" [id=3786 type=int64 const=0]
+    expr "len(ints) * 10 + len(strs) + len(mixed) * 100" [id=3793 type=int64]
+      expr "len(ints) * 10 + len(strs)" [id=3794 type=int64]
+        expr "len(ints) * 10" [id=3795 type=int64 const=20]
+          expr "len(ints)" [id=3796 type=int64 const=2]
+            expr "len" [id=3797 type=__wb_deffn_len_3]
+              expr "ints" [id=3801 type=List::Cons fields={head,tail}]
+          expr "10" [id=3807 type=int64 const=10]
+        expr "len(strs)" [id=3811 type=int64]
+          expr "len" [id=3812 type=__wb_deffn_len_3]
+            expr "strs" [id=3816 type=List::Cons fields={head,tail}]
+      expr "len(mixed) * 100" [id=3822 type=int64]
+        expr "len(mixed)" [id=3823 type=int64]
+          expr "len" [id=3824 type=__wb_deffn_len_3]
+            expr "mixed" [id=3828 type=List::Cons fields={head,tail}]
+        expr "100" [id=3834 type=int64 const=100]
 === Expanded SyntaxObj ===
 expr "let val __id__ = 4 in __body__ end" {2,17}
   let "let" {2,17}
@@ -352,11 +352,11 @@ expr "let val __id__ = 4 in __body__ end" {2,17}
               . "." {1,3,18,19,20}
               [a-zA-Z_][a-zA-Z0-9_]* "next" {1,3,18,19,20}
             in "in" {2,4,18,19,20}
-            expr "if __wb_is_variant(__m__, "NoLink", 0) then __b__ else __n__" {2,4,5,18,19,20,21}
+            expr "if variant_matches(__m__, "NoLink", 0) then __b__ else __n__" {2,4,5,18,19,20,21}
               if "if" {2,4,5,18,19,20,21}
-              expr "__wb_is_variant(__m__, "NoLink", 0)" {2,4,5,18,19,20,21}
-                expr "__wb_is_variant" {2,4,5,18,19,20,21}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5,18,19,20,21}
+              expr "variant_matches(__m__, "NoLink", 0)" {2,4,5,18,19,20,21}
+                expr "variant_matches" {2,4,5,18,19,20,21}
+                  [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,18,19,20,21}
                 ( "(" {2,4,5,18,19,20,21}
                 args "__m__, "NoLink", 0" {2,4,5,18,19,20,21}
                   expr "__m__" {2,4,5,18,19,20,21}
@@ -378,11 +378,11 @@ expr "let val __id__ = 4 in __body__ end" {2,17}
                 . "." {1,3,5,18,19,20,21}
                 [a-zA-Z_][a-zA-Z0-9_]* "name" {1,3,5,18,19,20,21}
               else "else" {2,4,5,18,19,20,21}
-              expr "if __wb_is_variant(__m__, "Link", 1, "Link(n)") then __b__ else __n__" {2,4,5,18,19,20,21}
+              expr "if variant_matches(__m__, "Link", 1, "Link(n)") then __b__ else __n__" {2,4,5,18,19,20,21}
                 if "if" {2,4,5,18,19,20,21}
-                expr "__wb_is_variant(__m__, "Link", 1, "Link(n)")" {2,4,5,18,19,20,21}
-                  expr "__wb_is_variant" {2,4,5,18,19,20,21}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,4,5,18,19,20,21}
+                expr "variant_matches(__m__, "Link", 1, "Link(n)")" {2,4,5,18,19,20,21}
+                  expr "variant_matches" {2,4,5,18,19,20,21}
+                    [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,18,19,20,21}
                   ( "(" {2,4,5,18,19,20,21}
                   args "__m__, "Link", 1, "Link(n)"" {2,4,5,18,19,20,21}
                     expr "__m__" {2,4,5,18,19,20,21}
@@ -402,14 +402,14 @@ expr "let val __id__ = 4 in __body__ end" {2,17}
                           \"([^\"\\\\]|\\\\[^])*\" ""Link(n)"" {2,4,5,18,19,20,21}
                   ) ")" {2,4,5,18,19,20,21}
                 then "then" {2,4,5,18,19,20,21}
-                expr "let val __v__ = __wb_variant_field(__m__, "Link", 0) in __b__ end" {2,4,5,18,19,20,21}
+                expr "let val __v__ = variant_field(__m__, "Link", 0) in __b__ end" {2,4,5,18,19,20,21}
                   let "let" {2,4,5,18,19,20,21}
                   val "val" {2,4,5,18,19,20,21}
                   [a-z_][a-zA-Z0-9_]* "n" {1,3,5,6,18,19,20,21,22}
                   = "=" {2,4,5,18,19,20,21}
-                  expr "__wb_variant_field(__m__, "Link", 0)" {2,4,5,18,19,20,21}
-                    expr "__wb_variant_field" {2,4,5,18,19,20,21}
-                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,4,5,18,19,20,21}
+                  expr "variant_field(__m__, "Link", 0)" {2,4,5,18,19,20,21}
+                    expr "variant_field" {2,4,5,18,19,20,21}
+                      [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,4,5,18,19,20,21}
                     ( "(" {2,4,5,18,19,20,21}
                     args "__m__, "Link", 0" {2,4,5,18,19,20,21}
                       expr "__m__" {2,4,5,18,19,20,21}
@@ -467,9 +467,9 @@ expr "let val __id__ = 4 in __body__ end" {2,17}
                     ) ")" {1,3,5,6,18,19,20,21,22}
                   end "end" {2,4,5,18,19,20,21}
                 else "else" {2,4,5,18,19,20,21}
-                expr "wb_match_fail()" {2,4,5,18,19,20,21}
-                  expr "wb_match_fail" {2,4,5,18,19,20,21}
-                    [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,4,5,18,19,20,21}
+                expr "match_failure()" {2,4,5,18,19,20,21}
+                  expr "match_failure" {2,4,5,18,19,20,21}
+                    [a-zA-Z_][a-zA-Z0-9_]* "match_failure" {2,4,5,18,19,20,21}
                   ( "(" {2,4,5,18,19,20,21}
                   ) ")" {2,4,5,18,19,20,21}
             end "end" {2,4,18,19,20}
@@ -685,11 +685,11 @@ end" {1,7,18,19,23}
           expr "xs" {1,12,18,19,28}
             [a-zA-Z_][a-zA-Z0-9_]* "xs" {1,12,18,19,28}
           in "in" {2,13,18,19,28}
-          expr "if __wb_is_variant(__m__, "Nil", 0) then __b__ else __n__" {2,13,14,18,19,28,29}
+          expr "if variant_matches(__m__, "Nil", 0) then __b__ else __n__" {2,13,14,18,19,28,29}
             if "if" {2,13,14,18,19,28,29}
-            expr "__wb_is_variant(__m__, "Nil", 0)" {2,13,14,18,19,28,29}
-              expr "__wb_is_variant" {2,13,14,18,19,28,29}
-                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,13,14,18,19,28,29}
+            expr "variant_matches(__m__, "Nil", 0)" {2,13,14,18,19,28,29}
+              expr "variant_matches" {2,13,14,18,19,28,29}
+                [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,13,14,18,19,28,29}
               ( "(" {2,13,14,18,19,28,29}
               args "__m__, "Nil", 0" {2,13,14,18,19,28,29}
                 expr "__m__" {2,13,14,18,19,28,29}
@@ -708,11 +708,11 @@ end" {1,7,18,19,23}
             expr "0" {1,12,14,18,19,28,29}
               [0-9]+ "0" {1,12,14,18,19,28,29}
             else "else" {2,13,14,18,19,28,29}
-            expr "if __wb_is_variant(__m__, "Cons", 2, "Cons(_, t)") then __b__ else __n__" {2,13,14,18,19,28,29}
+            expr "if variant_matches(__m__, "Cons", 2, "Cons(_, t)") then __b__ else __n__" {2,13,14,18,19,28,29}
               if "if" {2,13,14,18,19,28,29}
-              expr "__wb_is_variant(__m__, "Cons", 2, "Cons(_, t)")" {2,13,14,18,19,28,29}
-                expr "__wb_is_variant" {2,13,14,18,19,28,29}
-                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {2,13,14,18,19,28,29}
+              expr "variant_matches(__m__, "Cons", 2, "Cons(_, t)")" {2,13,14,18,19,28,29}
+                expr "variant_matches" {2,13,14,18,19,28,29}
+                  [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,13,14,18,19,28,29}
                 ( "(" {2,13,14,18,19,28,29}
                 args "__m__, "Cons", 2, "Cons(_, t)"" {2,13,14,18,19,28,29}
                   expr "__m__" {2,13,14,18,19,28,29}
@@ -732,14 +732,14 @@ end" {1,7,18,19,23}
                         \"([^\"\\\\]|\\\\[^])*\" ""Cons(_, t)"" {2,13,14,18,19,28,29}
                 ) ")" {2,13,14,18,19,28,29}
               then "then" {2,13,14,18,19,28,29}
-              expr "let val __v__ = __wb_variant_field(__m__, "Cons", 1) in __b__ end" {2,13,14,18,19,28,29}
+              expr "let val __v__ = variant_field(__m__, "Cons", 1) in __b__ end" {2,13,14,18,19,28,29}
                 let "let" {2,13,14,18,19,28,29}
                 val "val" {2,13,14,18,19,28,29}
                 [a-z_][a-zA-Z0-9_]* "t" {1,12,14,15,18,19,28,29,30}
                 = "=" {2,13,14,18,19,28,29}
-                expr "__wb_variant_field(__m__, "Cons", 1)" {2,13,14,18,19,28,29}
-                  expr "__wb_variant_field" {2,13,14,18,19,28,29}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {2,13,14,18,19,28,29}
+                expr "variant_field(__m__, "Cons", 1)" {2,13,14,18,19,28,29}
+                  expr "variant_field" {2,13,14,18,19,28,29}
+                    [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,13,14,18,19,28,29}
                   ( "(" {2,13,14,18,19,28,29}
                   args "__m__, "Cons", 1" {2,13,14,18,19,28,29}
                     expr "__m__" {2,13,14,18,19,28,29}
@@ -771,9 +771,9 @@ end" {1,7,18,19,23}
                     ) ")" {1,12,14,15,18,19,28,29,30}
                 end "end" {2,13,14,18,19,28,29}
               else "else" {2,13,14,18,19,28,29}
-              expr "wb_match_fail()" {2,13,14,18,19,28,29}
-                expr "wb_match_fail" {2,13,14,18,19,28,29}
-                  [a-zA-Z_][a-zA-Z0-9_]* "wb_match_fail" {2,13,14,18,19,28,29}
+              expr "match_failure()" {2,13,14,18,19,28,29}
+                expr "match_failure" {2,13,14,18,19,28,29}
+                  [a-zA-Z_][a-zA-Z0-9_]* "match_failure" {2,13,14,18,19,28,29}
                 ( "(" {2,13,14,18,19,28,29}
                 ) ")" {2,13,14,18,19,28,29}
           end "end" {2,13,18,19,28}

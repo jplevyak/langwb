@@ -6,24 +6,24 @@ grammar when_expr : 'when' expr 'do' expr 'otherwise' expr $right 0;
 
 # 2. Define a hygienic form macro for `when_expr` purely in minilang.
 form_macro when_expr =>
-  let f = stx_call() in
-  let t = stx_parse("expr", "if __c__ then __a__ else __b__") in
-  let t1 = stx_splice(t, "__c__", stx_child(f, 1)) in
-  let t2 = stx_splice(t1, "__a__", stx_child(f, 3)) in
-  stx_splice(t2, "__b__", stx_child(f, 5));
+  let f = syntax_form() in
+  let t = syntax_parse("expr", "if __c__ then __a__ else __b__") in
+  let t1 = syntax_replace(t, "__c__", syntax_child(f, 1)) in
+  let t2 = syntax_replace(t1, "__a__", syntax_child(f, 3)) in
+  syntax_replace(t2, "__b__", syntax_child(f, 5));
 
 # 3. Define a hygienic call macro `triple` purely in minilang (introduces `tmp`).
 macro triple =>
-  let a = stx_arg(stx_call(), 0) in
-  let t = stx_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
-  stx_splice(t, "__x__", a);
+  let a = syntax_argument(syntax_form(), 0) in
+  let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
+  syntax_replace(t, "__x__", a);
 
 # 4. Define an IFA-attribute-driven Stage-1 macro purely in minilang.
 stage1_macro pick_const =>
-  let c = stx_call() in
-  if attr_is_const_i64(stx_arg(c, 0)) != 0
-  then stx_arg(c, 1)
-  else stx_arg(c, 2);
+  let c = syntax_form() in
+  if analysis_is_constant_int64(syntax_argument(c, 0))
+  then syntax_argument(c, 1)
+  else syntax_argument(c, 2);
 
 # 5. Use all three together: outer `tmp = 10` is NOT captured by `triple`'s `tmp`,
 #    IFA proves `tmp + 1 == 11` (constant), so `pick_const` chooses `triple(tmp + 4)` = 42.

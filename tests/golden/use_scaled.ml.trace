@@ -1,6 +1,6 @@
 begin
 module 0 examples/minilang/use_scaled.ml lang=scaled scope=1 source_bytes=115
-module 1 examples/langs/scaled.lang lang=- scope=0 source_bytes=269
+module 1 examples/langs/scaled.lang lang=- scope=0 source_bytes=279
   form 1 decl 4:0 "hook datum => ..."
 end module 1 ok forms=1
   form 0 lang 1:0 -> module 1 "#lang scaled"

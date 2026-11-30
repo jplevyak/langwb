@@ -83,31 +83,31 @@ expr "let tmp = 12 in
 when 3 > 1 do
   require_tagged(tagged(triple(bump(tmp))), 0) + require_tagged(999, 3)
 otherwise
-  0" [id=216 type=int64 const=42]
-  [a-zA-Z_][a-zA-Z0-9_]* "tmp" [id=218 type=int64 const=12]
-  expr "12" [id=220 type=int64 const=12]
+  0" [id=212 type=int64 const=42]
+  [a-zA-Z_][a-zA-Z0-9_]* "tmp" [id=214 type=int64 const=12]
+  expr "12" [id=216 type=int64 const=12]
   expr "when 3 > 1 do
   require_tagged(tagged(triple(bump(tmp))), 0) + require_tagged(999, 3)
 otherwise
-  0" [id=223 type=int64 const=42]
-    expr "if __wb_h_c__ then __wb_h_a__ else __wb_h_b__" [id=285 type=int64 const=42]
-      expr "3 > 1" [id=226 type=bool const=1]
-        expr "3" [id=227 type=int64 const=3]
-        expr "1" [id=230 type=int64 const=1]
-      expr "require_tagged(tagged(triple(bump(tmp))), 0) + require_tagged(999, 3)" [id=233 type=int64 const=42]
-        expr "let tmp = __wb_h_x__ in tmp + tmp + tmp" [id=295 type=int64 const=39]
-          [a-zA-Z_][a-zA-Z0-9_]* "tmp" [id=297 type=int64 const=13]
-          expr "(__a__ + 1)" [id=312 type=int64 const=13]
-            expr "__a__ + 1" [id=314 type=int64 const=13]
-              expr "tmp" [id=254 type=int64 const=12]
-              expr "1" [id=318 type=int64 const=1]
-          expr "tmp + tmp + tmp" [id=302 type=int64 const=39]
-            expr "tmp + tmp" [id=303 type=int64 const=26]
-              expr "tmp" [id=304 type=int64 const=13]
-              expr "tmp" [id=307 type=int64 const=13]
-            expr "tmp" [id=310 type=int64 const=13]
-        expr "3" [id=279 type=int64 const=3]
-      expr "0" [id=283 type=int64 const=0]
+  0" [id=219 type=int64 const=42]
+    expr "if __wb_h_c__ then __wb_h_a__ else __wb_h_b__" [id=281 type=int64 const=42]
+      expr "3 > 1" [id=222 type=bool const=1]
+        expr "3" [id=223 type=int64 const=3]
+        expr "1" [id=226 type=int64 const=1]
+      expr "require_tagged(tagged(triple(bump(tmp))), 0) + require_tagged(999, 3)" [id=229 type=int64 const=42]
+        expr "let tmp = __wb_h_x__ in tmp + tmp + tmp" [id=291 type=int64 const=39]
+          [a-zA-Z_][a-zA-Z0-9_]* "tmp" [id=293 type=int64 const=13]
+          expr "(__a__ + 1)" [id=308 type=int64 const=13]
+            expr "__a__ + 1" [id=310 type=int64 const=13]
+              expr "tmp" [id=250 type=int64 const=12]
+              expr "1" [id=314 type=int64 const=1]
+          expr "tmp + tmp + tmp" [id=298 type=int64 const=39]
+            expr "tmp + tmp" [id=299 type=int64 const=26]
+              expr "tmp" [id=300 type=int64 const=13]
+              expr "tmp" [id=303 type=int64 const=13]
+            expr "tmp" [id=306 type=int64 const=13]
+        expr "3" [id=275 type=int64 const=3]
+      expr "0" [id=279 type=int64 const=0]
 === Expanded SyntaxObj ===
 expr "let tmp = 12 in
 when 3 > 1 do

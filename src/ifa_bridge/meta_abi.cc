@@ -285,7 +285,7 @@ static bool stage0_reads_analysis(const char *name) {
 }
 
 extern "C" int64_t _CG_attr_is_const_i64(int64_t h) {
-  if (stage0_reads_analysis("attr_is_const_i64")) return 0;
+  if (stage0_reads_analysis("analysis_is_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -294,7 +294,7 @@ extern "C" int64_t _CG_attr_is_const_i64(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_const_i64(int64_t h) {
-  if (stage0_reads_analysis("attr_const_i64")) return 0;
+  if (stage0_reads_analysis("analysis_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -322,7 +322,7 @@ extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
 }
 
 extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
-  if (stage0_reads_analysis("attr_is_type")) return 0;
+  if (stage0_reads_analysis("analysis_has_type")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       !tname) {
     return 0;
@@ -333,7 +333,7 @@ extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
 }
 
 extern "C" int64_t _CG_attr_has_field(int64_t h, const char *fname) {
-  if (stage0_reads_analysis("attr_has_field")) return 0;
+  if (stage0_reads_analysis("analysis_has_field")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       !fname) {
     return 0;
@@ -348,7 +348,7 @@ extern "C" int64_t _CG_attr_has_field(int64_t h, const char *fname) {
 }
 
 extern "C" int64_t _CG_attr_is_monomorphic(int64_t h) {
-  if (stage0_reads_analysis("attr_is_monomorphic")) return 0;
+  if (stage0_reads_analysis("analysis_is_monomorphic")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -358,7 +358,7 @@ extern "C" int64_t _CG_attr_is_monomorphic(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_num_fields(int64_t h) {
-  if (stage0_reads_analysis("attr_num_fields")) return 0;
+  if (stage0_reads_analysis("analysis_field_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -368,7 +368,7 @@ extern "C" int64_t _CG_attr_num_fields(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_field_name(int64_t h, int64_t idx) {
-  if (stage0_reads_analysis("attr_field_name")) return 0;
+  if (stage0_reads_analysis("analysis_field_name")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       idx < 0) {
     return 0;
@@ -385,7 +385,7 @@ extern "C" int64_t _CG_attr_field_name(int64_t h, int64_t idx) {
 }
 
 extern "C" int64_t _CG_attr_contour_count(int64_t h) {
-  if (stage0_reads_analysis("attr_contour_count")) return 0;
+  if (stage0_reads_analysis("analysis_contour_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -395,7 +395,7 @@ extern "C" int64_t _CG_attr_contour_count(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_contour_is_const_i64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("attr_contour_is_const_i64")) return 0;
+  if (stage0_reads_analysis("analysis_contour_is_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -406,7 +406,7 @@ extern "C" int64_t _CG_attr_contour_is_const_i64(int64_t h, int64_t c) {
 }
 
 extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("attr_contour_const_i64")) return 0;
+  if (stage0_reads_analysis("analysis_contour_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -417,7 +417,7 @@ extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
 }
 
 extern "C" int64_t _CG_attr_contour_num_fields(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("attr_contour_num_fields")) return 0;
+  if (stage0_reads_analysis("analysis_contour_field_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }

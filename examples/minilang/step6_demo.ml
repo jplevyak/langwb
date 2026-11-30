@@ -1,16 +1,16 @@
 # Step 6 Showcase: Lists, `match`, Grammar-Checked Quasiquote, & Guest Record Reflection
 #
 # Demonstrates a 100% guest-written `qq_sum_fields` macro using quasiquote
-# `` `[expr| ... ] `` + `attr_field_name`, combined with immutable lists,
+# `` `[expr| ... ] `` + `analysis_field_name`, combined with immutable lists,
 # structural `match`, and top-level record value evaluation.
 
 stage1_macro qq_sum_fields =>
-  let arg = stx_arg(stx_call(), 0) in
-  let n = attr_num_fields(arg) in
-  if n == 0 then stx_call()
+  let arg = syntax_argument(syntax_form(), 0) in
+  let n = analysis_field_count(arg) in
+  if n == 0 then syntax_form()
   else
     rec build = fn(i) =>
-      let term = `[expr| r.,(attr_field_name(arg, i))] in
+      let term = `[expr| r.,(analysis_field_name(arg, i))] in
       if i == n - 1 then term
       else `[expr| (,(term) + ,(build(i + 1)))]
     in

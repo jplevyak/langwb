@@ -219,9 +219,9 @@ expect_eval "pow_opt_merged_contours_fallback" \
 expect_eval "guest_stage1_decline_fallback" '
   prim my_abs c_call "labs";
   stage1_macro my_abs =>
-    let c = stx_call() in
-    if attr_is_const_i64(stx_arg(c, 0)) != 0
-    then stx_parse("expr", "999")
+    let c = syntax_form() in
+    if analysis_is_constant_int64(syntax_argument(c, 0))
+    then syntax_parse("expr", "999")
     else c;
   my_abs(0 - 7) + my_abs(runtime_val(0 - 11))
 ' "1010"
@@ -286,12 +286,12 @@ expect_diag "neg_macro_origin_trace" \
   'syntax_rule bad_ref($x:expr) => "$x + missing_var"; bad_ref(1)' \
   "$(printf "<input>:1:52: error: unbound identifier 'missing_var'\n<input>:1:52: note: in expansion of 'bad_ref'")"
 # Step 12 M2: type errors in the guest's terms. A value with a role names it
-# (a description from `stx_describe`, else the construct the user wrote);
+# (a description from `syntax_describe`, else the construct the user wrote);
 # operands name their operator; internal function names are not shown; the
 # same error at one place for several types (contours) is one diagnostic.
 expect_diag "diag_stx_describe_names_role" \
-  'macro nt => let c = stx_call() in stx_describe(stx_splice(stx_parse("expr", "if __a__ then 0 else 1"), "__a__", stx_arg(c, 0)), "operand of '"'"'nt'"'"'"); nt(5)' \
-  "$(printf "<input>:1:148: error: operand of 'nt' must be bool, got int64\n<input>:1:148: note: in expansion of 'nt'")"
+  'macro nt => let c = syntax_form() in syntax_describe(syntax_replace(syntax_parse("expr", "if __a__ then 0 else 1"), "__a__", syntax_argument(c, 0)), "operand of '"'"'nt'"'"'"); nt(5)' \
+  "$(printf "<input>:1:169: error: operand of 'nt' must be bool, got int64\n<input>:1:169: note: in expansion of 'nt'")"
 expect_diag "diag_template_condition_names_macro" \
   'syntax_rule tst($x:expr) => "if $x then 1 else 2"; tst(3)' \
   "$(printf "<input>:1:51: error: condition in 'tst' must be bool, got int64\n<input>:1:51: note: in expansion of 'tst'")"
@@ -310,19 +310,19 @@ expect_diag "macro_template_node_at_call_site_nested" \
 
 expect_eval "recursive_variadic_guest_macro" '
   macro sum_all =>
-    let c = stx_call() in
-    let n = stx_num_args(c) in
+    let c = syntax_form() in
+    let n = syntax_argument_count(c) in
     rec loop = fn(c, n, i) =>
-      if i == n - 1 then stx_arg(c, i)
-      else stx_splice(stx_splice(stx_parse("expr", "(__a__ + __b__)"), "__a__", stx_arg(c, i)), "__b__", loop(c, n, i + 1))
+      if i == n - 1 then syntax_argument(c, i)
+      else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__ + __b__)"), "__a__", syntax_argument(c, i)), "__b__", loop(c, n, i + 1))
     in loop(c, n, 0);
   sum_all(10, 20, 7, 5)
 ' "42"
 
 expect_eval "stx_is_core_query" '
   macro check_datum =>
-    let a = stx_arg(stx_call(), 0) in
-    if stx_is_core(a, "datum") != 0 then a else stx_parse("expr", "0");
+    let a = syntax_argument(syntax_form(), 0) in
+    if syntax_core_form_is(a, "datum") then a else syntax_parse("expr", "0");
   check_datum(42) + check_datum(1 + 2)
 ' "42"
 
@@ -334,8 +334,8 @@ expect_eval "seq_mutual_recursion" \
 
 expect_eval "seq_macro_generated_define" '
   macro def_double =>
-    let c = stx_call() in
-    stx_splice(stx_splice(stx_parse("stmt", "def __n__ = __v__ * 2"), "__n__", stx_arg(c, 0)), "__v__", stx_arg(c, 1));
+    let c = syntax_form() in
+    syntax_replace(syntax_replace(syntax_parse("stmt", "def __n__ = __v__ * 2"), "__n__", syntax_argument(c, 0)), "__v__", syntax_argument(c, 1));
   { def_double(x, 21); x }
 ' "42"
 
@@ -346,7 +346,7 @@ expect_eval "macro_generated_grammar_mid_file" '
   macro install_bang =>
     let r1 = grammar_add_rule("expr", "bang_expr", "") in
     let r2 = grammar_add_rule("bang_expr", "'\''!'\'' expr", "$right 5") in
-    stx_parse("expr", "0");
+    syntax_parse("expr", "0");
   syntax_rule form bang_expr(_ $x:expr) => "($x * 2)";
   install_bang(0);
   !21
@@ -357,10 +357,10 @@ expect_eval "syntax_rule_variadic_ellipsis" \
 
 expect_eval "stx_binding_eq_query" '
   macro same_id =>
-    let c = stx_call() in
-    if stx_binding_eq(stx_arg(c, 0), stx_arg(c, 1)) != 0
-    then stx_parse("expr", "42")
-    else stx_parse("expr", "0");
+    let c = syntax_form() in
+    if syntax_free_identifiers_equal(syntax_argument(c, 0), syntax_argument(c, 1))
+    then syntax_parse("expr", "42")
+    else syntax_parse("expr", "0");
   let x = 1 in same_id(x, x) + same_id(x, y)
 ' "42"
 
@@ -385,16 +385,16 @@ expect_eval "contour_mixed_const_and_runtime_fallback" \
 
 expect_eval "contour_guest_stage1_macro_demand_split" '
   stage1_macro bonus_if_const =>
-    let c = stx_call() in
-    if attr_is_const_i64(stx_arg(c, 0)) != 0
-    then stx_parse("expr", "20")
-    else stx_parse("expr", "2");
+    let c = syntax_form() in
+    if analysis_is_constant_int64(syntax_argument(c, 0))
+    then syntax_parse("expr", "20")
+    else syntax_parse("expr", "2");
   let f = fn(x) => bonus_if_const(x) in f(1) + f(2) + f(runtime_val(3))
 ' "42"
 
 expect_eval "contour_attr_meta_abi_queries" '
   stage1_macro count_ctrs =>
-    stx_int(attr_contour_count(stx_arg(stx_call(), 0)));
+    syntax_int64(analysis_contour_count(syntax_argument(syntax_form(), 0)));
   let f = fn(x) => count_ctrs(x) in f(1) + f({ a: 2 })
 ' "4"
 
@@ -409,8 +409,8 @@ expect_error "copilot_invalid_field_role" \
 
 expect_eval "copilot_const_contour_attr" '
   stage1_macro check_const_ctr =>
-    let a = stx_arg(stx_call(), 0) in
-    if attr_contour_count(a) == 1 then stx_int(attr_contour_const_i64(a, 0)) else stx_parse("expr", "0");
+    let a = syntax_argument(syntax_form(), 0) in
+    if analysis_contour_count(a) == 1 then syntax_int64(analysis_contour_constant_int64(a, 0)) else syntax_parse("expr", "0");
   check_const_ctr(42)
 ' "42"
 
@@ -422,15 +422,15 @@ expect_eval "copilot_custom_core_app_args" '
 
 expect_eval "copilot_free_id_eq_literal" '
   macro is_else =>
-    let c = stx_call() in
-    if stx_free_id_eq(stx_arg(c, 0), stx_parse("expr", "otherwise")) != 0
-    then stx_parse("expr", "1")
-    else stx_parse("expr", "0");
+    let c = syntax_form() in
+    if syntax_free_identifiers_equal(syntax_argument(c, 0), syntax_parse("expr", "otherwise"))
+    then syntax_parse("expr", "1")
+    else syntax_parse("expr", "0");
   is_else(otherwise) * 10 + is_else(foo) + (let otherwise = 99 in is_else(otherwise))
 ' "10"
 
 expect_error "copilot_local_expand_depth_limit" \
-  'macro loop => stx_local_expand(stx_call()); loop(1)' \
+  'macro loop => syntax_expand(syntax_form()); loop(1)' \
   "exceeded max depth"
 
 expect_eval "copilot_pow_fallback_no_overflow" \
@@ -442,8 +442,8 @@ expect_eval "copilot_syntax_rule_no_placeholder_collision" '
 ' "11"
 
 expect_eval "copilot_forward_ref_guest_macro" '
-  macro outer => identity(stx_arg(stx_call(), 0));
-  macro identity => stx_arg(stx_call(), 0);
+  macro outer => identity(syntax_argument(syntax_form(), 0));
+  macro identity => syntax_argument(syntax_form(), 0);
   outer(42)
 ' "42"
 
@@ -491,11 +491,11 @@ expect_eval "closure_capture_runtime_value" \
 
 expect_eval "closure_capture_guest_macro_recursive" '
   macro sum_all_cap =>
-    let c = stx_call() in
-    let n = stx_num_args(c) in
+    let c = syntax_form() in
+    let n = syntax_argument_count(c) in
     rec loop = fn(i) =>
-      if i == n - 1 then stx_arg(c, i)
-      else stx_splice(stx_splice(stx_parse("expr", "(__a__ + __b__)"), "__a__", stx_arg(c, i)), "__b__", loop(i + 1))
+      if i == n - 1 then syntax_argument(c, i)
+      else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__ + __b__)"), "__a__", syntax_argument(c, i)), "__b__", loop(i + 1))
     in loop(0);
   sum_all_cap(10, 20, 7, 5)
 ' "42"
@@ -620,19 +620,19 @@ expect_error "glr_amb_unresolved_error" '
 ' "unresolved syntax ambiguity"
 
 expect_eval "grammar_hygiene_macro_nterms_ok" '
-  form_macro use_a_form => stx_int(10);
-  form_macro use_b_form => stx_int(32);
+  form_macro use_a_form => syntax_int64(10);
+  form_macro use_b_form => syntax_int64(32);
   macro install_a => {
     def _1 = grammar_add_rule("item", "'"'"'alpha'"'"'", "");
     def _2 = grammar_add_rule("use_a_form", "'"'"'use_a'"'"' item", "");
     def _3 = grammar_add_rule("expr", "use_a_form", "");
-    stx_int(0)
+    syntax_int64(0)
   };
   macro install_b => {
     def _1 = grammar_add_rule("item", "'"'"'beta'"'"'", "");
     def _2 = grammar_add_rule("use_b_form", "'"'"'use_b'"'"' item", "");
     def _3 = grammar_add_rule("expr", "use_b_form", "");
-    stx_int(0)
+    syntax_int64(0)
   };
   install_a();
   install_b();
@@ -640,19 +640,19 @@ expect_eval "grammar_hygiene_macro_nterms_ok" '
 ' "42"
 
 expect_error "grammar_hygiene_macro_nterms_no_crosstalk" '
-  form_macro use_a_form => stx_int(10);
-  form_macro use_b_form => stx_int(32);
+  form_macro use_a_form => syntax_int64(10);
+  form_macro use_b_form => syntax_int64(32);
   macro install_a => {
     def _1 = grammar_add_rule("item", "'"'"'alpha'"'"'", "");
     def _2 = grammar_add_rule("use_a_form", "'"'"'use_a'"'"' item", "");
     def _3 = grammar_add_rule("expr", "use_a_form", "");
-    stx_int(0)
+    syntax_int64(0)
   };
   macro install_b => {
     def _1 = grammar_add_rule("item", "'"'"'beta'"'"'", "");
     def _2 = grammar_add_rule("use_b_form", "'"'"'use_b'"'"' item", "");
     def _3 = grammar_add_rule("expr", "use_b_form", "");
-    stx_int(0)
+    syntax_int64(0)
   };
   install_a();
   install_b();
@@ -676,19 +676,19 @@ expect_eval "match_record_destructure" \
 
 expect_eval "quasiquote_hygienic_macro" '
   macro qq_twice =>
-    let x = stx_arg(stx_call(), 0) in
+    let x = syntax_argument(syntax_form(), 0) in
     `[expr| let tmp = ,(x) in tmp + tmp];
   let tmp = 20 in qq_twice(tmp + 1)
 ' "42"
 
 expect_eval "quasiquote_guest_sum_fields" '
   stage1_macro qq_sum_fields =>
-    let arg = stx_arg(stx_call(), 0) in
-    let n = attr_num_fields(arg) in
-    if n == 0 then stx_call()
+    let arg = syntax_argument(syntax_form(), 0) in
+    let n = analysis_field_count(arg) in
+    if n == 0 then syntax_form()
     else
       rec build = fn(i) =>
-        let term = `[expr| r.,(attr_field_name(arg, i))] in
+        let term = `[expr| r.,(analysis_field_name(arg, i))] in
         if i == n - 1 then term
         else `[expr| (,(term) + ,(build(i + 1)))]
       in
@@ -714,13 +714,13 @@ expect_eval "eval_value_function" "fn(x) => x + 1" "<fn>"
 # 14. Step 7 — Declarative Static Semantics (`check`) & Higher-Order Contour Cloning
 expect_eval "static_check_div_zero_ok" '
   check binop =>
-    let n = stx_call() in
-    if stx_text_eq(stx_child(n, 1), "/") != 0
+    let n = syntax_form() in
+    if syntax_text_is(syntax_child(n, 1), "/")
     then
-      if attr_is_const_i64(stx_child(n, 2)) != 0
+      if analysis_is_constant_int64(syntax_child(n, 2))
       then
-        if attr_const_i64(stx_child(n, 2)) == 0
-        then stx_error(n, "division by zero detected at compile time")
+        if analysis_constant_int64(syntax_child(n, 2)) == 0
+        then syntax_error(n, "division by zero detected at compile time")
         else 0
       else 0
     else 0;
@@ -729,13 +729,13 @@ expect_eval "static_check_div_zero_ok" '
 
 expect_error "static_check_div_zero_caught" '
   check binop =>
-    let n = stx_call() in
-    if stx_text_eq(stx_child(n, 1), "/") != 0
+    let n = syntax_form() in
+    if syntax_text_is(syntax_child(n, 1), "/")
     then
-      if attr_is_const_i64(stx_child(n, 2)) != 0
+      if analysis_is_constant_int64(syntax_child(n, 2))
       then
-        if attr_const_i64(stx_child(n, 2)) == 0
-        then stx_error(n, "division by zero detected at compile time")
+        if analysis_constant_int64(syntax_child(n, 2)) == 0
+        then syntax_error(n, "division by zero detected at compile time")
         else 0
       else 0
     else 0;
@@ -744,9 +744,9 @@ expect_error "static_check_div_zero_caught" '
 
 expect_error "static_check_record_contract_caught" '
   check norm2 =>
-    let arg = stx_arg(stx_call(), 0) in
-    if attr_has_field(arg, "y") == 0
-    then stx_error(arg, "norm2 requires a record with field y")
+    let arg = syntax_argument(syntax_form(), 0) in
+    if analysis_has_field(arg, "y") == false
+    then syntax_error(arg, "norm2 requires a record with field y")
     else 0;
   let norm2 = fn(v) => v.x in norm2({ x: 3 })
 ' "norm2 requires a record with field y"
@@ -781,7 +781,7 @@ expect_eval "eager_decl_parse_sees_earlier_grammar_ext" '
   grammar expr += twice_val core(passthrough);
   grammar twice_val : '\''twice'\'' expr;
   syntax_rule form twice_val(_, $x:expr) => "($x + $x)";
-  macro emit_42 => stx_int(twice 21);
+  macro emit_42 => syntax_int64(twice 21);
   emit_42()
 ' "42"
 
@@ -822,12 +822,12 @@ expect_eval "review_tier3_linear_12_ambs" '
 ' "132"
 
 expect_eval "review_tier2_duplicate_derivation_dedup" '
-  form_macro use_a_form => stx_int(10);
+  form_macro use_a_form => syntax_int64(10);
   macro install_a => {
     def _1 = grammar_add_rule("item", "'\''alpha'\''", "");
     def _2 = grammar_add_rule("use_a_form", "'\''use_a'\'' item", "");
     def _3 = grammar_add_rule("expr", "use_a_form", "");
-    stx_int(0)
+    syntax_int64(0)
   };
   install_a();
   install_a();
@@ -1072,7 +1072,7 @@ expect_eval "review2_syntax_ext_replace_preserved" '
 ' "42"
 
 expect_error "review2_syntax_ext_rejects_stage1" '
-  syntax_ext e { stage1_macro m => stx_int(1); };
+  syntax_ext e { stage1_macro m => syntax_int64(1); };
   1
 ' "not supported inside syntax_ext"
 
@@ -1155,8 +1155,8 @@ fi
 # directory, `LANGWB_LANG_PATH`, and the languages shipped next to the
 # executable are searched too (FL-20).
 mkdir -p "$AOT_TMP_DIR/fl20/prog" "$AOT_TMP_DIR/fl20/langdir" "$AOT_TMP_DIR/fl20/elsewhere"
-printf 'macro seven => stx_int(7);\n' > "$AOT_TMP_DIR/fl20/prog/near.lang"
-printf 'macro eight => stx_int(8);\n' > "$AOT_TMP_DIR/fl20/langdir/far.lang"
+printf 'macro seven => syntax_int64(7);\n' > "$AOT_TMP_DIR/fl20/prog/near.lang"
+printf 'macro eight => syntax_int64(8);\n' > "$AOT_TMP_DIR/fl20/langdir/far.lang"
 printf '#lang near\nseven() * 6\n' > "$AOT_TMP_DIR/fl20/prog/uses_near.ml"
 printf '#lang far\neight() * 5\n' > "$AOT_TMP_DIR/fl20/prog/uses_far.ml"
 LANGWB_ABS="$(cd "$(dirname "$LANGWB")" && pwd)/$(basename "$LANGWB")"
@@ -1250,14 +1250,14 @@ printf 'def unrelated_v = 5;\ndef secret = fn(x) => x + 1;\ndef o = unrelated_v 
 printf 'import "m.ml";\ndef val1 = 41;\nsecret(val1) + 0\n' > "$AOT_TMP_DIR/lspfix/hover_mod.ml"
 lsp_expect "lsp_hover_ignores_imported_module_nodes" "$AOT_TMP_DIR/lspfix/hover_mod.ml" \
   '[["h",2,8]]' "$(printf 'DIAG \nH val1 : int64 = 41')"
-printf 'macro wrap => let t = stx_splice(stx_parse("expr", "(0 * 5) + __a__"), "__a__", stx_arg(stx_call(), 0)) in\n  let moved = stx_copy_loc(stx_child(t, 0), stx_arg(stx_call(), 0)) in t;\ndef val1 = 41;\nwrap(val1)\n' \
+printf 'macro wrap => let t = syntax_replace(syntax_parse("expr", "(0 * 5) + __a__"), "__a__", syntax_argument(syntax_form(), 0)) in\n  let moved = syntax_copy_location(syntax_child(t, 0), syntax_argument(syntax_form(), 0)) in t;\ndef val1 = 41;\nwrap(val1)\n' \
   > "$AOT_TMP_DIR/lspfix/hover_narrow.ml"
 lsp_expect "lsp_hover_prefers_narrowest_node" "$AOT_TMP_DIR/lspfix/hover_narrow.ml" \
   '[["h",3,6]]' "$(printf 'DIAG \nH val1 : int64 = 41')"
 
 # Definition picks the narrowest token too: here the macro moves the long
 # template identifier onto the argument's position (review 2026-11-26 §2.5).
-printf 'def longname_variable = 1;\nmacro wrap2 => let t = stx_splice(stx_parse("expr", "__a__ + longname_variable"), "__a__", stx_arg(stx_call(), 0)) in\n  let moved = stx_copy_loc(stx_child(stx_child(t, 2), 0), stx_arg(stx_call(), 0)) in t;\ndef val1 = 41;\nwrap2(val1)\n' \
+printf 'def longname_variable = 1;\nmacro wrap2 => let t = syntax_replace(syntax_parse("expr", "__a__ + longname_variable"), "__a__", syntax_argument(syntax_form(), 0)) in\n  let moved = syntax_copy_location(syntax_child(syntax_child(t, 2), 0), syntax_argument(syntax_form(), 0)) in t;\ndef val1 = 41;\nwrap2(val1)\n' \
   > "$AOT_TMP_DIR/lspfix/def_narrow.ml"
 lsp_expect "lsp_definition_prefers_narrowest_node" "$AOT_TMP_DIR/lspfix/def_narrow.ml" \
   '[["d",4,7],["h",4,7]]' "$(printf 'DIAG \nD 3:4 def_narrow.ml\nH val1 : int64 = 41')"
@@ -1314,8 +1314,8 @@ def hover(uri, line, ch, rid):
         "textDocument": {"uri": uri}, "position": {"line": line, "character": ch}}})
     r = recv(p)["result"]
     return r and r["contents"]["value"].replace("```langwb\n", "").replace("\n```", "")
-spin = 'macro spin => let i = 0 in { while 1 == 1 do { i = i + 1 }; stx_int(i) };\nspin() + 1\n'
-boom = 'prim boom c_call "abort";\nmacro m => stx_int(boom());\nm()\n'
+spin = 'macro spin => let i = 0 in { while 1 == 1 do { i = i + 1 }; syntax_int64(i) };\nspin() + 1\n'
+boom = 'prim boom c_call "abort";\nmacro m => syntax_int64(boom());\nm()\n'
 good = 'def val1 = 41;\nval1 + 1\n'
 if sys.argv[3] == "isolation":
     open_doc("file:///spin.ml", spin); print("SPIN", diags()); print("H", hover("file:///spin.ml", 1, 0, 2))
@@ -1360,7 +1360,7 @@ expect_error "grammar_undefined_nonterminal_located" \
 expect_error "grammar_empty_literal_reported" \
   "grammar expr += zz_e; grammar zz_e : '' expr; 1" \
   "langwb: error: grammar error: empty string after unescape ''"
-printf '# a broken language\nmacro seven => stx_int(7);\n\ngrammar {\n  expr += zz_e core(passthrough);\n  zz_e : '"'"'zz'"'"' missing_thing;\n};\n' \
+printf '# a broken language\nmacro seven => syntax_int64(7);\n\ngrammar {\n  expr += zz_e core(passthrough);\n  zz_e : '"'"'zz'"'"' missing_thing;\n};\n' \
   > "$AOT_TMP_DIR/gramerr/bad.lang"
 printf '#lang bad\nseven() + 1\n' > "$AOT_TMP_DIR/gramerr/use_bad.ml"
 fl20_check "grammar_undefined_nonterminal_in_lang_located" "yes" \
@@ -1540,13 +1540,13 @@ expect_eval "step10_mutable_record_field" \
   "let p = { x: 1, y: 2 } in { p.x = 40; p.x + p.y }" \
   "42"
 
-expect_eval "step10_str_concat" 'str_concat("hel", "lo")' '"hello"'
-expect_eval "step10_str_len" 'str_len("hello")' "5"
-expect_eval "step10_str_eq_true" 'str_eq("ab", str_concat("a", "b"))' "true"
-expect_eval "step10_str_eq_false" 'str_eq("ab", "cd")' "false"
-expect_eval "step10_str_slice" 'str_slice("abcdef", 1, 4)' '"bcd"'
-expect_eval "step10_int_to_str" 'int_to_str(42)' '"42"'
-expect_eval "step10_str_to_int" 'str_to_int("42") + 8' "50"
+expect_eval "step10_str_concat" 'string_concat("hel", "lo")' '"hello"'
+expect_eval "step10_str_len" 'string_length("hello")' "5"
+expect_eval "step10_str_eq_true" 'string_equal("ab", string_concat("a", "b"))' "true"
+expect_eval "step10_str_eq_false" 'string_equal("ab", "cd")' "false"
+expect_eval "step10_str_slice" 'string_slice("abcdef", 1, 4)' '"bcd"'
+expect_eval "step10_int_to_str" 'int64_to_string(42)' '"42"'
+expect_eval "step10_str_to_int" 'string_to_int64("42") + 8' "50"
 
 expect_eval "step10_list_bools" '[true, false]' '[true, false]'
 expect_eval "step10_list_nested" '[[1, 2], [3]]' '[[1, 2], [3]]'
@@ -1566,7 +1566,7 @@ fi
 
 # AOT heterogeneous list + println test
 cat > "$AOT_TMP_DIR/step10_aot.ml" <<'EOF'
-{ println(str_concat("val=", int_to_str(42))); [1, "two", true, [3, 4]] }
+{ println(string_concat("val=", int64_to_string(42))); [1, "two", true, [3, 4]] }
 EOF
 if "$LANGWB" build "$AOT_TMP_DIR/step10_aot.ml" -o "$AOT_TMP_DIR/step10_aot" >/dev/null 2>&1 \
    && [[ "$("$AOT_TMP_DIR/step10_aot")" == $'val=42\n[1, "two", true, [3, 4]]' ]]; then
@@ -1621,7 +1621,7 @@ expect_eval "step10_5_adt_option_runtime_none" \
   "99"
 
 expect_eval "step10_5_adt_result_heterogeneous_narrowing" \
-  'type Result = Ok(val) | Err(msg); let r = if runtime_val(0) == 1 then Ok(42) else Err("bad") in match r { Ok(n) => int_to_str(n), Err(s) => str_concat("err: ", s) }' \
+  'type Result = Ok(val) | Err(msg); let r = if runtime_val(0) == 1 then Ok(42) else Err("bad") in match r { Ok(n) => int64_to_string(n), Err(s) => string_concat("err: ", s) }' \
   '"err: bad"'
 
 expect_eval "step10_5_adt_recursive_expr_eval" \
@@ -1752,7 +1752,7 @@ expect_eval "review3_println_record_adt_fn_safe" \
   "$(printf '{ x: 1 }\nS(65)\nN\n<fn>\n0')"
 
 expect_eval "review3_string_eq_and_ne" \
-  'if "ab" == str_concat("a", "b") then (if "ab" != "cd" then 42 else 0) else 0' \
+  'if "ab" == string_concat("a", "b") then (if "ab" != "cd" then 42 else 0) else 0' \
   "42"
 
 expect_error "review3_adt_duplicate_variant_across_types" \
@@ -1776,7 +1776,7 @@ expect_error "review3_adt_match_non_adt_static_error" \
   "value matched by 'match' must be T, got int64"
 
 expect_eval "review3_wb_is_variant_not_shadowing_user_binding" \
-  'let __wb_is_variant = fn(a, b) => a + b in __wb_is_variant(20, 22)' \
+  'let variant_matches = fn(a, b) => a + b in variant_matches(20, 22)' \
   "42"
 
 expect_eval "review3_check_core_while" \
@@ -2020,7 +2020,7 @@ expect_eval "review5_same_file_syntax_rule_def_not_captured_by_block_def" \
   'def secret = 41; syntax_rule addsec($x:expr) => ($x + secret); let y = 2 in { def secret = 5; addsec(y) }' \
   "43"
 expect_eval "review5_same_file_guest_macro_refs_def" \
-  'def secret = 41; macro addsec => stx_splice(stx_parse("expr", "(__a__ + secret)"), "__a__", stx_arg(stx_call(), 0)); let secret = 999 in addsec(1)' \
+  'def secret = 41; macro addsec => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); let secret = 999 in addsec(1)' \
   "42"
 expect_eval "review5_same_file_syntax_ext_refs_def" "
   def secret = 41;
@@ -2124,10 +2124,10 @@ expect_eval "review6_qualified_adt_prints_ctor_name" \
   "import \"$AOT_TMP_DIR/rev3/opt_a.ml\"; import \"$AOT_TMP_DIR/rev3/opt_b.ml\"; {a: mk(1), b: mk2(2)}" \
   "{ a: Some(1), b: Algo(2) }"
 expect_eval "review6_stage1_macro_refs_def" \
-  'def secret = 41; stage1_macro addsec1 => stx_splice(stx_parse("expr", "(__a__ + secret)"), "__a__", stx_arg(stx_call(), 0)); addsec1(1)' \
+  'def secret = 41; stage1_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); addsec1(1)' \
   "42"
 expect_eval "review6_stage1_macro_def_not_captured_by_let" \
-  'def secret = 41; stage1_macro addsec1 => stx_splice(stx_parse("expr", "(__a__ + secret)"), "__a__", stx_arg(stx_call(), 0)); let secret = 999 in addsec1(1)' \
+  'def secret = 41; stage1_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); let secret = 999 in addsec1(1)' \
   "42"
 
 # A closure called from two sites with different constants: the closure-call
@@ -2228,11 +2228,11 @@ expect_error "review9_private_helper_hidden" \
 expect_eval "review9_private_helper_vs_importer_macro" \
   "import \"$AOT_TMP_DIR/rev3/helper_mac.ml\"; syntax_rule priv_inc(\$x:expr) => (\$x * 100); priv_inc(2) + pub_inc2(5)" \
   "207"
-printf 'def secret = 41;\nmacro addsec => stx_splice(stx_parse("expr", "(__a__ + secret)"), "__a__", stx_arg(stx_call(), 0));\nexport addsec;\n' > "$AOT_TMP_DIR/rev3/guest_mac.ml"
+printf 'def secret = 41;\nmacro addsec => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0));\nexport addsec;\n' > "$AOT_TMP_DIR/rev3/guest_mac.ml"
 expect_eval "review9_exported_guest_macro" \
   "import \"$AOT_TMP_DIR/rev3/guest_mac.ml\"; let secret = 9 in addsec(1)" "42"
 expect_eval "review9_free_id_eq_top_level_def" \
-  'def otherwise = 5; macro is_else => let c = stx_call() in if stx_free_id_eq(stx_arg(c, 0), stx_parse("expr", "otherwise")) != 0 then stx_parse("expr", "1") else stx_parse("expr", "0"); {a: is_else(otherwise), b: is_else(foo), c: let otherwise = 2 in is_else(otherwise)}' \
+  'def otherwise = 5; macro is_else => let c = syntax_form() in if syntax_free_identifiers_equal(syntax_argument(c, 0), syntax_parse("expr", "otherwise")) then syntax_parse("expr", "1") else syntax_parse("expr", "0"); {a: is_else(otherwise), b: is_else(foo), c: let otherwise = 2 in is_else(otherwise)}' \
   "{ a: 1, b: 0, c: 0 }"
 # §2.4: an LSP diagnostic from a module whose name starts with a digit is
 # placed at the top of the open document, not read as a line number.
@@ -2295,7 +2295,7 @@ expect_error "review5_transitive_unexported_macro_stays_hidden" \
 cat > "$AOT_TMP_DIR/rev3/replaced_for_syntax.lang" <<'LANGEOF'
 for_syntax k_bias => 10;
 for_syntax mk_plus_bias => fn(x) =>
-  stx_splice(stx_parse("expr", "(__x__ + 10)"), "__x__", x);
+  syntax_replace(syntax_parse("expr", "(__x__ + 10)"), "__x__", x);
 
 grammar {
   expr := 'bind' "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr 'within' expr $right 0 core(let, bind=1, rhs=3, body=5)
@@ -2317,36 +2317,36 @@ grammar {
 
 for_syntax unroll_mul => lam(sym_stx, n) ->
   cond n == 1 then sym_stx
-  else stx_splice(
-         stx_splice(stx_parse("expr", "(__a__ * __b__)"), "__a__", sym_stx),
+  else syntax_replace(
+         syntax_replace(syntax_parse("expr", "(__a__ * __b__)"), "__a__", sym_stx),
          "__b__", unroll_mul(sym_stx, n - 1));
 
-macro add_bias => mk_plus_bias(stx_arg(stx_call(), 0));
+macro add_bias => mk_plus_bias(syntax_argument(syntax_form(), 0));
 
-form_macro biased_form => mk_plus_bias(stx_child(stx_call(), 2));
+form_macro biased_form => mk_plus_bias(syntax_child(syntax_form(), 2));
 
 stage1_macro pow_const =>
-  bind c := stx_call() within
-    bind b := stx_arg(c, 0) within
-      bind e := stx_arg(c, 1) within
-        cond attr_is_const_i64(e) == 1 then
-          stx_splice(
-            stx_splice(stx_parse("expr", "bind __t := __b__ within __body__"),
+  bind c := syntax_form() within
+    bind b := syntax_argument(c, 0) within
+      bind e := syntax_argument(c, 1) within
+        cond analysis_is_constant_int64(e) then
+          syntax_replace(
+            syntax_replace(syntax_parse("expr", "bind __t := __b__ within __body__"),
                        "__b__", b),
-            "__body__", unroll_mul(stx_parse("expr", "__t"), attr_const_i64(e)))
+            "__body__", unroll_mul(syntax_parse("expr", "__t"), analysis_constant_int64(e)))
         else b;
 
 prim my_abs c_call "llabs" transfer =>
-  cond fa_arg_is_const_i64(0) == 1 then
-    fa_emit_const_i64(fa_arg_const_i64(0) + (k_bias - 10))
-  else fa_emit_i64();
+  cond transfer_argument_is_constant_int64(0) then
+    transfer_result_constant_int64(transfer_argument_constant_int64(0) + (k_bias - 10))
+  else transfer_result_int64();
 
 check call guard_fn =>
-  bind n := stx_call() within
-    bind a := stx_arg(n, 0) within
-      cond attr_is_const_i64(a) == 1 then
-        cond attr_const_i64(a) == k_bias then
-          stx_error(a, "forbidden bias constant")
+  bind n := syntax_form() within
+    bind a := syntax_argument(n, 0) within
+      cond analysis_is_constant_int64(a) then
+        cond analysis_constant_int64(a) == k_bias then
+          syntax_error(a, "forbidden bias constant")
         else 0
       else 0;
 LANGEOF
@@ -2369,11 +2369,11 @@ expect_eval "for_syntax_form_macro_under_replaced_grammar" \
 cat > "$AOT_TMP_DIR/rev3/replaced_for_syntax_hook.lang" <<LANGEOF
 #lang $AOT_TMP_DIR/rev3/replaced_for_syntax.lang
 for_syntax wrap_magic => lam(body) ->
-  stx_splice(
-    stx_splice(stx_parse("expr", "bind __id__ := 32 within __body__"),
-               "__id__", stx_unhygienic_id("magic")),
+  syntax_replace(
+    syntax_replace(syntax_parse("expr", "bind __id__ := 32 within __body__"),
+               "__id__", syntax_unhygienic_identifier("magic")),
     "__body__", body);
-hook module_begin => wrap_magic(stx_call());
+hook module_begin => wrap_magic(syntax_form());
 LANGEOF
 expect_eval "for_syntax_hook_under_replaced_grammar" \
   "$(printf '#lang %s/rev3/replaced_for_syntax_hook.lang\nbind guard_fn := lam(x) -> x within magic + 10' "$AOT_TMP_DIR")" \
@@ -2383,13 +2383,13 @@ expect_eval "for_syntax_hook_under_replaced_grammar" \
 # (`LetRec`), while non-lambda helpers stay non-recursive (`Let`), so a
 # redefinition can still refer to the previous binding of the same name.
 expect_eval "for_syntax_recursive_helper_minilang" \
-  'for_syntax fact_stx => fn(n) => if n == 0 then 1 else n * fact_stx(n - 1); macro fact5 => stx_int(fact_stx(5)); fact5()' \
+  'for_syntax fact_stx => fn(n) => if n == 0 then 1 else n * fact_stx(n - 1); macro fact5 => syntax_int64(fact_stx(5)); fact5()' \
   "120"
 expect_eval "for_syntax_nonlambda_shadows_previous" \
-  'for_syntax k => 1; for_syntax k => k + 41; macro getk => stx_int(k); getk()' \
+  'for_syntax k => 1; for_syntax k => k + 41; macro getk => syntax_int64(k); getk()' \
   "42"
 expect_eval "for_syntax_paren_recursive_capturing_helper" \
-  'for_syntax step => 7; for_syntax mul_step => (fn(n) => if n == 0 then 0 else step + mul_step(n - 1)); macro six_steps => stx_int(mul_step(6)); six_steps()' \
+  'for_syntax step => 7; for_syntax mul_step => (fn(n) => if n == 0 then 0 else step + mul_step(n - 1)); macro six_steps => syntax_int64(mul_step(6)); six_steps()' \
   "42"
 
 # Macro-lowered operators in their own non-terminal (FL-2). The `|>`, `**` and
@@ -2543,26 +2543,26 @@ fl20_check "diag_main_file_named" "main_err.ml:2:4: error: unbound identifier 'n
 expect_error "diag_eval_string_is_input" 'def a = 1;
 a + nope' "<input>:2:4: error: unbound identifier 'nope'"
 
-# FL-6: `stx_text(h)` returns a node's source text as a string, so Phase-1
+# FL-6: `syntax_text(h)` returns a node's source text as a string, so Phase-1
 # code can build templates that name an identifier (e.g. as a string literal).
 expect_eval "stx_text_ident_to_string_literal" \
-  'macro name_of => stx_parse("expr", str_concat(str_concat("\"", stx_text(stx_arg(stx_call(), 0))), "\"")); name_of(hello)' \
+  'macro name_of => syntax_parse("expr", string_concat(string_concat("\"", syntax_text(syntax_argument(syntax_form(), 0))), "\"")); name_of(hello)' \
   '"hello"'
 expect_eval "stx_text_joins_terminals" \
-  'macro t => stx_int(str_len(stx_text(stx_arg(stx_call(), 0)))); t(foo + 12)' "8"
+  'macro t => syntax_int64(string_length(syntax_text(syntax_argument(syntax_form(), 0)))); t(foo + 12)' "8"
 expect_eval "stx_text_string_literal_keeps_quotes" \
-  'macro t => stx_int(str_len(stx_text(stx_arg(stx_call(), 0)))); t("ab")' "4"
+  'macro t => syntax_int64(string_length(syntax_text(syntax_argument(syntax_form(), 0)))); t("ab")' "4"
 
-# FL-7: `stx_copy_loc(dst, src)` lets a guest macro point a template node at
-# user syntax, so ADT pattern errors from `__wb_is_variant` report the user's
+# FL-7: `syntax_copy_location(dst, src)` lets a guest macro point a template node at
+# user syntax, so ADT pattern errors from `variant_matches` report the user's
 # location; a non-ADT scrutinee is reported at the call site of any macro
-# lowering to `__wb_is_variant` (not only the built-in `match`).
+# lowering to `variant_matches` (not only the built-in `match`).
 expect_error "stx_copy_loc_variant_error_at_user_node" 'type Option = None | Some(v);
-macro isv => let c = stx_call() in let t = stx_parse("expr", "__wb_is_variant(__x__, \"Sme\", 0)") in let u = stx_copy_loc(t, stx_arg(c, 1)) in stx_splice(t, "__x__", stx_arg(c, 0));
+macro isv => let c = syntax_form() in let t = syntax_parse("expr", "variant_matches(__x__, \"Sme\", 0)") in let u = syntax_copy_location(t, syntax_argument(c, 1)) in syntax_replace(t, "__x__", syntax_argument(c, 0));
 if isv(Some(1),
    zz) then 1 else 0' "<input>:4:3: error: unknown constructor 'Sme' in pattern"
 expect_error "guest_macro_non_adt_scrutinee_at_call_site" 'type Option = None | Some(v);
-macro isv => let c = stx_call() in stx_splice(stx_parse("expr", "__wb_is_variant(__x__, \"None\", 0)"), "__x__", stx_arg(c, 0));
+macro isv => let c = syntax_form() in syntax_replace(syntax_parse("expr", "variant_matches(__x__, \"None\", 0)"), "__x__", syntax_argument(c, 0));
 def q = 1;
 if isv(5,
    zz) then 1 else 0' "<input>:4:3: error: value matched by 'isv' must be Option, got int64"
@@ -2610,9 +2610,9 @@ mkdir -p "$AOT_TMP_DIR/mlite"
 cat > "$AOT_TMP_DIR/mlite/m0_phase1.lang" <<'LANGEOF'
 #lang mlite
 for_syntax fact_stx => fn (n) => if n == 0 then 1 else n * fact_stx(n - 1);
-macro fact5 => stx_int(fact_stx(5));
-macro twice => let val c = stx_call() in
-  stx_splice(stx_parse("expr", "(__a__ + __a__)"), "__a__", stx_arg(c, 0)) end;
+macro fact5 => syntax_int64(fact_stx(5));
+macro twice => let val c = syntax_form() in
+  syntax_replace(syntax_parse("expr", "(__a__ + __a__)"), "__a__", syntax_argument(c, 0)) end;
 LANGEOF
 expect_eval "mlite_m0_phase1_in_mlite_syntax" \
   "$(printf '#lang %s/mlite/m0_phase1.lang\nfact5() + twice(1)' "$AOT_TMP_DIR")" "122"
@@ -2688,7 +2688,7 @@ mlite_m2_case unary_minus_call '- inc(1)' "-2"
 mlite_m2_case left_assoc '10 - 2 - 3' "5"
 mlite_m2_case mul_div_left_assoc '10 / 2 * 3' "15"
 mlite_m2_case if_else_extends_right 'if true then 1 else 2 + 3' "1"
-mlite_m2_case strings 'val s = "ab"; str_concat(s, int_to_str(str_len(s)))' '"ab2"'
+mlite_m2_case strings 'val s = "ab"; string_concat(s, int64_to_string(string_length(s)))' '"ab2"'
 # `not` binds like unary `-` (ML-style), so `not 1 == 2` is `(not 1) == 2`.
 # Review 2026-11-27 §2.3.3: both operands of `or` / `and` must be bools.
 expect_diag "mlite_m2_or_right_operand_bool" "$(printf '#lang mlite\n(false or 5) + 1')" \
@@ -2699,7 +2699,7 @@ expect_error "mlite_m2_and_right_operand_bool" "$(printf '#lang mlite\nnot (true
 # call edge on an unanalyzed contour, and this program's `len_l(ws)` called
 # the wrong `fold_l` clone (a pointer-sized garbage value instead of 3).
 mkdir -p "$AOT_TMP_DIR/m2d"
-printf '#lang mlite\nimport "%s/examples/mlite/std/list.mlite";\nfun words(s) = do\n  var acc = MNil;\n  for i = 0 to 2 do acc := MCons(s, acc) end;\n  rev_l(acc)\nend;\nval ws = words("abcdef");\nval counts = ws |> fold_l(MNil, fn (entries, w) => MCons({ word: w, count: 1 }, entries)) |> rev_l;\nval lw = ws |> filter_l(fn (w) => if str_len(w) > 4 then (if true then true else false) else false);\nval n = len_l(lw);\nlen_l(ws)\n' "$(pwd)" \
+printf '#lang mlite\nimport "%s/examples/mlite/std/list.mlite";\nfun words(s) = do\n  var acc = MNil;\n  for i = 0 to 2 do acc := MCons(s, acc) end;\n  rev_l(acc)\nend;\nval ws = words("abcdef");\nval counts = ws |> fold_l(MNil, fn (entries, w) => MCons({ word: w, count: 1 }, entries)) |> rev_l;\nval lw = ws |> filter_l(fn (w) => if string_length(w) > 4 then (if true then true else false) else false);\nval n = len_l(lw);\nlen_l(ws)\n' "$(pwd)" \
   > "$AOT_TMP_DIR/m2d/split_cap.mlite"
 fl20_check "mlite_ifa_pass_cap_settles_split_edges" "3" \
   bash -c "'$LANGWB_ABS' '$AOT_TMP_DIR/m2d/split_cap.mlite' 2>/dev/null | tail -1"
@@ -2751,7 +2751,7 @@ mlite_m3_case result_and_then_chain \
   "import \"$M3_STD/result.mlite\"; Ok(2) |> and_then(fn (x) => if x > 1 then Ok(x * 10) else Err(\"small\")) |> map_ok(fn (x) => x + 1) |> unwrap_ok_or(0)" \
   "21"
 mlite_m3_case result_show_err \
-  "import \"$M3_STD/result.mlite\"; show_result(Err(\"boom\"), fn (v) => int_to_str(v))" \
+  "import \"$M3_STD/result.mlite\"; show_result(Err(\"boom\"), fn (v) => int64_to_string(v))" \
   '"Err boom"'
 # Diamond: result imports option; importing both registers `Option` once.
 mlite_m3_case diamond_import \
@@ -2996,8 +2996,8 @@ lsp_expect "mlite_m5_lsp_unknown_variant" "$AOT_TMP_DIR/m5/e_variant.mlite" '[]'
 S125="$AOT_TMP_DIR/s125"
 mkdir -p "$S125"
 # A hook that binds `magic = 32` unhygienically around the entry module.
-S125_HOOK='for_syntax w => fn(b) => stx_splice(stx_splice(stx_parse("expr", "let __id__ = 32 in __body__"), "__id__", stx_unhygienic_id("magic")), "__body__", b);
-hook module_begin => w(stx_call());'
+S125_HOOK='for_syntax w => fn(b) => syntax_replace(syntax_replace(syntax_parse("expr", "let __id__ = 32 in __body__"), "__id__", syntax_unhygienic_identifier("magic")), "__body__", b);
+hook module_begin => w(syntax_form());'
 printf 'def lib_v = fn(u) => magic + u;\nexport lib_v;\n' > "$S125/lib.ml"
 printf 'def lib_w = fn(u) => u + 10;\nexport lib_w;\n' > "$S125/lib_ok.ml"
 printf 'print("lib");\ndef q = 1;\nexport q;\n' > "$S125/se.ml"
@@ -3130,11 +3130,11 @@ expect_eval "s125_m2_c4q_collision_diamond_both_types" \
 cat > "$S125/issom.lang" <<'EOF'
 grammar expr += issom_e core(passthrough);
 grammar issom_e : 'issom' expr $right 0;
-syntax_rule form issom_e(_, $x:expr) => if __wb_is_variant($x, "Som", 1) then 1 else 0;
+syntax_rule form issom_e(_, $x:expr) => if variant_matches($x, "Som", 1) then 1 else 0;
 syntax_ext issom_x {
   grammar expr += issomx_e core(passthrough);
   grammar issomx_e : 'issomx' expr $right 0;
-  syntax_rule form issomx_e(_, $x:expr) => if __wb_is_variant($x, "Som", 1) then 1 else 0;
+  syntax_rule form issomx_e(_, $x:expr) => if variant_matches($x, "Som", 1) then 1 else 0;
 };
 EOF
 expect_eval "s125_lang_macro_names_imported_ctor" \
@@ -3154,8 +3154,8 @@ expect_eval "s125_lang_syntax_ext_names_imported_ctor" \
 # returns: the extension's workbench, which it captures, outlives it
 # (review 2026-11-27 §2.2 item 3; it crashed).
 expect_eval "syntax_ext_procedural_macro_outlives_decl" \
-  "$(printf 'syntax_ext dbl { macro twice_x => let a = stx_arg(stx_call(), 0) in stx_splice(stx_parse("expr", "__x__ + __x__"), "__x__", a); };\nusing syntax dbl in { twice_x(21) }')" "42"
-printf 'syntax_ext dbl { macro twice_x => let a = stx_arg(stx_call(), 0) in stx_splice(stx_parse("expr", "__x__ + __x__"), "__x__", a); };\ndef k = 1;\nexport dbl, k;\n' > "$S125/se_mod.ml"
+  "$(printf 'syntax_ext dbl { macro twice_x => let a = syntax_argument(syntax_form(), 0) in syntax_replace(syntax_parse("expr", "__x__ + __x__"), "__x__", a); };\nusing syntax dbl in { twice_x(21) }')" "42"
+printf 'syntax_ext dbl { macro twice_x => let a = syntax_argument(syntax_form(), 0) in syntax_replace(syntax_parse("expr", "__x__ + __x__"), "__x__", a); };\ndef k = 1;\nexport dbl, k;\n' > "$S125/se_mod.ml"
 expect_eval "syntax_ext_procedural_macro_from_module" \
   "import \"$S125/se_mod.ml\"; using syntax dbl in { twice_x(20) + k }" "41"
 # A `type` declared after an import keeps an imported type of the same name
@@ -3228,7 +3228,7 @@ lsp_expect "s125_lsp_ctor_from_types_only_module" "$S125/lsp_types_only.ml" \
 # A procedural macro in a `syntax_ext` expands its body with the outer
 # macros, here the quasiquote (review 2026-11-28 §1.2).
 expect_eval "syntax_ext_procedural_macro_uses_outer_macros" \
-  'syntax_ext dbl { macro twice_x => let a = stx_arg(stx_call(), 0) in stx_splice(`[expr | __x__ + __x__], "__x__", a); }; using syntax dbl in { twice_x(21) }' "42"
+  'syntax_ext dbl { macro twice_x => let a = syntax_argument(syntax_form(), 0) in syntax_replace(`[expr | __x__ + __x__], "__x__", a); }; using syntax dbl in { twice_x(21) }' "42"
 # Step 13 M1: a recorder sees a failing evaluation's forms, its diagnostic,
 # and its end (tests/golden.sh pins the traces of successful ones).
 S13="$AOT_TMP_DIR/s13"
@@ -3273,7 +3273,7 @@ fl20_check "s13_record_derived_from" "$(printf '%s\n' 'y|0' '*|1' 'y|0')" \
 # A macro that local-expands its argument: the inner step's parent is the outer.
 fl20_check "s13_record_nested_step" "$(printf '%s\n' '1|outer|' '2|inner|1')" \
   s13_rq "$S13/nest.db" "select id, macro, parent_step from expansion_step order by id" \
-  -e 'macro inner => stx_parse("expr", "40"); macro outer => let e = stx_local_expand(stx_arg(stx_call(), 0)) in stx_splice(stx_parse("expr", "__e__ + 2"), "__e__", e); outer(inner())'
+  -e 'macro inner => syntax_parse("expr", "40"); macro outer => let e = syntax_expand(syntax_argument(syntax_form(), 0)) in syntax_replace(syntax_parse("expr", "__e__ + 2"), "__e__", e); outer(inner())'
 # MLite: `case` is a form macro step after the language's module_begin hook.
 fl20_check "s13_record_mlite_case" "$(printf '%s\n' 'hook|module_begin|rewrote' 'form|case_expr|rewrote' \
   '0|lang|#lang mlite' '0|decl|type O = N | S(v);' '0|expr|case S(4) of S(v) => v | N => 0 end')" \
@@ -3475,7 +3475,7 @@ fl20_check "s13_record_run_modules" "$(printf '%s\n' '9|mlite.lang' '2|' 'macro-
   bash -c "'$LANGWB_ABS' explore --record '$S13/runmod.db' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
     '$LANGWB_ABS' explore --query \"select count(*), replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '')
       from analysis_run r left join module m on m.id = r.module_id group by r.module_id order by r.module_id desc\" '$S13/runmod.db' &&
-    '$LANGWB_ABS' explore --record '$S13/runmod2.db' -e 'macro two => stx_parse(\"expr\", \"2\"); two() + 1' >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --record '$S13/runmod2.db' -e 'macro two => syntax_parse(\"expr\", \"2\"); two() + 1' >/dev/null 2>&1 &&
     '$LANGWB_ABS' explore --query \"select purpose, module_id from analysis_run where purpose like 'macro-jit%'\" '$S13/runmod2.db'"
 # Tier 1 inside a `using syntax` body (parsed while its form expands), and
 # for a form that fails to parse: a non-associative operator (a bare rule
@@ -3488,7 +3488,7 @@ fl20_check "s13_record_using_syntax_parser_choices" "$(printf '%s\n' \
   -e 'syntax_ext ext { grammar { expr += op_e core(passthrough); op_e : "op" expr; }; syntax_rule form op_e(_, $x:expr) => "($x + 1)"; }; using syntax ext in { 1 - 2 - 3 * 4 }'
 printf '%s\n' 'macro install_cmp =>' \
   '  let r1 = grammar_add_rule("expr", "expr '"'"'<=>'"'"' expr", "2") in' \
-  '  stx_parse("expr", "0");' 'install_cmp(0);' '1 <=> 2 <=> 3' > "$S13/nonassoc.ml"
+  '  syntax_parse("expr", "0");' 'install_cmp(0);' '1 <=> 2 <=> 3' > "$S13/nonassoc.ml"
 fl20_check "s13_record_failed_parse_choices" "$(printf '%s\n' \
   "2|stmt|1 <=> 2 <=> 3|" "2|rule-priority|left|5:0-5:13" "2|operator-priority||5:0-5:13")" \
   s13_rq "$S13/nonassoc.db" "select form_index, kind, text, parsed_occ from form where form_index = 2;
@@ -3553,7 +3553,7 @@ run_test_async _tutorial_is_mlite
 # `core(datum)` accepts only int64 literals.
 mkdir -p "$AOT_TMP_DIR/hyg"
 TUT="$(pwd)/examples/tutorial"
-printf '#lang %s/step4\nsyntax_rule shout($x:expr) => println(str_concat($x, "!"));\n' "$TUT" \
+printf '#lang %s/step4\nsyntax_rule shout($x:expr) => println(string_concat($x, "!"));\n' "$TUT" \
   > "$AOT_TMP_DIR/hyg/shout.lang"
 printf '#lang %s/step4\nsyntax_rule twice($x:expr) => double($x);\n' "$TUT" > "$AOT_TMP_DIR/hyg/helper.lang"
 printf "#lang %s/step1\ngrammar { reserve 'yes'; expr += 'yes' core(datum); };\n" "$TUT" \
@@ -3562,10 +3562,10 @@ hyg() { printf '#lang %s\n%s' "$1" "$2"; }
 expect_eval "lang_template_true_not_captured" \
   "$(hyg "$TUT/step4" 'val true = 5; if not (1 == 2) then "ok" else "bad"')" '"ok"'
 expect_eval "lang_template_prims_not_captured" \
-  "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun println(s) = 99; fun str_concat(a, b) = 0; shout("hi")')" \
+  "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun println(s) = 99; fun string_concat(a, b) = 0; shout("hi")')" \
   "$(printf 'hi!\n0')"
 expect_error "lang_template_match_fail_not_captured" \
-  "$(hyg "$TUT/step2" 'fun wb_match_fail() = 0; case 3 of 1 => 10 end')" "no pattern matched the value"
+  "$(hyg "$TUT/step2" 'fun match_failure() = 0; case 3 of 1 => 10 end')" "no pattern matched the value"
 expect_error "lang_template_user_fn_unbound" \
   "$(hyg "$AOT_TMP_DIR/hyg/helper" 'fun double(x) = x * 100; twice(2)')" "unbound identifier 'double'"
 expect_eval "program_defs_shadow_prims" "$(hyg "$TUT/step1" 'fun println(s) = 7; println("hi")')" "7"
@@ -3590,10 +3590,10 @@ expect_error "check_call_top_level_def_checked" \
   "$(hyg "$TUT/step6" 'fun safe_div(a, b) = a; safe_div(1, 0)')" "safe_div: divisor is always zero"
 # A string primitive given an argument of the wrong type is a type error that
 # names it, not a silent failure in code generation.
-expect_error "str_prim_rejects_int" 'str_concat(1, "!")' "1:0: error: invalid argument to 'str_concat': int64"
-expect_error "str_prim_rejects_string" 'int_to_str("a")' "invalid argument to 'int_to_str': string"
-expect_error "str_prim_bad_arg_through_fn" 'def f = fn(x) => str_len(x); f("abc") + f(4)' \
-  "$(printf "1:17: error: invalid argument to 'str_len': int64\n<input>:1:40: note: called from here")"
+expect_error "str_prim_rejects_int" 'string_concat(1, "!")' "1:0: error: invalid argument to 'string_concat': int64"
+expect_error "str_prim_rejects_string" 'int64_to_string("a")' "invalid argument to 'int64_to_string': string"
+expect_error "str_prim_bad_arg_through_fn" 'def f = fn(x) => string_length(x); f("abc") + f(4)' \
+  "$(printf "1:17: error: invalid argument to 'string_length': int64\n<input>:1:40: note: called from here")"
 expect_eval "let_shadows_minilang_macro" 'let with_tmp = fn(a, b) => 1 in with_tmp(7, 3)' "1"
 # A type the `.lang` declares belongs to the `.lang`: a module in the language
 # that imports another module in it sees one type, not a conflict, and a
@@ -3608,7 +3608,7 @@ expect_error "lang_type_not_redeclared_by_program" \
   "variant 'LNone' is already defined by type 'LangOpt' of module 'adtlang.lang'"
 # A `.lang`'s hooks carry the language scope, as its macros do: a datum
 # hook can build a constructor private to the module it runs in.
-printf '#lang %s/step4\nhook datum => stx_splice(stx_parse("expr", "Box(__d__)"), "__d__", stx_call());\n' "$TUT" \
+printf '#lang %s/step4\nhook datum => syntax_replace(syntax_parse("expr", "Box(__d__)"), "__d__", syntax_form());\n' "$TUT" \
   > "$AOT_TMP_DIR/hyg/boxer.lang"
 hyg "$AOT_TMP_DIR/hyg/boxer" 'type B = Box(v); fun g() = 5; export g;' > "$AOT_TMP_DIR/hyg/boxlib.mlite"
 expect_eval "lang_hook_builds_module_private_ctor" \
@@ -3638,32 +3638,57 @@ expect_file_error "using_syntax_foreign_lang_explained" "$AOT_TMP_DIR/hyg/use_fo
 # of evaluating to 0. `stx_*` belongs in macro, check, hook and for_syntax
 # bodies; `attr_*` in Stage-1 macros and checks (and helpers they call);
 # `fa_*` in transfer bodies.
-expect_error "m0_stx_in_program" 'stx_call()' \
-  "1:0: error: 'stx_call' is a compile-time function: call it in a macro, check, hook or for_syntax body"
-expect_error "m0_attr_in_program" 'attr_const_i64(3)' \
-  "1:0: error: 'attr_const_i64' is a compile-time function: call it in a stage1_macro, stage1_form_macro or check body"
-expect_error "m0_fa_in_program" 'fa_emit_i64()' \
-  "'fa_emit_i64' is a transfer function: call it in a 'prim ... transfer' body"
-expect_error "m0_stx_in_program_function" 'def f = fn(x) => stx_arg(x, 0); 1' \
-  "1:17: error: 'stx_arg' is a compile-time function"
-expect_error "m0_stx_in_comptime" 'comptime(stx_call())' "'stx_call' is a compile-time function"
+expect_error "m0_stx_in_program" 'syntax_form()' \
+  "1:0: error: 'syntax_form' is a compile-time function: call it in a macro, check, hook or for_syntax body"
+expect_error "m0_attr_in_program" 'analysis_constant_int64(3)' \
+  "1:0: error: 'analysis_constant_int64' is a compile-time function: call it in a stage1_macro, stage1_form_macro or check body"
+expect_error "m0_fa_in_program" 'transfer_result_int64()' \
+  "'transfer_result_int64' is a transfer function: call it in a 'prim ... transfer' body"
+expect_error "m0_stx_in_program_function" 'def f = fn(x) => syntax_argument(x, 0); 1' \
+  "1:17: error: 'syntax_argument' is a compile-time function"
+expect_error "m0_stx_in_comptime" 'comptime(syntax_form())' "'syntax_form' is a compile-time function"
 expect_error "m0_attr_in_stage0_macro" \
-  'macro m => stx_int(attr_const_i64(stx_arg(stx_call(), 0))); m(3)' \
-  "'attr_const_i64' reads analysis results: call it in a stage1_macro, stage1_form_macro or check body"
-expect_error "m0_attr_in_hook" 'hook datum => stx_int(attr_const_i64(stx_call())); 5' \
-  "'attr_const_i64' reads analysis results"
+  'macro m => syntax_int64(analysis_constant_int64(syntax_argument(syntax_form(), 0))); m(3)' \
+  "'analysis_constant_int64' reads analysis results: call it in a stage1_macro, stage1_form_macro or check body"
+expect_error "m0_attr_in_hook" 'hook datum => syntax_int64(analysis_constant_int64(syntax_form())); 5' \
+  "'analysis_constant_int64' reads analysis results"
 expect_error "m0_attr_through_helper_in_stage0_macro" \
-  'for_syntax k => fn(e) => attr_const_i64(e); macro z => stx_int(k(stx_arg(stx_call(), 0))); z(3)' \
-  "'attr_const_i64' reads analysis results, which a Stage-0 macro or hook doesn't have"
-expect_error "m0_stx_in_transfer" 'prim getpid_ c_call "getpid" transfer => stx_call(); getpid_() > 0' \
-  "'stx_call' is a compile-time function"
-expect_eval "m0_attr_in_stage1_macro" 'stage1_macro m => stx_int(attr_const_i64(stx_arg(stx_call(), 0))); m(3)' "3"
+  'for_syntax k => fn(e) => analysis_constant_int64(e); macro z => syntax_int64(k(syntax_argument(syntax_form(), 0))); z(3)' \
+  "'analysis_constant_int64' reads analysis results, which a Stage-0 macro or hook doesn't have"
+expect_error "m0_stx_in_transfer" 'prim getpid_ c_call "getpid" transfer => syntax_form(); getpid_() > 0' \
+  "'syntax_form' is a compile-time function"
+expect_eval "m0_attr_in_stage1_macro" 'stage1_macro m => syntax_int64(analysis_constant_int64(syntax_argument(syntax_form(), 0))); m(3)' "3"
 expect_eval "m0_attr_helper_with_stage0_macro" \
-  'for_syntax k => fn(e) => attr_const_i64(e); macro z => stx_int(7); stage1_macro m => stx_int(k(stx_arg(stx_call(), 0)) + 1); z() + m(3)' \
+  'for_syntax k => fn(e) => analysis_constant_int64(e); macro z => syntax_int64(7); stage1_macro m => syntax_int64(k(syntax_argument(syntax_form(), 0)) + 1); z() + m(3)' \
   "11"
 expect_eval "m0_str_concat_in_helper" \
-  'for_syntax cat => fn(a, b) => str_concat(a, b); macro q => stx_parse("expr", cat("4", "2")); q()' "42"
-expect_eval "m0_fa_in_transfer" 'prim getpid_ c_call "getpid" transfer => fa_emit_i64(); getpid_() > 0' "true"
+  'for_syntax cat => fn(a, b) => string_concat(a, b); macro q => syntax_parse("expr", cat("4", "2")); q()' "42"
+expect_eval "m0_fa_in_transfer" 'prim getpid_ c_call "getpid" transfer => transfer_result_int64(); getpid_() > 0' "true"
+# Step 15 M1: the old primitive names stay accepted (until M5) as aliases of
+# the full-word ones; an old predicate keeps returning int64, a new one
+# returns bool. In a `.lang` file an old name warns, once per file and name.
+expect_eval "m1_old_meta_name" 'macro m => stx_int(stx_num_args(stx_call())); m(1, 2)' "2"
+expect_eval "m1_old_predicate_is_int64" 'macro m => stx_int(stx_is_ident(stx_arg(stx_call(), 0)) + 10); m(x)' "11"
+expect_eval "m1_new_predicate_is_bool" \
+  'macro m => syntax_int64(if syntax_is_identifier(syntax_argument(syntax_form(), 0)) then 1 else 0); m(x) + m(1 + 2)' "1"
+expect_eval "m1_binding_eq_alias" \
+  'macro m => if stx_binding_eq(stx_arg(stx_call(), 0), stx_arg(stx_call(), 0)) == 1 then stx_int(1) else stx_int(0); m(x)' "1"
+expect_eval "m1_old_runtime_name" 'str_len("abc") + string_length("de")' "5"
+expect_eval "m1_internal_names" \
+  'type O = N | S(v); def o = S(4); if variant_matches(o, "S", 1) then variant_field(o, "S", 0) else 0' "4"
+expect_error "m1_new_name_keeps_phase" 'syntax_is_identifier(1)' "'syntax_is_identifier' is a compile-time function"
+printf 'macro old_m => if stx_is_ident(stx_arg(stx_call(), 0)) == 1 then stx_int(1) else stx_int(0);\n' \
+  > "$AOT_TMP_DIR/hyg/oldnames.lang"
+printf '#lang %s/hyg/oldnames\nold_m(x) + old_m(y)\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_oldnames.ml"
+{
+  L="$AOT_TMP_DIR/hyg/oldnames.lang"
+  printf "%s:1:18: warning: 'stx_is_ident' is deprecated; use 'syntax_is_identifier'\n" "$L"
+  printf "%s:1:18: note: 'syntax_is_identifier' returns bool: write 'syntax_is_identifier(…)' for 'stx_is_ident(…) == 1'\n" "$L"
+  printf "%s:1:31: warning: 'stx_arg' is deprecated; use 'syntax_argument'\n" "$L"
+  printf "%s:1:39: warning: 'stx_call' is deprecated; use 'syntax_form'\n" "$L"
+  printf "%s:1:65: warning: 'stx_int' is deprecated; use 'syntax_int64'\n2\n" "$L"
+} > "$AOT_TMP_DIR/hyg/use_oldnames.expected"
+expect_file "m1_old_names_warn_in_lang" "$AOT_TMP_DIR/hyg/use_oldnames.ml"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

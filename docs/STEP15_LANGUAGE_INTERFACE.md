@@ -581,12 +581,13 @@ internal names they need):
   M1–M4, with its old `int64` result for predicates, and warns once per
   `.lang` file: `warning: 'stx_child' is deprecated; use 'syntax_child'`.
   The aliases are removed in M5.
-- **A rewrite script,** `tools/rename_primitives.sh`, applies the tables to
+- **A rewrite script,** `tools/rename_primitives.sh` (run with `bash`), applies the tables to
   `.lang` files, to minilang programs, and to the `grammar` blocks. For
   predicates it rewrites `stx_text_eq(…) == 1` to `syntax_text_is(…)` (and
-  `== 0` to `not …`). A predicate used any other way is left on its old
-  name, and the warning points at it. MLite programs are not rewritten:
-  MLite's `provide … as` keeps their names (§2.1).
+  `== 0` to `syntax_text_is(…) == false`: minilang has no `not`). A
+  predicate used any other way is left on its old name, and the warning
+  points at it. MLite programs are not rewritten: MLite's `provide … as`
+  keeps their names (§2.1).
 - **Size:** 371 uses under `examples/` (`mlite.lang`, the tutorial's steps,
   `mydsl.lang`, `racket_demo.lang`, `scaled.lang` and five minilang
   programs), 245 in `tests/run_tests.sh`, 156 in `docs/`, and 83 in `src/`
@@ -594,6 +595,30 @@ internal names they need):
   messages change).
 - **Goldens:** the `.dump` / `.trace` goldens contain `.lang` source text
   and change where it does.
+
+**Implemented so far (M1, names):**
+
+- `kRenames` (`src/workbench/workbench.cc`) is the table, and the rewrite
+  script reads it. The compile-time API keeps its registered (C ABI) names
+  with the new ones as aliases; the run-time string primitives are
+  registered under the new names with the old ones as aliases; the
+  lowering's internals (`wb_eq`, `__wb_is_variant`, …) keep theirs, with
+  `equal`, `not_equal`, `match_failure`, `variant_matches` and
+  `variant_field` as aliases. `result`, `emit_value`, `check_adt` and
+  `emit_raw` get no source names: nothing writes them in source.
+- A predicate's new name is a separate primitive returning `bool` that calls
+  the same C function.
+- An old name warns only in a `.lang` file (once per file and name, at its
+  place in the file), so MLite's programs, which keep `str_concat` until
+  M2's `provide … as`, don't warn. A predicate's warning has a note on the
+  `== 1` rewrite.
+- Migrated: `examples/` (except MLite programs), `tests/run_tests.sh`,
+  `docs/TUTORIAL.md` and `README.md`. The smoke tests in `src/cli/main.cc`
+  keep the old names, so they exercise the aliases.
+- Also fixed: a declaration body's nodes now carry their file and position
+  in it (they were relative to the body and named the program's file).
+- Still to do in M1: the `grammar` annotations (§5.2.3) and `use primitive`
+  (§5.2.2).
 
 ---
 

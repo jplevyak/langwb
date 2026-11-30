@@ -1,29 +1,29 @@
 # Step 7 Showcase: Declarative Static Semantics (`check`) & Higher-Order Contour Cloning
 #
 # 1. `check binop` enforces a compile-time division-by-zero lint over IFA's
-#    constant-propagation lattice (`attr_is_const_i64` / `attr_const_i64`).
-# 2. `check norm2` enforces a domain-specific record contract (`attr_has_field`).
+#    constant-propagation lattice (`analysis_is_constant_int64` / `analysis_constant_int64`).
+# 2. `check norm2` enforces a domain-specific record contract (`analysis_has_field`).
 # 3. Record-stored functions (`ops.total`) and `def`-block functions (`total`)
 #    are both contour-specialized per concrete record shape!
 
 check binop =>
-  let n = stx_call() in
-  if stx_text_eq(stx_child(n, 1), "/") != 0
+  let n = syntax_form() in
+  if syntax_text_is(syntax_child(n, 1), "/")
   then
-    if attr_is_const_i64(stx_child(n, 2)) != 0
+    if analysis_is_constant_int64(syntax_child(n, 2))
     then
-      if attr_const_i64(stx_child(n, 2)) == 0
-      then stx_error(n, "division by zero detected at compile time")
+      if analysis_constant_int64(syntax_child(n, 2)) == 0
+      then syntax_error(n, "division by zero detected at compile time")
       else 0
     else 0
   else 0;
 
 check norm2 =>
-  let arg = stx_arg(stx_call(), 0) in
-  if attr_has_field(arg, "x") == 0
-  then stx_error(arg, "norm2 requires a record with field 'x'")
-  else if attr_has_field(arg, "y") == 0
-  then stx_error(arg, "norm2 requires a record with field 'y'")
+  let arg = syntax_argument(syntax_form(), 0) in
+  if analysis_has_field(arg, "x") == false
+  then syntax_error(arg, "norm2 requires a record with field 'x'")
+  else if analysis_has_field(arg, "y") == false
+  then syntax_error(arg, "norm2 requires a record with field 'y'")
   else 0;
 
 {
