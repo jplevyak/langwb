@@ -308,6 +308,7 @@ void Workbench::init_using_syntax_hook() {
           if (saved_decl != 0) {
             syntax::ScopeId ext_scope =
                 child.lang_scope_ ? child.lang_scope_ : scopes.fresh(syntax::ScopeKind::Lang);
+            child.prims_.add_language_scope(ext_scope);
             const std::vector<LangMacroReg> regs = child.lang_macro_regs_;
             for (size_t i = first_macro; i < regs.size(); ++i) {
               const LangMacroReg &r = regs[i];
@@ -380,6 +381,7 @@ void Workbench::init_decl_grammar() {
   decl_grammar_.add_rule("decl", "decl_import");
   decl_grammar_.add_rule("decl", "decl_export");
   decl_grammar_.add_rule("decl", "decl_type");
+  decl_grammar_.add_rule("decl", "decl_use_primitive");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -435,6 +437,10 @@ void Workbench::init_decl_grammar() {
   decl_grammar_.add_rule("decl_check_head", "'check' 'core' ident '=>'");
   decl_grammar_.add_rule("decl_check_head", "'check' 'call' ident '=>'");
   decl_grammar_.add_rule("decl_check_head", "'check' ident '=>'");
+  // Step 15 M1 (.lang only): `use primitive print as emit;` and
+  // `use primitive prefix wb_;`.
+  decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' 'prefix' ident ';'");
+  decl_grammar_.add_rule("decl_use_primitive", "'use' 'primitive' ident 'as' ident ';'");
   decl_grammar_.add_rule("decl_import", "'import' str ';'");
   decl_grammar_.add_rule("decl_import", "'import' ident ';'");
   decl_grammar_.add_rule("decl_export", "'export' export_list ';'");
@@ -1338,6 +1344,36 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       } else {
         module_exports_.insert(it->text);
       }
+    }
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  // use primitive <name> as <alias>;  /  use primitive prefix <p>;
+  if (d->symbol == "decl_use_primitive") {
+    if (loading_lang_depth_ == 0) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "'use primitive' is a .lang declaration\n");
+      return false;
+    }
+    std::vector<const parse::CstNode *> ids;
+    collect_cst_sym(d, "ident", ids);
+    bool is_prefix = false;
+    for (const parse::CstNode *c : d->children) {
+      if (c && c->text == "prefix") is_prefix = true;
+    }
+    if (is_prefix && ids.size() == 1) {
+      prims_.add_language_prefix(ids[0]->text);
+    } else if (!is_prefix && ids.size() == 2) {
+      std::string target(prims_.canonical(ids[0]->text));
+      if (!prims_.has(target) && target != "__wb_is_variant" && target != "__wb_variant_field") {
+        diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[0]),
+                    "'%s' is not a workbench primitive\n", ids[0]->text.c_str());
+        return false;
+      }
+      prims_.add_language_alias(ids[1]->text, target);
+    } else {
+      return false;
     }
     ++stats_->decls_applied;
     return true;
@@ -2604,6 +2640,23 @@ void Workbench::init_builtin_prims() {
   prims_.register_prim("sum_fields", make_i64_placeholder());
   register_meta_abi_prims(prims_);
   register_primitive_names(prims_);
+  {
+    // The workbench's own primitives, for the reserved-word note: a language
+    // that reserves one of their names calls it through `use primitive`.
+    static std::unordered_set<std::string> *names = [this] {
+      auto *set = new std::unordered_set<std::string>();
+      for (std::string &n : prims_.names()) set->insert(std::move(n));
+      set->insert("variant_matches");
+      set->insert("variant_field");
+      return set;
+    }();
+    parse::set_reserved_word_note([](std::string_view word) -> std::string {
+      std::string w(word);
+      if (!names->count(w)) return {};
+      return "'" + w + "' is a keyword in this language; to call the workbench primitive, add "
+             "'use primitive " + w + " as <alias>;' to the .lang and call <alias>";
+    });
+  }
 
   // Builtin Stage-0 comptime macro (LLJIT compile-time evaluation).
   stage0_.register_call_macro("comptime", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
@@ -2948,6 +3001,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
 void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   if (decl_scope_ == 0) return;
   lang_scope_ = scopes.fresh(syntax::ScopeKind::Lang);
+  prims_.add_language_scope(lang_scope_);
   const std::vector<LangMacroReg> regs = lang_macro_regs_;
   for (const LangMacroReg &r : regs) {
     register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);

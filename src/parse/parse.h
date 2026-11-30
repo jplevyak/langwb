@@ -180,6 +180,12 @@ ScopedParseChoices *active_parse_choices();
 
 // Compiles a DParser grammar from an in-memory string into relocatable binary
 // tables and parses input strings into a CstNode tree.
+// A note for a syntax error blamed on reserved word `word` ("" for none):
+// the workbench installs one that points at `use primitive` when the word
+// is a primitive's name (Step 15 M1).
+using ReservedWordNote = std::string (*)(std::string_view word);
+void set_reserved_word_note(ReservedWordNote fn);
+
 class DynamicGrammar {
  public:
   DynamicGrammar() = default;

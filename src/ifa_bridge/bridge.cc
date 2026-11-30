@@ -311,6 +311,43 @@ int g_for_syntax_depth = 0;
 // The module the code being compiled belongs to (ScopedAnalysisPurpose).
 std::optional<std::string> current_defining_module();
 
+bool is_special_callee(std::string_view name) {
+  return name == "__wb_is_variant" || name == "__wb_variant_field";
+}
+
+// Written by the language: `id` carries one of its language scopes (a
+// template a `.lang` macro or hook built), or was written in a `.lang` (a
+// macro, check, hook or transfer body).
+bool is_language_code(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
+  for (uint32_t s : prims->language_scopes()) {
+    if (id->scopes.contains(s)) return true;
+  }
+  if (id->file) return std::string_view(id->file).ends_with(".lang");
+  std::optional<std::string> defining = current_defining_module();
+  return defining && std::string_view(*defining).ends_with(".lang");
+}
+
+// The registered name `id` stands for: its alias's target (Step 15 M1
+// names), or in language code a `use primitive` alias or prefixed name of a
+// workbench primitive. A name the language registered itself (a `.lang`
+// `prim`) is itself.
+std::string resolve_language_alias(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
+  std::string name(prims->canonical(id->text));
+  if (prims->has(name) || is_special_callee(name)) return name;
+  if ((!prims->language_aliases().empty() || !prims->language_prefixes().empty()) &&
+      is_language_code(prims, id)) {
+    if (auto it = prims->language_aliases().find(id->text); it != prims->language_aliases().end()) {
+      return it->second;
+    }
+    for (const std::string &p : prims->language_prefixes()) {
+      if (id->text.size() <= p.size() || id->text.compare(0, p.size(), p) != 0) continue;
+      std::string rest(prims->canonical(std::string_view(id->text).substr(p.size())));
+      if (prims->has(rest) || is_special_callee(rest)) return rest;
+    }
+  }
+  return name;
+}
+
 // The registered name a call to `id` (unbound lexically) names: an alias's
 // target, or its own text. A deprecated spelling written in a `.lang` file
 // warns, once per file and name (Step 15 M1; the aliases go in M5).
@@ -337,7 +374,7 @@ std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) 
       }
     }
   }
-  return std::string(prims->canonical(id->text));
+  return resolve_language_alias(prims, id);
 }
 
 // Marks the right-hand side of a `for_syntax_let` as a helper's.
@@ -677,8 +714,8 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
                          "expected %zu, got %zu\n", id->text.c_str(), v->fields.size(), args.size());
             return false;
           }
-        } else if (prims && prims->has(prims->canonical(id->text))) {
-          std::string cname(prims->canonical(id->text));
+        } else if (prims && prims->has(resolve_language_alias(prims, id))) {
+          std::string cname = resolve_language_alias(prims, id);
           if (std::string msg = misplaced_prim_message(id->text, prims->find(cname)->phase);
               !msg.empty()) {
             diag::Builder b(diag::Severity::Error, "phase", syntax::range_of(id));
@@ -1389,9 +1426,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (const syntax::SyntaxObj *fn_id =
               unwrap_ident_node(node->children[static_cast<size_t>(node->core.fn)]);
           fn_id && !env.resolve(fn_id->text, fn_id->scopes)) {
-        const std::string fn_name(PrimRegistry::active()
-                                      ? PrimRegistry::active()->canonical(fn_id->text)
-                                      : std::string_view(fn_id->text));
+        const std::string fn_name = PrimRegistry::active()
+                                        ? resolve_language_alias(PrimRegistry::active(), fn_id)
+                                        : fn_id->text;
         if (fn_name == "__wb_is_variant" && (arg_nodes.size() == 3 || arg_nodes.size() == 4)) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);
           if (!scrut) return nullptr;

@@ -5,8 +5,8 @@
 > taking anything away from the language's own implementation. Along the
 > way, give the workbench's primitives names that read as what they are.
 >
-> **Status: M0 (§4, phase separation) is implemented; the rest is a
-> proposal.** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
+> **Status: M0 (§4, phase separation) and M1 (§5, naming) are
+> implemented; the rest is a proposal.** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
 > the proposals; §4 is the small prerequisite they build on. §8 orders the
 > work.
 
@@ -596,7 +596,7 @@ internal names they need):
 - **Goldens:** the `.dump` / `.trace` goldens contain `.lang` source text
   and change where it does.
 
-**Implemented so far (M1, names):**
+**Implemented (M1):**
 
 - `kRenames` (`src/workbench/workbench.cc`) is the table, and the rewrite
   script reads it. The compile-time API keeps its registered (C ABI) names
@@ -623,7 +623,17 @@ internal names they need):
   a `.lang`. The priority warnings spell rules as annotations. The parser
   decisions the explorer records still quote the DParser rule text
   (`$left 3`).
-- Still to do in M1: `use primitive` (§5.2.2).
+- `use primitive <name> as <alias>;` and `use primitive prefix <p>;`
+  (§5.2.2) are `.lang` declarations that add names to the language's
+  `PrimRegistry` (inherited by a `.lang` built on it). They resolve only in
+  language code: an identifier carrying one of the module's language scopes
+  (now recorded in the registry; a template a macro or hook built), or
+  written in a `.lang` (a macro, check, hook or transfer body). Lexical
+  bindings and the language's own `prim`s come first. M2's interface will
+  use the same language-scope test.
+- A syntax error blamed on a reserved word that names a primitive gets a
+  note pointing at `use primitive`. The parser can't tell language code from
+  program code, so a program that writes such a word gets it too.
 
 ---
 
@@ -689,7 +699,7 @@ Moving their C++ registrations out of the base is a later cleanup that
 | | Work | Tests |
 |---|---|---|
 | **M0** (done) | Phase-tag primitives; error on compile-time functions at run time (§4) | `stx_call()` and `attr_const_i64(3)` in a program are errors; `transfer_*` outside a transfer body is an error; `str_concat` in a `for_syntax` helper still works |
-| **M1** | The renames (§5.4) and `$`-free `grammar` annotations, with deprecated aliases and warnings; bool predicates under the new names; `use primitive … as` and `use primitive prefix`, with the keyword-collision note; rewrite script; migrate `examples/`, the tutorial's `.lang` files, README and `tests/` | every existing test under the new names; one test per alias (old name works and warns); a language that reserves `print` calls it through `use primitive print as emit`; an inherited alias works in a child `.lang`; bool predicates in `if` with no `== 1`; `nonassoc(N)` rejects `a < b < c` |
+| **M1** (done) | The renames (§5.4) and `$`-free `grammar` annotations, with deprecated aliases and warnings; bool predicates under the new names; `use primitive … as` and `use primitive prefix`, with the keyword-collision note; rewrite script; migrate `examples/`, the tutorial's `.lang` files, README and `tests/` | every existing test under the new names; one test per alias (old name works and warns); a language that reserves `print` calls it through `use primitive print as emit`; an inherited alias works in a child `.lang`; bool predicates in `if` with no `== 1`; `nonassoc(N)` rejects `a < b < c` |
 | **M2** | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following renames; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
 | **M3** | `allow declarations` (§3); freed words; `none`; the note on a disallowed head; MLite allows `import, export, type, syntax_rule` | `prim …` in an MLite program is a syntax error with the note; `check` usable as an identifier in a sealed language; `.lang` files unaffected; `std/result.mlite`'s `ok_or` still works |
 | **M4** | Minilang as a language with its own interface, including `c_call` (§6) | under a language with `provide`, `head(cons(1, nil()))`, `c_call(…)` and `with_tmp(…)` are unbound; minilang programs unchanged |

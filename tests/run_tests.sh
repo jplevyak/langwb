@@ -3717,6 +3717,37 @@ printf '#lang %s/hyg/oldmod\n1\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_oldmod.
 printf '%s/hyg/oldmod.lang:1:31: warning: %s is deprecated; use %s\n1\n' "$AOT_TMP_DIR" "'\$left 4'" "'left(4)'" \
   > "$AOT_TMP_DIR/hyg/use_oldmod.expected"
 expect_file "m1_grammar_old_modifier_warns" "$AOT_TMP_DIR/hyg/use_oldmod.ml"
+# Step 15 M1: `use primitive` gives language code another name for a
+# primitive (for a target language that reserves the name); programs don't
+# see it. A child `.lang` inherits it.
+cat > "$AOT_TMP_DIR/hyg/kwlang.lang" <<'LANGEOF'
+grammar {
+  reserve 'print';
+  expr += print_e core(passthrough);
+  print_e : 'print' expr;
+}
+use primitive print as emit;
+use primitive prefix wb_;
+form_macro print_e => syntax_replace(syntax_parse("expr", "emit(__x__)"), "__x__", syntax_child(syntax_form(), 1));
+syntax_rule twice($x:expr) => wb_println($x + $x);
+LANGEOF
+printf '#lang kwlang\nsyntax_rule thrice($x:expr) => emit($x * 3);\n' > "$AOT_TMP_DIR/hyg/kwchild.lang"
+hyg "$AOT_TMP_DIR/hyg/kwlang" 'print 42' > "$AOT_TMP_DIR/hyg/kw_print.ml"
+printf '42\n0\n' > "$AOT_TMP_DIR/hyg/kw_print.expected"
+expect_file "m1_use_primitive_alias" "$AOT_TMP_DIR/hyg/kw_print.ml"
+hyg "$AOT_TMP_DIR/hyg/kwlang" 'twice(4)' > "$AOT_TMP_DIR/hyg/kw_prefix.ml"
+printf '8\n0\n' > "$AOT_TMP_DIR/hyg/kw_prefix.expected"
+expect_file "m1_use_primitive_prefix" "$AOT_TMP_DIR/hyg/kw_prefix.ml"
+hyg "$AOT_TMP_DIR/hyg/kwchild" 'thrice(5)' > "$AOT_TMP_DIR/hyg/kw_child.ml"
+printf '15\n0\n' > "$AOT_TMP_DIR/hyg/kw_child.expected"
+expect_file "m1_use_primitive_inherited" "$AOT_TMP_DIR/hyg/kw_child.ml"
+hyg "$AOT_TMP_DIR/hyg/kwlang" 'emit(1)' > "$AOT_TMP_DIR/hyg/kw_program.ml"
+expect_file_error "m1_use_primitive_not_for_programs" "$AOT_TMP_DIR/hyg/kw_program.ml" "unbound identifier 'emit'"
+expect_error "m1_use_primitive_lang_only" 'use primitive print as emit; 1' "'use primitive' is a .lang declaration"
+printf "grammar { reserve 'print'; };\nfor_syntax f => fn(x) => print(x);\n" > "$AOT_TMP_DIR/hyg/kwnote.lang"
+hyg "$AOT_TMP_DIR/hyg/kwnote" '1' > "$AOT_TMP_DIR/hyg/kw_note.ml"
+expect_file_error "m1_reserved_primitive_note" "$AOT_TMP_DIR/hyg/kw_note.ml" \
+  "kwnote.lang:2:25: note: 'print' is a keyword in this language; to call the workbench primitive, add 'use primitive print as <alias>;' to the .lang and call <alias>"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

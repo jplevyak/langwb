@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -108,6 +109,32 @@ class PrimRegistry {
     auto it = deprecated_.find(std::string(name));
     return it != deprecated_.end() ? &it->second : nullptr;
   }
+  // Step 15 M1 `use primitive`: names a language's own code (identifiers
+  // carrying one of `language_scopes`, or written in a `.lang`) may use for a
+  // workbench primitive, in addition to its name.
+  void add_language_alias(std::string alias, std::string target) {
+    language_aliases_[std::move(alias)] = std::move(target);
+  }
+  void add_language_prefix(std::string prefix) {
+    if (std::find(language_prefixes_.begin(), language_prefixes_.end(), prefix) ==
+        language_prefixes_.end()) {
+      language_prefixes_.push_back(std::move(prefix));
+    }
+  }
+  const std::unordered_map<std::string, std::string> &language_aliases() const {
+    return language_aliases_;
+  }
+  const std::vector<std::string> &language_prefixes() const { return language_prefixes_; }
+  // Every registered name and alias.
+  std::vector<std::string> names() const {
+    std::vector<std::string> out;
+    for (const auto &[n, h] : handlers_) out.push_back(n);
+    for (const auto &[n, t] : aliases_) out.push_back(n);
+    return out;
+  }
+  void add_language_scope(uint32_t scope) { language_scopes_.push_back(scope); }
+  const std::vector<uint32_t> &language_scopes() const { return language_scopes_; }
+
   void set_phase_by_prefix(std::string_view prefix, PrimPhase phase) {
     for (auto &[name, h] : handlers_) {
       if (std::string_view(name).starts_with(prefix)) h.phase = phase;
@@ -206,6 +233,9 @@ class PrimRegistry {
   std::unordered_map<std::string, PrimitiveHandler> handlers_;
   std::unordered_map<std::string, std::string> aliases_;
   std::unordered_map<std::string, std::string> deprecated_;
+  std::unordered_map<std::string, std::string> language_aliases_;
+  std::vector<std::string> language_prefixes_;
+  std::vector<uint32_t> language_scopes_;
   std::vector<AdtDef> adts_;
   std::unordered_map<std::string, AdtVariant> variant_map_;
 };

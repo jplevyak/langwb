@@ -623,6 +623,23 @@ bool DynamicGrammar::blame_reserved(std::string &copy, int start_state, bool par
   return blamed;
 }
 
+namespace {
+
+ReservedWordNote g_reserved_word_note = nullptr;
+
+// `syntax error<suffix>`, with the reserved-word note when `word` (the
+// reserved word blamed, or "") has one.
+void emit_syntax_error(diag::SourceRange at, const std::string &suffix, const std::string &word) {
+  std::string note = (!word.empty() && g_reserved_word_note) ? g_reserved_word_note(word) : "";
+  diag::Builder b(diag::Severity::Error, "syntax", at);
+  b.printf("syntax error%s", suffix.c_str());
+  if (!note.empty()) b.note(at, note);
+}
+
+}  // namespace
+
+void set_reserved_word_note(ReservedWordNote fn) { g_reserved_word_note = fn; }
+
 CstNode *DynamicGrammar::parse(std::string_view input, std::string_view start_symbol,
                                bool quiet, int line_offset, int col_offset) const {
   if (!tables_ || !tables_->parser_tables_gram) return nullptr;
@@ -663,8 +680,7 @@ CstNode *DynamicGrammar::parse(std::string_view input, std::string_view start_sy
     }
     int err_line = line + line_offset;
     int err_col = (line == 1) ? (col + col_offset) : col;
-    diag::emitf(diag::Severity::Error, "syntax", diag::SourceRange{nullptr, err_line, err_col},
-                "syntax error%s\n", suffix.c_str());
+    emit_syntax_error(diag::SourceRange{nullptr, err_line, err_col}, suffix, word);
   }
   if (pn) free_D_ParseNode(p, pn);
   free_D_Parser(p);
@@ -714,8 +730,7 @@ CstNode *DynamicGrammar::parse_prefix(std::string_view input, size_t *out_consum
     }
     int err_line = line + line_offset;
     int err_col = (line == 1) ? (col + col_offset) : col;
-    diag::emitf(diag::Severity::Error, "syntax", diag::SourceRange{nullptr, err_line, err_col},
-                "syntax error%s\n", suffix.c_str());
+    emit_syntax_error(diag::SourceRange{nullptr, err_line, err_col}, suffix, word);
   }
   if (pn) free_D_ParseNode(p, pn);
   free_D_Parser(p);
