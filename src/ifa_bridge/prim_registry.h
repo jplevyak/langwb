@@ -97,10 +97,14 @@ struct ModuleView {
   bool restrict = false;
   std::unordered_map<std::string, std::string> provided;
   std::unordered_set<std::string> language_names;
+  // Hidden even without an explicit interface (Step 15 M4: minilang's
+  // library, under a base that isn't minilang), unless provided.
+  std::unordered_set<std::string> withheld;
   // Hidden from the module's code: `name` is a language or workbench name it
   // may not use.
   bool hides(const std::string &name) const {
-    return restrict && !provided.count(name) && language_names.count(name);
+    if (provided.count(name)) return false;
+    return (restrict && language_names.count(name)) || withheld.count(name);
   }
 };
 

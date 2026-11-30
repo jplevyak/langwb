@@ -208,7 +208,8 @@ class MacroExpander {
     if (interface_ && !interface_->is_language_code(callee)) {
       if (auto pit = interface_->provided.find(callee->text); pit != interface_->provided.end()) {
         name = &pit->second;
-      } else if (interface_->restrict && interface_->hidden.count(callee->text)) {
+      } else if ((interface_->restrict && interface_->hidden.count(callee->text)) ||
+                 interface_->withheld.count(callee->text)) {
         return nullptr;
       }
     }
@@ -228,6 +229,7 @@ class MacroExpander {
     bool restrict = false;
     std::unordered_map<std::string, std::string> provided;  // visible -> macro
     std::unordered_set<std::string> hidden;  // the language's names, unless provided
+    std::unordered_set<std::string> withheld;  // hidden even when not restricted
     std::vector<syntax::ScopeId> language_scopes;
     bool is_language_code(const syntax::SyntaxObj *id) const {
       for (syntax::ScopeId s : language_scopes) {

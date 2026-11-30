@@ -3843,6 +3843,19 @@ expect_eval "m3_none_definitions_still_work" "$(m3 nodecl 'fun f(x) = x; f(3)')"
 expect_error "m3_allow_lang_only" 'allow declarations import; 1' "'allow declarations' is a .lang declaration"
 printf '#lang %s/step4\nallow declarations imports;\n' "$TUT" > "$AOT_TMP_DIR/m3d/badkind.lang"
 expect_error "m3_allow_unknown_kind" "$(m3 badkind '1')" "'imports' is not a kind of declaration"
+# Step 15 M4: minilang's library (demo primitives, c_call, C++ macros) is
+# minilang's. A language with an interface doesn't show it; the base below
+# minilang (--bare) withholds it; minilang's own programs are unchanged.
+expect_error "m4_c_call_hidden" "$(m2 pv 'c_call("getpid")')" "unbound identifier 'c_call'"
+expect_error "m4_comptime_hidden" "$(m2 pv 'comptime(1 + 2)')" "unbound identifier 'comptime'"
+expect_eval "m4_minilang_unchanged" 'let tmp = 10 in head(cons(1, nil())) + with_tmp(5, tmp + 27)' "43"
+fl20_check "m4_bare_withholds_minilang_library" "<input>:2:0: error: unbound identifier 'head'" \
+  bash -c "'$LANGWB_ABS' --bare -e \$'#lang prelude\nhead(cons(1, nil()))' 2>&1 | head -1"
+fl20_check "m4_bare_language_still_works" "42" \
+  bash -c "'$LANGWB_ABS' --bare -e \$'#lang prelude\nlet tmp = 10 in unless 1 > 2 then with_tmp(5, tmp + 27) else 0'"
+printf '#lang prelude\nprovide inherited, head, cons, nil;\n' > "$AOT_TMP_DIR/m2/prelude_lists.lang"
+fl20_check "m4_bare_language_provides_minilang_name" "1" \
+  bash -c "cd '$AOT_TMP_DIR/m2' && '$LANGWB_ABS' --bare -e \$'#lang prelude_lists\nhead(cons(1, nil()))'"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \

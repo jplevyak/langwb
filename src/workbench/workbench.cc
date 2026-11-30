@@ -175,6 +175,17 @@ void reserve_evaluation_heap() {
   if (heap < kInitialHeap) GC_expand_hp(kInitialHeap - heap);
 }
 
+namespace {
+// Minilang's library (Step 15 §6): its demo primitives, `c_call`, and its
+// C++ call macros. Every workbench registers the primitives; only minilang
+// (the default workbench) shows them to its programs.
+constexpr const char *kMinilangNames[] = {
+    "clamp",  "runtime_val", "cons",     "nil",     "head",       "head_str", "head_bool",
+    "head_tag", "head_list", "tail",     "is_nil",  "list_len",   "pow_opt",  "if_const",
+    "sum_fields", "c_call",  "with_tmp", "comptime",
+};
+}  // namespace
+
 Workbench::Workbench()
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),
@@ -194,6 +205,12 @@ Workbench::Workbench(BareTag)
   init_decl_grammar();
   init_builtin_prims();
   init_using_syntax_hook();
+  // The base below minilang (§6): its programs see the workbench's own
+  // primitives, not minilang's library, which init_builtin_prims registers
+  // in every workbench for now.
+  for (const char *n : kMinilangNames) {
+    if (prims_.has(n) || stage0_.call_macros().count(n)) iface_.withheld.insert(n);
+  }
 }
 
 Workbench Workbench::create_bare() { return Workbench(BareTag{}); }
@@ -3146,8 +3163,9 @@ void Workbench::install_module_view() {
     build_decl_grammar(program_decl_grammar_, &iface_.allowed_decls);
     restrict_program_decls_ = true;
   }
-  if (!iface_.restrict && iface_.provided.empty()) return;
+  if (!iface_.restrict && iface_.provided.empty() && iface_.withheld.empty()) return;
   auto view = std::make_shared<ifa_bridge::ModuleView>();
+  view->withheld.insert(iface_.withheld.begin(), iface_.withheld.end());
   view->language = iface_.language;
   view->restrict = iface_.restrict;
   for (const auto &[visible, target] : iface_.provided) view->provided[visible] = target;
@@ -3173,6 +3191,7 @@ void Workbench::install_module_view() {
   macros->restrict = view->restrict;
   macros->provided = view->provided;
   macros->hidden = view->language_names;
+  macros->withheld = view->withheld;
   macros->language_scopes.push_back(lang_scope_);
   stage0_.set_interface(macros);
   stage1_.set_interface(macros);
@@ -3187,6 +3206,11 @@ bool Workbench::print_interface(std::string_view lang_name, FILE *out) {
   if (!iface.restrict) {
     std::fprintf(out, "%s: no explicit interface: its programs see every name of the language and "
                       "the workbench\n", shown.c_str());
+    if (!iface.withheld.empty()) {
+      std::fprintf(out, "except minilang's library:");
+      for (const std::string &n : iface.withheld) std::fprintf(out, " %s", n.c_str());
+      std::fprintf(out, "\n");
+    }
     if (iface.provided.empty()) return true;
     std::fprintf(out, "and also:\n");
   } else {
@@ -3296,6 +3320,7 @@ bool Workbench::apply_provide(const parse::CstNode *d) {
   if (!frame_has_provide_) {
     iface_.restrict = true;
     iface_.provided.clear();
+    iface_.withheld.clear();
     frame_has_provide_ = true;
   }
   std::vector<const parse::CstNode *> items;
@@ -3312,7 +3337,11 @@ bool Workbench::apply_provide(const parse::CstNode *d) {
     if (ids.size() == 1 && name == "none") continue;
     if (ids.size() == 1 && name == "inherited") {
       if (frame_parent_iface_) {
-        if (!frame_parent_iface_->restrict) iface_.restrict = false;
+        if (!frame_parent_iface_->restrict) {
+          iface_.restrict = false;
+          iface_.withheld.insert(frame_parent_iface_->withheld.begin(),
+                                 frame_parent_iface_->withheld.end());
+        }
         for (const auto &e : frame_parent_iface_->provided) iface_.provided.push_back(e);
       }
       continue;

@@ -272,6 +272,9 @@ class Workbench {
     std::string language;
     bool restrict = false;
     std::vector<std::pair<std::string, std::string>> provided;
+    // Hidden from programs even when not `restrict`ed (unless provided):
+    // minilang's library under a base without minilang (Step 15 M4, §6).
+    std::set<std::string> withheld;
     // `allow declarations` (Step 15 M3): restricted to `allowed_decls`.
     bool restrict_decls = false;
     std::set<std::string> allowed_decls;
