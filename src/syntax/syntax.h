@@ -139,6 +139,8 @@ struct SyntaxObj : public parse::GcFinalized {
   static SyntaxObj *from_cst(const parse::CstNode *cst);
 
   SyntaxObj *clone() const;
+  // A copy of this node alone, with no children.
+  SyntaxObj *clone_shallow() const;
   SyntaxObj *add_scope(ScopeId s) const;
   SyntaxObj *flip_scope(ScopeId s) const;
   // Explicit hygiene escape (datum->syntax): replace scopes on this subtree.

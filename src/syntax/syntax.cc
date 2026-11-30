@@ -70,6 +70,8 @@ SyntaxObj *copy_shallow(const SyntaxObj *src) {
 
 }  // namespace
 
+SyntaxObj *SyntaxObj::clone_shallow() const { return copy_shallow(this); }
+
 const char *scope_kind_name(ScopeKind k) {
   switch (k) {
     case ScopeKind::Other: return "other";

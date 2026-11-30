@@ -903,3 +903,9 @@ follow M1, so that interfaces are written with the final names.
   helper) is recorded when wrapped around a `prim … transfer` body, and the
   body calling it is an error: `'h' calls 'syntax_child_count', which a
   'prim ... transfer' body can't use`. Helpers it doesn't call are fine.
+- **A definition a macro produces (review §1, on §2.1).** A top-level
+  statement whose head is a macro use (a language's `deffn` form macro that
+  becomes a `def`) is head-expanded before the defined name is bound, as a
+  block's statements are, so the definition is in scope in its own body:
+  `deffn count(n) = … count(n - 1)` calls itself, not a macro named
+  `count`. The statement keeps its pass-through wrappers.

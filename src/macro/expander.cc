@@ -337,7 +337,41 @@ syntax::SyntaxObj *MacroExpander::expand(syntax::SyntaxObj *root,
   if (top_env) lexical_env = *top_env;
   // A top-level definition is in scope in its own right-hand side, as in a
   // block (3d): `fun f(n) = … f(n - 1)` calls `f`, not a macro named `f`.
-  if (top_env) bind_definition(cur, lexical_env);
+  // A statement whose head is a macro use (a language's `deffn` form macro
+  // that becomes a `def`) is head-expanded first, as a block's statements
+  // are, so the definition it becomes is bound before its body expands.
+  if (top_env) {
+    // The statement's pass-through wrappers (`stmt -> expr`), kept around the
+    // expanded head so the statement keeps its shape.
+    std::vector<syntax::SyntaxObj *> wrappers;
+    syntax::SyntaxObj *head = cur;
+    while (head && !head->is_terminal && head->children.size() == 1 &&
+           (head->core.kind == parse::CoreFormKind::PassThrough ||
+            head->core.kind == parse::CoreFormKind::None) &&
+           !head->children[0]->is_terminal) {
+      wrappers.push_back(head);
+      head = head->children[0];
+    }
+    bool macro_head = head && head->core.kind != parse::CoreFormKind::Define &&
+                      form_macros_.count(head->symbol);
+    if (head && !macro_head && head->core.kind == parse::CoreFormKind::App && head->core.fn >= 0 &&
+        static_cast<size_t>(head->core.fn) < head->children.size()) {
+      const syntax::SyntaxObj *callee = unwrap_ident(head->children[static_cast<size_t>(head->core.fn)]);
+      macro_head = callee && find_call_macro(callee, &lexical_env, attrs);
+    }
+    if (macro_head) {
+      syntax::SyntaxObj *expanded =
+          expand_head(head, grammar, scopes, attrs, 0, max_depth, active_gdef, &lexical_env);
+      if (!expanded) return nullptr;
+      for (size_t i = wrappers.size(); i-- > 0;) {
+        syntax::SyntaxObj *w = wrappers[i]->clone_shallow();
+        w->children.push_back(expanded);
+        expanded = w;
+      }
+      cur = expanded;
+    }
+    bind_definition(cur, lexical_env);
+  }
   syntax::SyntaxObj *out =
       expand_node(cur, grammar, scopes, attrs, 0, max_depth, active_gdef, lexical_env);
   if (out && top_env) bind_definition(out, *top_env);

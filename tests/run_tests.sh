@@ -3963,6 +3963,29 @@ expect_error "r30_transfer_calls_syntax_helper_indirectly" \
   "'k' calls 'syntax_child_count'"
 expect_eval "r30_transfer_with_unrelated_helper" \
   'for_syntax h => fn (u) => syntax_child_count(syntax_form()); for_syntax k => fn (u) => u + 1; prim my_abs c_call "labs" transfer => transfer_result_constant_int64(k(4)); my_abs(0 - 5)' "5"
+# Review 2026-11-30 §1 (on §2.1): a top-level definition a form macro
+# produces (`deffn` -> `def`) is in scope in its own body, like `def`'s.
+cat > "$R30/deffn.lang" <<'LANGEOF'
+grammar stmt += deffn_s core(passthrough);
+grammar deffn_s : 'deffn' "[a-zA-Z_][a-zA-Z0-9_]*" '(' "[a-zA-Z_][a-zA-Z0-9_]*" ')' '=' expr;
+form_macro deffn_s =>
+  let f = syntax_form() in
+  syntax_replace(syntax_replace(syntax_replace(
+    syntax_parse("stmt", "def __f__ = fn(__x__) => __b__"),
+    "__f__", syntax_child(f, 1)), "__x__", syntax_child(f, 3)), "__b__", syntax_child(f, 6));
+macro count => syntax_int64(99);
+LANGEOF
+expect_eval "r30_macro_made_definition_shadows_macro" \
+  "$(r30 deffn 'deffn count(n) = if n == 0 then 0 else 1 + count(n - 1);
+count(3)')" "3"
+expect_eval "r30_macro_made_definition_among_statements" \
+  "$(r30 deffn 'deffn count(n) = if n == 0 then 0 else 1 + count(n - 1);
+1;
+count(3)')" "3"
+expect_eval "r30_def_shadows_macro" \
+  "$(r30 deffn 'def count = fn(n) => if n == 0 then 0 else 1 + count(n - 1);
+count(3)')" "3"
+expect_eval "r30_macro_still_used_before_definition" "$(r30 deffn 'count()')" "99"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2
