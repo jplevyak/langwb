@@ -626,11 +626,14 @@ bool DynamicGrammar::blame_reserved(std::string &copy, int start_state, bool par
 namespace {
 
 ReservedWordNote g_reserved_word_note = nullptr;
+int g_language_parse_depth = 0;
 
 // `syntax error<suffix>`, with the reserved-word note when `word` (the
 // reserved word blamed, or "") has one.
 void emit_syntax_error(diag::SourceRange at, const std::string &suffix, const std::string &word) {
-  std::string note = (!word.empty() && g_reserved_word_note) ? g_reserved_word_note(word) : "";
+  std::string note = (!word.empty() && g_reserved_word_note && g_language_parse_depth > 0)
+                         ? g_reserved_word_note(word)
+                         : "";
   diag::Builder b(diag::Severity::Error, "syntax", at);
   b.printf("syntax error%s", suffix.c_str());
   if (!note.empty()) b.note(at, note);
@@ -639,6 +642,8 @@ void emit_syntax_error(diag::SourceRange at, const std::string &suffix, const st
 }  // namespace
 
 void set_reserved_word_note(ReservedWordNote fn) { g_reserved_word_note = fn; }
+ScopedLanguageParse::ScopedLanguageParse() { ++g_language_parse_depth; }
+ScopedLanguageParse::~ScopedLanguageParse() { --g_language_parse_depth; }
 
 CstNode *DynamicGrammar::parse(std::string_view input, std::string_view start_symbol,
                                bool quiet, int line_offset, int col_offset) const {

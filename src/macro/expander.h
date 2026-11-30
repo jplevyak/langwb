@@ -209,11 +209,12 @@ class MacroExpander {
   const MacroFn *find_call_macro(const syntax::SyntaxObj *callee) const {
     if (!callee) return nullptr;
     const std::string *name = &callee->text;
-    if (interface_ && !interface_->is_language_code(callee)) {
-      if (auto pit = interface_->provided.find(callee->text); pit != interface_->provided.end()) {
+    const Interface *iface = interface_for(callee);
+    if (iface && !iface->is_language_code(callee)) {
+      if (auto pit = iface->provided.find(callee->text); pit != iface->provided.end()) {
         name = &pit->second;
-      } else if ((interface_->restrict && interface_->hidden.count(callee->text)) ||
-                 interface_->withheld.count(callee->text)) {
+      } else if ((iface->restrict && iface->hidden.count(callee->text)) ||
+                 iface->withheld.count(callee->text)) {
         return nullptr;
       }
     }
@@ -242,7 +243,23 @@ class MacroExpander {
       return id->file && std::string_view(id->file).ends_with(".lang");
     }
   };
+  // Each module's interface, by module scope (its language's: Stage 1 runs
+  // once over every module's code), and the interface of syntax with no
+  // module scope.
+  void set_module_interface(syntax::ScopeId module_scope, std::shared_ptr<const Interface> iface) {
+    module_interfaces_[module_scope] = std::move(iface);
+  }
   void set_interface(std::shared_ptr<const Interface> iface) { interface_ = std::move(iface); }
+  // An imported module's interfaces join its importer's.
+  void merge_interfaces(const MacroExpander &other) {
+    for (const auto &[s, i] : other.module_interfaces_) module_interfaces_.emplace(s, i);
+  }
+  const Interface *interface_for(const syntax::SyntaxObj *id) const {
+    for (const auto &[s, i] : module_interfaces_) {
+      if (id->scopes.contains(s)) return i.get();
+    }
+    return interface_.get();
+  }
 
   // Copies only the form macro for grammar production `symbol` from `other`.
   bool copy_form_macro_from(const MacroExpander &other, const std::string &symbol) {
@@ -299,6 +316,7 @@ class MacroExpander {
   std::unordered_map<std::string, MacroFn> form_macros_;
   std::unordered_map<std::string, MacroFn> call_macros_;
   std::shared_ptr<const Interface> interface_;
+  std::unordered_map<syntax::ScopeId, std::shared_ptr<const Interface>> module_interfaces_;
   // Call macros visible only to identifiers carrying `scope`: an imported
   // module's unexported macros, reachable from its exported macros' templates
   // (whose identifiers carry the module's scope) but not from importer code.

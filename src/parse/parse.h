@@ -185,6 +185,15 @@ ScopedParseChoices *active_parse_choices();
 // is a primitive's name (Step 15 M1).
 using ReservedWordNote = std::string (*)(std::string_view word);
 void set_reserved_word_note(ReservedWordNote fn);
+// While one is alive, the text parsed is a language's own code (a `.lang`
+// being loaded, a macro's `syntax_parse` template): only there does a
+// syntax error get the reserved-word note.
+struct ScopedLanguageParse {
+  ScopedLanguageParse();
+  ~ScopedLanguageParse();
+  ScopedLanguageParse(const ScopedLanguageParse &) = delete;
+  ScopedLanguageParse &operator=(const ScopedLanguageParse &) = delete;
+};
 
 class DynamicGrammar {
  public:

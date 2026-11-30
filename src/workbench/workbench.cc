@@ -239,7 +239,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       restrict_program_decls_(parent.restrict_program_decls_),
       language_syntax_exts_(parent.language_syntax_exts_),
       loaded_langs_(parent.loaded_langs_),
-      loaded_lang_order_(parent.loaded_lang_order_) {
+      loaded_lang_order_(parent.loaded_lang_order_),
+      program_names_(parent.program_names_) {
   init_using_syntax_hook();
 }
 
@@ -862,6 +863,7 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
     ~AllowFrameGuard() { has = saved; }
   } allow_frame{frame_has_allow_, saved_has_allow};
   ++loading_lang_depth_;
+  parse::ScopedLanguageParse language_code;
   const char *saved_file = cur_file_;
   cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_lang_file(cur_file_);
@@ -1622,8 +1624,26 @@ bool Workbench::apply_decl(std::string_view decl_src) {
   if (sv.empty()) return false;
   std::string with_semi(sv);
   if (with_semi.back() != ';') with_semi.push_back(';');
+  // With a language loaded, a declaration applied from outside it (`--repl`,
+  // an embedder) is program code: only what the language allows (§3).
+  if (loading_lang_depth_ == 0 && !program_may_declare(with_semi)) {
+    std::string kind = declaration_kind(with_semi);
+    std::string lang = iface_.language.empty() ? "this language's" : iface_.language;
+    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                "'%s' declarations are not available in %s programs\n",
+                kind.empty() ? "this" : kind.c_str(), lang.c_str());
+    return false;
+  }
+  std::unordered_set<std::string> before;
+  if (loading_lang_depth_ == 0) before = defined_names();
   size_t consumed = 0;
-  if (!parse_and_apply_decl_prefix(with_semi, &consumed)) return false;
+  bool ok = parse_and_apply_decl_prefix(with_semi, &consumed);
+  if (loading_lang_depth_ == 0) {
+    for (const std::string &n : defined_names()) {
+      if (!before.count(n)) program_names_.insert(n);
+    }
+  }
+  if (!ok) return false;
   return trim_ws(std::string_view(with_semi).substr(consumed)).empty();
 }
 
@@ -2819,10 +2839,15 @@ void Workbench::init_builtin_prims() {
   register_primitive_names(prims_);
   {
     // The workbench's own primitives, for the reserved-word note: a language
-    // that reserves one of their names calls it through `use primitive`.
+    // that reserves one of their names calls it through `use primitive`. Not
+    // minilang's library (§6) or the lowering's internal spellings.
     static std::unordered_set<std::string> *names = [this] {
       auto *set = new std::unordered_set<std::string>();
-      for (std::string &n : prims_.names()) set->insert(std::move(n));
+      for (std::string &n : prims_.names()) {
+        if (n.starts_with("wb_") || n.starts_with("__wb_")) continue;
+        set->insert(std::move(n));
+      }
+      for (const char *n : kMinilangNames) set->erase(n);
       set->insert("variant_matches");
       set->insert("variant_field");
       return set;
@@ -3195,27 +3220,36 @@ void Workbench::install_module_view() {
     build_decl_grammar(program_decl_grammar_, &iface_.allowed_decls);
     restrict_program_decls_ = true;
   }
-  if (!iface_.restrict && iface_.provided.empty() && iface_.withheld.empty()) return;
+  if (!iface_.restrict && iface_.provided.empty() && iface_.withheld.empty()) {
+    // Nothing hidden. Recorded, so the module's code isn't judged by an
+    // importer's view (every module's code is lowered and Stage-1 expanded
+    // together, in the entry's session).
+    auto open_view = std::make_shared<ifa_bridge::ModuleView>();
+    open_view->allows_grammar = !iface_.restrict_decls || iface_.allowed_decls.count("grammar");
+    prims_.set_module_view(decl_scope_, open_view);
+    prims_.set_default_view(open_view);
+    auto open = std::make_shared<macro::MacroExpander::Interface>();
+    stage0_.set_module_interface(decl_scope_, open);
+    stage1_.set_module_interface(decl_scope_, open);
+    return;
+  }
   auto view = std::make_shared<ifa_bridge::ModuleView>();
   view->withheld.insert(iface_.withheld.begin(), iface_.withheld.end());
   view->language = iface_.language;
   view->restrict = iface_.restrict;
+  view->allows_grammar = !iface_.restrict_decls || iface_.allowed_decls.count("grammar");
   for (const auto &[visible, target] : iface_.provided) view->provided[visible] = target;
   // What the language and the workbench define now: hidden from the
-  // program unless provided.
-  for (std::string &n : prims_.names()) view->language_names.insert(std::move(n));
-  for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
-    for (const ifa_bridge::AdtVariant &v : adt.variants) view->language_names.insert(v.name);
-  }
+  // program unless provided. Not what the program itself declared outside a
+  // module (`--repl`, an embedder's `apply_decl`).
+  view->language_names = defined_names();
+  for (const std::string &n : program_names_) view->language_names.erase(n);
   for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field"}) {
     view->language_names.insert(n);
   }
-  for (const auto &[n, _] : stage0_.call_macros()) view->language_names.insert(n);
-  for (const auto &[n, _] : stage1_.call_macros()) view->language_names.insert(n);
   language_syntax_exts_.clear();
   for (const auto &[n, _] : syntax_exts_) {
-    view->language_names.insert(n);
-    language_syntax_exts_.insert(n);
+    if (!program_names_.count(n)) language_syntax_exts_.insert(n);
   }
   prims_.set_module_view(decl_scope_, view);
   prims_.set_default_view(view);
@@ -3225,6 +3259,8 @@ void Workbench::install_module_view() {
   macros->hidden = view->language_names;
   macros->withheld = view->withheld;
   macros->language_scopes.push_back(lang_scope_);
+  stage0_.set_module_interface(decl_scope_, macros);
+  stage1_.set_module_interface(decl_scope_, macros);
   stage0_.set_interface(macros);
   stage1_.set_interface(macros);
 }
@@ -3323,21 +3359,46 @@ bool Workbench::apply_allow(const parse::CstNode *d) {
 
 // After a program's top-level form failed to parse: when it starts with a
 // declaration its language doesn't allow, a note says so (Step 15 M3).
-void Workbench::note_disallowed_declaration(std::string_view rest, diag::SourceRange at) {
-  if (!restrict_program_decls_) return;
+// Every name this workbench defines: primitives, constructors, call macros
+// and syntax extensions.
+std::unordered_set<std::string> Workbench::defined_names() const {
+  std::unordered_set<std::string> out;
+  for (std::string &n : prims_.names()) out.insert(std::move(n));
+  for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
+    for (const ifa_bridge::AdtVariant &v : adt.variants) out.insert(v.name);
+  }
+  for (const auto &[n, _] : stage0_.call_macros()) out.insert(n);
+  for (const auto &[n, _] : stage1_.call_macros()) out.insert(n);
+  for (const auto &[n, _] : syntax_exts_) out.insert(n);
+  return out;
+}
+
+// The kind (`prim`, `macro`, `stage1_macro`, …) of the declaration `rest`
+// starts with, under the full declaration grammar, or "".
+std::string Workbench::declaration_kind(std::string_view rest) const {
   auto full = cache_->compile_or_get(decl_grammar_);
-  if (!full) return;
+  if (!full) return {};
   size_t consumed = 0;
   parse::CstNode *cst = full->parse_prefix(rest, &consumed, "decl", /*quiet=*/true);
-  if (!cst || consumed == 0) return;
+  if (!cst || consumed == 0) return {};
   const parse::CstNode *head =
       (cst->symbol == "decl" && cst->children.size() == 1) ? cst->children[0] : cst;
-  std::string kind;
   if (const parse::CstNode *kw = find_cst_sym(head, "macro_kw")) {
-    kind = std::string(trim_ws(kw->text));
-  } else if (!head->children.empty()) {
-    kind = std::string(trim_ws(head->children[0]->text));
+    return std::string(trim_ws(kw->text));
   }
+  if (!head->children.empty()) return std::string(trim_ws(head->children[0]->text));
+  return {};
+}
+
+bool Workbench::program_may_declare(std::string_view src) const {
+  if (!iface_.restrict_decls) return true;
+  std::string kind = declaration_kind(src);
+  return !kind.empty() && iface_.allowed_decls.count(kind);
+}
+
+void Workbench::note_disallowed_declaration(std::string_view rest, diag::SourceRange at) {
+  if (!restrict_program_decls_) return;
+  std::string kind = declaration_kind(rest);
   if (kind.empty() || iface_.allowed_decls.count(kind)) return;
   std::string lang = iface_.language.empty() ? "this language's" : iface_.language;
   diag::emitf(diag::Severity::Note, "workbench", at, "'%s' declarations are not available in %s programs\n",
@@ -3973,7 +4034,11 @@ bool Workbench::import_module_file(
   auto apply_exports = [&](const ImportedModule &mod) -> bool {
     // Its code is lowered with this module's: its view of its language goes
     // with it.
-    if (mod.owner) prims_.merge_language_info(mod.owner->prims_);
+    if (mod.owner) {
+      prims_.merge_language_info(mod.owner->prims_);
+      stage0_.merge_interfaces(mod.owner->stage0_);
+      stage1_.merge_interfaces(mod.owner->stage1_);
+    }
     if (mod.export_grammar) {
       for (const auto &op : mod.gram_ops) {
         if (!op.reserve.empty()) {
@@ -4532,7 +4597,12 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
   // top-level forms, parse and apply form-by-form inside a hermetic per-evaluation
   // Workbench clone (sharing the GrammarCache).
   bool has_top_semi = (find_decl_terminator(rest) != std::string_view::npos);
-  if (has_lang || starts_with_decl(rest) || has_top_semi) {
+  // A workbench with a language interface evaluates even a single expression
+  // as a module, so it sees that interface (§2.3 rule 3: `--repl`,
+  // embedders), never an unrestricted fallback.
+  bool has_interface = iface_.restrict || !iface_.provided.empty() ||
+                       !iface_.withheld.empty() || iface_.restrict_decls;
+  if (has_lang || has_interface || starts_with_decl(rest) || has_top_semi) {
     std::vector<std::string> session_paths = lang_search_paths_;
     if (!opts.source_path.empty()) {
       session_paths = with_source_dir(

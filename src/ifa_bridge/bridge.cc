@@ -74,6 +74,10 @@ struct ResolutionInfo {
   std::unordered_set<const syntax::SyntaxObj *> def_fn_binders;
   // Binders of `const` binding forms (FL-10): assigning to them is an error.
   std::unordered_set<const syntax::SyntaxObj *> const_binders;
+  // `for_syntax` helpers, wrapped around a `prim … transfer` body, that call
+  // the syntax or analysis API (directly or through another helper): the
+  // first such call's name. The transfer body may not call them.
+  std::unordered_map<const syntax::SyntaxObj *, std::string> helper_api;
 
   bool is_boxed(const syntax::SyntaxObj *binder) const {
     return binder && assigned_binders.count(binder) && captured_binders.count(binder);
@@ -327,18 +331,20 @@ bool is_language_code(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
   return defining && std::string_view(*defining).ends_with(".lang");
 }
 
-// The registered name `id` stands for: its alias's target (Step 15 M1
-// names), or in language code a `use primitive` alias or prefixed name of a
-// workbench primitive. A name the language registered itself (a `.lang`
-// `prim`) is itself.
+// The registered name `id` stands for: in language code a `use primitive`
+// alias, then its own registration or alias's target (`equal` -> `wb_eq`),
+// then in language code a prefixed name of a workbench primitive.
 std::string resolve_language_alias(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
-  std::string name(prims->canonical(id->text));
-  if (prims->has(name) || is_special_callee(name)) return name;
-  if ((!prims->language_aliases().empty() || !prims->language_prefixes().empty()) &&
-      is_language_code(prims, id)) {
+  // An explicit `use primitive <p> as <alias>` wins over any primitive
+  // spelled `<alias>` (minilang's `head`): the language asked for it.
+  if (!prims->language_aliases().empty() && is_language_code(prims, id)) {
     if (auto it = prims->language_aliases().find(id->text); it != prims->language_aliases().end()) {
       return it->second;
     }
+  }
+  std::string name(prims->canonical(id->text));
+  if (prims->has(name) || is_special_callee(name)) return name;
+  if (!prims->language_prefixes().empty() && is_language_code(prims, id)) {
     for (const std::string &p : prims->language_prefixes()) {
       if (id->text.size() <= p.size() || id->text.compare(0, p.size(), p) != 0) continue;
       std::string rest(prims->canonical(std::string_view(id->text).substr(p.size())));
@@ -346,6 +352,25 @@ std::string resolve_language_alias(const PrimRegistry *prims, const syntax::Synt
     }
   }
   return name;
+}
+
+// Compiling a macro, check, hook, `for_syntax` helper or transfer body.
+bool in_compile_time_body() {
+  return g_lower_phase != LowerPhase::Program || g_for_syntax_depth > 0;
+}
+
+// Whether program code under `view` can't name `name`. A program's own
+// compile-time bodies (the declarations its language allows) see the
+// compile-time API whatever the view, as §2.5 says; the phase check decides
+// which body may call which. `grammar_add_rule` also needs `grammar` among
+// the allowed declarations.
+bool hidden_from_program(const PrimRegistry *prims, const ModuleView *view,
+                         const std::string &name) {
+  const PrimitiveHandler *h = prims->find(prims->canonical(name));
+  bool api = h && h->phase != PrimPhase::Any;
+  if (api && prims->canonical(name) == "grammar_add_rule" && !view->allows_grammar) return true;
+  if (api && in_compile_time_body()) return false;
+  return view->hides(name);
 }
 
 // The name `id` (lexically unbound) stands for among the language's and the
@@ -364,7 +389,7 @@ std::string fallback_name(const PrimRegistry *prims, const syntax::SyntaxObj *id
   if (auto it = view->provided.find(id->text); it != view->provided.end()) {
     return std::string(prims->canonical(it->second));
   }
-  if (view->hides(id->text)) return {};
+  if (hidden_from_program(prims, view, id->text)) return {};
   return std::string(prims->canonical(id->text));
 }
 
@@ -404,7 +429,7 @@ std::string suggest_name(const PrimRegistry *prims, const ResolveEnv &env,
   if (prims) {
     bool language = is_language_code(prims, id);
     const ModuleView *view = language ? nullptr : prims->view_for(id->scopes);
-    auto visible = [&](const std::string &n) { return !view || !view->hides(n); };
+    auto visible = [&](const std::string &n) { return !view || !hidden_from_program(prims, view, n); };
     for (const std::string &n : prims->names()) {
       if (!prims->renamed_to(n) && visible(n)) consider(n);
     }
@@ -423,15 +448,49 @@ std::string suggest_name(const PrimRegistry *prims, const ResolveEnv &env,
   return best_d <= limit ? best : std::string();
 }
 
+// The name `id`'s code knows the workbench primitive `target` by: `target`
+// itself in language code or where nothing is hidden, else the name its
+// module's view provides it under (`str_len` for `string_length`), or "" when
+// the view hides it (§9.2: an error never names a hidden name).
+std::string visible_name_for(const PrimRegistry *prims, const syntax::SyntaxObj *id,
+                             const std::string &target) {
+  if (is_language_code(prims, id)) return target;
+  const ModuleView *view = prims->view_for(id->scopes);
+  if (!view) return target;
+  std::string_view want = prims->canonical(target);
+  std::string best;
+  for (const auto &[name, to] : view->provided) {
+    if (prims->canonical(to) != want) continue;
+    if (name == target) return name;
+    if (best.empty() || name < best) best = name;
+  }
+  if (!best.empty()) return best;
+  return hidden_from_program(prims, view, target) ? std::string() : target;
+}
+
 void report_unbound(const PrimRegistry *prims, const ResolveEnv &env, const syntax::SyntaxObj *id) {
   diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
   b.printf("unbound identifier '%s'", id->text.c_str());
   print_origin_suffix(b, id);
-  if (const std::string *now = prims ? prims->renamed_to(id->text) : nullptr) {
+  // A retired name (`stx_child`) or an internal spelling (`wb_eq`): name what
+  // replaced it, as this code can write it.
+  const std::string *now = prims ? prims->renamed_to(id->text) : nullptr;
+  const std::string *src = prims && !now ? prims->internal_source_name(id->text) : nullptr;
+  std::string shown = now ? visible_name_for(prims, id, *now)
+                      : src ? visible_name_for(prims, id, *src)
+                            : std::string();
+  if (now && shown == *now) {
     b.note(syntax::range_of(id), "'" + id->text + "' was renamed '" + *now + "'");
-  } else if (const std::string *src = prims ? prims->internal_source_name(id->text) : nullptr) {
+  } else if (src && shown == *src) {
     b.note(syntax::range_of(id),
            "'" + id->text + "' is the workbench's internal name; write '" + *src + "'");
+  } else if (!shown.empty()) {
+    b.note(syntax::range_of(id), "did you mean '" + shown + "'?");
+  } else if (const ModuleView *view =
+                 prims && !is_language_code(prims, id) ? prims->view_for(id->scopes) : nullptr;
+             view && !view->allows_grammar && id->text == "grammar_add_rule") {
+    b.note(syntax::range_of(id),
+           "'grammar_add_rule' needs 'grammar' in the language's 'allow declarations'");
   } else if (std::string s = suggest_name(prims, env, id); !s.empty()) {
     b.note(syntax::range_of(id), "did you mean '" + s + "'?");
   }
@@ -445,15 +504,31 @@ std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) 
   return fallback_name(prims, id);
 }
 
+// While resolving a helper wrapped around a transfer body: the first syntax
+// or analysis function it calls ("" for none).
+std::string g_helper_api;
+
 // Marks the right-hand side of a `for_syntax_let` as a helper's.
 struct ForSyntaxHelper {
   bool on;
+  std::string saved_api;
   explicit ForSyntaxHelper(const syntax::SyntaxObj *let_node)
       : on(let_node->symbol == "for_syntax_let") {
-    if (on) ++g_for_syntax_depth;
+    if (on) {
+      ++g_for_syntax_depth;
+      saved_api = std::move(g_helper_api);
+      g_helper_api.clear();
+    }
+  }
+  // The syntax or analysis function the helper calls, in a transfer body.
+  std::string api_use() const {
+    return on && g_lower_phase == LowerPhase::Transfer ? g_helper_api : std::string();
   }
   ~ForSyntaxHelper() {
-    if (on) --g_for_syntax_depth;
+    if (on) {
+      --g_for_syntax_depth;
+      g_helper_api = std::move(saved_api);
+    }
   }
 };
 
@@ -501,11 +576,24 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
     return idx >= 0 && static_cast<size_t>(idx) < node->children.size();
   };
 
-  auto note_ref = [&](const syntax::SyntaxObj *binder) {
+  // False (reported) when a transfer body refers to a helper that reads a
+  // macro's syntax or analysis, which a transfer function doesn't have.
+  auto note_ref = [&](const syntax::SyntaxObj *binder, const syntax::SyntaxObj *at) -> bool {
     auto it = out.binder_depth.find(binder);
     if (it != out.binder_depth.end() && it->second < lambda_depth) {
       out.captured_binders.insert(binder);
     }
+    auto h = out.helper_api.find(binder);
+    if (h == out.helper_api.end() || g_lower_phase != LowerPhase::Transfer) return true;
+    if (g_for_syntax_depth > 0) {
+      if (g_helper_api.empty()) g_helper_api = h->second;
+      return true;
+    }
+    diag::Builder b(diag::Severity::Error, "phase", syntax::range_of(at));
+    b.printf("'%s' calls '%s', which a 'prim ... transfer' body can't use: it reads a macro's "
+             "syntax or analysis", binder->text.c_str(), h->second.c_str());
+    print_origin_suffix(b, at);
+    return false;
   };
 
   switch (node->core.kind) {
@@ -554,8 +642,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (auto bound = env.resolve(id->text, id->scopes)) {
         out.ref_to_binder[node->node_id] = *bound;
         out.ref_to_binder[id->node_id] = *bound;
-        note_ref(*bound);
-        return true;
+        return note_ref(*bound, id);
       }
       const std::string name = fallback_name(prims, id);
       if (name == "true" || name == "false") {
@@ -640,15 +727,18 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         return bad_core_role("missing or out-of-range 'bind', 'rhs', or 'body' role");
       }
       bool rhs_ok;
+      std::string api;
       {
         ForSyntaxHelper helper(node);
         rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
                               lambda_depth);
+        api = helper.api_use();
       }
       if (!rhs_ok) return false;
       const syntax::SyntaxObj *binder =
           unwrap_ident_node(node->children[static_cast<size_t>(node->core.bind)]);
       if (!binder) return bad_core_role("'bind' role must be an identifier");
+      if (!api.empty()) out.helper_api[binder] = api;
       out.binder_depth[binder] = lambda_depth;
       if (node->core.is_const) out.const_binders.insert(binder);
       ResolveEnv inner = env;
@@ -677,6 +767,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         ForSyntaxHelper helper(node);
         rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims,
                               out, lambda_depth);
+        if (std::string api = helper.api_use(); !api.empty()) out.helper_api[binder] = api;
       }
       return rhs_ok && resolve_node(node->children[static_cast<size_t>(node->core.body)], inner,
                                     prims, out, lambda_depth);
@@ -709,7 +800,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         if (auto bound = env.resolve(id->text, id->scopes)) {
           out.ref_to_binder[fn_node->node_id] = *bound;
           out.ref_to_binder[id->node_id] = *bound;
-          note_ref(*bound);
+          if (!note_ref(*bound, id)) return false;
         } else if (std::string cname = callee_name(prims, id);
                    cname == "__wb_is_variant" || cname == "__wb_variant_field") {
           // Built-in ADT match helpers lowered directly in lower_expr.
@@ -785,6 +876,11 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
             b.append(msg);
             print_origin_suffix(b, id);
             return false;
+          }
+          if (PrimPhase ph = prims->find(cname)->phase;
+              g_for_syntax_depth > 0 && g_lower_phase == LowerPhase::Transfer &&
+              (ph == PrimPhase::Syntax || ph == PrimPhase::Analysis) && g_helper_api.empty()) {
+            g_helper_api = id->text;
           }
           out.prim_calls[node->node_id] = cname;
         } else if (std::string note = private_variant_note(prims, id->text, id->scopes);
@@ -912,7 +1008,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       out.ref_to_binder[node->children[static_cast<size_t>(node->core.lhs)]->node_id] = *bound;
       out.ref_to_binder[id->node_id] = *bound;
       out.assigned_binders.insert(*bound);
-      note_ref(*bound);
+      if (!note_ref(*bound, id)) return false;
       return resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
                           lambda_depth);
     }
@@ -972,8 +1068,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
     }
     if (auto bound = env.resolve(tok, node->scopes)) {
       out.ref_to_binder[node->node_id] = *bound;
-      note_ref(*bound);
-      return true;
+      return note_ref(*bound, node);
     }
     {
       diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(node));

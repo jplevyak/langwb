@@ -3869,6 +3869,100 @@ expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')"
   "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \
   "1:0: error: '99999999999999999999' is not an int64 literal"
+# Review 2026-11-30 (4b82f4c4..3cc0c2a9).
+R30="$AOT_TMP_DIR/r30"
+mkdir -p "$R30"
+r30() { printf '#lang %s/%s\n%s\n' "$R30" "$1" "$2"; }
+# §2.1: a program's own compile-time bodies see the compile-time API under
+# `provide`; `grammar_add_rule` needs `grammar` among the allowed declarations.
+printf '#lang %s/step7\nprovide println;\nallow declarations macro, stage1_macro, check, prim, for_syntax;\n' "$TUT" \
+  > "$R30/macrolang.lang"
+expect_eval "r30_program_macro_sees_syntax_api" \
+  "$(r30 macrolang 'macro id_m => syntax_argument(syntax_form(), 0);
+id_m(42)')" "42"
+expect_eval "r30_program_transfer_sees_transfer_api" \
+  "$(r30 macrolang 'prim my_abs c_call "llabs" transfer => transfer_result_int64();
+my_abs(0 - 42)')" "42"
+expect_eval "r30_program_check_sees_analysis_api" \
+  "$(r30 macrolang 'fun f(x) = x;
+check call f => if analysis_is_constant_int64(syntax_argument(syntax_form(), 0)) then 0 else 0;
+f(42)')" "42"
+expect_error "r30_program_runtime_code_no_syntax_api" "$(r30 macrolang 'syntax_form()')" \
+  "unbound identifier 'syntax_form'"
+expect_error "r30_program_macro_runtime_names_follow_view" \
+  "$(r30 macrolang 'macro m => syntax_parse("expr", string_concat("4", "2"));
+m()')" "unbound identifier 'string_concat'"
+printf 'allow declarations macro;\n' > "$R30/nog.lang"
+expect_error "r30_grammar_add_rule_needs_grammar" \
+  "$(r30 nog "macro add_kw => let _ = grammar_add_rule(\"expr\", \"'magic'\", \"\") in syntax_parse(\"expr\", \"42\");
+add_kw()")" "note: 'grammar_add_rule' needs 'grammar' in the language's 'allow declarations'"
+printf 'allow declarations macro, grammar;\n' > "$R30/gok.lang"
+expect_eval "r30_grammar_add_rule_with_grammar" \
+  "$(r30 gok "macro add_kw => let _ = grammar_add_rule(\"expr\", \"'magic'\", \"\") in syntax_parse(\"expr\", \"42\");
+add_kw()")" "42"
+# §2.2: --repl after `#lang` sees the language's interface for a single
+# expression too, and applies only the declarations it allows; what the
+# REPL declares is the program's.
+repl_iface=$(printf '#lang mlite\nstr_concat("a", "b")\nhead(cons(1, nil()))\nprim bad c_call "getpid";\ntype T = A | B;\nA\n:q\n' | "$LANGWB" --repl 2>&1 || true)
+if [[ "$repl_iface" == *'=> "ab"'* && "$repl_iface" == *"unbound identifier 'head'"* &&
+      "$repl_iface" == *"'prim' declarations are not available in mlite programs"* &&
+      "$repl_iface" == *"=> A"* ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [r30_repl_language_interface]: got '$repl_iface'" >&2
+  FAIL=$((FAIL + 1))
+fi
+# §2.3: a Stage-1 macro visible to an imported module (not to the entry) is
+# expanded in the imported module's code, under its own name for it.
+printf '#lang mlite\nprovide println;\nallow declarations import;\n' > "$R30/minimal.lang"
+printf '#lang mlite\nfun cube(x) = fast_pow(x, 3);\nexport cube;\n' > "$R30/lib_mlite.mlite"
+expect_eval "r30_stage1_macro_in_import_hidden_from_entry" \
+  "$(r30 minimal "import \"$R30/lib_mlite.mlite\";
+cube(4)")" "64"
+printf '#lang mlite\nprovide println, fast_pow as fp;\nallow declarations import, export;\n' > "$R30/fplang.lang"
+printf '#lang %s/fplang\nfun cube(x) = fp(x, 3);\nexport cube;\n' "$R30" > "$R30/fplib.mlite"
+expect_eval "r30_stage1_macro_renamed_in_import" \
+  "$(printf '#lang mlite\nimport "%s/fplib.mlite";\ncube(4)' "$R30")" "64"
+expect_error "r30_stage1_macro_hidden_in_entry" "$(r30 minimal 'fast_pow(2, 3)')" \
+  "unbound identifier 'fast_pow'"
+# §2.4.1: the reserved-word note is for a language's own code, and names no
+# minilang library name.
+printf "#lang mlite\ngrammar { reserve 'nil'; };\nprovide println;\nallow declarations none;\n" > "$R30/reslang.lang"
+printf '#lang %s/reslang\nfun f(nil) = nil; f(1)\n' "$R30" > "$R30/res.mlite"
+fl20_check "r30_reserved_note_not_in_program" "" \
+  bash -c "'$LANGWB_ABS' '$R30/res.mlite' 2>&1 | grep note: || true"
+# §2.4.2: the rename and internal-name notes name only what the program can
+# write, under its name for it.
+expect_error "r30_internal_note_hidden_target" "$(printf '#lang mlite\nwb_eq(1, 2)')" \
+  "unbound identifier 'wb_eq'"
+fl20_check "r30_internal_note_not_shown_when_hidden" "" \
+  bash -c "'$LANGWB_ABS' -e \$'#lang mlite\nwb_eq(1, 2)' 2>&1 | grep note: || true"
+fl20_check "r30_rename_note_not_shown_when_hidden" "" \
+  bash -c "'$LANGWB_ABS' -e \$'#lang mlite\nstx_call()' 2>&1 | grep note: || true"
+printf '#lang mlite\nprovide println, string_length as len;\n' > "$R30/lenlang.lang"
+expect_error "r30_rename_note_uses_provided_name" "$(r30 lenlang 'str_len("a")')" \
+  "note: did you mean 'len'?"
+# §2.4.3: a primitive declared as `equal` is itself, not the alias of wb_eq.
+expect_eval "r30_prim_named_like_alias" \
+  'prim equal c_call "llabs" transfer => transfer_result_int64(); equal(0 - 42)' "42"
+# §2.4.4: `use primitive … as head` wins over minilang's head in language code.
+cat > "$R30/uh.lang" <<'LANGEOF'
+#lang mlite
+grammar { reserve 'print'; };
+use primitive print as head;
+syntax_rule say($x:expr) => head($x);
+provide inherited, say;
+LANGEOF
+expect_stdout "r30_use_primitive_alias_beats_library_name" "$(r30 uh 'say("hi")')" "$(printf 'hi\n0')"
+# §2.5.1: a transfer body may not call a helper that reads a macro's syntax.
+expect_error "r30_transfer_calls_syntax_helper" \
+  'for_syntax h => fn (u) => syntax_child_count(syntax_form()); prim my_abs c_call "labs" transfer => let x = h(0) in transfer_result_constant_int64(x + 99); my_abs(0 - 5)' \
+  "'h' calls 'syntax_child_count', which a 'prim ... transfer' body can't use"
+expect_error "r30_transfer_calls_syntax_helper_indirectly" \
+  'for_syntax h => fn (u) => syntax_child_count(syntax_form()); for_syntax k => fn (u) => h(u); prim my_abs c_call "labs" transfer => transfer_result_constant_int64(k(4)); my_abs(0 - 5)' \
+  "'k' calls 'syntax_child_count'"
+expect_eval "r30_transfer_with_unrelated_helper" \
+  'for_syntax h => fn (u) => syntax_child_count(syntax_form()); for_syntax k => fn (u) => u + 1; prim my_abs c_call "labs" transfer => transfer_result_constant_int64(k(4)); my_abs(0 - 5)' "5"
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

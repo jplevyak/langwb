@@ -7,9 +7,10 @@
 >
 > **Status: implemented (M0–M5): §4 phase separation, §5 naming, §2
 > `provide`, §3 `allow declarations`, §6 minilang's library, the
-> tutorial's step 8 and the README. The old names are retired (§5.5).** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
-> the proposals; §4 is the small prerequisite they build on. §8 orders the
-> work.
+> tutorial's step 8 and the README. The old names are retired (§5.5).
+> §10 records the fixes from the 2026-11-30 review. Still planned: LSP hover
+> on workbench names in `.lang` files and an interface view in the
+> explorer (§2.4, §5.2).**
 
 ---
 
@@ -140,7 +141,7 @@ needs no `provide`.)
 | `true`, `false` | only if provided (so a language can spell them `yes` / `no`) |
 | Syntax extensions (`using syntax power`) | only if provided (this also stops `using syntax` loading arbitrary `.lang` files from disk) |
 | The compile-time API (`syntax_*`, `analysis_*`, `transfer_*`, `grammar_add_rule`) | never at run time (§4); in a program's own declaration bodies only where §3 allows them |
-| Lowering primitives (`variant_matches`, `variant_field`, `match_failure`, `equal`, `not_equal`, `result`) | only to language code (the language scope) and to compiler lowering; never to programs |
+| Lowering primitives (`variant_matches`, `variant_field`, `match_failure`, `equal`, `not_equal`) | like the other workbench primitives: language code always; a program only if provided (in a language without `provide`, such as minilang, every program sees them). The lowering's internal spellings (`wb_eq`, `__wb_is_variant`) resolve only in the workbench's own templates (§5.5) |
 | Generated compiler symbols (`__wb_fn_N`, `__wb_deffn_*`, `__wb_recfn_*`) | never written; mapped back to source names in diagnostics |
 | The program's own definitions, its imports, the constructors it imports | always (they are the program's) |
 | Grammar productions and the form macros keyed on them | unaffected: syntax is controlled by the grammar |
@@ -222,9 +223,9 @@ All of these already run with the identifier's scopes in hand:
   of it and stays checked.
 - The LSP's hover and definition index (`src/workbench/lsp.cc`): a provided
   name shows its canonical one ("`str_len`: workbench primitive
-  `string_length`, provided by mlite"). In `.lang` code, hover labels every
-  workbench name ("workbench primitive, compile time"); this is how a
-  reader tells primitives apart, instead of a sigil.
+  `string_length`, provided by mlite"). *Planned:* in `.lang` code, hover
+  labels every workbench name ("workbench primitive, compile time"); this
+  is how a reader will tell primitives apart, instead of a sigil.
 
 The evaluation keeps one table, from module scope to interface, plus the set
 of language scopes (and the active entry interface for scope-0 single
@@ -406,7 +407,9 @@ transfer body) is then an error, not a silent `0`:
 This needs no design decision from a language designer, and §2.5 relies on
 it.
 
-**Implemented (M0)** with today's names:
+**Implemented (M0)**, written with the names of the time (M5 renamed
+them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
+`transfer_*`):
 
 - `PrimitiveHandler::phase` (`PrimPhase`: `Any`, `Syntax` for `stx_*` and
   `grammar_add_rule`, `Analysis` for `attr_*`, `Transfer` for `fa_*`), set
@@ -423,7 +426,7 @@ it.
   `'attr_const_i64' reads analysis results, which a Stage-0 macro or hook
   doesn't have`.
 - A helper may not call `fa_*` (§2.5).
-- `stx_binding_eq` is not dropped yet; that is part of M1's renames.
+- `stx_binding_eq` was dropped in M5 (it duplicated `stx_free_id_eq`).
 
 ---
 
@@ -470,8 +473,9 @@ it.
      that defines its own `println` uses it in its own code and provides it
      with `provide println;`.
    - **Telling primitives apart** is the editor's and explorer's job, not
-     the spelling's: LSP hover labels a workbench name ("workbench
-     primitive, compile time"), and the explorer marks it (§2.4).
+     the spelling's: LSP hover will label a workbench name ("workbench
+     primitive, compile time"), and the explorer will mark it (§2.4; both
+     planned).
 
 2. **Aliases where a name collides.**
    ```text
@@ -484,8 +488,12 @@ it.
      `emit(x)` where `print(x)` wouldn't parse.
    - `use primitive prefix <p>;` does the same for every primitive at once
      (`wb_print`, `wb_syntax_form`, …), for a language that collides with
-     many names. `<p>` must be a valid identifier prefix in the language's
-     grammar; the declaration is rejected otherwise.
+     many names. `<p>` is any identifier; it is not checked against the
+     language's grammar, so a prefix the grammar can't lex as part of an
+     identifier simply never matches.
+   - **An alias wins** over any primitive of the same spelling in language
+     code (`use primitive print as head` calls `print`, not minilang's
+     `head`).
    - **Both are additive.** The full-word name still resolves wherever it can
      be written. A `.lang` built on this one inherits the aliases, and its
      parent's templates keep working unchanged. (All the macros of a
@@ -674,7 +682,7 @@ internal names they need):
   `== 1` rewrite.
 - Migrated: `examples/` (except MLite programs), `tests/run_tests.sh`,
   `docs/TUTORIAL.md` and `README.md`. The smoke tests in `src/cli/main.cc`
-  keep the old names, so they exercise the aliases.
+  kept the old names to exercise the aliases, until M5.
 - Also fixed: a declaration body's nodes now carry their file and position
   in it (they were relative to the body and named the program's file).
 - `grammar` annotations (§5.2.3): a rule's right-hand side is translated to
@@ -689,11 +697,10 @@ internal names they need):
   language code: an identifier carrying one of the module's language scopes
   (now recorded in the registry; a template a macro or hook built), or
   written in a `.lang` (a macro, check, hook or transfer body). Lexical
-  bindings and the language's own `prim`s come first. M2's interface will
-  use the same language-scope test.
+  bindings and the language's own `prim`s come first. M2's interface uses
+  the same language-scope test.
 - A syntax error blamed on a reserved word that names a primitive gets a
-  note pointing at `use primitive`. The parser can't tell language code from
-  program code, so a program that writes such a word gets it too.
+  note pointing at `use primitive`, only in a language's own code (§10).
 
 **Implemented (M5, alias removal):**
 
@@ -812,8 +819,8 @@ follow M1, so that interfaces are written with the final names.
    inherit the parent's interface (minilang at the root). There is no
    warning, including when the language replaces `expr`, so incremental
    `.lang` steps like `tutorial/step1..7` stay clean. Designers audit what
-   they expose with `langwb --print-interface <lang>` (and the explorer's
-   view of the same), which lists every visible name, where it comes from,
+   they expose with `langwb --print-interface <lang>` (and, planned, the
+   explorer's view of the same), which lists every visible name, where it comes from,
    and its canonical name.
 2. **Diagnostics on unprovided names:** an unbound identifier never mentions
    a hidden workbench or minilang name, so nothing leaks to the language's
@@ -854,3 +861,45 @@ follow M1, so that interfaces are written with the final names.
    or `fun`-bound `f` is a definition of `f` and stays checked. A program that
    wants the language's macro doesn't reuse its name. Form macros, keyed on
    grammar productions, are unaffected.
+
+---
+
+## 10. Fixes from the 2026-11-30 Review
+
+[reviews/2026-11-30-review-4b82f4c4..3cc0c2a9.md](../reviews/2026-11-30-review-4b82f4c4..3cc0c2a9.md):
+
+- **§2.5 is enforced as written (review §2.1).** A program's own
+  compile-time bodies (the `macro`, `check`, `hook`, `for_syntax` and
+  `prim … transfer` declarations its language allows) see the compile-time
+  API whatever its `provide` says; which body may call which function is
+  §4's phase check. Run-time names in those bodies still follow the
+  module's view, and `grammar_add_rule` needs `grammar` among the allowed
+  declarations (`ModuleView::allows_grammar`), else it is unbound with a
+  note saying so.
+- **§2.3 rule 3 (review §2.2).** A workbench with a loaded language that has
+  an interface evaluates even a single expression as a module, so `--repl`
+  and embedders see the language's interface. `apply_decl` (and the REPL)
+  applies only declarations the language allows; the REPL evaluates any
+  other one as program text, which reports it. Names the REPL or an
+  embedder declares are the program's (`program_names_`), not hidden as the
+  language's.
+- **Per-module macro interfaces (review §2.3).** Stage 1 expands every
+  module's code in the entry's session, so `MacroExpander` keeps an
+  interface per module scope, merged from imports in `apply_exports`, as
+  `PrimRegistry` keeps views. A module whose language hides nothing records
+  an open view and interface, so it isn't judged by its importer's.
+- **Diagnostics (review §2.4.1–2).** The reserved-word note fires only while
+  a `.lang` loads or a macro's `syntax_parse` template is parsed
+  (`parse::ScopedLanguageParse`), and never names minilang's library or an
+  internal spelling. The "was renamed" and "internal name" notes name the
+  replacement only as the code can write it: the provided name (`did you
+  mean 'len'?`) or nothing when it is hidden.
+- **Name precedence (review §2.4.3–4).** A primitive registered under a name
+  is that primitive, whatever alias the workbench has for the spelling
+  (`prim equal …`), and a `use primitive … as` alias wins over a primitive
+  of the same spelling in language code.
+- **Transfer bodies and helpers (review §2.5.1).** A `for_syntax` helper
+  that calls the syntax or analysis API (directly or through another
+  helper) is recorded when wrapped around a `prim … transfer` body, and the
+  body calling it is an error: `'h' calls 'syntax_child_count', which a
+  'prim ... transfer' body can't use`. Helpers it doesn't call are fine.

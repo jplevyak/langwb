@@ -100,6 +100,9 @@ struct ModuleView {
   // Hidden even without an explicit interface (Step 15 M4: minilang's
   // library, under a base that isn't minilang), unless provided.
   std::unordered_set<std::string> withheld;
+  // `grammar_add_rule` in the module's own compile-time bodies needs
+  // `grammar` among the language's `allow declarations` (§2.5).
+  bool allows_grammar = true;
   // Hidden from the module's code: `name` is a language or workbench name it
   // may not use.
   bool hides(const std::string &name) const {
@@ -119,8 +122,11 @@ class PrimRegistry {
   // `name` (a source name, e.g. `equal`) resolves to the registered
   // primitive `target` (the lowering's internal spelling, `wb_eq`).
   void add_alias(std::string name, std::string target) { aliases_[std::move(name)] = std::move(target); }
-  // The registered name `name` stands for, or `name` itself.
+  // The registered name `name` stands for, or `name` itself. A primitive
+  // registered under `name` (a `.lang`'s `prim equal`) is itself, whatever
+  // the workbench's alias of that spelling.
   std::string_view canonical(std::string_view name) const {
+    if (handlers_.count(std::string(name))) return name;
     auto it = aliases_.find(std::string(name));
     return it != aliases_.end() ? std::string_view(it->second) : name;
   }

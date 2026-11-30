@@ -132,6 +132,9 @@ class Workbench {
 
   // Returns true if `src` starts with a top-level declaration keyword.
   static bool starts_with_decl(std::string_view src);
+  // Whether a program of the loaded language may make the declaration `src`
+  // starts with (its `allow declarations`, Step 15 §3).
+  bool program_may_declare(std::string_view src) const;
   // If `src` begins with a `#lang <name>` header line, writes `<name>` to
   // *out_lang, advances `src` past the header line, and returns true.
   static bool extract_lang_header(std::string_view &src, std::string *out_lang);
@@ -412,6 +415,8 @@ class Workbench {
   bool restrict_program_decls_ = false;
  public:
   void note_disallowed_declaration(std::string_view rest, diag::SourceRange at);
+  std::string declaration_kind(std::string_view rest) const;
+  std::unordered_set<std::string> defined_names() const;
  private:
   // The syntax extensions the module's language defined when it started:
   // under an explicit interface, the program may use only provided ones.
@@ -450,6 +455,9 @@ class Workbench {
   // The same paths in the order they finished loading: the last is the
   // language the workbench's modules are written in.
   std::vector<std::string> loaded_lang_order_;
+  // Names declared by program code applied to this workbench directly
+  // (`--repl`, an embedder's `apply_decl`): the program's, not the language's.
+  std::unordered_set<std::string> program_names_;
 };
 
 struct LspOptions {

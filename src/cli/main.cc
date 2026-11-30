@@ -385,7 +385,9 @@ int run_repl(langwb::Workbench &wb) {
     bool is_import = sv.starts_with("import") &&
                      (sv.size() == 6 || !(std::isalnum(static_cast<unsigned char>(sv[6])) ||
                                           sv[6] == '_'));
-    if (!is_import && langwb::Workbench::starts_with_decl(sv)) {
+    // A declaration the language doesn't allow is evaluated as program text,
+    // which reports it (and frees its word to be an identifier).
+    if (!is_import && langwb::Workbench::starts_with_decl(sv) && wb.program_may_declare(sv)) {
       if (wb.apply_decl(sv)) {
         std::printf("ok (declaration applied)\n");
       } else {

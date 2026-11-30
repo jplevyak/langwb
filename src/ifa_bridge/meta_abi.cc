@@ -77,6 +77,7 @@ extern "C" int64_t _CG_stx_num_children(int64_t h) {
 
 extern "C" int64_t _CG_stx_parse(const char *start_sym, const char *tmpl) {
   if (!g_meta_session || !g_meta_session->macro_ctx || !start_sym || !tmpl) return 0;
+  langwb::parse::ScopedLanguageParse language_code;
   auto *stx = g_meta_session->macro_ctx->parse_template(start_sym, tmpl);
   return g_meta_session->intern(stx);
 }
