@@ -10,7 +10,7 @@ fun safe_div(a, b) = if b == 0 then Err("division by zero") else Ok(a / b);
 fun assert(c, msg) =
   if c then true
   else do
-    println(str_concat("assertion failed: ", msg));
+    println(string_concat("assertion failed: ", msg));
     exit_with(1);
     false
   end;

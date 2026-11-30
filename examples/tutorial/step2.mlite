@@ -11,7 +11,7 @@ fun area(s) =
 
 fun describe(n) = case n of 0 => "zero" | 1 => "one" | _ => "many" end;
 
-println(int_to_str(area(Circle(2))));
-println(int_to_str(area(Rect(3, 4))));
+println(int64_to_string(area(Circle(2))));
+println(int64_to_string(area(Rect(3, 4))));
 println(describe(area(Unit)));
 area(Rect(2, 5)) + area(Unit)

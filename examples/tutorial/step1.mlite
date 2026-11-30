@@ -4,6 +4,6 @@ fun fact(n) = if n == 0 then 1 else n * fact(n - 1);
 val square = fn (x) => x * x;
 fun is_even(n) = if n == 0 then true else is_odd(n - 1);
 fun is_odd(n) = if n == 0 then false else is_even(n - 1);
-println(int_to_str(fact(5)));
+println(int64_to_string(fact(5)));
 println(if is_even(10) then "10 is even" else "10 is odd");
 let val y = square(7) in y + 1 end

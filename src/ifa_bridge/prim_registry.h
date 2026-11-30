@@ -21,9 +21,9 @@ namespace langwb::ifa_bridge {
 // no form, analysis or arguments to read.
 enum class PrimPhase : uint8_t {
   Any,       // run-time primitives
-  Syntax,    // stx_*, grammar_add_rule: macro, check, hook and for_syntax bodies
-  Analysis,  // attr_*: Stage-1 macro and check bodies (and for_syntax helpers)
-  Transfer,  // fa_*: prim … transfer bodies
+  Syntax,    // syntax_*, grammar_add_rule: macro, check, hook and for_syntax bodies
+  Analysis,  // analysis_*: Stage-1 macro and check bodies (and for_syntax helpers)
+  Transfer,  // transfer_*: prim … transfer bodies
 };
 
 struct PrimitiveHandler {
@@ -116,22 +116,30 @@ class PrimRegistry {
   void set_phase(std::string_view name, PrimPhase phase) {
     if (auto it = handlers_.find(std::string(name)); it != handlers_.end()) it->second.phase = phase;
   }
-  // Step 15 M1 names. `name` resolves to the registered primitive `target`
-  // (a new name for an existing one, or an old name for a renamed one).
+  // `name` (a source name, e.g. `equal`) resolves to the registered
+  // primitive `target` (the lowering's internal spelling, `wb_eq`).
   void add_alias(std::string name, std::string target) { aliases_[std::move(name)] = std::move(target); }
   // The registered name `name` stands for, or `name` itself.
   std::string_view canonical(std::string_view name) const {
     auto it = aliases_.find(std::string(name));
     return it != aliases_.end() ? std::string_view(it->second) : name;
   }
-  // `name` is a deprecated spelling of `replacement` (warned about in
-  // `.lang` files; the alias goes in M5).
-  void deprecate(std::string name, std::string replacement) {
-    deprecated_[std::move(name)] = std::move(replacement);
+  // Registers `from`'s handler as `to` instead (Step 15's renames).
+  void rename_prim(const std::string &from, std::string to) {
+    auto it = handlers_.find(from);
+    if (it == handlers_.end()) return;
+    PrimitiveHandler h = std::move(it->second);
+    handlers_.erase(it);
+    handlers_[std::move(to)] = std::move(h);
   }
-  const std::string *replacement_for(std::string_view name) const {
-    auto it = deprecated_.find(std::string(name));
-    return it != deprecated_.end() ? &it->second : nullptr;
+  // `old` is a name Step 15 retired in favor of `replacement`: written in
+  // source it is unbound, and the error says what it became.
+  void retire(std::string old, std::string replacement) {
+    retired_[std::move(old)] = std::move(replacement);
+  }
+  const std::string *renamed_to(std::string_view name) const {
+    auto it = retired_.find(std::string(name));
+    return it != retired_.end() ? &it->second : nullptr;
   }
   // Step 15 M1 `use primitive`: names a language's own code (identifiers
   // carrying one of `language_scopes`, or written in a `.lang`) may use for a
@@ -284,7 +292,7 @@ class PrimRegistry {
  private:
   std::unordered_map<std::string, PrimitiveHandler> handlers_;
   std::unordered_map<std::string, std::string> aliases_;
-  std::unordered_map<std::string, std::string> deprecated_;
+  std::unordered_map<std::string, std::string> retired_;
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   std::vector<uint32_t> language_scopes_;

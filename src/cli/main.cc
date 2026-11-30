@@ -166,16 +166,16 @@ int run_smoke_test() {
   // Step 1 (Zero-C++ roadmap): register procedural macros written purely in
   // minilang and executed in-process via IFA + LLVM LLJIT + Phase-1 Meta-ABI!
   wb.register_guest_stage0_macro("guest_twice", R"(
-    let arg = stx_arg(stx_call(), 0) in
-    let t = stx_parse("expr", "let tmp = __x__ in tmp + tmp") in
-    stx_splice(t, "__x__", arg)
+    let arg = syntax_argument(syntax_form(), 0) in
+    let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp") in
+    syntax_replace(t, "__x__", arg)
   )");
 
   wb.register_guest_stage1_macro("guest_if_const", R"(
-    let c = stx_call() in
-    if attr_is_const_i64(stx_arg(c, 0)) != 0
-    then stx_arg(c, 1)
-    else stx_arg(c, 2)
+    let c = syntax_form() in
+    if analysis_is_constant_int64(syntax_argument(c, 0))
+    then syntax_argument(c, 1)
+    else syntax_argument(c, 2)
   )");
 
   constexpr SmokeCase kCases[] = {
@@ -216,22 +216,22 @@ int run_smoke_test() {
       // Step 2 (Zero-C++): inline grammar extension + form_macro + macro + stage1_macro in one program!
       {R"(
         grammar expr += when_expr;
-        grammar when_expr : 'when' expr 'do' expr 'otherwise' expr $right 0;
+        grammar when_expr : 'when' expr 'do' expr 'otherwise' expr right(0);
         form_macro when_expr =>
-          let f = stx_call() in
-          let t = stx_parse("expr", "if __c__ then __a__ else __b__") in
-          let t1 = stx_splice(t, "__c__", stx_child(f, 1)) in
-          let t2 = stx_splice(t1, "__a__", stx_child(f, 3)) in
-          stx_splice(t2, "__b__", stx_child(f, 5));
+          let f = syntax_form() in
+          let t = syntax_parse("expr", "if __c__ then __a__ else __b__") in
+          let t1 = syntax_replace(t, "__c__", syntax_child(f, 1)) in
+          let t2 = syntax_replace(t1, "__a__", syntax_child(f, 3)) in
+          syntax_replace(t2, "__b__", syntax_child(f, 5));
         macro triple =>
-          let a = stx_arg(stx_call(), 0) in
-          let t = stx_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
-          stx_splice(t, "__x__", a);
+          let a = syntax_argument(syntax_form(), 0) in
+          let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
+          syntax_replace(t, "__x__", a);
         stage1_macro pick_const =>
-          let c = stx_call() in
-          if attr_is_const_i64(stx_arg(c, 0)) != 0
-          then stx_arg(c, 1)
-          else stx_arg(c, 2);
+          let c = syntax_form() in
+          if analysis_is_constant_int64(syntax_argument(c, 0))
+          then syntax_argument(c, 1)
+          else syntax_argument(c, 2);
         let tmp = 10 in
         when 5 > 2 do pick_const(tmp + 1, triple(tmp + 4), 0) otherwise 999
       )",
@@ -241,12 +241,12 @@ int run_smoke_test() {
       // Step 3 (Zero-C++): in-language `prim` + custom minilang IFA transfer function + Stage-1 unroll!
       {R"(
         prim my_abs c_call "labs" transfer =>
-          if fa_arg_is_const_i64(0) != 0
+          if transfer_argument_is_constant_int64(0)
           then
-            let v = fa_arg_const_i64(0) in
-            fa_emit_const_i64(if v < 0 then 0 - v else v)
+            let v = transfer_argument_constant_int64(0) in
+            transfer_result_constant_int64(if v < 0 then 0 - v else v)
           else
-            fa_emit_i64();
+            transfer_result_int64();
         let e = my_abs(0 - 4) in
         pow_opt(2, e) + my_abs(runtime_val(0 - 7))
       )",
@@ -261,7 +261,7 @@ int run_smoke_test() {
        42, true, false},
       // Step 4 (Zero-C++): `#lang scaled` (#%datum interposition hook scaling integer literals x10)
       {"#lang scaled\n2 + 3", 50, true, true},
-      // All 6 Racket features: `for_syntax`, `syntax_rule`, `stx_local_expand` + syntax properties
+      // All 6 Racket features: `for_syntax`, `syntax_rule`, `syntax_expand` + syntax properties
       {R"(#lang racket_demo
         let tmp = 12 in
         when 3 > 1 do
@@ -273,8 +273,8 @@ int run_smoke_test() {
       // Core interposition: `hook field` (#%field) doubling every field read!
       {R"ml(
         hook field =>
-          let f = stx_call() in
-          stx_splice(stx_parse("expr", "(__f__ * 2)"), "__f__", f);
+          let f = syntax_form() in
+          syntax_replace(syntax_parse("expr", "(__f__ * 2)"), "__f__", f);
         let p = { x: 10, y: 11 } in p.x + p.y
       )ml",
        42, true, false},

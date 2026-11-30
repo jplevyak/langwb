@@ -4,8 +4,8 @@ import "checked.mlite";
 
 fun cube(x) = fast_pow(x, 3);
 fun pow_n(x, n) = fast_pow(x, n);
-fun show(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)));
-fun show_div(r) = case r of Ok(v) => int_to_str(v) | Err(m) => m end;
+fun show(label, v) = println(string_concat(string_concat(label, ": "), int64_to_string(v)));
+fun show_div(r) = case r of Ok(v) => int64_to_string(v) | Err(m) => m end;
 
 show("cube(4)", cube(4));
 show("pow_n(2, 10)", pow_n(2, 10));

@@ -1340,7 +1340,7 @@ fl20_check "lsp_newer_version_cancels_evaluation" \
 # Review 2026-11-27 §2.2: warnings are published for a document that
 # evaluates; §3.2: definition does not treat a constructor's name in a
 # comment, a string, or as a record field as the constructor.
-printf "grammar expr += pipe_e core(passthrough);\ngrammar pipe_e : expr '|>' expr \$left 1;\nsyntax_rule form pipe_e(\$a:expr, _, \$b:expr) => \$b(\$a);\ncheck nonexistent_fn => 0;\n42\n" \
+printf "grammar expr += pipe_e core(passthrough);\ngrammar pipe_e : expr '|>' expr left(1);\nsyntax_rule form pipe_e(\$a:expr, _, \$b:expr) => \$b(\$a);\ncheck nonexistent_fn => 0;\n42\n" \
   > "$AOT_TMP_DIR/lspfix/warn.ml"
 lsp_expect "lsp_warnings_on_successful_document" "$AOT_TMP_DIR/lspfix/warn.ml" '[]' \
   "DIAG 1:17 rule-level 'left(1)' on 'pipe_e : expr '|>' expr' has no effect: neither end of the rule is 'pipe_e'; give the operator its own production with an operator priority (e.g. 'pipe_e : expr pipe_e_op expr; pipe_e_op : ... op_left(N)') | 0:0 check target 'nonexistent_fn' did not match any core form, primitive, or function"
@@ -3672,33 +3672,29 @@ expect_eval "m0_attr_helper_with_stage0_macro" \
 expect_eval "m0_str_concat_in_helper" \
   'for_syntax cat => fn(a, b) => string_concat(a, b); macro q => syntax_parse("expr", cat("4", "2")); q()' "42"
 expect_eval "m0_fa_in_transfer" 'prim getpid_ c_call "getpid" transfer => transfer_result_int64(); getpid_() > 0' "true"
-# Step 15 M1: the old primitive names stay accepted (until M5) as aliases of
-# the full-word ones; an old predicate keeps returning int64, a new one
-# returns bool. In a `.lang` file an old name warns, once per file and name.
-expect_eval "m1_old_meta_name" 'macro m => stx_int(stx_num_args(stx_call())); m(1, 2)' "2"
-expect_eval "m1_old_predicate_is_int64" 'macro m => stx_int(stx_is_ident(stx_arg(stx_call(), 0)) + 10); m(x)' "11"
+# Step 15: the old primitive names are retired. Written in source, one is
+# unbound, and the error says what it became. A new predicate returns bool.
+expect_error "m5_old_meta_name_unbound" 'macro m => stx_int(syntax_argument_count(syntax_form())); m(1, 2)' \
+  "note: 'stx_int' was renamed 'syntax_int64'"
+expect_error "m5_old_predicate_unbound" 'macro m => syntax_int64(stx_is_ident(syntax_argument(syntax_form(), 0)) + 10); m(x)' \
+  "note: 'stx_is_ident' was renamed 'syntax_is_identifier'"
 expect_eval "m1_new_predicate_is_bool" \
   'macro m => syntax_int64(if syntax_is_identifier(syntax_argument(syntax_form(), 0)) then 1 else 0); m(x) + m(1 + 2)' "1"
-expect_eval "m1_binding_eq_alias" \
-  'macro m => if stx_binding_eq(stx_arg(stx_call(), 0), stx_arg(stx_call(), 0)) == 1 then stx_int(1) else stx_int(0); m(x)' "1"
-expect_eval "m1_old_runtime_name" 'str_len("abc") + string_length("de")' "5"
+expect_error "m5_binding_eq_unbound" \
+  'macro m => if stx_binding_eq(syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0); m(x)' \
+  "note: 'stx_binding_eq' was renamed 'syntax_free_identifiers_equal'"
+expect_error "m5_old_runtime_name_unbound" 'str_len("abc") + string_length("de")' \
+  "<input>:1:0: note: 'str_len' was renamed 'string_length'"
 expect_eval "m1_internal_names" \
   'type O = N | S(v); def o = S(4); if variant_matches(o, "S", 1) then variant_field(o, "S", 0) else 0' "4"
 expect_error "m1_new_name_keeps_phase" 'syntax_is_identifier(1)' "'syntax_is_identifier' is a compile-time function"
-printf 'macro old_m => if stx_is_ident(stx_arg(stx_call(), 0)) == 1 then stx_int(1) else stx_int(0);\n' \
+printf 'macro old_m => if syntax_is_identifier(stx_arg(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0);\n' \
   > "$AOT_TMP_DIR/hyg/oldnames.lang"
 printf '#lang %s/hyg/oldnames\nold_m(x) + old_m(y)\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_oldnames.ml"
-{
-  L="$AOT_TMP_DIR/hyg/oldnames.lang"
-  printf "%s:1:18: warning: 'stx_is_ident' is deprecated; use 'syntax_is_identifier'\n" "$L"
-  printf "%s:1:18: note: 'syntax_is_identifier' returns bool: write 'syntax_is_identifier(…)' for 'stx_is_ident(…) == 1'\n" "$L"
-  printf "%s:1:31: warning: 'stx_arg' is deprecated; use 'syntax_argument'\n" "$L"
-  printf "%s:1:39: warning: 'stx_call' is deprecated; use 'syntax_form'\n" "$L"
-  printf "%s:1:65: warning: 'stx_int' is deprecated; use 'syntax_int64'\n2\n" "$L"
-} > "$AOT_TMP_DIR/hyg/use_oldnames.expected"
-expect_file "m1_old_names_warn_in_lang" "$AOT_TMP_DIR/hyg/use_oldnames.ml"
+expect_file_error "m5_old_name_in_lang_unbound" "$AOT_TMP_DIR/hyg/use_oldnames.ml" \
+  "oldnames.lang:1:39: note: 'stx_arg' was renamed 'syntax_argument'"
 # Step 15 M1: `grammar` priority annotations in place of DParser's `$`
-# modifiers. `$left 10` and friends still work and warn in a `.lang`.
+# modifiers; `$left 10` and friends are an error.
 cat > "$AOT_TMP_DIR/hyg/annot.lang" <<'LANGEOF'
 grammar {
   expr += sub_o core(passthrough);
@@ -3722,9 +3718,8 @@ printf '#lang %s/hyg/annot\n1 <<< 2\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_
 expect_flag_contains "m1_grammar_nonassoc_single" --dump-cst "$AOT_TMP_DIR/hyg/annot_nonassoc1.ml" "<<<"
 printf 'grammar expr += expr %s expr $left 4 core(binop, lhs=0, op=1, rhs=2);\n' "'~~'" > "$AOT_TMP_DIR/hyg/oldmod.lang"
 printf '#lang %s/hyg/oldmod\n1\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_oldmod.ml"
-printf '%s/hyg/oldmod.lang:1:31: warning: %s is deprecated; use %s\n1\n' "$AOT_TMP_DIR" "'\$left 4'" "'left(4)'" \
-  > "$AOT_TMP_DIR/hyg/use_oldmod.expected"
-expect_file "m1_grammar_old_modifier_warns" "$AOT_TMP_DIR/hyg/use_oldmod.ml"
+expect_file_error "m5_grammar_old_modifier_rejected" "$AOT_TMP_DIR/hyg/use_oldmod.ml" \
+  "oldmod.lang:1:31: error: '\$left 4' is not a grammar annotation; write 'left(4)'"
 # Step 15 M1: `use primitive` gives language code another name for a
 # primitive (for a target language that reserves the name); programs don't
 # see it. A child `.lang` inherits it.

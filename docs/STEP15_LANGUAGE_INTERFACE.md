@@ -5,11 +5,9 @@
 > taking anything away from the language's own implementation. Along the
 > way, give the workbench's primitives names that read as what they are.
 >
-> **Status: M0–M4 are implemented (§4 phase separation, §5 naming, §2
-> `provide`, §3 `allow declarations`, §6 minilang's library), and M5's
-> documentation (the tutorial's step 8, the README). Removing the M1
-> aliases is deliberately held back, so `.lang` files outside the
-> repository can migrate first (§5.5).** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
+> **Status: implemented (M0–M5): §4 phase separation, §5 naming, §2
+> `provide`, §3 `allow declarations`, §6 minilang's library, the
+> tutorial's step 8 and the README. The old names are retired (§5.5).** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
 > the proposals; §4 is the small prerequisite they build on. §8 orders the
 > work.
 
@@ -633,15 +631,21 @@ internal names they need):
 ### 5.5 Migration
 
 - **Aliases for one step.** Every old name (and `$left` / `$binary_op_left`
-  and the other modifiers in `grammar`) stays accepted as an alias during
-  M1–M4, with its old `int64` result for predicates, and warns once per
-  `.lang` file: `warning: 'stx_child' is deprecated; use 'syntax_child'`.
-  The aliases are removed in M5.
+  and the other modifiers in `grammar`) stayed accepted as an alias during
+  M1–M4, with its old `int64` result for predicates, and warned once per
+  `.lang` file. M5 removed them: an old name is now an unbound identifier
+  whose error names its replacement, and a `$` modifier in a `grammar` rule
+  is an error:
+  ```text
+  mylang.lang:3:12: error: unbound identifier 'stx_child'
+  mylang.lang:3:12: note: 'stx_child' was renamed 'syntax_child'
+  mylang.lang:5:31: error: '$left 4' is not a grammar annotation; write 'left(4)'
+  ```
 - **A rewrite script,** `tools/rename_primitives.sh` (run with `bash`), applies the tables to
   `.lang` files, to minilang programs, and to the `grammar` blocks. For
   predicates it rewrites `stx_text_eq(…) == 1` to `syntax_text_is(…)` (and
   `== 0` to `syntax_text_is(…) == false`: minilang has no `not`). A
-  predicate used any other way is left on its old name, and the warning
+  predicate used any other way is left on its old name, and the error
   points at it. MLite programs are not rewritten: MLite's `provide … as`
   keeps their names (§2.1).
 - **Size:** 371 uses under `examples/` (`mlite.lang`, the tutorial's steps,
@@ -675,8 +679,8 @@ internal names they need):
   in it (they were relative to the body and named the program's file).
 - `grammar` annotations (§5.2.3): a rule's right-hand side is translated to
   DParser's modifiers before it is compiled (`grammar_annotations_to_dparser`);
-  `nonassoc(N)` is a bare priority. The `$` modifiers still work and warn in
-  a `.lang`. The priority warnings spell rules as annotations. The parser
+  `nonassoc(N)` is a bare priority. The `$` modifiers warned in a `.lang`
+  until M5 (now an error). The priority warnings spell rules as annotations. The parser
   decisions the explorer records still quote the DParser rule text
   (`$left 3`).
 - `use primitive <name> as <alias>;` and `use primitive prefix <p>;`
@@ -690,6 +694,26 @@ internal names they need):
 - A syntax error blamed on a reserved word that names a primitive gets a
   note pointing at `use primitive`. The parser can't tell language code from
   program code, so a program that writes such a word gets it too.
+
+**Implemented (M5, alias removal):**
+
+- The compile-time API is registered under its new names
+  (`PrimRegistry::rename_prim`), still calling its C entry points
+  (`_CG_stx_child`); the predicates' int64 forms and the run-time string
+  primitives' old names are gone, as is the duplicate `stx_binding_eq`.
+  Phases are carried over by the rename, so `PrimPhase` is unchanged.
+- `kRenames` stays: the rewrite script reads it, and each old name is
+  recorded as retired (`PrimRegistry::retire`), so its unbound-identifier
+  error has a "was renamed" note instead of a "did you mean" guess.
+- The lowering's internal spellings (`wb_eq`, `wb_ne`, `wb_match_fail`,
+  `__wb_is_variant`, `__wb_variant_field`) are not retired: the workbench's
+  own templates (minilang's `case`) write them, and source writes `equal`,
+  `match_failure` and `variant_matches`. They are never suggested.
+- A `$` modifier in a `grammar` rule is an error naming its annotation, in
+  any file. `grammar_add_rule`'s third argument is DParser's modifier text,
+  unchanged (§5.4).
+- The smoke tests (`src/cli/main.cc`), `examples/minilang/dsl.ml` and the
+  tutorial's steps 1–7 use the new names.
 
 ---
 
@@ -769,7 +793,7 @@ defines its own `with_tmp` (as `prelude.lang` does) keeps it.
 | **M2** (done) | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following renames; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
 | **M3** (done) | `allow declarations` (§3); freed words; `none`; the note on a disallowed head; MLite allows `import, export, type, syntax_rule` | `prim …` in an MLite program is a syntax error with the note; `check` usable as an identifier in a sealed language; `.lang` files unaffected; `std/result.mlite`'s `ok_or` still works |
 | **M4** (done) | Minilang as a language with its own interface, including `c_call` (§6) | under a language with `provide`, `head(cons(1, nil()))`, `c_call(…)` and `with_tmp(…)` are unbound; minilang programs unchanged |
-| **M5** (docs done; aliases kept for now) | Docs: the tutorial's step 8, "Seal the language", showing `provide`, `as` and `allow declarations`; README; remove the M1 aliases | |
+| **M5** (done) | Docs: the tutorial's step 8, "Seal the language", showing `provide`, `as` and `allow declarations`; README; remove the M1 aliases | each old name is an unbound identifier with a "was renamed" note, in a program and in a `.lang`; a `$` modifier in `grammar` is an error; the smoke tests and the tutorial's steps 1–7 under the new names |
 
 M0 and M1 are independent of each other. M2 needs M0 (§2.5) and should
 follow M1, so that interfaces are written with the final names.
@@ -794,7 +818,9 @@ follow M1, so that interfaces are written with the final names.
    head stays.
 3. **MLite's vocabulary:** MLite keeps the names its programs use today
    (`str_concat`, `str_len`, `int_to_str`, …) by renaming in `provide … as`
-   (§2.1), so its programs and the tutorial's `.mlite` files don't change.
+   (§2.1), so its programs (`examples/mlite/`) don't change. The tutorial's
+   steps 1–7 come before `provide`, so their `.mlite` files use the
+   workbench's names (`int64_to_string`); step 8 introduces the renames.
    The workbench renames for its own readability; a language's surface is
    its designer's choice. The tutorial's "Seal the language" step shows the
    rename as a feature of `provide`.

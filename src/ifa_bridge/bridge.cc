@@ -402,7 +402,7 @@ std::string suggest_name(const PrimRegistry *prims, const ResolveEnv &env,
     const ModuleView *view = language ? nullptr : prims->view_for(id->scopes);
     auto visible = [&](const std::string &n) { return !view || !view->hides(n); };
     for (const std::string &n : prims->names()) {
-      if (!prims->replacement_for(n) && visible(n)) consider(n);
+      if (!prims->renamed_to(n) && visible(n)) consider(n);
     }
     for (const AdtDef &adt : prims->adts()) {
       for (const AdtVariant &v : adt.variants) {
@@ -423,37 +423,18 @@ void report_unbound(const PrimRegistry *prims, const ResolveEnv &env, const synt
   diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
   b.printf("unbound identifier '%s'", id->text.c_str());
   print_origin_suffix(b, id);
-  if (std::string s = suggest_name(prims, env, id); !s.empty()) {
+  if (const std::string *now = prims ? prims->renamed_to(id->text) : nullptr) {
+    b.note(syntax::range_of(id), "'" + id->text + "' was renamed '" + *now + "'");
+  } else if (std::string s = suggest_name(prims, env, id); !s.empty()) {
     b.note(syntax::range_of(id), "did you mean '" + s + "'?");
   }
 }
 
 // The registered name a call to `id` (unbound lexically) names: an alias's
-// target, or its own text. A deprecated spelling written in a `.lang` file
-// warns, once per file and name (Step 15 M1; the aliases go in M5).
+// target, or its own text; "" when `id` can't name one. A name Step 15
+// retired (`stx_child`) is no longer registered, so it is unbound.
 std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) {
   if (!prims) return id->text;
-  if (const std::string *repl = prims->replacement_for(id->text)) {
-    diag::SourceRange r = syntax::range_of(id);
-    // Syntax parsed from a `.lang` has no file of its own; the code being
-    // compiled belongs to the `.lang` (a macro, check, hook or transfer body).
-    std::optional<std::string> defining = current_defining_module();
-    std::string_view file = r.file ? std::string_view(r.file)
-                            : defining ? std::string_view(*defining)
-                                       : std::string_view();
-    static std::set<std::pair<std::string, std::string>> warned;
-    if (file.ends_with(".lang") && warned.emplace(std::string(file), id->text).second) {
-      if (!r.file) r.file = syntax::SyntaxObj::intern_file(std::string(file));
-      diag::Builder b(diag::Severity::Warning, "deprecated", r);
-      b.printf("'%s' is deprecated; use '%s'", id->text.c_str(), repl->c_str());
-      const PrimitiveHandler *now = prims->find(*repl);
-      const PrimitiveHandler *was = prims->find(prims->canonical(id->text));
-      if (now && was && now != was) {
-        b.note(r, "'" + *repl + "' returns bool: write '" + *repl + "(…)' for '" + id->text +
-                      "(…) == 1'");
-      }
-    }
-  }
   return fallback_name(prims, id);
 }
 

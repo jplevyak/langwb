@@ -266,7 +266,6 @@ extern "C" int64_t _CG_stx_free_id_eq(int64_t a, int64_t b) {
   return (sa->text == sb->text) ? 1 : 0;
 }
 
-extern "C" int64_t _CG_stx_binding_eq(int64_t a, int64_t b) { return _CG_stx_free_id_eq(a, b); }
 
 // True (after reporting it once) when a Stage-0 macro or hook reads analysis
 // results, which exist only for Stage-1 macros and checks.
@@ -634,7 +633,6 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_has_same_scopes", true);
   reg_i64("stx_bound_id_eq", true);
   reg_i64("stx_free_id_eq", true);
-  reg_i64("stx_binding_eq", true);
   reg_i64("stx_error", false);
   reg_i64("attr_is_const_i64", true);
   reg_i64("attr_const_i64", true);

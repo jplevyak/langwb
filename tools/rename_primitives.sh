@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 15 M1: rewrites the workbench's old primitive names to the full-word
+# Step 15: rewrites the workbench's old (retired) primitive names to the full-word
 # ones (docs/STEP15_LANGUAGE_INTERFACE.md §5.4), in place.
 #
 #   bash tools/rename_primitives.sh [--kinds meta,predicate,runtime,internal,grammar] FILE...
@@ -12,10 +12,11 @@
 #   stx_text_eq(n, "x") == 1   ->  syntax_text_is(n, "x")
 #   stx_text_eq(n, "x") == 0   ->  syntax_text_is(n, "x") == false
 #
-# A predicate used any other way keeps its old name (it still works, and the
-# deprecation warning points at it). `grammar` rewrites DParser's priority
-# modifiers in `grammar` rules (§5.2.3): `$left 10` -> `left(10)`,
-# `$binary_op_left 20` -> `op_left(20)`. Default kinds: all five. MLite programs
+# A predicate used any other way keeps its old name, which no longer exists:
+# its "unbound identifier" error names the replacement, to fix by hand.
+# `grammar` rewrites DParser's priority modifiers in `grammar` rules
+# (§5.2.3): `$left 10` -> `left(10)`, `$binary_op_left 20` ->
+# `op_left(20)`. Default kinds: all five. MLite programs
 # keep the run-time names (`str_concat`), which MLite renames in `provide`
 # (§2.1): pass `--kinds meta,predicate,internal` for files mixing them.
 set -euo pipefail

@@ -83,7 +83,7 @@ grammar {
 
 The rules are [DParser](../dparser/) rules: `'fn'` is a keyword, a
 double-quoted string is a regular expression, `?` makes an element optional,
-`$left` / `$right` set rule priorities. A program is a sequence of `stmt`s
+`left(N)` / `right(N)` set rule priorities and `op_left(N)` an operator's. A program is a sequence of `stmt`s
 separated by `;`, and its value is the value of the last one.
 
 - **`:=` replaces a production; `+=` extends it.** Replacing `expr` and
@@ -128,7 +128,7 @@ fun fact(n) = if n == 0 then 1 else n * fact(n - 1);
 val square = fn (x) => x * x;
 fun is_even(n) = if n == 0 then true else is_odd(n - 1);
 fun is_odd(n) = if n == 0 then false else is_even(n - 1);
-println(int_to_str(fact(5)));
+println(int64_to_string(fact(5)));
 println(if is_even(10) then "10 is even" else "10 is odd");
 let val y = square(7) in y + 1 end
 ```
@@ -140,10 +140,9 @@ $ ./langwb examples/tutorial/step1.mlite
 50
 ```
 
-`println`, `int_to_str`, `str_concat`, `true` and `false` are workbench
-primitives, available in every language (`int_to_str` and `str_concat` are
-the older spellings of `int64_to_string` and `string_concat`, which MLite's
-programs keep). They are names, not keywords: a
+`println`, `int64_to_string`, `string_concat`, `true` and `false` are
+workbench primitives, available in every language (step 8 shows how a
+language gives them names of its own). They are names, not keywords: a
 name bound in the program (`fun println(s) = …`) shadows the primitive.
 Top-level `fun`s can call each other in either order. A keyword is not a name:
 
@@ -201,7 +200,7 @@ end
 
 The macro runs at compile time and works on syntax objects. Its helpers are
 `for_syntax` declarations: compile-time functions, which may be recursive.
-They use the syntax API (`stx_…` functions). Here is the macro, and the
+They use the syntax API (`syntax_…` functions). Here is the macro, and the
 helper's case for an integer pattern:
 
 ```text
@@ -634,10 +633,11 @@ allow declarations import, export, type, syntax_rule;
 
 `provide` lists the names a program sees, besides its own definitions and
 imports: primitives, macros (`fast_pow`), syntax extensions (`power`),
-`true` and `false`, and types (all of their constructors). `as` renames: the
-workbench calls its string primitives `string_concat` and
-`int64_to_string`, and MLite's programs keep the names they have used since
-step 1. The language itself is not restricted: `case`'s template still calls
+`true` and `false`, and types (all of their constructors). `as` renames:
+the workbench calls its string primitives `string_concat` and
+`int64_to_string`, and MLite gives its programs the shorter `str_concat`
+and `int_to_str` instead (a program of step 8 that writes `string_concat`
+gets "unbound identifier"). The language itself is not restricted: `case`'s template still calls
 `variant_matches`, and `cat3` calls `string_concat`, because code the
 language writes sees the whole workbench, whatever its programs see.
 

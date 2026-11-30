@@ -1251,9 +1251,9 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
           if (!parse::parse_core_annotation(cb->text, &core)) return false;
         }
         const std::string rhs_text = grammar_annotations_to_dparser(rhs_node->text);
-        // Step 15 M1: DParser's `$left 10` / `$binary_op_left 20` in a `.lang`
-        // still work, and warn once per file and modifier (until M5).
-        if (loading_lang_depth_ > 0) {
+        // Step 15: DParser's own `$left 10` / `$binary_op_left 20` were
+        // replaced by `left(10)` / `op_left(20)`.
+        {
           std::vector<const parse::CstNode *> mods;
           collect_cst_sym(rhs_node, "gram_mod", mods);
           for (const parse::CstNode *m : mods) {
@@ -1266,14 +1266,12 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
               num = std::string(trim_ws(std::string_view(spelled).substr(sp)));
             }
             if (name.rfind("binary_op_", 0) == 0) name = "op_" + name.substr(10);
-            static std::set<std::pair<std::string, std::string>> warned;
-            std::string file = cur_file_ ? cur_file_ : "";
-            if (!warned.emplace(file, name).second) continue;
-            diag::emitf(diag::Severity::Warning, "deprecated",
+            diag::emitf(diag::Severity::Error, "grammar",
                         diag::SourceRange{cur_file_, decl_base_line_ - 1 + m->line,
                                           m->line == 1 ? decl_base_col_ + m->col : m->col},
-                        "'%s' is deprecated; use '%s(%s)'\n", spelled.c_str(), name.c_str(),
-                        num.c_str());
+                        "'%s' is not a grammar annotation; write '%s(%s)'\n", spelled.c_str(),
+                        name.c_str(), num.c_str());
+            return false;
           }
         }
         grammar_def_.add_rule(id->text, rhs_text, "", core);
@@ -2033,11 +2031,11 @@ void Workbench::init_default_minilang() {
       return out;
     };
 
-    std::string parse_call = "stx_parse(" + escape_str(nt) + ", " + escape_str(tmpl) + ")";
+    std::string parse_call = "syntax_parse(" + escape_str(nt) + ", " + escape_str(tmpl) + ")";
     SyntaxObj *acc = ctx.parse_template("expr", parse_call);
     if (!acc) return nullptr;
     for (const auto &[ph, sstx] : splices) {
-      std::string sp_call = "stx_splice(__acc__, " + escape_str(ph) + ", __val__)";
+      std::string sp_call = "syntax_replace(__acc__, " + escape_str(ph) + ", __val__)";
       acc = ctx.parse_template("expr", sp_call, {{"__acc__", acc}, {"__val__", sstx}});
       if (!acc) return nullptr;
     }
@@ -2146,17 +2144,17 @@ llvm::Value *emit_adt_variant_eq(Var *v1, const std::vector<Sym *> &m1, Var *v2,
 }  // namespace
 namespace {
 
-// Step 15 M1: the workbench's primitives under full-word names (§5.4 of
-// docs/STEP15_LANGUAGE_INTERFACE.md). The old names stay accepted, and warn
-// in `.lang` files, until M5.
+// Step 15: the workbench's primitives under full-word names (§5.4 of
+// docs/STEP15_LANGUAGE_INTERFACE.md). The old names are retired: written in
+// source they are unbound, and the error names the new one.
 //
-// - Meta: the compile-time API keeps its registered (C ABI) name; the new
-//   name is an alias of it.
-// - Predicate: the new name is a separate primitive returning `bool` (the
-//   old one keeps returning int64, so `… == 1` still type-checks).
-// - RunTime: the new name is the registered one; the old is an alias.
+// - Meta: the compile-time API, registered under the new name; it still
+//   calls its C entry point `_CG_<old>`.
+// - Predicate: the new name returns `bool` (the C entry point returns int64).
+// - RunTime: registered under the new name.
 // - Internal: names the lowering emits or matches (`wb_eq`,
-//   `__wb_is_variant`); the new name is an alias of it.
+//   `__wb_is_variant`) keep their spelling, reserved for the workbench's
+//   own templates; the new name (`equal`) is the one source writes.
 enum class RenameKind { Meta, Predicate, RunTime, Internal };
 struct Rename {
   const char *old_name;
@@ -2217,7 +2215,7 @@ constexpr Rename kRenames[] = {
     {"__wb_variant_field", "variant_field", RenameKind::Internal},
 };
 
-// A predicate's bool-returning primitive: calls the old name's C function
+// A predicate's bool-returning primitive: calls its C entry point
 // (`_CG_<old>`, returning int64) and tests it against 0.
 ifa_bridge::PrimitiveHandler bool_predicate(const ifa_bridge::PrimitiveHandler &old,
                                             std::string old_name) {
@@ -2249,6 +2247,28 @@ ifa_bridge::PrimitiveHandler bool_predicate(const ifa_bridge::PrimitiveHandler &
   return h;
 }
 
+// A compile-time function registered under a name other than its C entry
+// point's: calls `c_sym` with the call's arguments, returning its result.
+void call_c_entry(ifa_bridge::PrimitiveHandler &h, std::string c_sym) {
+  h.emit_llvm = [c_sym = std::move(c_sym)](PNode *pn, Fun * /*f*/) {
+    std::vector<llvm::Type *> ptys;
+    std::vector<llvm::Value *> args;
+    for (int i = 2; i < pn->rvals.n; ++i) {
+      llvm::Value *v = llvm_emit_get_var(pn->rvals[i]);
+      if (!v) return;
+      args.push_back(v);
+      ptys.push_back(v->getType());
+    }
+    llvm::Type *ret_ty = nullptr;
+    if (pn->lvals.n > 0 && pn->lvals[0]->type) ret_ty = llvm_emit_type(pn->lvals[0]->type);
+    if (!ret_ty) ret_ty = llvm::Type::getVoidTy(*TheContext);
+    llvm::FunctionType *ft = llvm::FunctionType::get(ret_ty, ptys, false);
+    llvm::FunctionCallee fn = TheModule->getOrInsertFunction(c_sym, ft);
+    llvm::Value *res = Builder->CreateCall(ft, fn.getCallee(), args);
+    if (pn->lvals.n > 0 && !ret_ty->isVoidTy()) llvm_emit_put_result(pn->lvals[0], res);
+  };
+}
+
 void register_primitive_names(ifa_bridge::PrimRegistry &prims) {
   // Every entry names something that exists: a registered primitive, or one
   // of the ADT helpers lower_expr matches by name.
@@ -2266,22 +2286,31 @@ void register_primitive_names(ifa_bridge::PrimRegistry &prims) {
   }
   for (const Rename &r : kRenames) {
     switch (r.kind) {
-      case RenameKind::Meta:
-      case RenameKind::Internal:
-        prims.add_alias(r.new_name, r.old_name);
-        break;
-      case RenameKind::Predicate:
-        if (const auto *old = prims.find(r.old_name)) {
-          prims.register_prim(r.new_name, bool_predicate(*old, r.old_name));
+      case RenameKind::Meta: {
+        prims.rename_prim(r.old_name, r.new_name);
+        ifa_bridge::PrimitiveHandler h = *prims.find(r.new_name);
+        if (!h.emit_llvm) {
+          call_c_entry(h, std::string("_CG_") + r.old_name);
+          prims.register_prim(r.new_name, std::move(h));
         }
         break;
+      }
+      case RenameKind::Predicate: {
+        ifa_bridge::PrimitiveHandler old = *prims.find(r.old_name);
+        prims.rename_prim(r.old_name, r.new_name);
+        prims.register_prim(r.new_name, bool_predicate(old, r.old_name));
+        break;
+      }
+      case RenameKind::Internal:
+        // The lowering's spelling stays registered (and isn't retired).
+        prims.add_alias(r.new_name, r.old_name);
+        continue;
       case RenameKind::RunTime:
-        prims.add_alias(r.old_name, r.new_name);
         break;
     }
-    prims.deprecate(r.old_name, r.new_name);
+    prims.retire(r.old_name, r.new_name);
   }
-  prims.deprecate("stx_binding_eq", "syntax_free_identifiers_equal");
+  prims.retire("stx_binding_eq", "syntax_free_identifiers_equal");
 }
 
 }  // namespace
