@@ -6,8 +6,10 @@
 > way, give the workbench's primitives names that read as what they are.
 >
 > **Status: M0–M4 are implemented (§4 phase separation, §5 naming, §2
-> `provide`, §3 `allow declarations`, §6 minilang's library); M5 (docs,
-> removing the M1 aliases) remains.** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
+> `provide`, §3 `allow declarations`, §6 minilang's library), and M5's
+> documentation (the tutorial's step 8, the README). Removing the M1
+> aliases is deliberately held back, so `.lang` files outside the
+> repository can migrate first (§5.5).** §2 (`provide`), §3 (`allow declarations`) and §5 (naming) are
 > the proposals; §4 is the small prerequisite they build on. §8 orders the
 > work.
 
@@ -767,7 +769,7 @@ defines its own `with_tmp` (as `prelude.lang` does) keeps it.
 | **M2** (done) | `provide` (§2): name maps, renames, `inherited`, `none`, types, `true` / `false`, syntax extensions; resolution rule, including the top-level `fun` binding before its body and `check call` following renames; the "did you mean" note over visible names; `--print-interface`; LSP hover; MLite declares its interface with `provide … as`, in a new tutorial `step8.lang` | a hidden primitive is a plain `unbound identifier` with no hidden name in the output; a near miss suggests only a visible name; `as` renames; a template still reaches a hidden name; use-site syntax spliced into a template cannot; a program's `fun f` shadows a provided macro `f`, including in its own body; `inherited` and `none`; constructors; `provide true as yes`; the MLite programs unchanged; `tutorial_step8_is_mlite` (replacing `step7_is_mlite`) |
 | **M3** (done) | `allow declarations` (§3); freed words; `none`; the note on a disallowed head; MLite allows `import, export, type, syntax_rule` | `prim …` in an MLite program is a syntax error with the note; `check` usable as an identifier in a sealed language; `.lang` files unaffected; `std/result.mlite`'s `ok_or` still works |
 | **M4** (done) | Minilang as a language with its own interface, including `c_call` (§6) | under a language with `provide`, `head(cons(1, nil()))`, `c_call(…)` and `with_tmp(…)` are unbound; minilang programs unchanged |
-| **M5** | Docs: the tutorial's step 8, "Seal the language", showing `provide`, `as` and `allow declarations`; README; remove the M1 aliases | |
+| **M5** (docs done; aliases kept for now) | Docs: the tutorial's step 8, "Seal the language", showing `provide`, `as` and `allow declarations`; README; remove the M1 aliases | |
 
 M0 and M1 are independent of each other. M2 needs M0 (§2.5) and should
 follow M1, so that interfaces are written with the final names.

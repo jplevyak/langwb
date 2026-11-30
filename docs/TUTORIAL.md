@@ -1,6 +1,6 @@
 # Tutorial: Build a Language with `langwb`
 
-This tutorial builds **MLite**, a small ML-family language, in seven steps.
+This tutorial builds **MLite**, a small ML-family language, in eight steps.
 Each step is a `.lang` file of declarations: grammar rules, macros, checks,
 primitives. None of it is C++. By the end, the steps add up to the language in
 [`examples/langs/mlite.lang`](../examples/langs/mlite.lang), and the four
@@ -15,8 +15,10 @@ You will see how `langwb` lets a language author:
 - write macros and static checks that read the results of whole-program
   flow analysis (IFA), and add C primitives (step 6);
 - scope a syntax extension to one block (step 7);
+- seal the language: choose what its programs can name and declare
+  (step 8);
 - get an ahead-of-time compiler, a language server and a compilation explorer
-  without writing any more code (step 8).
+  without writing any more code (step 9).
 
 Everything is in [`examples/tutorial/`](../examples/tutorial/):
 
@@ -29,12 +31,13 @@ Everything is in [`examples/tutorial/`](../examples/tutorial/):
 | 5 | (none) | `step5.mlite`, `list.mlite` | modules: `import`, `export` |
 | 6 | `step6.lang` | `step6.mlite`, `checked.mlite` | `fast_pow`, `check call`, C primitives, a `module_begin` hook |
 | 7 | `step7.lang` | `step7.mlite` | `using syntax power in { a ** b }` |
+| 8 | `step8.lang` | `step8.mlite` | `provide` and `allow declarations`: what programs can use |
 
 Each step's language starts with `#lang` naming the step before it, so it
 holds only what that step adds. A step's program prints what the step's
 section below shows, and `tests/run_tests.sh` checks each against its
-`.expected` file (`tutorial_step*` tests). The `tutorial_step7_is_mlite` test
-runs the MLite programs on step 7's language. If a code excerpt here and a
+`.expected` file (`tutorial_step*` tests). The `tutorial_step8_is_mlite` test
+runs the MLite programs on step 8's language. If a code excerpt here and a
 file disagree, the file is right.
 
 Build `langwb` first (`make`; see the [README](../README.md)), then run any
@@ -606,15 +609,85 @@ $ ./langwb examples/tutorial/step7.mlite
 -4
 ```
 
-That is all of MLite. Step 7's language is
-[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), split into
-steps, and the `tutorial_step7_is_mlite` test runs `expr_eval`, `wordcount`,
-`graph_cycle` and `aot_cli` (with their stdlib modules) under
-`#lang …/step7` and compares their output with their `.expected` files.
+That is all of MLite's syntax. One thing is left: deciding what its
+programs may use.
 
 ---
 
-## Step 8: Tools you get for free
+## Step 8: Seal the language
+
+Until now an MLite program could use anything the workbench has: minilang's
+demo library (`head(cons(1, nil()))`), the workbench's primitives under any
+name, and declarations such as `prim … c_call`, which binds any C function.
+[`step8.lang`](../examples/tutorial/step8.lang) says what MLite's programs
+see and what they may declare:
+
+```text
+provide print, println, true, false,
+        string_concat as str_concat, string_length as str_len,
+        string_slice as str_slice, string_equal as str_eq,
+        int64_to_string as int_to_str, string_to_int64 as str_to_int,
+        abs_i, clock_ticks, exit_with,
+        fast_pow, power;
+allow declarations import, export, type, syntax_rule;
+```
+
+`provide` lists the names a program sees, besides its own definitions and
+imports: primitives, macros (`fast_pow`), syntax extensions (`power`),
+`true` and `false`, and types (all of their constructors). `as` renames: the
+workbench calls its string primitives `string_concat` and
+`int64_to_string`, and MLite's programs keep the names they have used since
+step 1. The language itself is not restricted: `case`'s template still calls
+`variant_matches`, and `cat3` calls `string_concat`, because code the
+language writes sees the whole workbench, whatever its programs see.
+
+`allow declarations` lists what a program may declare. `prim`, `macro`,
+`check`, `hook` and `grammar` stay the language's, and their words are no
+longer declarations in MLite programs:
+
+```bash
+$ ./langwb examples/tutorial/step8.mlite
+sealed!
+11
+32
+$ ./langwb -e $'#lang examples/tutorial/step8\nhead(cons(1, nil()))'
+<input>:2:0: error: unbound identifier 'head'
+$ ./langwb -e $'#lang examples/tutorial/step8\nprintn("x")'
+<input>:2:0: error: unbound identifier 'printn'
+<input>:2:0: note: did you mean 'print'?
+$ ./langwb -e $'#lang examples/tutorial/step8\nprim getpid_ c_call "getpid";\n1'
+<input>:2:5: error: syntax error
+<input>:2:0: note: 'prim' declarations are not available in step8 programs
+```
+
+A suggestion only ever names something the program can use, and an error
+names a primitive the way the program does (`str_concat`, not
+`string_concat`). `--print-interface` lists a language's interface:
+
+```bash
+$ ./langwb --print-interface examples/tutorial/step8
+step8: explicit interface: its programs see these names (and their own)
+  abs_i                    primitive
+  …
+  str_concat               primitive string_concat
+  …
+```
+
+A language built on step 8 inherits its interface. If it adds names of its
+own, it provides them, with `provide inherited, my_macro;`, or its programs
+won't see them. [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md)
+has the rules, `use primitive` (for a language that reserves a primitive's
+name as a keyword), and what is still open.
+
+That is all of MLite. Step 8's language is
+[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), split into
+steps, and the `tutorial_step8_is_mlite` test runs `expr_eval`, `wordcount`,
+`graph_cycle` and `aot_cli` (with their stdlib modules) under
+`#lang …/step8` and compares their output with their `.expected` files.
+
+---
+
+## Step 9: Tools you get for free
 
 Nothing in this step needs language code.
 

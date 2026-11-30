@@ -1,0 +1,6 @@
+#lang step8
+# Step 8's program. See docs/TUTORIAL.md.
+fun shout(s) = str_concat(s, "!");
+println(shout("sealed"));
+println(int_to_str(str_len("abc") + fast_pow(2, 3)));
+using syntax power in { 2 ** 5 }

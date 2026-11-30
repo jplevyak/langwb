@@ -3510,8 +3510,8 @@ fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly 
 # The tutorial (docs/TUTORIAL.md): each step's program prints what the
 # chapter shows, each error the chapter shows is reported, and the last step
 # is MLite: the four MLite programs and their stdlib, switched to
-# `#lang <...>/step7`, print exactly their `.expected`.
-for i in 1 2 3 4 5 6 7; do
+# `#lang <...>/step8`, print exactly their `.expected`.
+for i in 1 2 3 4 5 6 7 8; do
   expect_file "tutorial_step$i" "examples/tutorial/step$i.mlite"
 done
 tut() { printf '#lang examples/tutorial/%s\n%s' "$1" "$2"; }
@@ -3527,6 +3527,11 @@ half(4)')" "3:26: error: safe_div: divisor is always zero"
 expect_error "tutorial_step6_assert" "$(tut step6 'import "examples/tutorial/checked.mlite";
 assert(false, "never")')" "3:7: error: assert: condition is always false"
 expect_error "tutorial_step7_scoped" "$(tut step7 '2 ** 3')" "2:3: error: syntax error"
+expect_error "tutorial_step8_hidden" "$(tut step8 'head(cons(1, nil()))')" "2:0: error: unbound identifier 'head'"
+expect_diag "tutorial_step8_did_you_mean" "$(tut step8 'printn("x")')" \
+  "$(printf "<input>:2:0: error: unbound identifier 'printn'\n<input>:2:0: note: did you mean 'print'?")"
+expect_error "tutorial_step8_no_prim" "$(tut step8 'prim getpid_ c_call "getpid";
+1')" "2:0: note: 'prim' declarations are not available in step8 programs"
 _tutorial_is_mlite() {
   local d="$AOT_TMP_DIR/tutorial_is_mlite" f p ok=1
   mkdir -p "$d" && cp -r examples/mlite/. "$d/" || ok=0

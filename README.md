@@ -30,6 +30,9 @@ To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](doc
 - **In-Language Compile-Time Execution (`comptime(...)`) & Zero-C++ `#lang` Modules**
   - Evaluates guest-language expressions at compile time in-process via IFA + LLVM LLJIT.
   - Complete languages can be defined purely inside `.lang` modules (`#lang <name>`) with zero C++ using `grammar`, `for_syntax`, `syntax_rule` (declarative pattern macros with DParser syntax classes `$x:expr`/`$id:ident`/`$n:int`), `macro`/`form_macro`/`stage1_macro`, syntax properties (`syntax_set_property`/`syntax_property`/`syntax_has_property`), `syntax_expand`, `prim ... c_call ... transfer => ...`, and Racket-style core interposition hooks (`hook module_begin`, `hook datum`, `hook app`, `hook field`, `hook record`).
+- **A Language's Interface** ([docs/STEP15_LANGUAGE_INTERFACE.md](docs/STEP15_LANGUAGE_INTERFACE.md))
+  - A `.lang` decides what its programs can name (`provide println, string_concat as concat, inherited;`) and declare (`allow declarations import, export, type;`), while its own macros, checks and templates keep the whole workbench. A hidden name is an ordinary unbound identifier; a disallowed declaration's words go back to the language's grammar.
+  - Primitives have full-word names (`syntax_form`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), predicates return `bool`, and the compile-time API is an error outside the bodies it can run in. The older `stx_*` / `attr_*` / `fa_*` names and `$left N` grammar modifiers still work and warn in `.lang` files; `tools/rename_primitives.sh` rewrites them.
 
 ---
 
@@ -78,6 +81,9 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 
 # Start the Language Server (JSON-RPC 2.0 over stdio: diagnostics, hover, go-to-definition)
 ./langwb --lsp
+
+# List the names programs in a language see (its `provide` interface)
+./langwb --print-interface examples/langs/mlite
 
 # Inspect CST, expanded hygienic SyntaxObj, or IFA AnalysisAttrs
 ./langwb --dump-cst -e "1 + 2 * 3"
@@ -196,7 +202,7 @@ Add(Lit(40), Div(Lit(6), Lit(3))) |> eval_expr |> unwrap_ok_or(0)
 $ ./langwb examples/mlite/expr_eval.mlite                         # JIT
 $ ./langwb build examples/mlite/aot_cli.mlite -o aot_cli && ./aot_cli   # standalone binary
 ```
-MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
+MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. Its programs see only what it provides and declare only `import`, `export`, `type` and `syntax_rule`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
 
 ---
 
