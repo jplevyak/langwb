@@ -8,12 +8,12 @@ See [SKETCH.md](SKETCH.md) for architectural design decisions, [STEP11_DOGFOOD_L
 
 ## Completed Milestones
 
-### Foundation (Phases 0–4)
-- **Phase 0:** In-memory DParser (`mkdparse_from_string` → binary tables) → CST → IF1 → IFA → LLVM LLJIT vertical slice.
-- **Phase 1:** `PrimRegistry` with persistent C++23 transfer functions, debug monotonicity checking, and inline LLVM IR emission (`llvm_emit_get_var` / `llvm_emit_put_result`).
-- **Phase 2:** Composable `GrammarDef` IR, content-addressed `GrammarCache`, and Racket-style sets-of-scopes hygiene (`SyntaxObj`, `ScopeSet`, `BindingEnv`, form & call macros, explicit `unhygienic_ident` opt-out).
-- **Phase 3:** `AnalysisAttrs` snapshot surviving `ifa_reset()`, staged `Stage-0 → IFA Analyze → Stage-1` attribute-driven macros (`pow_opt`, `if_const`, `sum_fields`).
-- **Phase 4:** `Workbench` runtime, `comptime(...)` via LLJIT, CLI file runner, and interactive REPL.
+### Foundation (F0–F4)
+- **F0:** In-memory DParser (`mkdparse_from_string` → binary tables) → CST → IF1 → IFA → LLVM LLJIT vertical slice.
+- **F1:** `PrimRegistry` with persistent C++23 transfer functions, debug monotonicity checking, and inline LLVM IR emission (`llvm_emit_get_var` / `llvm_emit_put_result`).
+- **F2:** Composable `GrammarDef` IR, content-addressed `GrammarCache`, and Racket-style sets-of-scopes hygiene (`SyntaxObj`, `ScopeSet`, `BindingEnv`, form & call macros, explicit `unhygienic_ident` opt-out).
+- **F3:** `AnalysisAttrs` snapshot surviving `ifa_reset()`, staged `Stage-0 → IFA Analyze → Stage-1` attribute-driven macros (`pow_opt`, `if_const`, `sum_fields`).
+- **F4:** `Workbench` runtime, `comptime(...)` via LLJIT, CLI file runner, and interactive REPL.
 
 ### Racket-Inspired Zero-C++ Language Construction
 - In-process LLJIT execution (`llvm_jit_execute_in_process`), persistent pre-compiled LLJIT modules (`compile_persistent_i64` / `run_persistent_i64`), and Phase-1 Meta-ABI (`stx_*`, `attr_*`, `grammar_add_rule`).
@@ -113,8 +113,16 @@ Proposal: [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md). Programs
   - offline graphs (vendoring cytoscape / elkjs, which IFA's explorer loads from a CDN);
   - the collector's remaining ~40% of an MLite evaluation (a smaller live set, or a loaded `#lang` kept out of the traced heap).
 - **Benchmark / profiling harness:** measure grammar recompilation, `GrammarCache` hit rates, and per-macro / `comptime` JIT cost. Prerequisite for the next item.
-- **Speculative unioned tables (Phase 2 of Step 5.1):** if profiling shows many small `using syntax` regions needing a single unioned table, compile unioned library extensions with speculative guards (`${reject}`) via DParser's `D_Scope`. Balanced-span re-parsing stays the default isolation mode.
+- **Speculative unioned tables (part 2 of Step 5.1):** if profiling shows many small `using syntax` regions needing a single unioned table, compile unioned library extensions with speculative guards (`${reject}`) via DParser's `D_Scope`. Balanced-span re-parsing stays the default isolation mode.
 - **Runtime grammar library:** expose `GrammarDef` / `DynamicGrammar` as a guest-accessible library so programs compiled by `langwb` can construct and run GLR parsers at their own runtime.
+- **Staging limits** (`Workbench::prepare_staged_syntax`, `src/workbench/contour_clone.cc`):
+  - Stage-1 output is not re-analyzed before another Stage-1 pass. Each fixpoint round analyzes Stage 1's *input* (plus the previous round's clones), so code a Stage-1 macro generates has no `AnalysisAttrs` until the final compile, and a Stage-1 macro's output can't trigger a further analysis-driven rewrite.
+  - The analyze → Stage-1 loop stops at `kMaxFixpointRounds` (4) without a diagnostic, even when a Stage-1 macro still demanded an unknown constant. At least a warning (naming the macro and the demand) is wanted.
+  - Tier-3 `Amb` resolution probes replace sibling ambiguities with a neutral `0` datum, which biases probes toward `int64` contexts and makes results depend on round order (`resolve_ambs_tier3_impl`).
+- **No phase tower (Racket's phases ≥ 2).** Compile-time code is phase 1 only: `macro`, `for_syntax`, `check`, `hook` and `transfer` bodies. Stage 0 / Stage 1 are both phase 1; they differ in when they run relative to IFA, not in binding phase. A level of the tower costs a whole-program IFA analysis plus LLJIT (with `ifa_reset()` between, since `IFAContext` isn't re-entrant), not a module instantiation as in Racket, and MLite has needed none. Entry criterion: a `.lang` authored in a meta-language defined by another `.lang` (SKETCH.md §8's zero-C++ goal), or macros needed inside compile-time helpers. First consider collapsing all levels above 1 into the one phase-1 environment (as Common Lisp / Rust proc-macros do) before a full per-phase tower.
+- **Step 15 leftovers** (see [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md) §9.5): trusted stdlib modules (until then a `.lang` `prim` that a stdlib module calls, such as `std/assert.mlite`'s `exit_with`, must be in the language's interface, where every program can call it: a known leak); custom declaration syntax (`datatype` lowered to `type`).
+- **Step 12 leftover** (see [STEP12_DIAGNOSTICS.md](STEP12_DIAGNOSTICS.md) §2.3): a `diagnostic <form> => ...` declaration that receives a structured error and returns a custom message, if descriptions stop covering a language's needs.
+- **`match` patterns** (README *Known limits*): nested patterns (`Some(Some(v))`), negative and string literal patterns, dynamic record-shape testing; and `head([])` returns `0` instead of failing.
 
 ### Non-Goals
 - **Re-entrant `IFAContext`:** IFA's process-global state stays as is; persistent LLJIT modules already handle nested Stage-0/Stage-1 macro execution, and no use case requires running IFA inside an active IFA pass.

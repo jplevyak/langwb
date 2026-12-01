@@ -473,6 +473,14 @@ specialization of a function). Stage-1 macros and checks can read its
 results. [`step6.lang`](../examples/tutorial/step6.lang) starts from step 4
 and uses that.
 
+Stages are not phases. Every macro, check and `for_syntax` body is
+compile-time (*phase 1*) code; the stage says only whether it runs before IFA
+(stage 0, syntax only) or after (stage 1, with the analysis). "IFA again" can
+repeat in a few *rounds* when a stage-1 macro waits on a constant, and a
+program that uses no stage-1 macro or check skips the first analysis
+entirely. [SKETCH.md §4.4](SKETCH.md#phases-stages-rounds-and-re-expansion)
+defines all four terms.
+
 **A stage-1 macro: `fast_pow(b, e)`.** When IFA knows that `e` is a constant
 from 0 to 8, the macro unrolls the power; otherwise it emits a loop:
 

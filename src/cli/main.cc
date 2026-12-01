@@ -179,15 +179,15 @@ int run_smoke_test() {
   )");
 
   constexpr SmokeCase kCases[] = {
-      // Phase 0: arithmetic + let
+      // F0: arithmetic + let
       {"1 + 2 * 3", 7, false, true},
       {"(1 + 2) * 3", 9, false, true},
       {"let x = 10 in let y = x * 4 + 2 in y - 5", 37, false, true},
-      // Phase 1: custom primitive + transfer function + inline LLVM emitter
+      // F1: custom primitive + transfer function + inline LLVM emitter
       {"clamp(15, 0, 10)", 10, false, true},
       {"clamp(0 - 5, 0, 10)", 0, false, true},
       {"let x = 7 in clamp(x * 2, 1, 10) + clamp(3, 1, 10)", 13, false, true},
-      // Phase 2: hygienic, syntax-extension, and anaphoric macros
+      // F2: hygienic, syntax-extension, and anaphoric macros
       {"let tmp = 100 in with_tmp(7, tmp + 1)", 108, false, true},
       {"unless 1 > 2 then 42 else 99", 42, false, false},
       {"unless 5 > 2 then 42 else 99", 99, false, false},
@@ -198,13 +198,13 @@ int run_smoke_test() {
       {"let id = fn(x) => x in id(10) + id(32)", 42, false, false},
       {"let p = { x: 15, y: 27 } in p.x + p.y", 42, false, false},
       {"let id = fn(v) => v in let p = id({ a: 11, b: 31 }) in p.a + p.b", 42, false, false},
-      // Phase 3: IFA-driven Stage-1 metaprogramming & record reflection
+      // F3: IFA-driven Stage-1 metaprogramming & record reflection
       {"let e = clamp(3, 0, 5) in let x = 4 in pow_opt(x, e)", 64, true, true},
       {"let k = 2 + 3 in if_const(k, 100, 200)", 100, true, true},
       {"let r = runtime_val(5) in if_const(r, 100, 200)", 200, true, true},
       {"let id = fn(v) => v in let p = id({ x: 10, y: 20, z: 12 }) in sum_fields(p)", 42, true,
        false},
-      // Phase 4: in-language compile-time execution via IFA + LLVM LLJIT
+      // F4: in-language compile-time execution via IFA + LLVM LLJIT
       {"comptime(let sq = fn(x) => x * x in sq(6) + 6)", 42, false, true},
       // Comptime LLJIT feeding into IFA constant propagation -> Stage-1 pow_opt unroll!
       {"let n = comptime(let sq = fn(x) => x * x in sq(3) - 6) in pow_opt(2, n)", 8, true, true},
@@ -348,7 +348,7 @@ int run_smoke_test() {
   }
 
   std::printf(
-      "langwb smoke test passed (all Phases 0-4 + Zero-C++ Steps 1-4 + syntax_rule, "
+      "langwb smoke test passed (all F0-F4 + Zero-C++ Steps 1-4 + syntax_rule, "
       "for_syntax, syntax properties, local_expand, & field hooks x31)\n");
   return 0;
 }

@@ -1295,7 +1295,63 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
   }
 
   syntax::SyntaxObj *final_stx = stx0;
-  if (opts.staged) {
+  // Stage 1 reads the analysis of Stage 0's output. A program that uses no
+  // Stage-1 macro and reaches no check would analyze it only to leave the
+  // tree unchanged (contour clones group by how Stage 1 expands each
+  // contour), so it skips straight to the final analysis. `--dump-attrs` and
+  // the explorer's record still want the Stage-0 analysis, and so does a
+  // program's own `check` (its "did not match" warning needs round 0).
+  auto may_run_checks = [&](const syntax::SyntaxObj *root) -> bool {
+    if (static_checks_.empty()) return false;
+    auto has = [&](const std::string &key, CheckKind kind) {
+      auto it = static_checks_.find(key);
+      if (it == static_checks_.end()) return false;
+      for (const auto &e : it->second) {
+        // As `run_for_key`: a core match skips `Call` checks, a call match `Core` ones.
+        if (e.kind != (kind == CheckKind::Core ? CheckKind::Call : CheckKind::Core)) return true;
+      }
+      return false;
+    };
+    for (const auto &[target, entries] : static_checks_) {
+      for (const auto &e : entries) {
+        if (!e.from_lang) return true;
+      }
+    }
+    // Mirrors `run_static_checks`'s matching, without the analysis's
+    // parameter-binder exclusion (so it may say yes when no check runs).
+    std::vector<const syntax::SyntaxObj *> work{root};
+    while (!work.empty()) {
+      const syntax::SyntaxObj *n = work.back();
+      work.pop_back();
+      if (!n) continue;
+      if (n->core.kind != parse::CoreFormKind::None &&
+          has(parse::core_form_name(n->core.kind), CheckKind::Core)) {
+        return true;
+      }
+      if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
+          static_cast<size_t>(n->core.fn) < n->children.size()) {
+        const syntax::SyntaxObj *fn_node = n->children[static_cast<size_t>(n->core.fn)];
+        while (fn_node && !fn_node->is_terminal && fn_node->children.size() == 1) {
+          fn_node = fn_node->children[0];
+        }
+        if (fn_node && fn_node->is_terminal) {
+          std::string key = fn_node->text;
+          if (const ifa_bridge::ModuleView *view = prims_.view_for(fn_node->scopes)) {
+            if (auto it = view->provided.find(key); it != view->provided.end()) key = it->second;
+          }
+          if (has(key, CheckKind::Call)) return true;
+        }
+      }
+      for (const syntax::SyntaxObj *c : n->children) {
+        if (c && !c->is_terminal) work.push_back(c);
+      }
+    }
+    return false;
+  };
+  bool recording = compilation_ && compilation_->recorder;
+  bool needs_stage1 = opts.dump_attrs || recording || stage1_.may_expand(stx0) ||
+                      may_run_checks(stx0);
+  if (opts.staged && needs_stage1) {
     static constexpr int kMaxFixpointRounds = 4;
     syntax::SyntaxObj *cur = stx0;
     for (int round = 0; round < kMaxFixpointRounds; ++round) {

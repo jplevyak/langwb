@@ -4036,7 +4036,28 @@ else
   echo "FAIL [r01_repl_compile_time_bodies_follow_view]: got '$repl_view'" >&2
   FAIL=$((FAIL + 1))
 fi
+# The Stage-0 analysis runs only when Stage 1 has something to do: a Stage-1
+# macro use, a check whose target the program reaches, or a program's own
+# `check` (LANGWB_IFA_RUNS labels that run `<langwb-stage0>`).
+STG=$(mktemp -d "${TMPDIR:-/tmp}/langwb_stage0.XXXXXX")
+printf '#lang mlite\nfun div(a, b) = a / b;\nprintln(div(8, 2))\n' > "$STG/no_check.mlite"
+printf '#lang mlite\nfun safe_div(a, b) = a / b;\nprintln(safe_div(8, 0))\n' > "$STG/check.mlite"
+stage0_runs() { LANGWB_IFA_RUNS=1 "$LANGWB" "$@" 2>&1 </dev/null | grep -c '<langwb-stage0>' || true; }
+for c in "skip_plain:0:-e:1 + 2" "skip_hello:0:examples/minilang/hello.ml" \
+         "stage1_macro:1:-e:pow_opt(2, 3)" "program_check:1:-e:check call f => 0; 1" \
+         "mlite_no_check_target:0:$STG/no_check.mlite" "mlite_check_target:1:$STG/check.mlite"; do
+  IFS=: read -r cname want a1 a2 <<<"$c"
+  if [[ -n "$a2" ]]; then got=$(stage0_runs "$a1" "$a2"); else got=$(stage0_runs "$a1"); fi
+  if [[ "$got" == "$want" ]]; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [stage0_$cname]: $got Stage-0 analyses, expected $want" >&2
+    FAIL=$((FAIL + 1))
+  fi
+done
+expect_file_error "stage0_mlite_check_still_fires" "$STG/check.mlite" "safe_div: divisor is always zero"
 wait_for_tests
+rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2
   exit 1

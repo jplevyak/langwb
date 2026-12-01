@@ -198,6 +198,12 @@ class MacroExpander {
     return true;
   }
 
+  // Whether expanding `root` could run anything of this expander's: a hook,
+  // a form macro on one of its productions, or a call macro its callee
+  // names. Conservative (a lexical binding that shadows a macro still
+  // counts), so a false result means expansion would return `root` as is.
+  bool may_expand(const syntax::SyntaxObj *root) const;
+
   // The call macro an application with callee identifier `callee` invokes: a
   // scoped one whose scope the identifier carries, else the ordinary one.
   // The call macro `callee` names, unless it is bound: a lexical binding (a

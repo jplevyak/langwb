@@ -803,4 +803,23 @@ syntax::SyntaxObj *MacroExpander::expand_head(
   return node;
 }
 
+bool MacroExpander::may_expand(const syntax::SyntaxObj *root) const {
+  if (module_begin_hook_ || datum_hook_ || app_hook_ || field_hook_ || record_hook_) return true;
+  if (form_macros_.empty() && call_macros_.empty() && scoped_call_macros_.empty()) return false;
+  std::vector<const syntax::SyntaxObj *> work{root};
+  while (!work.empty()) {
+    const syntax::SyntaxObj *n = work.back();
+    work.pop_back();
+    if (!n) continue;
+    if (!n->is_terminal && form_macros_.count(n->symbol)) return true;
+    if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
+        static_cast<size_t>(n->core.fn) < n->children.size() &&
+        find_call_macro(unwrap_ident(n->children[static_cast<size_t>(n->core.fn)]))) {
+      return true;
+    }
+    for (const syntax::SyntaxObj *c : n->children) work.push_back(c);
+  }
+  return false;
+}
+
 }  // namespace langwb::macro

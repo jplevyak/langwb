@@ -66,7 +66,7 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 ## Usage
 
 ```bash
-# Run the full Phases 0–4 + Zero-C++ smoke test suite (31 cases)
+# Run the full F0–F4 + Zero-C++ smoke test suite (31 cases)
 ./langwb --smoke
 
 # Evaluate an expression directly

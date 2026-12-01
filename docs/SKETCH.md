@@ -101,8 +101,8 @@ DParser already provides everything needed for dynamic, in-memory grammar constr
 - **Grammar-aware quasiquoting:**
   - Because DParser can parse starting at any non-terminal (`start_state`), quasiquote templates can be parsed with the *active* grammar at the target non-terminal (e.g., `quote(expr) { $x + 1 }`), giving syntax-checked, hygienic AST construction for arbitrary user-defined grammars.
 - **Execution engine for compile-time code (two-tier path):**
-  1. **Host C++ plugins / builtins (Phase 1):** Procedural macros and syntax-directed passes written directly in C++23 — fast iteration, full access to `SyntaxObj`, `GrammarDef`, and IFA internals.
-  2. **In-language compile-time code via IFA + LLVM LLJIT (Phase 2+):** Compile compile-time functions written in the guest language itself through IFA → `llvm_jit_execute`, exposing a small host API for syntax manipulation and attribute queries. This makes the workbench self-extensible.
+  1. **Host C++ plugins / builtins (milestones F1–F3):** Procedural macros and syntax-directed passes written directly in C++23 — fast iteration, full access to `SyntaxObj`, `GrammarDef`, and IFA internals.
+  2. **In-language compile-time code via IFA + LLVM LLJIT (milestone F4 onward):** Compile compile-time functions written in the guest language itself through IFA → `llvm_jit_execute`, exposing a small host API for syntax manipulation and attribute queries. This makes the workbench self-extensible.
 
 ### 4.3 Injecting Primitives & Transfer Functions into IFA (`src/ifa_bridge/`)
 
@@ -157,6 +157,28 @@ IFA computes whole-program facts that `langwb` surfaces as **queryable attribute
    - Enables type-directed specialization, DSL lowering/fusion (linear algebra, queries, parser combinators), compile-time reflection (`@fields_of(x)`), automatic differentiation, and check elision.
    - Stratifying into explicit stages (or bounding iterations with a decreasing measure) keeps analysis-driven rewriting terminating and debuggable.
 
+#### Phases, stages, rounds, and re-expansion
+
+Four words name four different things. They are independent: stages are both
+phase-1 code, rounds repeat Stage 1, and re-expansion happens inside any stage.
+
+| Term | What it is | Where |
+|---|---|---|
+| **Phase** (binding level, as in Racket) | *Which code compiles which.* Phase 0 is the program (and `comptime(...)` expressions). Phase 1 is compile-time code: the bodies of `macro`, `form_macro`, `stage1_macro`, `check`, `hook`, `for_syntax` and `prim … transfer`. There is no phase 2 (see ROADMAP *Deferred*, "No phase tower"). | `PrimPhase`, `LowerPhase`; [STEP15](STEP15_LANGUAGE_INTERFACE.md) §2.5, §4 |
+| **Stage** | *When, relative to IFA, a phase-1 macro runs.* Stage 0 (`macro`, `form_macro`, `syntax_rule`, hooks) runs before any analysis and sees syntax only. Stage 1 (`stage1_macro`, `stage1_form_macro`, `check`) runs after IFA has analyzed Stage 0's output and can read its results (`analysis_*`). | `stage0_` / `stage1_` expanders; `MetaStage0` / `MetaStage1` |
+| **Round** | *A repeat of analyze → Stage 1.* A further round runs only when a Stage-1 macro demanded a constant that IFA did not know, and cloning functions per constant argument split something; at most `kMaxFixpointRounds` (4). Each round analyzes Stage 1's input plus the previous round's clones, not Stage 1's output. | `Workbench::prepare_staged_syntax` |
+| **Re-expansion** | *A macro's output is expanded again* until no macro applies at its head, within one stage; at most 64 deep (`macro expansion exceeded max depth`). | `MacroExpander::expand_head` / `expand_node` |
+
+The milestones F0–F8 (§6) are project history, not phases.
+
+**Cost when unused.** A program pays for a stage only if it uses it: when
+nothing in the Stage-0 output can be expanded by a Stage-1 macro or reached
+by a `check` (and the program declares no `check` of its own), the Stage-0
+analysis is skipped and the program is analyzed once, for code generation
+(`LANGWB_IFA_RUNS=1` labels the skipped run `<langwb-stage0>`). Rounds after
+the first run only on demand. `--dump-attrs` and `langwb explore` always run
+the Stage-0 analysis, since they show it.
+
 ---
 
 ## 5. Proposed Repository Layout
@@ -182,23 +204,25 @@ langwb/
 
 ---
 
-## 6. Suggested Phased Roadmap
+## 6. Suggested Milestones
 
-1. **Phase 0 — Vertical Slice ("Hello, IFA + DParser in-memory")**
+The foundation milestones are numbered F0–F8, so they are not confused with binding phases (phase 0 run time, phase 1 compile time; see §4.4).
+
+1. **F0 — Vertical Slice ("Hello, IFA + DParser in-memory")**
    - Link `../dparser` (`libmkdparse.a` + `libdparse_gc.a`) and `../pyc/ifa` (`libifa_core.a` / `libifa_gc.a` + LLVM).
    - Compile a tiny grammar *from an in-memory string* via `mkdparse_from_string` → `write_binary_tables_to_string` → `read_binary_tables_from_string`, parse input to a CST, lower to IF1, run `ifa_analyze` + `ifa_optimize`, and execute via C or LLVM LLJIT.
    - Verify `ifa_reset()` works cleanly across multiple sequential runs in one process.
-2. **Phase 1 — Primitive & Transfer Function Injection**
+2. **F1 — Primitive & Transfer Function Injection**
    - Build `PrimRegistry` over `prim_reg` with a debug monotonicity checker.
    - Build a small example language that injects custom primitives with custom transfer functions, `check_fn`s, and C/LLVM emitters.
-3. **Phase 2 — Core Workbench Language + Extensible Grammars & Hygienic Macros**
+3. **F2 — Core Workbench Language + Extensible Grammars & Hygienic Macros**
    - Implement `SyntaxObj` with `ScopeSet` hygiene and multi-pass syntax-directed lowering.
    - Add dynamic grammar extension (modules/macros extending `GrammarDef` and recompiling tables in memory).
    - Add hygienic procedural macros and grammar-aware quasiquoting.
-4. **Phase 3 — Analysis-Driven Metaprogramming**
+4. **F3 — Analysis-Driven Metaprogramming**
    - Expose IFA analysis results (`AType`, constants, contours, liveness, call targets) as queryable attributes on `WbAST`/`Sym`.
    - Implement the staged Analyze → Attribute-Driven Macro Rewrite → `ifa_reset()` → Re-analyze loop.
-5. **Phase 4 — Self-Hosted Compile-Time Execution**
+5. **F4 — Self-Hosted Compile-Time Execution**
    - Compile and execute guest-language macros and transfer functions in-process via IFA's LLVM LLJIT (`llvm_jit_execute`).
 
 ---
@@ -211,8 +235,8 @@ langwb/
 2. **Primary backend:**
    - **LLVM (AOT + LLJIT)** is the primary backend (powering both native execution and in-process compile-time metaprogramming), with C codegen kept working as a secondary/debugging backend.
 3. **Compile-time metaprogramming & transfer functions (two-tier):**
-   - **Phases 1–3:** Author procedural macros and custom IFA transfer functions as **C++23 host handlers** for rapid iteration and direct access to IFA/LLVM internals.
-   - **Phase 4:** Add **in-language compile-time execution** via IFA + LLVM LLJIT (`llvm_jit_execute`).
+   - **F1–F3:** Author procedural macros and custom IFA transfer functions as **C++23 host handlers** for rapid iteration and direct access to IFA/LLVM internals.
+   - **F4:** Add **in-language compile-time execution** via IFA + LLVM LLJIT (`llvm_jit_execute`).
 4. **Hygiene model:**
    - **Racket-style sets-of-scopes hygiene** (`SyntaxObj` + `ScopeSet`) as the default across dynamically extended grammars, with explicit opt-out escapes (`datum->syntax`-style) for unhygienic/anaphoric macros.
 5. **First experimental language (`examples/minilang`):**
@@ -232,7 +256,7 @@ The long-term goal of `langwb` is to allow **arbitrary programming languages to 
 5. **`local-expand`** for controlled sub-expression expansion paired with on-demand IFA attribute queries.
 6. **In-language grammar, transfer-function, and FFI (`c_call`) declarations** so new languages never need C++ glue.
 
-### Concrete 4-Step Implementation Plan (Phases 5–8)
+### Concrete 4-Step Implementation Plan (F5–F8)
 1. **Step 1 — Phase-1 Host ABI & String/Handle Support (`src/ifa_bridge/meta_abi.*`, `jit` in-process call):**
    - Add string literals (`"..."`) and opaque handle (`int64_t`) primitives in `minilang`.
    - Add an in-process (non-forking) LLJIT compilation/call path so phase-1 guest functions can directly invoke host `_CG_wb_*` APIs (`SyntaxObj` handles, child/text/symbol inspection, `parse_template`, `unhygienic_ident`, `AnalysisAttrs` queries, `GrammarDef` mutation) in the same address space.
