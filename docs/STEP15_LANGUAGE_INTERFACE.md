@@ -909,3 +909,26 @@ follow M1, so that interfaces are written with the final names.
   block's statements are, so the definition is in scope in its own body:
   `deffn count(n) = … count(n - 1)` calls itself, not a macro named
   `count`. The statement keeps its pass-through wrappers.
+
+The follow-up review ([2026-12-01](../reviews/2026-12-01-review-5326efc7..1547abf3.md))
+found three more, fixed as follows:
+
+- **A program's own names win (review §2.1).** Principle 1 for names the
+  language also has: a program's `syntax_rule`, `macro`, `stage1_macro`,
+  `prim`, `syntax_ext` or `type` constructor, and a call macro, syntax
+  extension or constructor it imports, is claimed as the program's
+  (`Workbench::claim_program_name`): the name leaves the module's view and
+  macro interface (hidden, withheld and provided), so `syntax_rule
+  head(…)` under `#lang mlite` is the program's `head` and `syntax_rule
+  str_concat(…)` isn't redirected to MLite's `string_concat`. The same
+  holds for a declaration applied in `--repl`.
+- **A language template's Stage-1 macros in an imported module (review
+  §2.2).** A template introduces identifiers with its language's scope but
+  no module scope, so the macro expander knows every module's language
+  scope (merged from imports) and treats such an identifier as language
+  code: `cube_m(x)` → `fast_pow(x, 3)` expands in an imported module's code
+  though the language doesn't provide `fast_pow`.
+- **`--repl` compile-time bodies (review §2.3).** A root workbench (the
+  REPL, an embedder) installs its language's view when `load_lang` finishes,
+  so a `macro`, `check`, `hook` or `prim … transfer` it applies compiles
+  under that view, as in a file.

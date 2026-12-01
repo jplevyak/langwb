@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <cstdlib>
 #include <cstdio>
@@ -210,7 +211,7 @@ class MacroExpander {
     if (!callee) return nullptr;
     const std::string *name = &callee->text;
     const Interface *iface = interface_for(callee);
-    if (iface && !iface->is_language_code(callee)) {
+    if (iface && !iface->is_language_code(callee) && !carries_language_scope(callee)) {
       if (auto pit = iface->provided.find(callee->text); pit != iface->provided.end()) {
         name = &pit->second;
       } else if ((iface->restrict && iface->hidden.count(callee->text)) ||
@@ -250,9 +251,25 @@ class MacroExpander {
     module_interfaces_[module_scope] = std::move(iface);
   }
   void set_interface(std::shared_ptr<const Interface> iface) { interface_ = std::move(iface); }
-  // An imported module's interfaces join its importer's.
+  // An imported module's interfaces join its importer's, with its language's
+  // scope: a template of its language's (introducing no module scope) is
+  // language code wherever it expands.
   void merge_interfaces(const MacroExpander &other) {
     for (const auto &[s, i] : other.module_interfaces_) module_interfaces_.emplace(s, i);
+    for (syntax::ScopeId s : other.language_scopes_) add_language_scope(s);
+  }
+  // A scope of a module's language (`Workbench::lang_scope_`).
+  void add_language_scope(syntax::ScopeId s) {
+    if (s != 0 && std::find(language_scopes_.begin(), language_scopes_.end(), s) ==
+                      language_scopes_.end()) {
+      language_scopes_.push_back(s);
+    }
+  }
+  bool carries_language_scope(const syntax::SyntaxObj *id) const {
+    for (syntax::ScopeId s : language_scopes_) {
+      if (id->scopes.contains(s)) return true;
+    }
+    return false;
   }
   const Interface *interface_for(const syntax::SyntaxObj *id) const {
     for (const auto &[s, i] : module_interfaces_) {
@@ -317,6 +334,7 @@ class MacroExpander {
   std::unordered_map<std::string, MacroFn> call_macros_;
   std::shared_ptr<const Interface> interface_;
   std::unordered_map<syntax::ScopeId, std::shared_ptr<const Interface>> module_interfaces_;
+  std::vector<syntax::ScopeId> language_scopes_;
   // Call macros visible only to identifiers carrying `scope`: an imported
   // module's unexported macros, reachable from its exported macros' templates
   // (whose identifiers carry the module's scope) but not from importer code.

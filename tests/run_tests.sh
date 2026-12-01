@@ -3986,6 +3986,56 @@ expect_eval "r30_def_shadows_macro" \
   "$(r30 deffn 'def count = fn(n) => if n == 0 then 0 else 1 + count(n - 1);
 count(3)')" "3"
 expect_eval "r30_macro_still_used_before_definition" "$(r30 deffn 'count()')" "99"
+# Review 2026-12-01 (5326efc7..1547abf3).
+R01="$AOT_TMP_DIR/r01"
+mkdir -p "$R01"
+r01() { printf '#lang %s/%s\n%s\n' "$R01" "$1" "$2"; }
+# §2.1: a program's own declaration is its own, though its language hides
+# or provides a name spelled the same.
+expect_eval "r01_program_syntax_rule_named_like_hidden" \
+  "$(printf '#lang mlite\nsyntax_rule head($x:expr) => $x + 1;\nhead(41)')" "42"
+expect_eval "r01_program_syntax_rule_named_like_language_prim" \
+  "$(printf '#lang mlite\nsyntax_rule string_length($x:expr) => 99;\nstring_length("abc")')" "99"
+expect_eval "r01_program_syntax_rule_named_like_provided_alias" \
+  "$(printf '#lang mlite\nsyntax_rule str_concat($a:expr, $b:expr) => 777;\nstr_concat("a", "b")')" "777"
+printf '#lang %s/step7\nprovide println;\nallow declarations prim, syntax_ext, macro, type;\n' "$TUT" \
+  > "$R01/p.lang"
+expect_eval "r01_program_prim_named_like_hidden" \
+  "$(r01 p 'prim head c_call "llabs" transfer => transfer_result_int64();
+head(0 - 42)')" "42"
+expect_eval "r01_program_syntax_ext_named_like_hidden" \
+  "$(r01 p 'syntax_ext power { macro m => syntax_int64(55); };
+using syntax power in { m() }')" "55"
+expect_error "r01_other_hidden_names_stay_hidden" \
+  "$(r01 p 'prim head c_call "llabs" transfer => transfer_result_int64();
+string_length("abc")')" "unbound identifier 'string_length'"
+repl_own=$(printf '#lang mlite\nsyntax_rule head($x:expr) => $x + 1;\nhead(41)\n:q\n' | "$LANGWB" --repl 2>&1 || true)
+if [[ "$repl_own" == *"=> 42"* ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [r01_repl_declaration_named_like_hidden]: got '$repl_own'" >&2
+  FAIL=$((FAIL + 1))
+fi
+# §2.2: a language template's unprovided Stage-1 macro expands in an
+# imported module's code (the template carries the language's scope only).
+printf '#lang mlite\nsyntax_rule cube_m($x:expr) => fast_pow($x, 3);\nprovide println, cube_m;\nallow declarations import, export;\n' \
+  > "$R01/cubelang.lang"
+printf '#lang %s/cubelang\nfun f(x) = cube_m(x);\nexport f;\n' "$R01" > "$R01/cubelib.mlite"
+expect_eval "r01_imported_template_stage1_macro" \
+  "$(r01 cubelang "import \"$R01/cubelib.mlite\";
+f(4)")" "64"
+expect_error "r01_imported_template_stage1_macro_still_hidden" "$(r01 cubelang 'fast_pow(2, 3)')" \
+  "unbound identifier 'fast_pow'"
+# §2.3: a compile-time body applied in --repl compiles under the language's
+# view, as in a file.
+repl_view=$(printf '#lang %s/p\nmacro bad => syntax_parse("expr", string_concat("4", "2"));\nbad()\nmacro g => let val u = grammar_add_rule("expr", "\x27magic\x27", "") in syntax_int64(1) end;\ng()\n:q\n' "$R01" | "$LANGWB" --repl 2>&1 || true)
+if [[ "$repl_view" == *"unbound identifier 'string_concat'"* &&
+      "$repl_view" == *"'grammar_add_rule' needs 'grammar'"* && "$repl_view" != *"=> 42"* ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [r01_repl_compile_time_bodies_follow_view]: got '$repl_view'" >&2
+  FAIL=$((FAIL + 1))
+fi
 wait_for_tests
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

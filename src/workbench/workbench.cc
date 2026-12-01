@@ -240,7 +240,9 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       language_syntax_exts_(parent.language_syntax_exts_),
       loaded_langs_(parent.loaded_langs_),
       loaded_lang_order_(parent.loaded_lang_order_),
-      program_names_(parent.program_names_) {
+      program_names_(parent.program_names_),
+      module_view_(parent.module_view_),
+      module_macros_(parent.module_macros_) {
   init_using_syntax_hook();
 }
 
@@ -266,7 +268,7 @@ void Workbench::init_using_syntax_hook() {
         }
         Workbench child(*this, /*share_cache=*/true);
         std::string ext(ext_name);
-        if (iface_.restrict) {
+        if (iface_.restrict && !program_names_.count(ext)) {
           // Step 15 M2: under an explicit interface a program uses the
           // syntax extensions its language provides (under their provided
           // names) and its own; it doesn't load `.lang` files from disk.
@@ -908,6 +910,11 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   iface_.language = std::filesystem::path(found_path).stem().string();
   loaded_langs_.insert(lang_path);
   loaded_lang_order_.push_back(lang_path);
+  // A root workbench (`--repl`, an embedder) is itself the program's module:
+  // the compile-time bodies of the declarations it applies compile against
+  // its registry, under its language's view. A module's is installed when
+  // its language is rescoped for it.
+  if (depth == 0 && decl_scope_ == 0) install_module_view();
   return true;
 }
 
@@ -1315,6 +1322,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     std::string c_sym;
     if (!unquote_cst_str(s->text, c_sym)) return false;
     if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx)) return false;
+    claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
   }
@@ -1398,6 +1406,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
                               trailing_variadic)) {
       return false;
     }
+    if (!is_form) claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
   }
@@ -1440,6 +1449,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     ext_wb.recording_ext_stage0_ = nullptr;
     if (!ext_wb.compiled_grammar()) return false;
     syntax_exts_[id->text] = std::move(delta);
+    claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
   }
@@ -1587,7 +1597,10 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       }
       adt.variants.push_back(std::move(var));
     }
+    std::vector<std::string> ctors;
+    for (const ifa_bridge::AdtVariant &v : adt.variants) ctors.push_back(v.name);
     prims_.register_adt(std::move(adt));
+    for (const std::string &c : ctors) claim_program_name(c);
     ++stats_->decls_applied;
     return true;
   }
@@ -1612,6 +1625,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       ok = register_guest_macro_stx(stage1_, true, true, id->text, body_stx);
     }
     if (!ok) return false;
+    if (kw->text == "macro" || kw->text == "stage1_macro") claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
   }
@@ -1634,16 +1648,8 @@ bool Workbench::apply_decl(std::string_view decl_src) {
                 kind.empty() ? "this" : kind.c_str(), lang.c_str());
     return false;
   }
-  std::unordered_set<std::string> before;
-  if (loading_lang_depth_ == 0) before = defined_names();
   size_t consumed = 0;
-  bool ok = parse_and_apply_decl_prefix(with_semi, &consumed);
-  if (loading_lang_depth_ == 0) {
-    for (const std::string &n : defined_names()) {
-      if (!before.count(n)) program_names_.insert(n);
-    }
-  }
-  if (!ok) return false;
+  if (!parse_and_apply_decl_prefix(with_semi, &consumed)) return false;
   return trim_ws(std::string_view(with_semi).substr(consumed)).empty();
 }
 
@@ -3204,6 +3210,8 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   if (decl_scope_ == 0) return;
   lang_scope_ = scopes.fresh(syntax::ScopeKind::Lang);
   prims_.add_language_scope(lang_scope_);
+  stage0_.add_language_scope(lang_scope_);
+  stage1_.add_language_scope(lang_scope_);
   const std::vector<LangMacroReg> regs = lang_macro_regs_;
   for (const LangMacroReg &r : regs) {
     register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);
@@ -3231,6 +3239,8 @@ void Workbench::install_module_view() {
     auto open = std::make_shared<macro::MacroExpander::Interface>();
     stage0_.set_module_interface(decl_scope_, open);
     stage1_.set_module_interface(decl_scope_, open);
+    module_view_.reset();
+    module_macros_.reset();
     return;
   }
   auto view = std::make_shared<ifa_bridge::ModuleView>();
@@ -3258,11 +3268,39 @@ void Workbench::install_module_view() {
   macros->provided = view->provided;
   macros->hidden = view->language_names;
   macros->withheld = view->withheld;
-  macros->language_scopes.push_back(lang_scope_);
+  if (lang_scope_ != 0) macros->language_scopes.push_back(lang_scope_);
   stage0_.set_module_interface(decl_scope_, macros);
   stage1_.set_module_interface(decl_scope_, macros);
   stage0_.set_interface(macros);
   stage1_.set_interface(macros);
+  module_view_ = view;
+  module_macros_ = macros;
+}
+
+void Workbench::claim_program_name(const std::string &name) {
+  if (loading_lang_depth_ > 0 || in_syntax_ext_) return;
+  program_names_.insert(name);
+  language_syntax_exts_.erase(name);
+  if (module_view_) {
+    auto view = std::make_shared<ifa_bridge::ModuleView>(*module_view_);
+    view->language_names.erase(name);
+    view->withheld.erase(name);
+    view->provided.erase(name);
+    prims_.set_module_view(decl_scope_, view);
+    prims_.set_default_view(view);
+    module_view_ = view;
+  }
+  if (module_macros_) {
+    auto macros = std::make_shared<macro::MacroExpander::Interface>(*module_macros_);
+    macros->hidden.erase(name);
+    macros->withheld.erase(name);
+    macros->provided.erase(name);
+    stage0_.set_module_interface(decl_scope_, macros);
+    stage1_.set_module_interface(decl_scope_, macros);
+    stage0_.set_interface(macros);
+    stage1_.set_interface(macros);
+    module_macros_ = macros;
+  }
 }
 
 bool Workbench::print_interface(std::string_view lang_name, FILE *out) {
@@ -4051,13 +4089,13 @@ bool Workbench::import_module_file(
       }
     }
     stage0_.merge_from(mod.stage0_exports);
-    if (decl_scope_ != 0) {
-      for (const auto &[k, _] : mod.stage0_exports.call_macros()) {
-        declared_call_macros_.push_back(k);
-      }
+    for (const auto &[k, _] : mod.stage0_exports.call_macros()) {
+      if (decl_scope_ != 0) declared_call_macros_.push_back(k);
+      claim_program_name(k);
     }
     for (const auto &[k, delta] : mod.syntax_ext_exports) {
       syntax_exts_[k] = delta;
+      claim_program_name(k);
     }
     for (const auto &raw_adt : mod.adt_defs) {
       bool same_module_type = false;
@@ -4109,6 +4147,9 @@ bool Workbench::import_module_file(
         adt.declared_name = raw_adt.unqualified_name();
         adt.name = qual;
         for (auto &v : adt.variants) v.type_name = qual;
+      }
+      for (const auto &v : adt.variants) {
+        if (mod.exported_ctors.count(v.name)) claim_program_name(v.name);
       }
       prims_.register_adt(std::move(adt));
     }

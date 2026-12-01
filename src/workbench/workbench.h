@@ -423,6 +423,10 @@ class Workbench {
   std::unordered_set<std::string> language_syntax_exts_;
   bool apply_provide(const parse::CstNode *d);
   void install_module_view();
+  // A name the program declared or imported (`syntax_rule head`, `prim
+  // head`, `syntax_ext power`, an imported macro): its own, so no longer
+  // hidden or mapped by its language's interface (Step 15 Principle 1).
+  void claim_program_name(const std::string &name);
   // Installs `fn` as the Stage-0 hook `kind` (`datum`, `app`, `field`,
   // `record` or `module_begin`); false for an unknown kind.
   bool set_stage0_hook(std::string_view kind, macro::MacroFn fn);
@@ -455,9 +459,15 @@ class Workbench {
   // The same paths in the order they finished loading: the last is the
   // language the workbench's modules are written in.
   std::vector<std::string> loaded_lang_order_;
-  // Names declared by program code applied to this workbench directly
-  // (`--repl`, an embedder's `apply_decl`): the program's, not the language's.
+  // Names the program declared or imported (in a module, or applied to this
+  // workbench directly by `--repl` or an embedder's `apply_decl`): the
+  // program's, not the language's.
   std::unordered_set<std::string> program_names_;
+  // The view and macro interface `install_module_view` installed for this
+  // module (null when its language hides nothing); `claim_program_name`
+  // replaces them with copies without the claimed name.
+  std::shared_ptr<const ifa_bridge::ModuleView> module_view_;
+  std::shared_ptr<const macro::MacroExpander::Interface> module_macros_;
 };
 
 struct LspOptions {
