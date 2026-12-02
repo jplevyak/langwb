@@ -23,6 +23,7 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
 
   void compilation_begin(const Compilation &) override;
   void module_begin(const Compilation &, int id) override;
+  void module_interface(const Compilation &, int id, const CompiledInterface &iface) override;
   void form(const Compilation &, int id, const CompiledForm &f) override;
   void module_end(const Compilation &, int id) override;
   void diagnostic(const Compilation &, const diag::Diagnostic &d) override;
@@ -59,6 +60,8 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
   int64_t next_clone_ = 1;
   int64_t next_occ_ = 1;
   std::vector<int64_t> modules_;  // modules being read, innermost last
+  // Each distinct interface recorded (by its contents) and its id.
+  std::unordered_map<std::string, int64_t> interfaces_;
 
   struct Step {
     int phase = 0;

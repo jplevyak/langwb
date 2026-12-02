@@ -241,6 +241,7 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       loaded_langs_(parent.loaded_langs_),
       loaded_lang_order_(parent.loaded_lang_order_),
       program_names_(parent.program_names_),
+      name_origin_(parent.name_origin_),
       module_view_(parent.module_view_),
       module_macros_(parent.module_macros_) {
   init_using_syntax_hook();
@@ -3278,7 +3279,11 @@ void Workbench::install_module_view() {
 }
 
 void Workbench::claim_program_name(const std::string &name) {
-  if (loading_lang_depth_ > 0 || in_syntax_ext_) return;
+  if (in_syntax_ext_) return;
+  if (loading_lang_depth_ > 0) {
+    if (defining_module_) name_origin_[name] = *defining_module_;
+    return;
+  }
   program_names_.insert(name);
   language_syntax_exts_.erase(name);
   if (module_view_) {
@@ -3324,8 +3329,8 @@ bool Workbench::print_interface(std::string_view lang_name, FILE *out) {
                  shown.c_str());
   }
   for (const InspectResult::ProvidedName &r : lang->interface_rows()) {
-    std::fprintf(out, "  %-24s %s%s\n", r.visible.c_str(), r.kind.c_str(),
-                 r.target != r.visible ? (" " + r.target).c_str() : "");
+    std::string what = r.kind + (r.target != r.visible ? " " + r.target : "");
+    std::fprintf(out, "  %-24s %-32s from %s\n", r.visible.c_str(), what.c_str(), r.origin.c_str());
   }
   return true;
 }
@@ -3339,19 +3344,101 @@ std::vector<InspectResult::ProvidedName> Workbench::interface_rows() const {
     InspectResult::ProvidedName r;
     r.visible = visible;
     r.target = std::string(prims_.canonical(target));
-    if (target == "true" || target == "false") {
-      r.kind = "literal";
-    } else if (const ifa_bridge::AdtVariant *v = prims_.find_variant(target)) {
-      r.kind = "constructor of " + v->type_name;
-    } else if (stage0_.call_macros().count(target) || stage1_.call_macros().count(target)) {
-      r.kind = "macro";
-    } else if (syntax_exts_.count(target)) {
-      r.kind = "syntax extension";
-    } else {
-      r.kind = "primitive";
-    }
+    r.kind = name_kind(target);
+    std::string origin = name_origin(target);
+    r.origin = origin.empty() ? "workbench"
+               : origin == "minilang" ? origin
+                                      : std::filesystem::path(origin).stem().string();
     out.push_back(std::move(r));
   }
+  return out;
+}
+
+std::string Workbench::name_kind(const std::string &name) const {
+  if (name == "true" || name == "false") return "literal";
+  if (const ifa_bridge::AdtVariant *v = prims_.find_variant(name)) {
+    return "constructor of " + v->type_name;
+  }
+  if (stage0_.call_macros().count(name) || stage1_.call_macros().count(name)) return "macro";
+  if (syntax_exts_.count(name)) return "syntax extension";
+  return "primitive";
+}
+
+std::string Workbench::name_origin(const std::string &name) const {
+  if (auto it = name_origin_.find(name); it != name_origin_.end()) return it->second;
+  // A `use primitive` alias is the workbench's primitive.
+  std::string canon(prims_.canonical(name));
+  if (canon != name) {
+    if (auto it = name_origin_.find(canon); it != name_origin_.end()) return it->second;
+  }
+  for (const char *n : kMinilangNames) {
+    if (name == n) return "minilang";
+  }
+  return "";
+}
+
+CompiledInterface Workbench::interface_report() const {
+  CompiledInterface out;
+  // With no `.lang`: the default workbench is minilang (§6); the bare base
+  // below it withholds minilang's library and stays unnamed.
+  out.language = !iface_.language.empty() ? iface_.language
+                 : iface_.withheld.empty() ? "minilang"
+                                           : "";
+  out.restrict = iface_.restrict;
+  out.restrict_decls = iface_.restrict_decls;
+  out.allowed_decls.assign(iface_.allowed_decls.begin(), iface_.allowed_decls.end());
+  auto add = [&](const std::string &name, const std::string &visible) {
+    CompiledInterface::Name n;
+    n.name = name;
+    n.visible = visible;
+    std::string canon(prims_.canonical(name));
+    if (canon != name) n.canonical = canon;
+    n.kind = name_kind(name);
+    if (n.kind == "primitive") {
+      if (const ifa_bridge::PrimitiveHandler *h = prims_.find(canon)) {
+        switch (h->phase) {
+          case ifa_bridge::PrimPhase::Any: n.phase = "run time"; break;
+          case ifa_bridge::PrimPhase::Syntax: n.phase = "syntax"; break;
+          case ifa_bridge::PrimPhase::Analysis: n.phase = "analysis"; break;
+          case ifa_bridge::PrimPhase::Transfer: n.phase = "transfer"; break;
+        }
+      }
+    }
+    n.origin = name_origin(name);
+    out.names.push_back(std::move(n));
+  };
+  // As `install_module_view` builds the module's view: what the language and
+  // the workbench define, less what the program itself declared.
+  std::unordered_set<std::string> defined = defined_names();
+  for (const std::string &n : program_names_) defined.erase(n);
+  defined.insert("true");
+  defined.insert("false");
+  std::unordered_set<std::string> provided_targets;
+  for (const auto &[visible, target] : iface_.provided) {
+    provided_targets.insert(target);
+    add(target, visible);
+  }
+  for (const std::string &n : defined) {
+    bool hidden = iface_.restrict ? !provided_targets.count(n) : iface_.withheld.count(n) > 0;
+    // Under an explicit interface a provided name shows only as provided;
+    // without one, a renamed name is visible under its own name too (and
+    // `unique` below drops a `provide n` row's twin).
+    if (iface_.restrict && !hidden) continue;
+    if (hidden && provided_targets.count(n)) continue;
+    add(n, hidden ? "" : n);
+  }
+  std::sort(out.names.begin(), out.names.end(),
+            [](const CompiledInterface::Name &a, const CompiledInterface::Name &b) {
+              if (a.visible.empty() != b.visible.empty()) return b.visible.empty();
+              const std::string &ka = a.visible.empty() ? a.name : a.visible;
+              const std::string &kb = b.visible.empty() ? b.name : b.visible;
+              return ka != kb ? ka < kb : a.name < b.name;
+            });
+  out.names.erase(std::unique(out.names.begin(), out.names.end(),
+                              [](const CompiledInterface::Name &a, const CompiledInterface::Name &b) {
+                                return a.name == b.name && a.visible == b.visible;
+                              }),
+                  out.names.end());
   return out;
 }
 
@@ -4278,6 +4365,9 @@ bool Workbench::import_module_file(
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
   // As if the language had been loaded into this module (see LangMacroReg).
   mod_wb.rescope_lang_macros(scopes);
+  if (comp && comp->recorder) {
+    comp->recorder->module_interface(*comp, compiled_id, mod_wb.interface_report());
+  }
   if (!mod_lang) mod_wb.prims_.clear_adts();  // a `#lang` snapshot already holds only its own
   ImportedModule mod;
   mod.mod_scope = mod_scope;
@@ -4690,6 +4780,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     // resolved as this module's (FL-15). The language is the `#lang` header's
     // or, with none, the one loaded into this workbench (`--repl`, embedders).
     session.rescope_lang_macros(scopes);
+    if (comp.recorder) comp.recorder->module_interface(comp, 0, session.interface_report());
     // After the language's interface is installed: a program's declaration
     // grammar may be restricted (Step 15 M3).
     auto decl_gram = session.compiled_decl_grammar();
@@ -4891,6 +4982,8 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
   }
 
   begin_entry(0, "");
+  // Not a module, but its code sees this workbench's names all the same.
+  if (comp.recorder) comp.recorder->module_interface(comp, 0, interface_report());
   return eval_single_expr(rest, out_i64, out_value, opts, out_info, aot_ll_path, out_inspect,
                           base_line - 1, base_col);
 }

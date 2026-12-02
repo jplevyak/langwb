@@ -240,6 +240,7 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `attr` | `run_id`, `syntax_id`, `types` (JSON), `constant`, `monomorphic`, `fields` (JSON), `contours`, `binder` (the reference's binder's `syntax_id`), for the runs Stage 1 uses (`stage0`, `clone-round`) and `inspect` |
 | `clone_decision` | `id`, `strategy` (value-split-{let,record,def}, contour-{let,record,def}), `function`, `call_sites`, `groups`, `redirected`, `outcome` (cloned / declined), `reason`, `keys` (the value-split tuples, JSON), `clone_names` (JSON), `probe_run_id` (the run whose attributes it used) |
 | `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `end_line`, `end_col`, `message`, `notes` (JSON) |
+| `interface`, `interface_name`, `module_interface` | A program module's language interface (Step 15 §11): `language`, `explicit_names` (`provide`), `explicit_decls` and `allowed_decls` (`allow declarations`); one `interface_name` row per name the language and the workbench define: `name` (the language's), `visible` (what programs write; NULL when hidden), `canonical`, `kind`, `phase`, `origin` (the `.lang`'s path, `minilang`, or NULL for the workbench). Modules in one language share an interface. |
 
 **IFA data stays in IFA's own JSON (`analysis_run.summary_json` and
 `analysis_pass`), not normalized into tables.** IFA's explorer already renders it. Normalizing it
@@ -798,6 +799,16 @@ that is not needed for Step 13.
 - **Tests:** `s13_record_parser_choices` pins `1 - 2 - 3 * 4`'s four
   decisions; traces count each form's decisions (`parser-choices=N`, 13
   trace goldens rewritten). Suite: 607 passed.
+
+### After M5: a language's interface (2026-12-02)
+
+Step 15's planned view (STEP15_LANGUAGE_INTERFACE.md §11): the record keeps
+each program module's interface (`interface*` tables, §3), served as
+`data/interface-<n>.js`; an Interface tab lists what programs see and what
+is hidden, by kind, phase and origin; the Source view shows a provided
+name's entry and underlines workbench names in a `.lang`. Recording adds no
+trace lines, so the goldens are unchanged. Tests: `s15_record_interface_*`,
+`s15_export_interface`.
 
 ### Review fixes (2026-11-28, `reviews/2026-11-28-review-0f6204e..1e8503d9.md`)
 

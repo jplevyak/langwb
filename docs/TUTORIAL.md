@@ -675,11 +675,15 @@ names a primitive the way the program does (`str_concat`, not
 ```bash
 $ ./langwb --print-interface examples/tutorial/step8
 step8: explicit interface: its programs see these names (and their own)
-  abs_i                    primitive
+  abs_i                    primitive                        from step6
   …
-  str_concat               primitive string_concat
+  str_concat               primitive string_concat          from workbench
   …
 ```
+
+Each name says where it is defined: the `.lang` step that declared it, or
+the workbench. `langwb explore` on a step-8 program has the same list on its
+Interface page, with the names the language hides and when each can run.
 
 A language built on step 8 inherits its interface. If it adds names of its
 own, it provides them, with `provide inherited, my_macro;`, or its programs

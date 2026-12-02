@@ -63,3 +63,7 @@ h3 { font-size: 14px; margin: 14px 0 4px; }
 button, select { font: inherit; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); color: var(--fg); }
 .kv td:first-child { color: var(--muted); width: 1%; white-space: nowrap; }
+.badge.wb { color: var(--accent); }
+.code .wbname, .wbname { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
+input[type=search] { font: inherit; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); min-width: 0; }

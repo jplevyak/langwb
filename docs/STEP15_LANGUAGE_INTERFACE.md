@@ -8,9 +8,9 @@
 > **Status: implemented (M0–M5): §4 phase separation, §5 naming, §2
 > `provide`, §3 `allow declarations`, §6 minilang's library, the
 > tutorial's step 8 and the README. The old names are retired (§5.5).
-> §10 records the fixes from the 2026-11-30 review. Still planned: LSP hover
-> on workbench names in `.lang` files and an interface view in the
-> explorer (§2.4, §5.2).**
+> §10 records the fixes from the 2026-11-30 review; §11 the explorer's
+> interface view. Still planned: LSP hover on workbench names in `.lang`
+> files (§2.4, §5.2).**
 
 ---
 
@@ -474,8 +474,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
      with `provide println;`.
    - **Telling primitives apart** is the editor's and explorer's job, not
      the spelling's: LSP hover will label a workbench name ("workbench
-     primitive, compile time"), and the explorer will mark it (§2.4; both
-     planned).
+     primitive, compile time"; planned), and the explorer marks it (§11).
 
 2. **Aliases where a name collides.**
    ```text
@@ -819,9 +818,9 @@ follow M1, so that interfaces are written with the final names.
    inherit the parent's interface (minilang at the root). There is no
    warning, including when the language replaces `expr`, so incremental
    `.lang` steps like `tutorial/step1..7` stay clean. Designers audit what
-   they expose with `langwb --print-interface <lang>` (and, planned, the
-   explorer's view of the same), which lists every visible name, where it comes from,
-   and its canonical name.
+   they expose with `langwb --print-interface <lang>` and the explorer's
+   Interface page (§11), which list every visible name, where it comes
+   from, and its canonical name.
 2. **Diagnostics on unprovided names:** an unbound identifier never mentions
    a hidden workbench or minilang name, so nothing leaks to the language's
    users. It may suggest a close match drawn only from the names the program
@@ -932,3 +931,33 @@ found three more, fixed as follows:
   REPL, an embedder) installs its language's view when `load_lang` finishes,
   so a `macro`, `check`, `hook` or `prim … transfer` it applies compiles
   under that view, as in a file.
+
+## 11. The Explorer's Interface View (2026-12-02)
+
+§9.1's audit, in `langwb explore` (docs/STEP13_EXPLORER.md):
+
+- **Where a name comes from.** `Workbench::name_origin_` maps each name a
+  `.lang` declares (a `prim`, `macro`, `syntax_rule`, `syntax_ext`, or a
+  `type`'s constructors: what `claim_program_name` sees while a `.lang`
+  loads) to that `.lang`'s path; the last declaration wins, so prelude's
+  own `with_tmp` is prelude's. Anything else is minilang's library
+  (`kMinilangNames`) or the workbench's. `--print-interface` shows it too
+  (`str_concat  primitive string_concat  from workbench`).
+- **The record.** When a program module starts (and for a single
+  expression, which sees its workbench's names), `interface_report` lists
+  every name the language and the workbench define, as
+  `install_module_view` builds the module's view: what programs write (or
+  hidden), the language's name, the registered primitive it stands for,
+  kind, phase and origin. Tables `interface`, `interface_name` and
+  `module_interface`; modules in one language share one interface.
+- **The pages.** An Interface tab: the names programs see, the hidden ones
+  (with their phase: `syntax_child` is "compile time: syntax"), the allowed
+  declarations, and the modules in the language, with a filter. In the
+  Source view, an identifier the program doesn't bind itself shows its
+  interface entry ("`str_concat`: workbench primitive, run time,
+  `string_concat`, from workbench"), and a `.lang`'s source underlines the
+  workbench's names, titled with what they are (§5.2's marking).
+- **Limits.** The `.lang` marking is lexical: a local binding that shadows
+  a workbench name is still underlined (the page says so), and comments
+  and quoted text are skipped by their `#` / quote characters, not parsed.
+  minilang's `c_call` is not marked, as it is also declaration syntax.

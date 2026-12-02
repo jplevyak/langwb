@@ -26,6 +26,7 @@ class ExploreSite {
   std::string meta_json();
   std::string module_json(int64_t id);
   std::string step_json(int64_t id);
+  std::string interface_json(int64_t id);
   std::string stage_json(const std::string &stage);
   std::string tree_json(int64_t root_occ);
   std::optional<std::string> run_page(int64_t id);

@@ -99,6 +99,25 @@ struct CloneDecision {
   int run = -1;            // the analysis run whose attributes it used
 };
 
+// What a program module's language lets it name and declare (Step 15 §9.1,
+// the explorer's interface view): every name the language and the workbench
+// define when the module starts, and what the module's code calls it.
+struct CompiledInterface {
+  std::string language;  // the `.lang`'s name; empty for the workbench's own
+  bool restrict = false;  // an explicit interface (`provide`)
+  bool restrict_decls = false;  // `allow declarations`
+  std::vector<std::string> allowed_decls;
+  struct Name {
+    std::string name;       // the language's name for it (a `provide` target)
+    std::string visible;    // what the module's code writes; empty: hidden from it
+    std::string canonical;  // the registered primitive it stands for, if another
+    std::string kind;       // "primitive", "macro", "constructor of T", …
+    std::string phase;      // a primitive's: "run time", "syntax", "analysis", "transfer"
+    std::string origin;     // the defining `.lang`'s path, "minilang", or "" (the workbench)
+  };
+  std::vector<Name> names;  // sorted by visible name, then hidden ones by name
+};
+
 struct Compilation {
   CompileRecorder *recorder = nullptr;
   bool recording() const { return recorder != nullptr; }
@@ -141,6 +160,8 @@ class CompileRecorder {
   virtual void compilation_begin(const Compilation &) {}
   // Module `id` starts being read (the entry first, then each import).
   virtual void module_begin(const Compilation &, int /*id*/) {}
+  // Program module `id`'s language interface, once its language is installed.
+  virtual void module_interface(const Compilation &, int /*id*/, const CompiledInterface &) {}
   // A form of module `id` is complete: parsed, applied (a declaration),
   // imported, or expanded by Stage 0.
   virtual void form(const Compilation &, int /*id*/, const CompiledForm &) {}

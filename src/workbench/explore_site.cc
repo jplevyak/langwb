@@ -116,7 +116,9 @@ std::string ExploreSite::meta_json() {
   out += ",\"modules\":" +
          db_.rows_json(
              "SELECT m.id, m.path, m.lang, m.scope_id, m.cached, "
-             "(SELECT count(*) FROM form f WHERE f.module_id = m.id) AS forms FROM module m ORDER BY m.id");
+             "(SELECT count(*) FROM form f WHERE f.module_id = m.id) AS forms, "
+             "(SELECT interface_id FROM module_interface mi WHERE mi.module_id = m.id) AS interface_id "
+             "FROM module m ORDER BY m.id");
   out += ",\"imports\":" + db_.rows_json("SELECT importer_id, imported_id, seq FROM module_import");
   out += ",\"diagnostics\":" +
          db_.rows_json("SELECT id, severity, code, file, line, col, message, notes FROM diagnostic ORDER BY id");
@@ -141,6 +143,12 @@ std::string ExploreSite::meta_json() {
              "SELECT a.amb_syntax_id, a.tier, a.alt_index, a.outcome, a.reason, a.probe_run_id, "
              "(SELECT min(line) FROM node n WHERE n.syntax_id = a.amb_syntax_id) AS line "
              "FROM amb_resolution a ORDER BY a.amb_syntax_id, a.tier, a.alt_index");
+  out += ",\"interfaces\":" +
+         db_.rows_json(
+             "SELECT i.id, i.language, i.explicit_names, i.explicit_decls, i.allowed_decls, "
+             "(SELECT count(*) FROM interface_name n WHERE n.interface_id = i.id AND n.visible IS NOT NULL) AS visible, "
+             "(SELECT count(*) FROM interface_name n WHERE n.interface_id = i.id AND n.visible IS NULL) AS hidden "
+             "FROM interface i ORDER BY i.id");
   out += ",\"stages\":" +
          db_.rows_json(
              "SELECT stage, count(*) AS nodes FROM node WHERE stage IN ('stage0', 'final') GROUP BY stage");
@@ -206,6 +214,15 @@ std::string ExploreSite::module_json(int64_t id) {
              "ORDER BY a.syntax_id, a.run_id",
              {id});
   return out + "}";
+}
+
+std::string ExploreSite::interface_json(int64_t id) {
+  return "{\"id\":" + std::to_string(id) + ",\"names\":" +
+         db_.rows_json(
+             "SELECT name, visible, canonical, kind, phase, origin FROM interface_name "
+             "WHERE interface_id = ? ORDER BY rowid",
+             {id}) +
+         "}";
 }
 
 std::string ExploreSite::step_json(int64_t id) {
@@ -285,6 +302,9 @@ std::optional<explore::SiteFile> ExploreSite::file(const std::string &path) {
   if (auto m = numbered(path, "data/module-", ".js")) {
     return js("module-" + std::to_string(*m), module_json(*m));
   }
+  if (auto i = numbered(path, "data/interface-", ".js")) {
+    return js("interface-" + std::to_string(*i), interface_json(*i));
+  }
   if (auto s = numbered(path, "data/step-", ".js")) {
     return js("step-" + std::to_string(*s), step_json(*s));
   }
@@ -301,6 +321,9 @@ std::vector<std::string> ExploreSite::paths() {
                                   "data/stage-stage0.js", "data/stage-final.js"};
   db_.each_row("SELECT id FROM module ORDER BY id", {}, [&](const explore::RecordDb::Row &r) {
     out.push_back("data/module-" + std::to_string(r.integer(0)) + ".js");
+  });
+  db_.each_row("SELECT id FROM interface ORDER BY id", {}, [&](const explore::RecordDb::Row &r) {
+    out.push_back("data/interface-" + std::to_string(r.integer(0)) + ".js");
   });
   db_.each_row("SELECT id FROM expansion_step ORDER BY id", {}, [&](const explore::RecordDb::Row &r) {
     out.push_back("data/step-" + std::to_string(r.integer(0)) + ".js");

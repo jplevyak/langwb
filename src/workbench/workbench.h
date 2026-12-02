@@ -55,6 +55,7 @@ struct InspectResult {
     std::string visible;
     std::string kind;    // "primitive", "macro", "constructor of T", ...
     std::string target;  // the language's (canonical) name
+    std::string origin;  // where it is defined: a `.lang`'s name, "minilang" or "workbench"
   };
   std::string language;
   std::vector<ProvidedName> provided;
@@ -124,6 +125,9 @@ class Workbench {
   bool print_interface(std::string_view lang_name, FILE *out);
   // This workbench's language's interface, one row per provided name.
   std::vector<InspectResult::ProvidedName> interface_rows() const;
+  // Every name this workbench's language and the workbench define, and what
+  // a program module started from it sees of each (the explorer's record).
+  CompiledInterface interface_report() const;
   void add_lang_search_path(std::string dir) { lang_search_paths_.push_back(std::move(dir)); }
 
   // Applies a single top-level declaration (`grammar`, `macro`, `form_macro`,
@@ -418,6 +422,10 @@ class Workbench {
   std::string declaration_kind(std::string_view rest) const;
   std::unordered_set<std::string> defined_names() const;
  private:
+  // What `name` is ("primitive", "macro", "constructor of T", …).
+  std::string name_kind(const std::string &name) const;
+  // Where `name` is defined: its `.lang`'s path, "minilang", or "" (the workbench).
+  std::string name_origin(const std::string &name) const;
   // The syntax extensions the module's language defined when it started:
   // under an explicit interface, the program may use only provided ones.
   std::unordered_set<std::string> language_syntax_exts_;
@@ -463,6 +471,9 @@ class Workbench {
   // workbench directly by `--repl` or an embedder's `apply_decl`): the
   // program's, not the language's.
   std::unordered_set<std::string> program_names_;
+  // The `.lang` (canonical path) that last declared each name, for the
+  // interface's "where it comes from" (`claim_program_name` while loading).
+  std::unordered_map<std::string, std::string> name_origin_;
   // The view and macro interface `install_module_view` installed for this
   // module (null when its language hides nothing); `claim_program_name`
   // replaces them with copies without the claimed name.

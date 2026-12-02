@@ -59,6 +59,20 @@ function moduleName(id) {
 const runLink = id => id == null ? '—'
   : `<a href="#runs/${id}">run ${id}</a>`;
 const stepLink = id => `<a href="#steps/${id}">step ${id}</a>`;
+// Where an interface name is defined: a `.lang` (linked to its source when
+// the record has it), minilang's library, or the workbench.
+function originHtml(o) {
+  if (o == null) return '<span class="badge wb">workbench</span>';
+  if (o === 'minilang') return '<span class="badge">minilang</span>';
+  const mod = DATA.meta.modules.find(x => x.path === o);
+  const name = esc(base(o).replace(/\.lang$/, ''));
+  return mod && !mod.cached ? `<a href="#source/${mod.id}">${name}</a>` : name;
+}
+const PHASES = { 'run time': 'run time', syntax: 'compile time: syntax', analysis: 'compile time: analysis',
+  transfer: 'compile time: transfer' };
+const phaseText = p => p ? PHASES[p] || p : '';
+// "workbench primitive, compile time: syntax": what a name is, for titles.
+const describeName = r => `${r.origin == null ? 'workbench ' : ''}${r.kind}${r.phase ? ', ' + phaseText(r.phase) : ''}`;
 function walk(n, f, depth = 0) { if (!n) return; f(n, depth); (n.ch || []).forEach(c => walk(c, f, depth + 1)); }
 
 // A collapsible tree of recorded nodes. opts: {intro, open, select(node), selected}
@@ -143,6 +157,14 @@ async function source(moduleId) {
   sel.value = moduleId;
   sel.addEventListener('change', () => { location.hash = '#source/' + sel.value; });
   bar.append('Module ', sel, el('span', { class: 'muted' }, ' Click in the source to see a node’s history.'));
+  {
+    const mi = m.modules.find(x => x.id === moduleId);
+    const fi = (m.interfaces || []).find(i => i.id === mi.interface_id);
+    if (fi) bar.append(el('span', {}, `· sees <a href="#interface/${fi.id}">${esc(fi.language || 'the workbench')}’s interface</a>`));
+    if (/\.lang$/.test(mi.path) && (m.interfaces || []).length) {
+      bar.append(el('span', { class: 'muted' }, '· <span class="wbname">underlined</span>: a workbench name (unless the code binds it locally)'));
+    }
+  }
   v.appendChild(bar);
   if (m.modules.find(x => x.id === moduleId).cached) {
     v.appendChild(el('p', { class: 'muted' }, 'This language was loaded by an earlier evaluation in the same process, so the record has no source for it.'));
@@ -157,13 +179,22 @@ async function source(moduleId) {
   const lines = mod.source.split('\n');
   const code = el('div', { class: 'code' });
   const file = m.modules.find(x => x.id === moduleId).path;
+  // A program module's interface, for its nodes; any interface's workbench
+  // names, to mark them in a `.lang`'s code (Step 15 §5.2).
+  const ifaceId = m.modules.find(x => x.id === moduleId).interface_id;
+  const isLang = /\.lang$/.test(file);
+  const iface = ifaceId != null ? await load('interface-' + ifaceId)
+    : isLang && (m.interfaces || []).length ? await load('interface-' + m.interfaces[0].id) : null;
+  const wbNames = new Map();
+  // Only the workbench's own: minilang's `c_call` is also declaration syntax.
+  if (isLang && iface) iface.names.forEach(r => { if (r.origin == null) wbNames.set(r.name, r); });
   // A diagnostic's file is the module's path as shown (relative under the
   // working directory); match by path, not by name, so two `util.ml`s differ.
   const sameFile = f => !!f && (f === file || file.endsWith('/' + f) || f.endsWith('/' + file));
   const diagLines = new Set(m.diagnostics.filter(d => (moduleId === 0 ? !d.file : sameFile(d.file))).map(d => d.line));
   lines.forEach((text, i) => {
     const row = el('div', { class: 'row' + (diagLines.has(i + 1) ? ' diag' : ''), 'data-line': i + 1 });
-    row.innerHTML = `<span class="ln">${i + 1}</span><span class="t">${esc(text)}</span>`;
+    row.innerHTML = `<span class="ln">${i + 1}</span><span class="t">${wbNames.size ? markWorkbenchNames(text, wbNames) : esc(text)}</span>`;
     code.appendChild(row);
   });
   left.appendChild(code);
@@ -191,6 +222,19 @@ async function source(moduleId) {
     }
     const hist = mod.history[n.s] || [];
     const attrs = mod.attrs.filter(a => a.syntax_id === n.s);
+    // The language's names this identifier may be, unless a binding of the
+    // program's own shadows it (IFA's binder says so).
+    const bound = attrs.some(a => a.binder != null);
+    let leaf = n;
+    while (leaf.t == null && leaf.ch && leaf.ch.length === 1) leaf = leaf.ch[0];
+    const word = leaf.t;
+    const named = iface && word != null && !bound ? iface.names.filter(r => r.visible === word || (r.visible == null && r.name === word)) : [];
+    const ifaceHtml = named.length ? `<h3>In the language’s interface</h3><table>${named.map(r =>
+      `<tr><td class="mono">${esc(r.visible || r.name)}</td><td>${r.visible == null ? '<span class="badge bad">hidden from programs</span> ' : ''}${esc(describeName(r))}
+        ${r.name !== (r.visible || r.name) ? ' <span class="mono">' + esc(r.name) + '</span>' : ''}${r.canonical ? ' → <span class="mono">' + esc(r.canonical) + '</span>' : ''}</td>
+        <td>from ${originHtml(r.origin)}</td></tr>`).join('')}</table>
+      <p class="muted">${attrs.length ? 'No program binding of its own.' : 'Unless the program binds this name itself (no analysis attributes were recorded for it).'}
+        <a href="#interface/${ifaceId}">The whole interface</a></p>` : '';
     right.innerHTML = `
       <h3><span class="mono">${esc(n.y)}</span> ${n.k && n.k !== 'none' ? '<span class="badge">' + esc(n.k) + '</span>' : ''}
         ${n.t != null ? '<span class="mono">' + esc(n.t) + '</span>' : ''}</h3>
@@ -207,7 +251,8 @@ async function source(moduleId) {
           <td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}${a.monomorphic ? '' : (JSON.parse(a.types || '[]').length ? ' <span class="muted">(not monomorphic)</span>' : '')}</td>
           <td class="mono">${a.constant == null ? '' : a.constant}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
           <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td></tr>`).join('')}</table>`
-        : '<p class="muted">No attributes recorded for this node.</p>'}`;
+        : '<p class="muted">No attributes recorded for this node.</p>'}
+      ${ifaceHtml}`;
   };
   code.addEventListener('click', e => {
     const row = e.target.closest('.row');
@@ -366,6 +411,105 @@ function stage1() {
   });
 }
 
+// `text` (one line of a `.lang`) escaped, with each identifier outside
+// comments and quotes that `names` has wrapped and titled.
+function markWorkbenchNames(text, names) {
+  let out = '', i = 0, quote = '';
+  while (i < text.length) {
+    const c = text[i];
+    if (quote) {
+      const j = text.indexOf(quote, i);
+      const end = j < 0 ? text.length : j + 1;
+      out += esc(text.slice(i, end));
+      i = end;
+      quote = '';
+    } else if (c === '#') {
+      out += esc(text.slice(i));
+      break;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      out += esc(c);
+      i++;
+    } else if (/[A-Za-z_]/.test(c) && (i === 0 || !/[A-Za-z0-9_$]/.test(text[i - 1]))) {
+      const w = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(i))[0];
+      const r = names.get(w);
+      out += r ? `<span class="wbname" title="${esc(describeName(r))}">${esc(w)}</span>` : esc(w);
+      i += w.length;
+    } else {
+      out += esc(c);
+      i++;
+    }
+  }
+  return out;
+}
+
+async function interfaceView(ifaceId) {
+  const m = DATA.meta;
+  const all = m.interfaces || [];
+  const v = view();
+  if (!all.length) {
+    v.innerHTML = '<p class="muted">No program module started, so no interface was recorded.</p>';
+    return;
+  }
+  if (ifaceId == null || !all.find(i => i.id === ifaceId)) {
+    const entry = m.modules.find(x => x.id === 0);
+    ifaceId = entry && entry.interface_id != null ? entry.interface_id : all[0].id;
+  }
+  const cur = all.find(i => i.id === ifaceId);
+  const users = m.modules.filter(x => x.interface_id === ifaceId);
+  const data = await load('interface-' + ifaceId);
+  const langName = cur.language || 'the workbench';
+  v.innerHTML = '';
+  const bar = el('div', { class: 'toolbar' });
+  if (all.length > 1) {
+    const sel = el('select');
+    all.forEach(i => sel.appendChild(el('option', { value: i.id },
+      `${esc(i.language || 'the workbench')} (${m.modules.filter(x => x.interface_id === i.id).map(x => esc(base(x.path))).join(', ')})`)));
+    sel.value = ifaceId;
+    sel.addEventListener('change', () => { location.hash = '#interface/' + sel.value; });
+    bar.append('Interface ', sel);
+  }
+  const filter = el('input', { type: 'search', placeholder: 'Filter names', 'aria-label': 'Filter names' });
+  bar.append(filter);
+  v.appendChild(bar);
+  const allowed = JSON.parse(cur.allowed_decls || '[]');
+  const head = el('div');
+  head.innerHTML = `
+    <h2>What programs in ${esc(langName)} see</h2>
+    <table class="kv">
+      <tr><td>names</td><td>${cur.explicit_names
+        ? `an explicit interface (<span class="mono">provide</span>): ${cur.visible} names, plus the program’s own; ${cur.hidden} hidden`
+        : `no explicit interface: every name of the language and the workbench${cur.hidden ? `, except ${cur.hidden} withheld` : ''}`}</td></tr>
+      <tr><td>declarations</td><td>${cur.explicit_decls
+        ? (allowed.length ? allowed.map(d => `<span class="mono">${esc(d)}</span>`).join(', ') : 'none')
+          + ' <span class="muted">(<span class="mono">allow declarations</span>)</span>'
+        : 'every declaration'}</td></tr>
+      <tr><td>modules</td><td>${users.map(x => `<a href="#source/${x.id}">${esc(base(x.path))}</a>`).join(', ')}</td></tr></table>`;
+  v.appendChild(head);
+  const shown = el('div');
+  v.appendChild(shown);
+  const row = (r, hidden) => `<tr><td class="mono">${esc(hidden ? r.name : r.visible)}</td>
+    <td>${esc(r.kind)}${!hidden && r.name !== r.visible ? ' <span class="mono">' + esc(r.name) + '</span>' : ''}${r.canonical ? ' → <span class="mono">' + esc(r.canonical) + '</span>' : ''}</td>
+    <td>${esc(phaseText(r.phase))}</td><td>${originHtml(r.origin)}</td></tr>`;
+  const header = first => `<tr><th>${first}</th><th>what it is</th><th>phase</th><th>from</th></tr>`;
+  const render = () => {
+    const q = filter.value.trim().toLowerCase();
+    const hit = r => !q || [r.name, r.visible, r.canonical, r.kind].some(x => x && x.toLowerCase().includes(q));
+    const vis = data.names.filter(r => r.visible != null && hit(r));
+    const hid = data.names.filter(r => r.visible == null && hit(r));
+    const open = shown.querySelector('details');
+    const wasOpen = open ? open.open : !!q;
+    shown.innerHTML = `
+      <h2>Visible names <span class="muted">(${vis.length})</span></h2>
+      ${vis.length ? `<table>${header('program writes')}${vis.map(r => row(r, false)).join('')}</table>` : '<p class="muted">None match.</p>'}
+      <details${wasOpen || q ? ' open' : ''}><summary><b>Hidden from programs</b> <span class="muted">(${hid.length}): defined by the language or the workbench;
+        the language’s own code still uses them</span></summary>
+      ${hid.length ? `<table>${header('name')}${hid.map(r => row(r, true)).join('')}</table>` : '<p class="muted">None.</p>'}</details>`;
+  };
+  filter.addEventListener('input', render);
+  render();
+}
+
 // ---- routing ---------------------------------------------------------------
 async function route() {
   const [tab, a, b] = (location.hash.replace(/^#/, '') || 'overview').split('/');
@@ -377,6 +521,7 @@ async function route() {
     else if (tab === 'parse') await parse(num(a), num(b));
     else if (tab === 'runs') runs(num(a));
     else if (tab === 'stage1') stage1();
+    else if (tab === 'interface') await interfaceView(num(a));
     else overview();
   } catch (e) {
     view().innerHTML = `<p class="bad">${esc(e.message)}</p>`;

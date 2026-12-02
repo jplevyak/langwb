@@ -42,6 +42,11 @@ CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEX
                              call_sites INTEGER, groups INTEGER, redirected INTEGER,
                              outcome TEXT, reason TEXT, keys TEXT, clone_names TEXT,
                              probe_run_id INTEGER);
+CREATE TABLE interface (id INTEGER PRIMARY KEY, language TEXT, explicit_names INTEGER,
+                        explicit_decls INTEGER, allowed_decls TEXT);
+CREATE TABLE interface_name (interface_id INTEGER, name TEXT, visible TEXT, canonical TEXT,
+                             kind TEXT, phase TEXT, origin TEXT);
+CREATE TABLE module_interface (module_id INTEGER PRIMARY KEY, interface_id INTEGER);
 )SQL";
 
 // Indexes for the queries the explorer and tests make, built once the rows
@@ -163,6 +168,53 @@ void SqliteRecorder::module_begin(const Compilation &c, int id) {
   db_.add_module(id, m.path, m.lang, m.scope == 0 ? -1 : static_cast<int64_t>(m.scope), m.cached);
   if (!m.cached) db_.add_source(id, m.source);
   modules_.push_back(id);
+}
+
+// Modules in the same language share one interface's rows.
+void SqliteRecorder::module_interface(const Compilation &, int id, const CompiledInterface &iface) {
+  std::string allowed = "[";
+  for (size_t i = 0; i < iface.allowed_decls.size(); ++i) {
+    allowed += (i ? ",\"" : "\"") + explore::json_escape(iface.allowed_decls[i]) + "\"";
+  }
+  allowed += "]";
+  std::string key = iface.language + '\n' + std::to_string(iface.restrict) +
+                    std::to_string(iface.restrict_decls) + allowed;
+  for (const CompiledInterface::Name &n : iface.names) {
+    key += '\n' + n.name + '\t' + n.visible + '\t' + n.canonical + '\t' + n.kind + '\t' + n.phase +
+           '\t' + n.origin;
+  }
+  auto [it, fresh] = interfaces_.try_emplace(std::move(key), static_cast<int64_t>(interfaces_.size()) + 1);
+  int64_t iface_id = it->second;
+  if (fresh) {
+    db_.prepare(
+           "INSERT INTO interface (id, language, explicit_names, explicit_decls, allowed_decls) "
+           "VALUES (?, ?, ?, ?, ?)")
+        .bind(1, iface_id)
+        .bind(2, std::string_view(iface.language))
+        .bind(3, static_cast<int64_t>(iface.restrict))
+        .bind(4, static_cast<int64_t>(iface.restrict_decls))
+        .bind(5, std::string_view(allowed))
+        .run();
+    auto opt = [](explore::RecordDb::Stmt &st, int i, const std::string &v) -> explore::RecordDb::Stmt & {
+      return v.empty() ? st.bind_null(i) : st.bind(i, std::string_view(v));
+    };
+    auto name = db_.prepare(
+        "INSERT INTO interface_name (interface_id, name, visible, canonical, kind, phase, origin) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const CompiledInterface::Name &n : iface.names) {
+      name.bind(1, iface_id).bind(2, std::string_view(n.name));
+      opt(name, 3, n.visible);
+      opt(name, 4, n.canonical);
+      name.bind(5, std::string_view(n.kind));
+      opt(name, 6, n.phase);
+      opt(name, 7, n.origin);
+      name.run();
+    }
+  }
+  db_.prepare("INSERT OR REPLACE INTO module_interface (module_id, interface_id) VALUES (?, ?)")
+      .bind(1, static_cast<int64_t>(id))
+      .bind(2, iface_id)
+      .run();
 }
 
 void SqliteRecorder::form(const Compilation &c, int id, const CompiledForm &f) {

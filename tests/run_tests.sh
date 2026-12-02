@@ -3503,6 +3503,39 @@ fl20_check "s13_record_binder_in_dead_code" "x|20|14" \
       from attr a join node n on n.syntax_id = a.syntax_id and n.stage = 'parsed'
       where n.text = 'x' and a.binder is not null" \
   -e 'def dead = fn(x) => x + 1; def y = 2; y'
+# The explorer's interface view (Step 15 §9.1): each program module's
+# language interface, shared by the modules in one language. A provided name
+# shows what programs write, the language's name, and where it is defined; a
+# workbench name the language doesn't provide is hidden, with its phase.
+fl20_check "s15_record_interface_mlite" "$(printf '%s\n' \
+  'mlite|1|1|["export","import","syntax_rule","type"]' 'wordcount.mlite|1' 'list.mlite|1' \
+  'fast_pow|fast_pow|macro||mlite.lang' 'str_concat|string_concat|primitive|run time|' \
+  '-|syntax_child|primitive|syntax|' '-|syntax_parse|primitive|syntax|')" \
+  s13_rq "$S13/iface_wc.db" "select language, explicit_names, explicit_decls, allowed_decls from interface;
+    select replace(m.path, rtrim(m.path, replace(m.path, '/', '')), ''), mi.interface_id
+      from module_interface mi join module m on m.id = mi.module_id order by m.id;
+    select coalesce(visible, '-'), name, kind, coalesce(phase, ''),
+      replace(coalesce(origin, ''), rtrim(coalesce(origin, ''), replace(coalesce(origin, ''), '/', '')), '')
+      from interface_name where name in ('fast_pow', 'string_concat', 'syntax_child', 'syntax_parse') order by name" \
+  "$PWD/examples/mlite/wordcount.mlite"
+# Minilang (a single expression, no module) sees everything; on the bare
+# base, minilang's library is withheld and a `.lang`'s redefinition is its own.
+printf '#lang prelude\n1\n' > "$S13/iface_prelude.ml"
+fl20_check "s15_record_interface_open" "$(printf '%s\n' 'minilang|0|0' 'head|head|minilang' \
+  'prelude|0|1' 'head|-|minilang' 'with_tmp|with_tmp|prelude.lang')" \
+  bash -c "'$LANGWB_ABS' explore --record '$S13/iface_ml.db' -e 'head(cons(1, nil()))' >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --query \"select language, explicit_names, (select count(*) from interface_name where visible is null)
+      from interface; select name, visible, origin from interface_name where name = 'head'\" '$S13/iface_ml.db' &&
+    '$LANGWB_ABS' explore --record '$S13/iface_pre.db' --bare '$S13/iface_prelude.ml' >/dev/null 2>&1 &&
+    '$LANGWB_ABS' explore --query \"select language, explicit_names, (select count(*) from interface_name where name = 'head')
+      from interface; select name, coalesce(visible, '-'), replace(origin, rtrim(origin, replace(origin, '/', '')), '')
+      from interface_name where name in ('head', 'with_tmp') order by name\" '$S13/iface_pre.db'"
+# The pages: an Interface tab and one data file per interface.
+fl20_check "s15_export_interface" "$(printf '%s\n' 'tab' 'interface-1.js' '"interface_id":1')" \
+  bash -c "'$LANGWB_ABS' explore --export '$S13/export_iface' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
+    grep -q 'data-tab=\"interface\"' '$S13/export_iface/index.html' && echo tab &&
+    ls '$S13/export_iface/data' | grep interface &&
+    grep -o '\"interface_id\":1' '$S13/export_iface/data/meta.js' | head -1"
 # The record is opened read-only.
 fl20_check "s13_query_is_read_only" "langwb: query: attempt to write a readonly database" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/ro.db' -e '1' >/dev/null && '$LANGWB_ABS' explore --query 'delete from node' '$S13/ro.db'"
@@ -3814,8 +3847,10 @@ expect_error "m2_syntax_ext_no_disk_load" "$(m2 pw 'using syntax prelude in { 1 
 # type error names the primitive as the program does.
 expect_error "m2_mlite_hides_workbench_name" "$(printf '#lang mlite\nstring_concat("a", "b")')" "unbound identifier 'string_concat'"
 expect_error "m2_mlite_type_error_provided_name" "$(printf '#lang mlite\nstr_concat(1, "x")')" "invalid argument to 'str_concat': int64"
-fl20_check "m2_print_interface" "  str_concat               primitive string_concat" \
-  bash -c "'$LANGWB_ABS' --print-interface '$(pwd)/examples/langs/mlite' | grep -F ' str_concat '"
+fl20_check "m2_print_interface" "$(printf '%s\n' \
+  '  fast_pow                 macro                            from mlite' \
+  '  str_concat               primitive string_concat          from workbench')" \
+  bash -c "'$LANGWB_ABS' --print-interface '$(pwd)/examples/langs/mlite' | grep -E '^  (str_concat|fast_pow) '"
 printf '#lang %s/examples/langs/mlite\nstr_concat("a", "b")\n' "$(pwd)" > "$AOT_TMP_DIR/lspfix/provided.mlite"
 lsp_expect "m2_lsp_hover_provided_name" "$AOT_TMP_DIR/lspfix/provided.mlite" '[["h",1,2]]' \
   "$(printf 'DIAG \nH `str_concat`: primitive `string_concat`, provided by mlite')"
