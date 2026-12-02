@@ -734,8 +734,9 @@ form|neg_e|rewrote|1
 hook|module_begin|rewrote|1
 ```
 
-[STEP13_EXPLORER.md](STEP13_EXPLORER.md) describes the record and the
-pages.
+[EXPLORER.md](EXPLORER.md) is a guide to the pages, and
+[EXPLORER_REFERENCE.md](EXPLORER_REFERENCE.md) the reference manual (every
+option, page, table and column).
 
 ---
 

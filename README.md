@@ -33,6 +33,8 @@ To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](doc
 - **A Language's Interface** ([docs/STEP15_LANGUAGE_INTERFACE.md](docs/STEP15_LANGUAGE_INTERFACE.md))
   - A `.lang` decides what its programs can name (`provide println, string_concat as concat, inherited;`) and declare (`allow declarations import, export, type;`), while its own macros, checks and templates keep the whole workbench. A hidden name is an ordinary unbound identifier; a disallowed declaration's words go back to the language's grammar.
   - Primitives have full-word names (`syntax_form`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), predicates return `bool`, and the compile-time API is an error outside the bodies it can run in. The older `stx_*` / `attr_*` / `fa_*` / `str_*` names and DParser's `$left N` modifiers in `grammar` rules are no longer accepted (an old name's error says what it became); `tools/rename_primitives.sh` rewrites them.
+- **The Compilation Explorer** ([docs/EXPLORER.md](docs/EXPLORER.md), reference [docs/EXPLORER_REFERENCE.md](docs/EXPLORER_REFERENCE.md))
+  - `langwb explore <file>` records one evaluation in a SQLite file and serves pages over it: a macro stepper with hygiene scopes, parse trees with the parser's precedence decisions and `Amb` resolution, every IFA run (each opening IFA's own explorer), Stage-1 rewrites and clone decisions, and the language's interface. `--export` writes static pages; `--query` runs read-only SQL.
 
 ---
 
@@ -81,6 +83,10 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 
 # Start the Language Server (JSON-RPC 2.0 over stdio: diagnostics, hover, go-to-definition)
 ./langwb --lsp
+
+# Record a compilation and browse it: parses, macro steps, IFA runs, Stage 1, interface
+# (guide: docs/EXPLORER.md; reference: docs/EXPLORER_REFERENCE.md)
+./langwb explore examples/minilang/contour_spec.ml
 
 # List the names programs in a language see (its `provide` interface)
 ./langwb --print-interface examples/langs/mlite
@@ -237,6 +243,9 @@ langwb/
 │   ├── SKETCH.md              # Architecture & resolved design decisions
 │   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–13)
 │   ├── STEP11_DOGFOOD_LANG.md # Step 11 dogfood language (MLite) & friction log
+│   ├── EXPLORER.md            # Guide to `langwb explore`, the compilation explorer
+│   ├── EXPLORER_REFERENCE.md  # Its reference manual: options, pages, record schema
+│   ├── STEP13_EXPLORER.md     # Step 13 design: the compilation record and explorer
 │   ├── STEP15_LANGUAGE_INTERFACE.md # Step 15 proposal: what a language's programs can name and declare
 │   └── STEP12_DIAGNOSTICS.md  # Step 12 plan: diagnostics in the language author's terms
 ├── dparser/                   # git subtree (scannerless GLR parser)
