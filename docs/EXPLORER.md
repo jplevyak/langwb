@@ -103,6 +103,78 @@ program (below) to see an explicit one.
 
 ---
 
+## A walkthrough: Calc's `kinematics.calc`
+
+[Calc](CALC.md) is written the way math is on paper, so the compiler has
+more to decide, and the explorer shows each decision.
+
+```bash
+./langwb explore examples/calc/kinematics.calc
+```
+
+```text
+#lang calc
+import "std/units.calc";
+
+g = 9.81 m / s^2;
+fall_time(h) = sqrt(2h / g);
+speed(t) = g t;
+
+t = fall_time(20 m);
+println(t);         # 2.019275109384609 s
+println(speed t);   # 19.809088823063014 m/s
+sum(i, 1, 4, i^2)   # 30
+```
+
+**Overview.** Three modules: the program, `calc.lang` and
+`std/units.calc`.
+
+**Parse.** `g t` and `speed t` look the same to the grammar: each is an
+`Amb` with two readings, `jcall` (a call) and `jmul` (a product). Some are
+settled in Tier 2, during expansion: `2h` and `20 m` start with a number,
+and a number is never a function, so their `jcall` reading shows `failed`
+("a number is not a function"); `sqrt(…)` and `println(…)` start with a
+macro, never a number, so their `jmul` reading does ("a function is not a
+number").
+Five are left for IFA: `g t`, `fall_time(20 m)` and `speed t` here, and
+`kg m` and `N m` in `units.calc`. Calc marks juxtaposition `exclusive` (at
+most one reading type-checks), so Tier 3 decides them together:
+
+| run | readings tried | outcome |
+|---|---|---|
+| `amb-batch 0:0` | every first reading (a call) | fails: `g`, `kg` and `N` are records, not functions (`illegal call argument type 'g'`) |
+| `amb-batch 0:1` | those three flipped to products | passes, and decides all five |
+
+Each alternative's row links to the run that judged it.
+
+**Analysis runs.** After the batches come `stage0`, `stage1-round 1`,
+`stage1-round 2` and `final`. Calc's operators are Stage-1 macros
+(`qtimes`, `qdiv`, `qplus`, …) that see each operand's type and write
+number or quantity arithmetic. Stage 1 runs in rounds with an analysis
+between them: a call whose operands another macro has just rewritten
+waits for the next round, so it reads their real types.
+
+**Macro steps.** Filter by phase 1. `qtimes` rewrote 15 times. `println`
+declined 8 times before it rewrote: printing a quantity needs its exact
+unit (`s`, `m/s`), so `println` waits for the final round
+(`analysis_is_final_round()`), and each decline is a round in which other
+operators were still rewriting. `even_exp`, which checks that `sqrt` halves
+an even exponent, waits the same way.
+
+**Why "cannot add s and m/s"?** Record the bad twin:
+
+```bash
+./langwb explore examples/calc/kinematics_bad.calc
+```
+
+The Overview lists the error at line 19. Under Macro steps, `qplus` is
+`declined` four times (waiting) and then `failed`: in the final round
+both units were exact and differed, so the macro reported the error in
+Calc's words (`syntax_error`). The rewrites before it show how `t` and
+`speed t` got their units.
+
+---
+
 ## Recipes
 
 ### Why didn't my macro rewrite?

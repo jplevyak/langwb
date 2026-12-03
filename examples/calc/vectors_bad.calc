@@ -1,0 +1,18 @@
+#lang calc
+# vectors_bad.calc — vectors.calc with a shape error: the last line adds a
+# 2-D vector to a 3-D one, which fails at compile time.
+import "std/units.calc";
+import "std/vec.calc";
+
+v = vec2(3, 4);
+w = vec2(1.5, -2);
+println(2 v + w);
+println(norm v);
+println(dot(v, w));
+
+a = vec3(1, 0, 0);
+b = vec3(0, 1, 0);
+println(cross(a, b));
+println(unit(vec3(2.0, 0, 0)));
+
+v + a

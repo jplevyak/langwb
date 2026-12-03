@@ -324,6 +324,25 @@ extern "C" int64_t _CG_stx_is_ident(int64_t h) {
   return (std::isalpha(c) || c == '_') ? 1 : 0;
 }
 
+extern "C" const char *_CG_stx_identifier_kind(int64_t h) {
+  const char *kind = "";
+  if (g_meta_session && g_meta_session->identifier_kind) {
+    auto *stx = unwrap_id_for_abi(g_meta_session->lookup(h));
+    if (stx && !stx->text.empty() &&
+        (std::isalpha(static_cast<unsigned char>(stx->text[0])) || stx->text[0] == '_')) {
+      const auto *ctx = g_meta_session->macro_ctx;
+      // Resolve in the environment's view: undo the macro's definition-scope flip.
+      langwb::syntax::SyntaxObj probe = *stx;
+      if (ctx && ctx->def_scope()) probe.scopes.flip(ctx->def_scope());
+      kind = g_meta_session->identifier_kind(&probe, ctx ? ctx->lexical_env() : nullptr);
+    }
+  }
+  size_t n = std::strlen(kind);
+  char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(n + 1));
+  std::memcpy(buf, kind, n + 1);
+  return buf;
+}
+
 extern "C" int64_t _CG_stx_has_same_scopes(int64_t a, int64_t b) {
   if (!g_meta_session) return 0;
   auto *sa = g_meta_session->lookup(a);
@@ -872,6 +891,28 @@ extern "C" int64_t _CG_fa_arg_is_number(int64_t idx) {
   return 1;
 }
 
+// The result is field `fname` of the records argument `idx` may hold: a
+// flow from each such field, so the result grows as the fields do.
+extern "C" int64_t _CG_fa_emit_field(int64_t idx, const char *fname) {
+  AVar *av = transfer_arg(idx);
+  AVar *res = av ? transfer_result() : nullptr;
+  if (!av || !av->out || !res || !fname) return 0;
+  int64_t found = 0;
+  for (int i = 0; i < av->out->n; ++i) {
+    CreationSet *cs = av->out->v[i];
+    if (!cs) continue;
+    for (int k = 0; k < cs->vars.n; ++k) {
+      AVar *v = cs->vars[k];
+      if (v && v->var && v->var->sym && v->var->sym->name &&
+          std::strcmp(v->var->sym->name, fname) == 0) {
+        flow_vars(v, res);
+        found = 1;
+      }
+    }
+  }
+  return found;
+}
+
 // Is argument `idx` known, and every value it may hold an integer?
 extern "C" int64_t _CG_fa_arg_is_int64(int64_t idx) {
   AVar *av = transfer_arg(idx);
@@ -959,6 +1000,15 @@ void register_meta_abi_prims(PrimRegistry &reg) {
                                    .is_functional = true,
                                    .is_visible = true,
                                });
+  reg.register_prim("stx_identifier_kind",
+                    PrimitiveHandler{
+                        .transfer =
+                            [](PNode *pn, EntrySet *es) {
+                              prim_emit_result(pn, es, make_abstract_type(sym_string));
+                            },
+                        .is_functional = true,
+                        .is_visible = true,
+                    });
   reg_i64("stx_call", true);
   reg_i64("stx_arg", true);
   reg_i64("stx_child", true);
@@ -1021,6 +1071,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_arg_error", false);
   reg_i64("fa_arg_is_number", true);
   reg_i64("fa_arg_is_int64", true);
+  reg_i64("fa_emit_field", false);
 
   // Where each may be called (Step 15 M0): resolve_node rejects a call
   // outside it instead of letting it evaluate to 0.

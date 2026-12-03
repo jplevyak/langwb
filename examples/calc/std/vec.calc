@@ -1,0 +1,20 @@
+#lang calc
+# std/vec.calc — vectors and matrices (Step 16 M4, docs/STEP16_CALC.md §3).
+#
+# A vector is a record `{ x, y }` or `{ x, y, z }`, a matrix a record of
+# rows `{ r1, r2 }` or `{ r1, r2, r3 }`. Calc's arithmetic (`calc.lang`)
+# scales (`2 v`), adds, divides by a number and multiplies a matrix by a
+# vector (`R v`), by each value's shape; its components may be numbers or
+# quantities. Mixing a 2-D and a 3-D vector is a compile-time error.
+
+vec2(x, y) = { x: x, y: y };
+vec3(x, y, z) = { x: x, y: y, z: z };
+
+norm(v) = sqrt(dot(v, v));
+unit(v) = v / norm v;
+cross(a, b) = vec3(a.y b.z - a.z b.y, a.z b.x - a.x b.z, a.x b.y - a.y b.x);
+
+# The rotation by `t` radians.
+rotation(t) = using syntax matrix in { [cos t, -(sin t); sin t, cos t] };
+
+export vec2, vec3, norm, unit, cross, rotation;

@@ -560,6 +560,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_symbol_eq(n, p)` | `syntax_production_is(n, p)` | bool |
 | `stx_is_core(n, k)` | `syntax_core_form_is(n, k)` | bool |
 | `stx_is_ident(n)` | `syntax_is_identifier(n)` | bool |
+| `stx_identifier_kind(n)` | `syntax_identifier_kind(n)` | `"bound"`, `"macro"`, `"primitive"` or `""` (Step 16, M4) |
 | `stx_parse(nt, text)` | `syntax_parse(nt, text)` | |
 | `stx_splice(t, ph, n)` | `syntax_replace(t, ph, n)` | replaces placeholder `ph` in `t` |
 | `stx_int(v)` | `syntax_int64(v)` | |
@@ -621,6 +622,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `fa_arg_is_int64(k)` | `transfer_argument_is_int64(k)` (Step 16, M3) |
 | `fa_emit_operator(op)` | `transfer_result_operator(op)` (Step 16, M3) |
 | `fa_arg_error(k)` | `transfer_argument_error(k)` (Step 16, M3) |
+| `fa_emit_field(k, name)` | `transfer_result_field(k, name)` (Step 16, M4) |
 
 **Grammar** (compile time; in a program macro, requires `grammar` in `allow declarations`):
 

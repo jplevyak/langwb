@@ -8,6 +8,8 @@
 #
 # M1: the grammar and its lowering. M2: `^` and `sum` unrolled by Stage 1.
 # M3: units of measure, by Stage-1 dispatch of the arithmetic operators.
+# M4: vectors and matrices, `dot`, the `matrix` syntax. docs/CALC.md is the
+# guide.
 
 # ---------------------------------------------------------------------------
 # C functions (Step 16 M0 signatures). `pow` is what `^` lowers to.
@@ -52,70 +54,89 @@ for_syntax is_number => fn(n) =>
 # (constants folded); for a quantity, the quantity; anything else, a type
 # error (so Tier 3 still rejects `f * x` with `f` a function).
 
-# An operand that is known and is neither a number nor a quantity (known,
-# not a number, no unit: the sum is 1) is an error at once, without waiting
-# for the other: Tier 3's batches rule out every such reading in one run.
+# What argument `k` of a transfer is: 0 not known yet, 1 a number, 2 a
+# quantity, 3 a vector (M4: a record `{ x, y }` or `{ x, y, z }`), 4 a
+# matrix (a record of rows `{ r1, r2 }` or `{ r1, r2, r3 }`), 5 anything
+# else. A placeholder must be exact in this kind: the Stage-1 macros choose
+# their lowering by it. An operand that is known and of kind 5 is an error
+# at once, without waiting for the other: Tier 3's batches rule out every
+# such reading in one run.
+for_syntax tkind => fn(k) =>
+  if transfer_argument_is_known(k) == 0 then 0
+  else if transfer_argument_is_number(k) == 1 then 1
+  else if transfer_argument_has_field(k, "kg") == 1 then 2
+  else if transfer_argument_has_field(k, "x") == 1 then 3
+  else if transfer_argument_has_field(k, "r1") == 1 then 4
+  else 5;
+
 prim qtimes transfer =>
-  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
-  then transfer_argument_error(0)
-  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
-  then transfer_argument_error(1)
-  else if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_is_known(1) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then
-    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
-     else if transfer_argument_is_number(1) == 1 then transfer_result_argument(0)
-     else transfer_argument_error(1))
-  else if transfer_argument_has_field(1, "kg") == 1 then
-    (if transfer_argument_is_number(0) == 1 then transfer_result_argument(1)
-     else transfer_argument_error(0))
-  else transfer_result_operator("*");
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 5 then transfer_argument_error(0)
+  else if b == 5 then transfer_argument_error(1)
+  else if a == 0 then 0
+  else if b == 0 then 0
+  else if a == 1 then
+    (if b == 1 then transfer_result_operator("*")
+     else if b == 4 then transfer_argument_error(1)
+     else transfer_result_argument(1))
+  else if a == 2 then
+    (if b == 4 then transfer_argument_error(1)
+     else if b == 3 then transfer_result_argument(1)
+     else transfer_result_argument(0))
+  else if a == 3 then
+    (if b > 2 then transfer_argument_error(1) else transfer_result_argument(0))
+  else if b == 3 then transfer_result_argument(1)
+  else transfer_argument_error(1);
 prim qdiv transfer =>
-  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
-  then transfer_argument_error(0)
-  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
-  then transfer_argument_error(1)
-  else if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_is_known(1) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then
-    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
-     else if transfer_argument_is_number(1) == 1 then transfer_result_argument(0)
-     else transfer_argument_error(1))
-  else if transfer_argument_has_field(1, "kg") == 1 then
-    (if transfer_argument_is_number(0) == 1 then transfer_result_argument(1)
-     else transfer_argument_error(0))
-  else if transfer_argument_is_number(0) == 0 then transfer_argument_error(0)
-  else if transfer_argument_is_number(1) == 0 then transfer_argument_error(1)
-  else transfer_result_float64();
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 5 then transfer_argument_error(0)
+  else if b == 5 then transfer_argument_error(1)
+  else if a == 0 then 0
+  else if b == 0 then 0
+  else if b > 2 then transfer_argument_error(1)
+  else if a == 4 then transfer_argument_error(0)
+  else if a == 1 then (if b == 1 then transfer_result_float64() else transfer_result_argument(1))
+  else transfer_result_argument(0);
+# `+` and `-`: two numbers, two quantities or two vectors.
 prim qplus transfer =>
-  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
-  then transfer_argument_error(0)
-  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
-  then transfer_argument_error(1)
-  else if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_is_known(1) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then
-    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
-     else transfer_argument_error(1))
-  else if transfer_argument_has_field(1, "kg") == 1 then transfer_argument_error(0)
-  else transfer_result_operator("+");
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 5 then transfer_argument_error(0)
+  else if b == 5 then transfer_argument_error(1)
+  else if a == 0 then 0
+  else if b == 0 then 0
+  else if a == 4 then transfer_argument_error(0)
+  else if a != b then transfer_argument_error(1)
+  else if a == 1 then transfer_result_operator("+")
+  else transfer_result_argument(0);
 prim qminus transfer =>
-  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
-  then transfer_argument_error(0)
-  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
-  then transfer_argument_error(1)
-  else if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_is_known(1) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then
-    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
-     else transfer_argument_error(1))
-  else if transfer_argument_has_field(1, "kg") == 1 then transfer_argument_error(0)
-  else transfer_result_operator("-");
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 5 then transfer_argument_error(0)
+  else if b == 5 then transfer_argument_error(1)
+  else if a == 0 then 0
+  else if b == 0 then 0
+  else if a == 4 then transfer_argument_error(0)
+  else if a != b then transfer_argument_error(1)
+  else if a == 1 then transfer_result_operator("-")
+  else transfer_result_argument(0);
 prim sqrt transfer =>
-  if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then transfer_result_argument(0)
-  else if transfer_argument_is_number(0) == 1 then transfer_result_float64()
+  let a = tkind(0) in
+  if a == 0 then 0
+  else if a == 1 then transfer_result_float64()
+  else if a == 2 then transfer_result_argument(0)
   else transfer_argument_error(0);
+# `dot(v, w)`: its kind is a component's.
+prim dot transfer =>
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 0 then 0
+  else if a != 3 then transfer_argument_error(0)
+  else if b == 0 then 0
+  else if b != 3 then transfer_argument_error(1)
+  else transfer_result_field(0, "x");
 
 # Building blocks. Every template is parsed from a start symbol whose rule
 # is a core form (`fmul`, `fadd`, `fsub`, `fdiv`), so Stage 1's output never
@@ -149,11 +170,41 @@ for_syntax exps => fn(op) =>
 # in the final round.
 for_syntax half => fn(f) => idiv(syntax_copy_location(call1("even_exp", p(f)), syntax_form()), p("2"));
 
+# Vectors and matrices (M4). A vector's components are numbers or
+# quantities, so the lowering calls `qtimes` and `qplus` on them: Stage 1's
+# next round lowers those. `vrec(v3, f)` is the vector of `f("x")`,
+# `f("y")` (and `f("z")` when `v3`).
+for_syntax is_vec => fn(e) => analysis_has_field(e, "x");
+for_syntax is_mat => fn(e) => analysis_has_field(e, "r1");
+for_syntax is_3d => fn(e) => if analysis_has_field(e, "z") then true else analysis_has_field(e, "r3");
+for_syntax fld => fn(base, n) => p(string_concat(string_concat(base, "."), n));
+for_syntax vrec => fn(v3, f) =>
+  if v3 then
+    syntax_replace(syntax_replace(syntax_replace(p("{ x: __X__, y: __Y__, z: __Z__ }"),
+                                                 "__X__", f("x")), "__Y__", f("y")), "__Z__", f("z"))
+  else syntax_replace(syntax_replace(p("{ x: __X__, y: __Y__ }"), "__X__", f("x")), "__Y__", f("y"));
+for_syntax row => fn(n) => if string_equal(n, "x") then "r1" else if string_equal(n, "y") then "r2" else "r3";
+for_syntax dims => fn(e) => if is_3d(e) then "3-D" else "2-D";
+# Unless `a` and `b` have the same dimension, the error `verb a 2-D vector
+# and a 3-D vector`.
+for_syntax same_dims => fn(c, a, b, verb, body) =>
+  if is_3d(a) == is_3d(b) then body
+  else syntax_error(c, string_concat(string_concat(string_concat(string_concat(string_concat(
+         verb, " a "), dims(a)), " vector and a "), dims(b)), " vector"));
+
 stage1_macro qtimes =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
-  if has_unit(a) then
+  if is_mat(a) then
+    (if is_3d(a) != is_3d(b) then
+       syntax_error(c, string_concat(string_concat(string_concat(
+         "cannot multiply a ", if is_3d(a) then "3-by-3" else "2-by-2"), " matrix and a "),
+         string_concat(dims(b), " vector")))
+     else bind2(a, b, vrec(is_3d(a), fn(n) => syntax_copy_location(call2("dot", fld("__qa", row(n)), p("__qb")), c))))
+  else if is_vec(b) then bind2(a, b, vrec(is_3d(b), fn(n) => call2("qtimes", p("__qa"), fld("__qb", n))))
+  else if is_vec(a) then bind2(a, b, vrec(is_3d(a), fn(n) => call2("qtimes", fld("__qa", n), p("__qb"))))
+  else if has_unit(a) then
     (if has_unit(b) then bind2(a, b, syntax_replace(exps(cadd), "__V__", cmul(p("__qa.v"), p("__qb.v"))))
      else bind2(a, b, qrec(cmul(p("__qa.v"), p("__qb")), p("__qa.m"), p("__qa.s"), p("__qa.kg"))))
   else if has_unit(b) then bind2(a, b, qrec(cmul(p("__qa"), p("__qb.v")), p("__qb.m"), p("__qb.s"), p("__qb.kg")))
@@ -162,7 +213,8 @@ stage1_macro qdiv =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
-  if has_unit(a) then
+  if is_vec(a) then bind2(a, b, vrec(is_3d(a), fn(n) => call2("qdiv", fld("__qa", n), p("__qb"))))
+  else if has_unit(a) then
     (if has_unit(b) then bind2(a, b, syntax_replace(exps(csub), "__V__", cdiv(p("__qa.v"), p("__qb.v"))))
      else bind2(a, b, qrec(cdiv(p("__qa.v"), p("__qb")), p("__qa.m"), p("__qa.s"), p("__qa.kg"))))
   else if has_unit(b) then
@@ -214,14 +266,20 @@ stage1_macro qplus =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
-  if has_unit(a) then
+  if is_vec(a) then
+    same_dims(c, a, b, "cannot add",
+              bind2(a, b, vrec(is_3d(a), fn(n) => call2("qplus", fld("__qa", n), fld("__qb", n)))))
+  else if has_unit(a) then
     (if analysis_is_final_round() == 1 then q_addsub(c, a, b, cadd, "cannot add") else c)
   else cadd(a, b);
 stage1_macro qminus =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
-  if has_unit(a) then
+  if is_vec(a) then
+    same_dims(c, a, b, "cannot subtract",
+              bind2(a, b, vrec(is_3d(a), fn(n) => call2("qminus", fld("__qa", n), fld("__qb", n)))))
+  else if has_unit(a) then
     (if analysis_is_final_round() == 1 then q_addsub(c, a, b, csub, "cannot subtract") else c)
   else csub(a, b);
 stage1_macro sqrt =>
@@ -230,6 +288,16 @@ stage1_macro sqrt =>
   if has_unit(x) then
     bind2(x, p("0"), qrec(call1("c_sqrt", p("__qa.v")), half("__qa.m"), half("__qa.s"), half("__qa.kg")))
   else call1("c_sqrt", x);
+# `dot(v, w)`: the sum of the products of their components.
+stage1_macro dot =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  let t = fn(n) => call2("qtimes", fld("__qa", n), fld("__qb", n)) in
+  same_dims(c, a, b, "cannot take the dot product of",
+            bind2(a, b, if is_3d(a) then call2("qplus", call2("qplus", t("x"), t("y")), t("z"))
+                        else call2("qplus", t("x"), t("y"))));
+
 # `even_exp(e)` is `e`, and an error when `e` is odd. It waits for the final
 # round (W4), when `e` is exact; so may only macros whose placeholder is
 # exact, as this one's is (`e` itself): another waiting macro may read it.
@@ -248,8 +316,19 @@ stage1_macro even_exp =>
 # dimensionless one (`(6 m) / (2 m)`) as its magnitude.
 prim qprint transfer => transfer_result_int64();
 prim qprintln transfer => transfer_result_int64();
+for_syntax seq => fn(a, b) => syntax_replace(syntax_replace(p("let __u = __A__ in __B__"), "__A__", a), "__B__", b);
+for_syntax str => fn(t) => p(string_concat(string_concat("\"", t), "\""));
 for_syntax show => fn(c, x, fin) =>
-  if has_unit(x) then
+  if is_vec(x) then
+    bind2(x, p("0"),
+          seq(call1("print", str("(")),
+              seq(call1("qprint", p("__qa.x")),
+                  seq(call1("print", str(", ")),
+                      seq(call1("qprint", p("__qa.y")),
+                          if is_3d(x) then seq(call1("print", str(", ")),
+                                               seq(call1("qprint", p("__qa.z")), call1(fin, str(")"))))
+                          else call1(fin, str(")")))))))
+  else if has_unit(x) then
     (if analysis_is_final_round() == 0 then c
      else if string_length(unit_of(x)) == 0 then call1(fin, x)
      else if string_equal(unit_of(x), "1") then bind2(x, p("0"), call1(fin, p("__qa.v")))
@@ -265,13 +344,26 @@ form_macro times => let f = syntax_form() in op2("qtimes", "*", syntax_child(f, 
 form_macro plus => let f = syntax_form() in op2("qplus", "+", syntax_child(f, 0), syntax_child(f, 2));
 form_macro minus => let f = syntax_form() in op2("qminus", "-", syntax_child(f, 0), syntax_child(f, 2));
 
-# `a b` as a product. A tuple has no value, so `2 (3, 4)` is never one.
+# Does `n` name a macro or a primitive (`println`, `cos`), under a chain of
+# single children? Neither is a number.
+for_syntax names_operation => fn(n) =>
+  if syntax_is_identifier(n) then
+    (let k = syntax_identifier_kind(n) in
+     if string_equal(k, "macro") then true else string_equal(k, "primitive"))
+  else if syntax_child_count(n) == 1 then names_operation(syntax_child(n, 0))
+  else false;
+
+# `a b` as a product. A tuple has no value, so `2 (3, 4)` is never one, and
+# neither is `println x` or `cos t`: Tier 2 drops these readings, so IFA
+# need not probe them.
 form_macro jmul =>
   let f = syntax_form() in
   let a = syntax_child(f, 0) in
   let b = syntax_child(f, 1) in
   if is_tuple(a) then syntax_error(a, "a tuple is not a number")
   else if is_tuple(b) then syntax_error(b, "a tuple is not a number")
+  else if names_operation(a) then syntax_error(a, "a function is not a number")
+  else if names_operation(b) then syntax_error(b, "a function is not a number")
   else op2("qtimes", "*", a, b);
 
 # `f x` as a call. A number is never a function, so `2 x` loses this
@@ -300,15 +392,13 @@ for_syntax pow_call => fn(b, e) =>
 # IFA's passes, so it must not depend on whether the exponent is (yet) a
 # constant. Stage 1 writes the real arithmetic.
 prim fast_pow transfer =>
-  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
-  then transfer_argument_error(0)
-  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
-  then transfer_argument_error(1)
-  else if transfer_argument_is_known(0) == 0 then 0
-  else if transfer_argument_is_known(1) == 0 then 0
-  else if transfer_argument_has_field(0, "kg") == 1 then transfer_result_argument(0)
-  else if transfer_argument_is_number(0) == 0 then transfer_argument_error(0)
-  else if transfer_argument_is_number(1) == 0 then transfer_argument_error(1)
+  let a = tkind(0) in
+  let b = tkind(1) in
+  if a == 0 then 0
+  else if a > 2 then transfer_argument_error(0)
+  else if b == 0 then 0
+  else if b != 1 then transfer_argument_error(1)
+  else if a == 2 then transfer_result_argument(0)
   else if transfer_argument_is_int64(0) == 1 then transfer_result_int64()
   else transfer_result_float64();
 stage1_macro fast_pow =>
@@ -399,11 +489,13 @@ form_macro negate => call2("qtimes", csub(p("0"), p("1")), syntax_child(syntax_f
 #   pow    ^                    (right associative)
 #   atom   literals, names, ( e ), tuples
 grammar {
-  reserve 'fn', 'if', 'then', 'else', 'let', 'in', 'sum', 'while', 'do';
+  reserve 'fn', 'if', 'then', 'else', 'let', 'in', 'sum', 'while', 'do', 'using', 'syntax';
   expr := 'fn' '(' params? ')' '=>' expr                  right(0) core(lambda, bind=2, body=5)
         | 'if' expr 'then' expr 'else' expr               right(0) core(if, test=1, then=3, else=5)
         | 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' expr
                                                           right(0) core(let, bind=1, rhs=3, body=5, const)
+        | 'using' 'syntax' "[a-zA-Z_][a-zA-Z0-9_]*" 'in' raw_block
+                                                          right(0) core(using_syntax, bind=2, body=4)
         | cmp                                             core(passthrough);
   cmp   : sum cmp_op sum                                  core(binop, lhs=0, op=1, rhs=2)
         | sum                                             core(passthrough);
@@ -467,7 +559,21 @@ grammar {
   fun_rhs : '(' params? ')' '=' expr                      right(0) core(lambda, bind=1, body=4);
 };
 
+# `using syntax matrix in { [a, b; c, d] }`: a matrix literal, its rows
+# separated by `;`, a 2-by-2 or 3-by-3 matrix of rows `r1`, `r2` (`r3`).
+# `M v` is then the matrix times the vector (`qtimes`, above).
+syntax_ext matrix {
+  grammar atom += mat2 core(passthrough) | mat3 core(passthrough);
+  grammar mat2 : '[' expr ',' expr ';' expr ',' expr ']';
+  grammar mat3 : '[' expr ',' expr ',' expr ';' expr ',' expr ',' expr ';' expr ',' expr ',' expr ']';
+  syntax_rule form mat2(_, $a:expr, _, $b:expr, _, $c:expr, _, $d:expr, _) =>
+    "{ r1: { x: $a, y: $b }, r2: { x: $c, y: $d } }";
+  syntax_rule form mat3(_, $a:expr, _, $b:expr, _, $c:expr, _, $d:expr, _, $e:expr, _, $f:expr, _,
+                        $g:expr, _, $h:expr, _, $i:expr, _) =>
+    "{ r1: { x: $a, y: $b, z: $c }, r2: { x: $d, y: $e, z: $f }, r3: { x: $g, y: $h, z: $i } }";
+};
+
 # ---------------------------------------------------------------------------
 # The interface: Calc programs see these names, besides their own.
-provide qprint as print, qprintln as println, true, false, sqrt, pow, sin, cos, exp, ln;
+provide qprint as print, qprintln as println, true, false, sqrt, pow, sin, cos, exp, ln, dot, matrix;
 allow declarations import, export;

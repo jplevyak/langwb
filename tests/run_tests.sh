@@ -4312,6 +4312,57 @@ expect_error "calc_units_subtract" "$(printf "${CALC_U}"'t = 2.0 s;\nv = 3.0 m /
 expect_error "calc_units_odd_root" "$(printf "${CALC_U}"'sqrt(4 m)')" \
   "error: cannot take the square root of a quantity with an odd power of a unit"
 expect_file "calc_newton" "examples/calc/newton.calc"
+# Step 16 M4: vectors and matrices as records, from std/vec.calc; `2 v`,
+# `v + w` and `R v` choose their arithmetic by shape. A library function the
+# program does not call is never analyzed: its juxtapositions take their
+# first reading. `println x` and `cos t` are never products (Tier 2, by
+# `syntax_identifier_kind`), so no ambiguity needs a single probe.
+expect_file "calc_vectors" "examples/calc/vectors.calc"
+expect_file_error "calc_vectors_bad" "examples/calc/vectors_bad.calc" \
+  "vectors_bad.calc:18:0: error: cannot add a 2-D vector and a 3-D vector"
+CALC_V='#lang calc\nv = { x: 1, y: 2 };\nw = { x: 1, y: 2, z: 3 };\n'
+expect_error "calc_vectors_dot_dims" "$(printf "${CALC_V}"'dot(v, w)')" \
+  "4:0: error: cannot take the dot product of a 2-D vector and a 3-D vector"
+expect_error "calc_vectors_matrix_dims" "$(printf "${CALC_V}"'S = using syntax matrix in { [1, 0, 0; 0, 1, 0; 0, 0, 1] };\nS v')" \
+  "5:0: error: cannot multiply a 3-by-3 matrix and a 2-D vector"
+expect_error "calc_vectors_product" "$(printf "${CALC_V}"'v * v')" "invalid operand to '*'"
+expect_eval "calc_vectors_unused_library" \
+  "$(printf '#lang calc\nimport "%s/examples/calc/std/vec.calc";\nprintln(vec2(1, 2));\n0' "$PWD")" "$(printf '(1, 2)\n0')"
+rm -f "$AOT_TMP_DIR/calc_vectors.db" "$AOT_TMP_DIR/calc_unused.db"
+"$LANGWB" explore --record "$AOT_TMP_DIR/calc_vectors.db" examples/calc/vectors.calc >/dev/null 2>&1
+got="$("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-probe%'" "$AOT_TMP_DIR/calc_vectors.db")"
+if [[ "$got" -le 4 ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_vectors_few_single_probes]: expected at most 4 amb-probe runs (78 before Tier 2 knew println); got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+"$LANGWB" explore --record "$AOT_TMP_DIR/calc_unused.db" \
+  -e "$(printf '#lang calc\nimport "%s/examples/calc/std/vec.calc";\nprintln(vec2(1, 2));\n0' "$PWD")" >/dev/null 2>&1
+got="$("$LANGWB" explore --query "select count(*) from amb_resolution where outcome = 'unreached'; select count(*) from analysis_run where purpose like 'amb-probe%'" "$AOT_TMP_DIR/calc_unused.db" | tr '\n' ' ')"
+if [[ "$got" == "7 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_vectors_unreached]: std/vec.calc's unused functions: expected 7 unreached readings and no single probe; got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# Only Calc's names: the workbench's and the lowering's are hidden.
+fl20_check "calc_interface" "$(printf '%s\n' cos dot exp false ln matrix pow print println sin sqrt true)" \
+  bash -c "'$LANGWB_ABS' --print-interface examples/langs/calc | awk 'NR > 1 { print \$1 }'"
+expect_error "calc_interface_hides_lowering" "$(printf '#lang calc\nqtimes(2, 3)')" "unbound identifier 'qtimes'"
+# Every target program as a standalone binary, with the JIT's output.
+mkdir -p "$AOT_TMP_DIR/calc_aot"
+_calc_aot_check() {
+  local prog="$1"
+  if "$LANGWB_ABS" build "examples/calc/$prog.calc" -o "$AOT_TMP_DIR/calc_aot/$prog" >/dev/null 2>&1 \
+     && [[ "$("$AOT_TMP_DIR/calc_aot/$prog" 2>&1)" == "$(cat "examples/calc/$prog.expected")" ]]; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [calc_aot_$prog]: standalone binary output differs from $prog.expected" >&2
+    FAIL=$((FAIL + 1))
+  fi
+}
+for prog in kinematics newton poly vectors; do run_test_async _calc_aot_check "$prog"; done
+# The LSP on Calc: hover through the units and vectors, definition into
+# std/vec.calc, and the bad twins' diagnostics.
+lsp_expect "calc_lsp_vectors" "$PWD/examples/calc/vectors.calc" '[["h",10,0],["d",12,10],["d",13,8],["h",13,8],["h",14,8]]' \
+  "$(printf '%s\n' 'DIAG ' 'H v : record { x, y } { x, y }' 'D 10:0 vectors.calc' 'D 12:0 vec.calc' 'H norm(v) : float64' 'H (dot(v, w)) : float64 = -3.5')"
+lsp_expect "calc_lsp_vectors_bad" "$PWD/examples/calc/vectors_bad.calc" '[]' \
+  'DIAG 17:0 cannot add a 2-D vector and a 3-D vector'
+lsp_expect "calc_lsp_kinematics_bad" "$PWD/examples/calc/kinematics_bad.calc" '[]' \
+  'DIAG 18:0 cannot add s and m/s'
 wait_for_tests
 
 # `2x` is settled in Tier 2: no IFA probe.
@@ -4323,13 +4374,14 @@ else
   echo "FAIL [calc_probe_count]: '2x' should need no amb-probe run" >&2
   FAIL=$((FAIL + 1))
 fi
-# The explorer's Parse page data lists newton.calc's juxtapositions with their probes.
+# The explorer's Parse page data lists newton.calc's juxtapositions with their
+# probes: `r r` is not a call (a float is not a function).
 if "$LANGWB" explore --export "$AOT_TMP_DIR/calc_newton_site" examples/calc/newton.calc >/dev/null 2>&1 \
-   && grep -q '"tier":3,"alt_index":1,"outcome":"invalid","reason":"invalid operand to '"'"'\*'"'"': function '"'"'sq2'"'"'"' \
+   && grep -q '"tier":3,"alt_index":1,"outcome":"invalid","reason":"illegal call argument type '"'"'r'"'"' illegal: float64"' \
         "$AOT_TMP_DIR/calc_newton_site/data/meta.js"; then
   PASS=$((PASS + 1))
 else
-  echo "FAIL [calc_explore]: the export of newton.calc should list the probe that rejected 'sq2' as a product" >&2
+  echo "FAIL [calc_explore]: the export of newton.calc should list the probe that rejected 'r r' as a call" >&2
   FAIL=$((FAIL + 1))
 fi
 
@@ -4354,11 +4406,17 @@ if [[ "$got" == "2 0 1420" ]]; then PASS=$((PASS + 1)); else
 got="$(s16_amb_runs "${S16_EXCL}$(for i in $(seq 1 20); do printf '(@p) + '; done)0" "$AOT_TMP_DIR/s16_batch_flip.db")"
 if [[ "$got" == "2 0 40" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s16_batch_probe_flip]: expected 2 batches (every first reading wrong), 0 probes, 40; got '$got'" >&2; FAIL=$((FAIL + 1)); fi
-# Readings in a function nobody calls both type-check: still reported, not picked.
-got="$("$LANGWB" -e "${S16_EXCL}let u = fn(q) => @q in (@p) + (@n)" 2>&1 || true)"
-if [[ "$got" == *"unresolved syntax ambiguity for '@q' (2 of 2"* ]]; then
+# Readings in a function nobody calls both type-check. The batch does not
+# decide it; when nothing else is left, an exclusive ambiguity in code the
+# program never reaches takes its first reading (Step 16 M4: a library's
+# unused functions), recorded as `unreached`.
+got="$(s16_amb_runs "${S16_EXCL}let u = fn(q) => @q in (@p) + (@n)" "$AOT_TMP_DIR/s16_unreached.db")"
+unr="$("$LANGWB" explore --query "select count(*) from amb_resolution where outcome = 'unreached'" "$AOT_TMP_DIR/s16_unreached.db")"
+if [[ "$got" == *" 142" && "$unr" == "1" ]]; then
   PASS=$((PASS + 1)); else
-  echo "FAIL [s16_batch_probe_unreached]: an unreached exclusive ambiguity should be reported" >&2; FAIL=$((FAIL + 1)); fi
+  echo "FAIL [s16_batch_probe_unreached]: an unreached exclusive ambiguity should take its first reading; got '$got', $unr unreached" >&2; FAIL=$((FAIL + 1)); fi
+# A program's own ambiguity that it reaches is still an error.
+expect_error "s16_reached_still_ambiguous" "${S16_EXCL}let u = fn(q) => @q in u({ x: 1 }) + u(1)" "unresolved syntax ambiguity"
 # The budget (STEP16_CALC.md §12.3): 102 chained Calc juxtapositions in under 2 s.
 { echo '#lang calc'; echo 'a = 2;'; echo 'f(x) = x + 1;'; echo 'y1 = f a + a a + f(a);'
   for i in $(seq 2 34); do echo "y$i = f a + a a + f(y$((i-1)));"; done; echo 'y34'; } > "$AOT_TMP_DIR/calc_scale.calc"

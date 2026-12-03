@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "ifa_bridge/prim_registry.h"
@@ -13,6 +14,13 @@ namespace langwb::ifa_bridge {
 
 // Active Phase-1 metaprogramming session bridging in-process LLJIT-compiled
 // guest code to host SyntaxObj, MacroContext, AnalysisAttrs, and GrammarDef.
+// What an identifier names where it occurs, for `syntax_identifier_kind`:
+// "bound" (a lexical binding: a parameter, a `let`, a definition), "macro",
+// "primitive", or "" (nothing). The workbench supplies it: it knows both
+// stages' macros and the primitives.
+using IdentifierKindFn = std::function<const char *(const syntax::SyntaxObj *id,
+                                                    const syntax::BindingEnv<uint64_t> *env)>;
+
 struct MetaSession {
   syntax::SyntaxObj *call_site = nullptr;
   macro::MacroContext *macro_ctx = nullptr;
@@ -27,6 +35,7 @@ struct MetaSession {
   // `attr_*` call (through a `for_syntax` helper, which may use them) is an
   // error rather than a silent 0.
   bool stage0 = false;
+  IdentifierKindFn identifier_kind;
 
   MetaSession(syntax::SyntaxObj *call, macro::MacroContext *ctx, parse::GrammarDef *gdef = nullptr);
   int64_t intern(syntax::SyntaxObj *stx);

@@ -291,6 +291,7 @@ clone), `meta`, `other`.
 | `comptime` | evaluating a `comptime(…)` |
 | `stage0` | analyzing the Stage-0 program for Stage 1 |
 | `clone-round <n>` | re-analyzing after round *n* of contour cloning |
+| `stage1-round <n>` | re-analyzing after Stage-1 round *n* rewrote calls that other Stage-1 calls read (W4: they waited for it) |
 | `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
 | `amb-batch <round>:<n>` | a Tier-3 analysis deciding many `exclusive` `Amb` nodes at once; its `amb_resolution` rows name the readings it ruled out and those it chose |
 | `inspect` | the attributes `--dump-attrs` and the LSP ask for |
@@ -305,7 +306,7 @@ Run `outcome` is `ok`, `failed`, or `pass-cap` (IFA stopped at its pass limit).
 |---|---|---|
 | 1 | inside DParser, before an `Amb` node exists | recorded in `parse_choice`, not here |
 | 2 | Stage-0 expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed` (with its first error), `duplicate` |
-| 3 | an IFA probe per remaining alternative | `valid`, `invalid` (with the type error) |
+| 3 | an IFA probe per remaining alternative, or a batch of `exclusive` ones | `valid`, `invalid` (with the type error), `unreached` (an `exclusive` ambiguity in code the program never reaches, such as a library function it does not call: never analyzed or compiled, so its first reading stands) |
 
 ### Tier-1 decisions (`parse_choice.kind`)
 
@@ -461,7 +462,7 @@ kept.
 
 **`attr`** (`run_id`, `syntax_id`, `types`, `constant`, `monomorphic`,
 `fields`, `contours`, `binder`): IFA's attributes for each analyzed node,
-for the runs Stage 1 reads (`stage0`, `clone-round <n>`) and `inspect`.
+for the runs Stage 1 reads (`stage0`, `clone-round <n>`, `stage1-round <n>`) and `inspect`.
 `types` and `fields` are JSON; `constant` is an `int64` constant, a
 `float64` constant (a REAL, `typeof(constant) = 'real'`) or NULL;
 `binder` is the `syntax_id` of the binding a reference resolves to.
@@ -641,4 +642,4 @@ one more `stage0` run than `LANGWB_IFA_RUNS=1` reports for the same program.
 | `attempt to write a readonly database` | `--query` is read-only; copy the record and use `sqlite3` to change it. |
 | A page says `cannot load data/<name>.js` | An export is incomplete, or a module, step or interface id in the URL doesn't exist. |
 | The Source page shows no tree for a form | Declarations have no parse tree; only statements and expressions do. |
-| A node has "No attributes recorded" | Attributes are kept for the runs Stage 1 reads (`stage0`, `clone-round <n>`) and `inspect`, and only for what IFA analyzed there: not every node of the parse (a callee naming a primitive, code Stage 0 rewrote away) has a counterpart. |
+| A node has "No attributes recorded" | Attributes are kept for the runs Stage 1 reads (`stage0`, `clone-round <n>`, `stage1-round <n>`) and `inspect`, and only for what IFA analyzed there: not every node of the parse (a callee naming a primitive, code Stage 0 rewrote away) has a counterpart. |

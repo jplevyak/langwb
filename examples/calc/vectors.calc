@@ -1,0 +1,32 @@
+#lang calc
+# vectors.calc — vectors as records (Step 16 M4, docs/STEP16_CALC.md §3).
+#
+# `2 v` scales a vector, `v + w` adds two, `R v` multiplies by a matrix:
+# Calc's operators choose the arithmetic by each value's shape, at compile
+# time. A vector's components may be quantities. `vectors_bad.calc` adds a
+# 2-D vector to a 3-D one and fails at compile time.
+import "std/units.calc";
+import "std/vec.calc";
+
+v = vec2(3, 4);
+w = vec2(1.5, -2);
+println(2 v + w);
+println(norm v);
+println(dot(v, w));
+
+a = vec3(1, 0, 0);
+b = vec3(0, 1, 0);
+println(cross(a, b));
+println(unit(vec3(2.0, 0, 0)));
+
+# A velocity, in m/s, and where it gets to in 3 s.
+vel = vec2(2.0 m / s, 1.5 m / s);
+println(vel (3 s));
+println(norm vel);
+
+# A quarter turn, from std/vec.calc's matrix literal.
+R = rotation(1.5707963267948966);
+println(R (vec2(1.0, 0)));
+S = using syntax matrix in { [2, 0, 0; 0, 3, 0; 0, 0, 4] };
+println(S a + S b);
+norm(S a + S b)

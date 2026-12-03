@@ -336,7 +336,7 @@ twin that must fail with a stated diagnostic.
 | `kinematics.calc` | units, juxtaposition, `sqrt` (libm `c_call`) | adding seconds to m/s |
 | `poly.calc` | polynomials, Horner's rule, `x^n` unrolling, `sum` with constant bounds, a derivative by a higher-order function | — |
 | `newton.calc` | Newton's method on floats, functions as arguments (`newton(f, df, x0)`), so `f x` inside `newton` is a call of a parameter | a parameter used as both a function and a number (W5) |
-| `vectors.calc` | 2-D and 3-D vectors as records, `dot`, `norm`, `2 v` scaling by record shape, `matrix { … }` | a 2-D vector added to a 3-D one |
+| `vectors.calc` | 2-D and 3-D vectors as records, `dot`, `norm`, `2 v` scaling by record shape, `matrix { … }` (as `using syntax matrix in { [a, b; c, d] }`) | a 2-D vector added to a 3-D one |
 | `std/units.calc`, `std/vec.calc` | multi-file stdlib, `export`, the interface | — |
 
 All of them run under the JIT, as AOT binaries and through the LSP, as
@@ -477,11 +477,11 @@ on purpose).
 | a primitive's IFA check, constant-demand splitting | units (§4.2) | O |
 | `prim … c_call` with a transfer | `sqrt`, `sin`, `exp` from libm (W1) | O |
 | `using syntax` | `matrix { … }` | C |
-| `hook module_begin` | print each top-level expression's value | O |
+| `hook module_begin` | print each top-level expression's value (dropped in M4: `println`, which prints units, was enough) | — |
 | `provide`, `allow declarations` | the interface | O |
 | `import` / `export`, stdlib | `std/units.calc`, `std/vec.calc` | O |
 | Explorer | the walkthrough (M4) | O |
-| LSP, AOT | target programs | C |
+| LSP, AOT | target programs (M4: `calc_aot_*`, `calc_lsp_*`) | C |
 
 ---
 
@@ -573,6 +573,24 @@ Calc's operators added `transfer_argument_is_number`,
 `analysis_field_is_constant_int64` / `analysis_field_constant_int64`.
 Tests `s16_w12_*` and `calc_units_*`.
 
+**W13. Unreached code in Tier 3** (M4). A library function the program
+does not call is never analyzed, so both readings of its juxtapositions
+type-check, and every importer of `std/vec.calc` failed with
+`unresolved syntax ambiguity`. **Done:** an `exclusive` ambiguity whose
+valid readings the analysis never reached takes its first reading
+(recorded as `unreached`), once nothing else is left to decide: from the
+batch when it decides nothing more, or as a last resort after the probes.
+The code is neither analyzed nor compiled. An unresolved caller makes its
+callee look unreached, hence the wait. Tests `s16_batch_probe_unreached`,
+`calc_vectors_unreached`.
+
+**W14. What a name is bound to, in Tier 2** (M4).
+`syntax_identifier_kind(e)` is `"bound"`, `"macro"`, `"primitive"` or `""`
+for an identifier where it occurs, after the program's interface renames.
+Calc's `jmul` drops the product reading of `println x` and `cos t`, which
+only IFA rejected before. Also `transfer_result_field(k, f)` (a
+placeholder that is field `f` of argument `k`, for `dot`).
+
 **W7. Tier 3's neutral `0`.** A probe replaces the other `Amb`s by the
 datum `0`, an `int64`. In a float program, `0 * x` with `x` a float may
 type differently from the real alternatives (it depends on IFA's
@@ -589,7 +607,7 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
 | **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
 | **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s`. **Done** (FC-22–FC-29) |
-| **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
+| **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names. **Done** (W13, W14; FC-30–FC-36; [CALC.md](CALC.md)) |
 | **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR) |
 
 Each milestone ends with its friction-log entries written (§10).
@@ -759,6 +777,39 @@ tests. What it took:
   list, so `fast_pow((b, e))` lost both arguments ("expected 2, got 0").
   The list is now a `__call_args` node whose non-terminal children are
   the arguments, read by the bridge and by `syntax_argument`.
+
+### M4: vectors, the stdlib, the tools (2026-12-03)
+
+- **FC-30. A library's unused functions failed its importers.** Both
+  readings of `norm v` in an uncalled `unit(v)` type-check, so importing
+  `std/vec.calc` reported `unresolved syntax ambiguity` (FC-18 had chosen
+  to report). For an `exclusive` ambiguity in unreached code either reading
+  is safe: it is neither analyzed nor compiled. W13.
+- **FC-31. `println(norm v)` cost nested probes.** `println(…)` is a
+  juxtaposition, and its product reading (`qtimes(println, …)`) was
+  rejected only by IFA, with the inner `norm v` probed again inside each
+  reading: 78 single probes, 18.8 s for `vectors.calc`. Tier 2 now drops
+  the product reading of a macro or primitive name (W14): 2 batch runs,
+  2.8 s.
+- **FC-32. A placeholder must be exact in kind.** The Stage-1 macros
+  choose number, quantity or vector arithmetic by the operand's kind, so
+  `dot`'s placeholder is a component (`transfer_result_field`), not a
+  guess. Within a kind it need not be exact: units are read in the final
+  round only.
+- **FC-33. Vectors of quantities came free.** The vector lowering writes
+  `qtimes` and `qplus` calls on the components rather than core
+  operators, and Stage 1's rounds (W4) lower those: `(6.0 m, 4.5 m)`
+  needed no code of its own.
+- **FC-34. Compile time is Stage 1's copying.** Every macro step flips
+  its intro scope over its whole input, and each round copies the
+  program: `add_scope` and `clone` dominate a profile of the imports
+  alone (1.4 s, against 0.4 s for an empty program). Lazy scope
+  propagation, as Racket does it, would fix it; open for M5.
+- **FC-35. A syntax extension is a name.** `matrix` was "unknown syntax
+  extension" in programs until `provide` listed it, as MLite does with
+  `power`: the interface seals extensions too.
+- **FC-36. Stage-1 rounds were labelled `clone-round`.** A round run for
+  W4 now records `stage1-round <n>`.
 
 ### M3: units (2026-12-02)
 

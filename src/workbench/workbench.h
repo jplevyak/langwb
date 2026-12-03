@@ -181,6 +181,9 @@ class Workbench {
   void init_builtin_prims();
   void init_default_minilang();
   void init_using_syntax_hook();
+  // What an identifier names, for `syntax_identifier_kind` (meta_abi.h).
+  std::function<const char *(const syntax::SyntaxObj *, const syntax::BindingEnv<uint64_t> *)>
+  identifier_kind_fn() const;
   std::shared_ptr<parse::DynamicGrammar> compiled_decl_grammar();
   bool parse_and_apply_decl_prefix(std::string_view src, size_t *out_consumed, int base_line = 1,
                                    int base_col = 0);

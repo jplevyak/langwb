@@ -1145,6 +1145,8 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
     // from one of those looked unused; they are probed again once another
     // ambiguity resolves, and reported only when none does.
     std::vector<std::pair<const syntax::SyntaxObj *, std::vector<syntax::SyntaxObj *>>> still_ambiguous;
+    // Ambiguities none of whose valid readings the analysis reached.
+    std::unordered_set<uint64_t> unreached;
 
     // Batch probing (W3, Step 16 M2.1). Exclusive ambiguities (at most one
     // reading type-checks, the language's promise) with no ambiguity nested
@@ -1205,6 +1207,7 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
           }
           int run = comp ? comp->last_run() : -1;
           if (ok) {
+            bool decided = false;
             for (size_t b = 0; b < batch.size(); ++b) {
               if (!active[b]) continue;
               // Code the analysis never reached type-checks either way: only
@@ -1217,6 +1220,29 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
               batch_done.insert(batch[b]->node_id);
               if (comp && comp->recorder) {
                 comp->recorder->amb_probe(*comp, batch[b]->node_id, choice[b], "valid", "", run);
+              }
+              made_progress = true;
+              decided = true;
+            }
+            // Every ambiguity left is in the batch, at a reading, and the
+            // program type-checks without reaching any of them: they are in
+            // code it never runs (a library's unused functions), which is
+            // neither analyzed nor compiled, so their current readings stand
+            // (see the last resort below, which this saves the probes for).
+            bool all_members = !decided;
+            for (const syntax::SyntaxObj *a : ambs) {
+              bool member = false;
+              for (size_t b = 0; b < batch.size(); ++b) member |= batch[b] == a && active[b];
+              all_members &= member;
+            }
+            if (all_members) {
+              for (size_t b = 0; b < batch.size(); ++b) {
+                resolved_this_round[batch[b]->node_id] = batch[b]->children[choice[b]];
+                batch_done.insert(batch[b]->node_id);
+                if (comp && comp->recorder) {
+                  comp->recorder->amb_probe(*comp, batch[b]->node_id, choice[b], "unreached",
+                                            "the program never reaches it", run);
+                }
               }
               made_progress = true;
             }
@@ -1267,6 +1293,7 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
       std::vector<std::pair<syntax::SyntaxObj *, bool>> valid_alts;  // (node, is_full_tree)
       auto &why = why_invalid[amb->node_id];
       why.assign(amb->children.size(), std::string());
+      bool reached_any = false;
       for (size_t alt_i = 0; alt_i < amb->children.size(); ++alt_i) {
         syntax::SyntaxObj *alt = amb->children[alt_i];
         std::unordered_map<uint64_t, syntax::SyntaxObj *> probe_map = resolved_this_round;
@@ -1314,6 +1341,8 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
           }
           if (ok) {
             valid_alts.emplace_back(alt, false);
+            const ifa_bridge::NodeAttr *at = probe_attrs.get_raw(alt->node_id);
+            if (at && !at->type_names.empty()) reached_any = true;
           } else {
             why[alt_i] = reason;
           }
@@ -1329,6 +1358,7 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
       } else if (valid_alts.size() > 1) {
         std::vector<syntax::SyntaxObj *> alts;
         for (const auto &v : valid_alts) alts.push_back(v.first);
+        if (!reached_any && !valid_alts[0].second) unreached.insert(amb->node_id);
         still_ambiguous.emplace_back(amb, std::move(alts));
       }
     }
@@ -1336,6 +1366,30 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
     if (made_progress) {
       cur = replace_ambs_map(cur, resolved_this_round);
       continue;
+    }
+
+    // Code the program never reaches is neither analyzed nor compiled, so
+    // any reading of it will do. When nothing else resolves and every
+    // ambiguity left is one the language marked `exclusive` in such code (a
+    // library function this program does not call), take the first reading
+    // of each. Not sooner: an unresolved caller makes its callee look
+    // unreached.
+    if (!still_ambiguous.empty() && nest_depth == 0) {
+      bool all_unreached = true;
+      for (const auto &[amb, alts] : still_ambiguous) {
+        all_unreached &= amb->core.exclusive && unreached.count(amb->node_id) > 0;
+      }
+      if (all_unreached) {
+        for (const auto &[amb, alts] : still_ambiguous) {
+          resolved_this_round[amb->node_id] = alts.front();
+          if (comp && comp->recorder) {
+            comp->recorder->amb_probe(*comp, amb->node_id, 0, "unreached",
+                                      "the program never reaches it", -1);
+          }
+        }
+        cur = replace_ambs_map(cur, resolved_this_round);
+        continue;
+      }
     }
 
     if (!still_ambiguous.empty()) {
@@ -1552,6 +1606,9 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     static constexpr int kMaxFixpointRounds = 16;
     static constexpr int kMaxSplitRounds = 4;
     int split_rounds = 0;
+    // Why this round's analysis runs: after a split (cloning), or after a
+    // W4 round whose output other Stage-1 calls read.
+    std::string round_kind = "clone-round";
     macro::Stage1Round &r1 = macro::stage1_round();
     r1 = macro::Stage1Round{};
     r1.active = true;
@@ -1566,7 +1623,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         // Round 0 analyzes Stage 0's output; later rounds the program with
         // the clones the previous round made (Step 13 R5).
         ifa_bridge::ScopedAnalysisPurpose purpose(round == 0 ? std::string("stage0")
-                                                             : "clone-round " + std::to_string(round));
+                                                             : round_kind + " " + std::to_string(round));
         bool analyzed = ifa_bridge::analyze_syntax(cur, &prims_, &attrs);
         if (compilation_) {
           compilation_->attrs_run = compilation_->last_run();
@@ -1649,6 +1706,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         if (split_tree && did_split) {
           ++split_rounds;
           cur = split_tree;
+          round_kind = "clone-round";
           continue;
         }
       }
@@ -1661,6 +1719,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       if (!r1.final && round + 1 < kMaxFixpointRounds) {
         if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
           cur = expanded;
+          round_kind = "stage1-round";
           continue;
         }
         if (r1.asked_final) {

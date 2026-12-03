@@ -2223,6 +2223,7 @@ constexpr Rename kRenames[] = {
     {"stx_symbol_eq", "syntax_production_is", RenameKind::Predicate},
     {"stx_is_core", "syntax_core_form_is", RenameKind::Predicate},
     {"stx_is_ident", "syntax_is_identifier", RenameKind::Predicate},
+    {"stx_identifier_kind", "syntax_identifier_kind", RenameKind::Meta},
     {"stx_parse", "syntax_parse", RenameKind::Meta},
     {"stx_splice", "syntax_replace", RenameKind::Meta},
     {"stx_int", "syntax_int64", RenameKind::Meta},
@@ -2273,6 +2274,7 @@ constexpr Rename kRenames[] = {
     {"fa_arg_error", "transfer_argument_error", RenameKind::Meta},
     {"fa_arg_is_number", "transfer_argument_is_number", RenameKind::Meta},
     {"fa_arg_is_int64", "transfer_argument_is_int64", RenameKind::Meta},
+    {"fa_emit_field", "transfer_result_field", RenameKind::Meta},
     {"str_concat", "string_concat", RenameKind::RunTime},
     {"str_len", "string_length", RenameKind::RunTime},
     {"str_eq", "string_equal", RenameKind::RunTime},
@@ -3138,6 +3140,27 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) c
   return cur;
 }
 
+std::function<const char *(const syntax::SyntaxObj *, const syntax::BindingEnv<uint64_t> *)>
+Workbench::identifier_kind_fn() const {
+  return [this](const syntax::SyntaxObj *id, const syntax::BindingEnv<uint64_t> *env) -> const char * {
+    if (env && env->resolve(id->text, id->scopes)) return "bound";
+    if (stage0_.find_call_macro(id) || stage1_.find_call_macro(id)) return "macro";
+    // A primitive, under the name the program's interface gives it.
+    std::string name = id->text;
+    if (const macro::MacroExpander::Interface *iface = stage0_.interface_for(id)) {
+      if (!iface->is_language_code(id) && !stage0_.carries_language_scope(id)) {
+        if (auto it = iface->provided.find(name); it != iface->provided.end()) {
+          name = it->second;
+        } else if ((iface->restrict && iface->hidden.count(name)) || iface->withheld.count(name)) {
+          return "";
+        }
+      }
+    }
+    if (prims_.has(name)) return "primitive";
+    return "";
+  };
+}
+
 void Workbench::add_for_syntax(std::string name, std::string expr_src) {
   auto gram = compiled_grammar();
   if (!gram) return;
@@ -3333,6 +3356,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
     parse::GrammarDef *active_gdef =
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(call, &ctx, active_gdef);
+    session.identifier_kind = identifier_kind_fn();
     session.stage0 = !is_stage1;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
@@ -3819,6 +3843,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
     parse::GrammarDef *active_gdef =
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
+    session.identifier_kind = identifier_kind_fn();
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t unused = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &unused)) return false;
@@ -3873,6 +3898,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
     parse::GrammarDef *active_gdef =
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
+    session.identifier_kind = identifier_kind_fn();
     session.stage0 = true;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;

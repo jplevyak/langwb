@@ -593,8 +593,9 @@ Three more help write such a transfer: `transfer_argument_is_number(k)`
 (known, and every value a number), `transfer_result_operator("*")` (the
 core operator's result for numeric arguments, constants folded) and
 `transfer_argument_error(k)` (a type error on argument `k`, described by
-the call's `syntax_describe`). `examples/langs/calc.lang` types its
-operators this way.
+the call's `syntax_describe`), and `transfer_result_field(k, "f")` (field
+`f` of the records argument `k` may hold). `examples/langs/calc.lang`
+types its operators this way ([CALC.md](CALC.md), part 2).
 
 Stage 1 runs in rounds. A `stage1_macro` call whose arguments another
 Stage-1 macro has just written waits for the next round, after the
@@ -789,6 +790,9 @@ option, page, table and column).
 
 ## Where to go next
 
+- [CALC.md](CALC.md): a second language, Calc, where the compiler tells a
+  product from a call by the types, and units and vector shapes are
+  checked at compile time; part 2 shows the techniques its `.lang` uses.
 - [`examples/langs/mlite.lang`](../examples/langs/mlite.lang): the whole
   language in one file, with comments.
 - [`examples/mlite/`](../examples/mlite/): larger MLite programs and the
