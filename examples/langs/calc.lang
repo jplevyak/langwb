@@ -142,14 +142,13 @@ prim dot transfer =>
 # is a core form (`fmul`, `fadd`, `fsub`, `fdiv`), so Stage 1's output never
 # re-creates the surface operators it replaces.
 for_syntax p => fn(t) => syntax_parse("expr", t);
-for_syntax splice2 => fn(t, a, b) => syntax_replace(syntax_replace(t, "__a__", a), "__b__", b);
-for_syntax cmul => fn(a, b) => splice2(syntax_parse("fmul", "(__a__) * (__b__)"), a, b);
-for_syntax cadd => fn(a, b) => splice2(syntax_parse("fadd", "(__a__) + (__b__)"), a, b);
-for_syntax csub => fn(a, b) => splice2(syntax_parse("fsub", "(__a__) - (__b__)"), a, b);
-for_syntax cdiv => fn(a, b) => splice2(syntax_parse("fdiv", "(__a__) / (__b__)"), cmul(p("1.0"), a), b);
-for_syntax idiv => fn(a, b) => splice2(syntax_parse("fdiv", "(__a__) / (__b__)"), a, b);
+for_syntax cmul => fn(a, b) => syntax_template("fmul", "($1) * ($2)", a, b);
+for_syntax cadd => fn(a, b) => syntax_template("fadd", "($1) + ($2)", a, b);
+for_syntax csub => fn(a, b) => syntax_template("fsub", "($1) - ($2)", a, b);
+for_syntax cdiv => fn(a, b) => syntax_template("fdiv", "($1) / ($2)", cmul(p("1.0"), a), b);
+for_syntax idiv => fn(a, b) => syntax_template("fdiv", "($1) / ($2)", a, b);
 for_syntax call1 => fn(name, a) => syntax_call(p(name), a);
-for_syntax call2 => fn(name, a, b) => syntax_call(p(name), splice2(p("(__a__, __b__)"), a, b));
+for_syntax call2 => fn(name, a, b) => syntax_call(p(name), syntax_template("expr", "($1, $2)", a, b));
 # An operator's call, described as the operator's so that a type error on
 # an operand reads `invalid operand to '*': function 'f'`.
 for_syntax op2 => fn(name, sym, a, b) =>
@@ -157,12 +156,8 @@ for_syntax op2 => fn(name, sym, a, b) =>
                        syntax_form());
 for_syntax same => fn(a, b) => call2("same_constant", a, b);
 for_syntax has_unit => fn(e) => analysis_has_field(e, "kg");
-for_syntax qrec => fn(v, m, s, kg) =>
-  syntax_replace(syntax_replace(syntax_replace(syntax_replace(
-    p("{ v: __V__, m: __M__, s: __S__, kg: __K__ }"), "__V__", v), "__M__", m), "__S__", s), "__K__", kg);
-for_syntax bind2 => fn(a, b, body) =>
-  syntax_replace(syntax_replace(syntax_replace(p("let __qa = __A__ in let __qb = __B__ in __BODY__"),
-                                               "__A__", a), "__B__", b), "__BODY__", body);
+for_syntax qrec => fn(v, m, s, kg) => syntax_template("expr", "{ v: $1, m: $2, s: $3, kg: $4 }", v, m, s, kg);
+for_syntax bind2 => fn(a, b, body) => syntax_template("expr", "let __qa = $1 in let __qb = $2 in $3", a, b, body);
 # Exponent arithmetic, field by field, over `__qa` and `__qb`.
 for_syntax exps => fn(op) =>
   qrec(p("__V__"), op(p("__qa.m"), p("__qb.m")), op(p("__qa.s"), p("__qb.s")), op(p("__qa.kg"), p("__qb.kg")));
@@ -481,19 +476,14 @@ form_macro negate => call2("qtimes", csub(p("0"), p("1")), syntax_child(syntax_f
 # replaces each quantity record by its `v` field, `q.v` by `q`, and an
 # exponent `q.s` by its constant. The exponents' fields are dropped with
 # their records; the checks and `println` read them as constants before.
-# The value of the field `name` among the record fields under `n`, from
-# its `i`th child on, or `none`.
-for_syntax field_value => fn(n, i, name, none) =>
-  if i >= syntax_child_count(n) then none
-  else let c = syntax_child(n, i) in
-    if syntax_production_is(c, "field_init") then
-      (if syntax_text_is(syntax_child(c, 0), name) then syntax_child(c, 2)
-       else field_value(n, i + 1, name, none))
-    else let r = field_value(c, 0, name, none) in
-      if r == none then field_value(n, i + 1, name, none) else r;
+# The value of the field `name` among the `field_init`s `fs`, or `none`.
+for_syntax field_value => fn(fs, name, none) =>
+  if is_nil(fs) == 1 then none
+  else if syntax_text_is(syntax_child(head(fs), 0), name) then syntax_child(head(fs), 2)
+  else field_value(tail(fs), name, none);
 hook stage1_record =>
   let r = syntax_form() in
-  if has_unit(r) then field_value(syntax_child(r, 1), 0, "v", r) else r;
+  if has_unit(r) then field_value(syntax_children_named(r, "field_init"), "v", r) else r;
 # `q.m`, `q.s`, `q.kg` (a program may read an exponent) become constants;
 # one that is not constant (a function called with different units) is
 # inside a record this hook's twin drops.

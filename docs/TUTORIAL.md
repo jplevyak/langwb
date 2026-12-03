@@ -174,7 +174,7 @@ grammar {
   pat_int      : "[0-9]+";
   pat_ctor     : "[A-Z][a-zA-Z0-9_]*";
   pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
-  pat_vars     : pat_var | pat_var ',' pat_vars;
+  pat_vars     : pat_var (',' pat_var)*;
   pat_var      : "[a-z_][a-zA-Z0-9_]*";
 };
 ```
@@ -199,40 +199,43 @@ end
 ```
 
 The macro runs at compile time and works on syntax objects. Its helpers are
-`for_syntax` declarations: compile-time functions, which may be recursive.
-They use the syntax API (`syntax_…` functions). Here is the macro, and the
-helper's case for an integer pattern:
+`for_syntax` declarations: compile-time functions, which may be recursive
+and may call each other in any order. They use the syntax API (`syntax_…`
+functions). Here is the macro, the fold over its arms, and the helper's
+case for an integer pattern:
 
 ```text
 form_macro case_expr =>
   let val c = syntax_form() in
-  let val arms = syntax_child(c, 3) in
-    syntax_replace(
-      syntax_replace(syntax_parse("expr", "let val __m__ = __s__ in __body__ end"),
-                 "__s__", syntax_child(c, 1)),
-      "__body__",
-      case_fold(arms, syntax_child_count(arms) - 1, syntax_parse("expr", "match_failure()")))
-  end end;
+    syntax_template("expr", "let val __m__ = $1 in $2 end", syntax_child(c, 1),
+                    case_arms_lower(syntax_children_named(syntax_child(c, 3), "case_arm")))
+  end;
+
+for_syntax case_arms_lower => fn (arms) =>
+  if is_nil(arms) == 1 then syntax_parse("expr", "match_failure()")
+  else case_arm_lower(head(arms), case_arms_lower(tail(arms)));
 
 for_syntax case_arm_lower => fn (arm, acc) =>
   let val p = syntax_child(syntax_child(arm, 0), 0) in
   let val body = syntax_child(arm, 2) in
     if syntax_production_is(p, "pat_int") then
-      syntax_replace(
-        syntax_replace(
-          syntax_replace(syntax_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
-                     "__k__", syntax_parse("expr", syntax_text(syntax_child(p, 0)))),
-          "__b__", body),
-        "__n__", acc)
+      syntax_template("expr", "if __m__ == $1 then $2 else $3",
+                      syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
     else …
 ```
 
 - `syntax_form()` is the form being expanded; `syntax_child(n, i)` is its `i`th
   element, in grammar order (`syntax_child(c, 1)` is the scrutinee, `3` the
   arms).
-- `syntax_parse("expr", text)` parses a template **with the current grammar**,
-  MLite's, and `syntax_replace(t, "__x__", node)` replaces the placeholder
-  identifier `__x__` with a node.
+- `syntax_children_named(n, "case_arm")` is the list of the `case_arm` nodes
+  under `n`, through the grammar's `('|' case_arm)*` repeater but not into
+  an arm (a `case` inside an arm's body has its own). It is a `cons` list,
+  walked with `head`, `tail` and `is_nil`.
+- `syntax_template("expr", text, a, b, …)` parses `text` **with the current
+  grammar**, MLite's, and puts `a` where `$1` is, `b` where `$2` is, and so
+  on (up to `$9`; each value must be used). `syntax_parse("expr", text)`
+  parses a template with no holes, and `syntax_replace(t, "__x__", node)`
+  replaces one placeholder identifier.
 - `syntax_production_is(n, "pat_int")` tests which rule a node came from;
   `syntax_text(n)` is its source text. Predicates such as
   `syntax_production_is` return `bool`, so they are conditions on their own.

@@ -555,6 +555,8 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_num_args(n)` | `syntax_argument_count(n)` | |
 | `stx_child(n, i)` | `syntax_child(n, i)` | |
 | `stx_num_children(n)` | `syntax_child_count(n)` | |
+| `stx_children(n)` | `syntax_children(n)` | Step 14 (B2): the children, as a `cons` list |
+| `stx_children_named(n, p)` | `syntax_children_named(n, p)` | Step 14 (B2): the nodes of production `p` under `n`, as a `cons` list; not into a match |
 | `stx_text(n)` | `syntax_text(n)` | |
 | `stx_text_eq(n, s)` | `syntax_text_is(n, s)` | bool |
 | `stx_symbol_eq(n, p)` | `syntax_production_is(n, p)` | bool |
@@ -563,6 +565,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_identifier_kind(n)` | `syntax_identifier_kind(n)` | `"bound"`, `"macro"`, `"primitive"` or `""` (Step 16, M4) |
 | `stx_parse(nt, text)` | `syntax_parse(nt, text)` | |
 | `stx_splice(t, ph, n)` | `syntax_replace(t, ph, n)` | replaces placeholder `ph` in `t` |
+| — | `syntax_template(nt, text, a, …)` | Step 14 (B1): a workbench macro; `text` (a string literal) with holes `$1` … `$9` |
 | `stx_int(v)` | `syntax_int64(v)` | |
 | `stx_float(v)` | `syntax_float64(v)` | Step 16 |
 | `stx_make_call(f, args)` | `syntax_call(f, args)` | Step 16 (W9): a core `app` without surface syntax; `args` is a tuple or one argument |

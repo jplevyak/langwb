@@ -7,9 +7,10 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: M0 done (2026-12-03).** The spikes are answered (§4.1):
+> **Status: M1 done (2026-12-03).** The spikes are answered (§4.1):
 > call targets, liveness and purity are built; execution frequency is
-> dropped; checks per contour work with a cost to narrow. §1 lists the
+> dropped; checks per contour work with a cost to narrow. M1 (building
+> syntax) is done (§5.1). §1 lists the
 > evidence, §2 what IFA already computes, §3 the work items, §5 the
 > milestones.
 
@@ -245,7 +246,7 @@ variable), measured and then removed.
 | M | Scope | Done when |
 |---|---|---|
 | **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item). **Done** (§4.1) |
-| **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded |
+| **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded. **Done** (§5.1) |
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged |
 | **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time |
 | **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
@@ -253,6 +254,40 @@ variable), measured and then removed.
 
 Each milestone keeps `make test` and `tests/golden.sh` passing, adds its
 tests to `tests/run_tests.sh`, and records its surprises in §6.
+
+### 5.1 M1 (2026-12-03)
+
+- **B3.** The helpers a body uses are wrapped around it as one block of
+  definitions (`{ def f = …; def g = …; body }`) in declaration order,
+  not a chain of `let`s, so functions see each other and a value sees
+  what comes before it. A helper that redefines a name starts a new
+  block (a value that redefines one is a `let`, whose right-hand side
+  sees the old one), as before.
+- **B1.** `syntax_template(production, "text", a, …)` is a Stage-0
+  workbench call macro: it renames `$1` … `$9` in the text and expands
+  to `syntax_replace(… syntax_parse(production, text') …)`, built as
+  core `app` nodes so it works under any grammar. A hole with no value,
+  a value with no hole, or text that is not a string literal is a
+  compile-time error. Not a family of functions (S4).
+- **B2.** `syntax_children_named(n, production)` (and `syntax_children(n)`)
+  return a `cons` list of handles. The search looks through every node
+  that does not match, and not into one that does.
+- **Results.** Calc: `splice2`, `qrec`'s and `bind2`'s nested splices
+  are templates, and `field_value` walks `syntax_children_named(r,
+  "field_init")`, no longer the record's tree (611 → 601 lines). MLite:
+  `case_fold` is a fold over `syntax_children_named(arms, "case_arm")`,
+  `pat_vars` is `pat_var (',' pat_var)*`, the pattern-variable helpers
+  walk a list, and every splice chain is one template (369 → 337
+  lines). All tests and both languages' outputs unchanged; the MLite
+  goldens differ only in the template text the dump prints for a
+  spliced node (`__wb_t1__` where it was `__b__`). `cat3` and `case_q`
+  remain: a constructor's name in a template is still built as text
+  (FS-4).
+- **FS-4. A string in a template is text, not a hole** (M1). A template
+  that names a constructor (`variant_matches(__m__, "C", …)`) still
+  builds the quoted name with `string_concat`; it now goes through a
+  hole as `syntax_parse("expr", case_q(ctor))`. A `syntax_string(s)`
+  constructor, like `syntax_int64`, would remove `case_q`.
 
 ## 6. Out of scope
 

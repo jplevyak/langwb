@@ -7,8 +7,10 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "ifa_bridge/attrs.h"
+#include "ifa_bridge/bridge.h"
 #include <set>
 #include "fa_internal.h"
 #include "num.h"
@@ -78,6 +80,47 @@ extern "C" int64_t _CG_stx_num_children(int64_t h) {
   if (!g_meta_session) return 0;
   auto *stx = g_meta_session->lookup(h);
   return stx ? static_cast<int64_t>(stx->children.size()) : 0;
+}
+
+extern "C" int64_t _CG_wb_cons(int64_t h, int64_t t);
+
+// `syntax_children(e)` (Step 14 B2): `e`'s children as a `cons` list of
+// syntax handles, in order (terminals included, as `syntax_child` counts
+// them). Not syntax: `nil()`.
+extern "C" int64_t _CG_stx_children(int64_t h) {
+  if (!g_meta_session) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) return 0;
+  int64_t list = 0;
+  for (size_t i = stx->children.size(); i-- > 0;) {
+    list = _CG_wb_cons(g_meta_session->intern(stx->children[i]), list);
+  }
+  return list;
+}
+
+// `syntax_children_named(e, production)` (Step 14 B2): the nodes under `e`
+// whose production is `production`, in order, as a `cons` list. It looks
+// through every other node (repeater groups, wrappers, separators) but not
+// into a match, so a nested form's own nodes are left to it.
+extern "C" int64_t _CG_stx_children_named(int64_t h, const char *production) {
+  if (!g_meta_session || !production) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) return 0;
+  std::vector<langwb::syntax::SyntaxObj *> found;
+  std::function<void(langwb::syntax::SyntaxObj *)> walk = [&](langwb::syntax::SyntaxObj *n) {
+    for (auto *c : n->children) {
+      if (!c || c->is_terminal) continue;
+      if (c->symbol == production) {
+        found.push_back(c);
+      } else {
+        walk(c);
+      }
+    }
+  };
+  walk(stx);
+  int64_t list = 0;
+  for (size_t i = found.size(); i-- > 0;) list = _CG_wb_cons(g_meta_session->intern(found[i]), list);
+  return list;
 }
 
 extern "C" int64_t _CG_stx_parse(const char *start_sym, const char *tmpl) {
@@ -1013,6 +1056,19 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_arg", true);
   reg_i64("stx_child", true);
   reg_i64("stx_num_children", true);
+  // Step 14 B2: lists of syntax handles.
+  for (const char *name : {"stx_children", "stx_children_named"}) {
+    reg.register_prim(name, PrimitiveHandler{
+                                .transfer =
+                                    [](PNode *pn, EntrySet *es) {
+                                      prim_emit_result(pn, es,
+                                                       make_abstract_type(
+                                                           langwb::ifa_bridge::wb_list_type_sym()));
+                                    },
+                                .is_functional = true,
+                                .is_visible = true,
+                            });
+  }
   reg_i64("stx_parse", false);
   reg_i64("stx_splice", false);
   reg_i64("stx_unhygienic_id", false);

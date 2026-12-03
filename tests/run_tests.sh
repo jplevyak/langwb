@@ -2390,6 +2390,36 @@ expect_eval "for_syntax_recursive_helper_minilang" \
 expect_eval "for_syntax_nonlambda_shadows_previous" \
   'for_syntax k => 1; for_syntax k => k + 41; macro getk => syntax_int64(k); getk()' \
   "42"
+# Step 14 M1: building syntax.
+# B3: helpers see each other (mutual recursion), and a value the functions
+# declared before it.
+expect_eval "s14_helpers_mutually_recursive" \
+  'for_syntax ev => fn(n) => if n == 0 then 1 else od(n - 1); for_syntax od => fn(n) => if n == 0 then 0 else ev(n - 1); macro p4 => syntax_int64(ev(4) * 10 + od(3)); p4()' \
+  "11"
+expect_eval "s14_helper_value_calls_function" \
+  'for_syntax f => fn(n) => n * 2; for_syntax k => f(21); macro m => syntax_int64(k); m()' \
+  "42"
+# B1: one template, several holes, each used any number of times.
+expect_eval "s14_syntax_template" \
+  'macro twice => syntax_template("expr", "($1) + ($1) * $2", syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1)); twice(3, 4)' \
+  "15"
+expect_error "s14_syntax_template_missing_value" \
+  'macro bad => syntax_template("expr", "$1 + $3", syntax_form(), syntax_form()); bad()' \
+  "syntax_template's text uses \$3, but only 2 values are given"
+expect_error "s14_syntax_template_unused_value" \
+  'macro bad => syntax_template("expr", "$1", syntax_form(), syntax_form()); bad()' \
+  "syntax_template's text does not use \$2"
+expect_error "s14_syntax_template_text_not_literal" \
+  'macro bad => syntax_template("expr", syntax_text(syntax_form()), syntax_form()); bad()' \
+  "syntax_template's template text must be a string literal"
+# B2: children as a list; by production, not into a match (the nested
+# block's statements are its own).
+expect_eval "s14_syntax_children" \
+  'for_syntax len => fn(l) => if is_nil(l) == 1 then 0 else 1 + len(tail(l)); macro kids => syntax_int64(len(syntax_children(syntax_argument(syntax_form(), 0)))); kids(1 + 2)' \
+  "3"
+expect_eval "s14_syntax_children_named" \
+  'macro stmts => syntax_int64(list_len(syntax_children_named(syntax_argument(syntax_form(), 0), "stmt"))); stmts({ 1; 2; { 3; 4 } })' \
+  "3"
 expect_eval "for_syntax_paren_recursive_capturing_helper" \
   'for_syntax step => 7; for_syntax mul_step => (fn(n) => if n == 0 then 0 else step + mul_step(n - 1)); macro six_steps => syntax_int64(mul_step(6)); six_steps()' \
   "42"

@@ -230,7 +230,7 @@ quantity record becomes its magnitude, and `q.v` becomes `q`.
 ```text
 hook stage1_record =>
   let r = syntax_form() in
-  if has_unit(r) then field_value(syntax_child(r, 1), 0, "v", r) else r;
+  if has_unit(r) then field_value(syntax_children_named(r, "field_init"), "v", r) else r;
 ```
 
 So `9.81 m / s^2` compiles to a `double`, and a quantity costs nothing at

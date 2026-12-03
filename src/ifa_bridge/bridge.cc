@@ -329,7 +329,7 @@ void collect_fields(const syntax::SyntaxObj *node,
 
 LowerPhase g_lower_phase = LowerPhase::Program;
 // > 0 while resolving a `for_syntax` helper (inlined into every macro, check,
-// hook and transfer body as a `for_syntax_let`): a helper may use the syntax
+// hook and transfer body as a `for_syntax_def`): a helper may use the syntax
 // and analysis API whichever body it is inlined into.
 int g_for_syntax_depth = 0;
 
@@ -529,12 +529,13 @@ std::string callee_name(const PrimRegistry *prims, const syntax::SyntaxObj *id) 
 // or analysis function it calls ("" for none).
 std::string g_helper_api;
 
-// Marks the right-hand side of a `for_syntax_let` as a helper's.
+// Marks the right-hand side of a `for_syntax_def` (a helper, in the block of
+// them wrapped around each body; Step 14 B3) as a helper's.
 struct ForSyntaxHelper {
   bool on;
   std::string saved_api;
-  explicit ForSyntaxHelper(const syntax::SyntaxObj *let_node)
-      : on(let_node->symbol == "for_syntax_let") {
+  explicit ForSyntaxHelper(const syntax::SyntaxObj *def_node)
+      : on(def_node->symbol == "for_syntax_def") {
     if (on) {
       ++g_for_syntax_depth;
       saved_api = std::move(g_helper_api);
@@ -759,7 +760,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       bool rhs_ok;
       std::string api;
       {
-        ForSyntaxHelper helper(node);
+        ForSyntaxHelper helper(node);  // a helper that redefines a value
         rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
                               lambda_depth);
         api = helper.api_use();
@@ -792,13 +793,8 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       ResolveEnv inner = env;
       inner.bind(binder->text, binder->scopes, binder);
-      bool rhs_ok;
-      {
-        ForSyntaxHelper helper(node);
-        rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims,
-                              out, lambda_depth);
-        if (std::string api = helper.api_use(); !api.empty()) out.helper_api[binder] = api;
-      }
+      bool rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims,
+                                 out, lambda_depth);
       return rhs_ok && resolve_node(node->children[static_cast<size_t>(node->core.body)], inner,
                                     prims, out, lambda_depth);
     }
@@ -984,9 +980,16 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         }
         if (u && u->core.kind == CoreFormKind::Define && u->core.rhs >= 0 &&
             static_cast<size_t>(u->core.rhs) < u->children.size()) {
+          ForSyntaxHelper helper(u);
           if (!resolve_node(u->children[static_cast<size_t>(u->core.rhs)], inner, prims, out,
                             lambda_depth)) {
             return false;
+          }
+          if (std::string api = helper.api_use(); !api.empty() && u->core.bind >= 0) {
+            if (const syntax::SyntaxObj *binder =
+                    unwrap_ident_node(u->children[static_cast<size_t>(u->core.bind)])) {
+              out.helper_api[binder] = api;
+            }
           }
         } else {
           if (!resolve_node(u, inner, prims, out, lambda_depth)) return false;

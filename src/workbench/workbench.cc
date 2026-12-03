@@ -2229,6 +2229,8 @@ constexpr Rename kRenames[] = {
     {"stx_num_args", "syntax_argument_count", RenameKind::Meta},
     {"stx_child", "syntax_child", RenameKind::Meta},
     {"stx_num_children", "syntax_child_count", RenameKind::Meta},
+    {"stx_children", "syntax_children", RenameKind::Meta},
+    {"stx_children_named", "syntax_children_named", RenameKind::Meta},
     {"stx_text", "syntax_text", RenameKind::Meta},
     {"stx_text_eq", "syntax_text_is", RenameKind::Predicate},
     {"stx_symbol_eq", "syntax_production_is", RenameKind::Predicate},
@@ -2996,6 +2998,115 @@ void Workbench::init_builtin_prims() {
     });
   }
 
+  // `syntax_template(production, "text with $1 … $9", a1, …)` (Step 14 B1):
+  // one template with several holes, for compile-time code. It becomes
+  // `syntax_replace(…syntax_replace(syntax_parse(production, text'),
+  // "__wb_t1__", a1)…, "__wb_tN__", aN)`, the holes renamed in `text'`. The
+  // calls are built as core `app` nodes, not parsed, because a `.lang`'s
+  // bodies expand under its programs' grammar.
+  stage0_.register_call_macro("syntax_template", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+    if (call->core.args < 0) return nullptr;
+    auto args = MacroExpander::collect_call_args(call->children[static_cast<size_t>(call->core.args)]);
+    const SyntaxObj *callee = call->children[static_cast<size_t>(call->core.fn)];
+    while (callee && !callee->is_terminal && callee->children.size() == 1) callee = callee->children[0];
+    auto fail = [&](const char *msg) -> SyntaxObj * {
+      diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "%s\n", msg);
+      return nullptr;
+    };
+    if (!callee || args.size() < 2) {
+      return fail("syntax_template expects a production, a template text and its holes' values");
+    }
+    const SyntaxObj *text = args[1];
+    while (text && !text->is_terminal && text->children.size() == 1) text = text->children[0];
+    if (!text || !text->is_terminal || text->text.size() < 2 || text->text.front() != '"') {
+      return fail("syntax_template's template text must be a string literal");
+    }
+    const size_t holes = args.size() - 2;
+    if (holes > 9) return fail("syntax_template takes at most 9 holes ($1 … $9)");
+    // The text, its `$k` holes renamed; each hole must be used.
+    std::string body = text->text;
+    std::vector<bool> used(holes, false);
+    std::string renamed;
+    for (size_t i = 0; i < body.size(); ++i) {
+      if (body[i] == '$' && i + 1 < body.size() && body[i + 1] >= '1' && body[i + 1] <= '9') {
+        size_t k = static_cast<size_t>(body[i + 1] - '1');
+        if (k >= holes) {
+          return fail(diag::strf("syntax_template's text uses $%zu, but only %zu value%s given",
+                                 k + 1, holes, holes == 1 ? " is" : "s are").c_str());
+        }
+        used[k] = true;
+        renamed += "__wb_t" + std::to_string(k + 1) + "__";
+        ++i;
+        continue;
+      }
+      renamed += body[i];
+    }
+    for (size_t k = 0; k < holes; ++k) {
+      if (!used[k]) {
+        return fail(diag::strf("syntax_template's text does not use $%zu", k + 1).c_str());
+      }
+    }
+    auto located = [&](SyntaxObj *n) {
+      n->node_id = SyntaxObj::next_node_id();
+      n->scopes = callee->scopes;
+      n->file = call->file;
+      n->line = call->line;
+      n->col = call->col;
+      n->end_line = call->end_line;
+      n->end_col = call->end_col;
+      return n;
+    };
+    // A copy of the text literal (with its `core(string)` wrappers) whose
+    // terminal says `quoted`.
+    auto string_lit = [&](const std::string &quoted) {
+      SyntaxObj *top = located(args[1]->clone());
+      SyntaxObj *t = top;
+      while (true) {
+        t->text = quoted;
+        if (t->is_terminal || t->children.size() != 1) break;
+        t->children[0] = located(t->children[0]);
+        t = t->children[0];
+      }
+      return top;
+    };
+    auto ident = [&](const char *name) {
+      SyntaxObj *id = located(callee->clone_shallow());
+      id->text = name;
+      id->children.clear();
+      return id;
+    };
+    auto app = [&](const char *fn, std::vector<SyntaxObj *> fargs) {
+      SyntaxObj *list = located(new SyntaxObj());
+      list->symbol = "__call_args";
+      auto paren = [&](const char *p) {
+        SyntaxObj *t = located(new SyntaxObj());
+        t->symbol = p;
+        t->text = p;
+        t->is_terminal = true;
+        return t;
+      };
+      list->children.push_back(paren("("));
+      for (SyntaxObj *a : fargs) list->children.push_back(a);
+      list->children.push_back(paren(")"));
+      SyntaxObj *n = located(new SyntaxObj());
+      n->symbol = "expr";
+      n->text = std::string(fn) + "(…)";
+      n->core.kind = parse::CoreFormKind::App;
+      n->core.fn = 0;
+      n->core.args = 1;
+      n->children.push_back(ident(fn));
+      n->children.push_back(list);
+      return n;
+    };
+    SyntaxObj *acc = app("syntax_parse", {args[0], string_lit(renamed)});
+    for (size_t k = 0; k < holes; ++k) {
+      acc = app("syntax_replace",
+                {acc, string_lit("\"__wb_t" + std::to_string(k + 1) + "__\""), args[k + 2]});
+    }
+    (void)ctx;
+    return acc;
+  });
+
   // Builtin Stage-0 comptime macro (LLJIT compile-time evaluation).
   stage0_.register_call_macro("comptime", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
@@ -3074,22 +3185,6 @@ void Workbench::init_builtin_prims() {
 
 syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) const {
   if (!body_stx || for_syntax_defs_.empty()) return body_stx;
-  auto is_lambda_stx = [](const syntax::SyntaxObj *n) {
-    while (n) {
-      if (n->core.kind == parse::CoreFormKind::Lambda) return true;
-      if (n->core.kind == parse::CoreFormKind::Paren && n->core.inner >= 0 &&
-          static_cast<size_t>(n->core.inner) < n->children.size()) {
-        n = n->children[static_cast<size_t>(n->core.inner)];
-        continue;
-      }
-      if (n->core.kind == parse::CoreFormKind::PassThrough && n->children.size() == 1) {
-        n = n->children[0];
-        continue;
-      }
-      break;
-    }
-    return false;
-  };
   // Only the helpers the body names, directly or through another helper:
   // a language with many helpers would otherwise expand and compile all of
   // them for every macro and transfer function (Step 16 M3).
@@ -3108,45 +3203,108 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) c
     }
   };
   collect(body_stx);
+  // A helper may name one declared after it (Step 14 B3), so this is a
+  // fixed point, not one pass from the last helper back.
   std::vector<bool> keep(for_syntax_defs_.size(), false);
-  for (size_t i = for_syntax_defs_.size(); i-- > 0;) {
-    if (!needed.count(for_syntax_defs_[i].first)) continue;
-    keep[i] = true;
-    collect(for_syntax_defs_[i].second);
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (size_t i = 0; i < for_syntax_defs_.size(); ++i) {
+      if (keep[i] || !needed.count(for_syntax_defs_[i].first)) continue;
+      keep[i] = true;
+      grew = true;
+      collect(for_syntax_defs_[i].second);
+    }
   }
-  syntax::SyntaxObj *cur = body_stx;
-  for (size_t i = for_syntax_defs_.size(); i-- > 0;) {
-    if (!keep[i]) continue;
-    const auto &[name, rhs_stx] = for_syntax_defs_[i];
-    if (!rhs_stx) return nullptr;
+  auto make_binder = [](const std::string &name, const syntax::SyntaxObj *at) {
     auto *binder = new syntax::SyntaxObj();
     binder->node_id = syntax::SyntaxObj::next_node_id();
     binder->symbol = "ident";
     binder->text = name;
     binder->is_terminal = true;
-    binder->file = rhs_stx->file;
-    binder->line = rhs_stx->line;
-    binder->col = rhs_stx->col;
-    binder->end_line = rhs_stx->end_line;
-    binder->end_col = rhs_stx->end_col;
+    binder->file = at->file;
+    binder->line = at->line;
+    binder->col = at->col;
+    binder->end_line = at->end_line;
+    binder->end_col = at->end_col;
     binder->core.kind = parse::CoreFormKind::Ident;
-
-    auto *let_stx = new syntax::SyntaxObj();
-    let_stx->node_id = syntax::SyntaxObj::next_node_id();
-    let_stx->symbol = "for_syntax_let";
-    let_stx->file = rhs_stx->file;
-    let_stx->line = rhs_stx->line;
-    let_stx->col = rhs_stx->col;
-    let_stx->end_line = rhs_stx->end_line;
-    let_stx->end_col = rhs_stx->end_col;
-    let_stx->core = parse::CoreRuleMeta{
-        .kind = is_lambda_stx(rhs_stx) ? parse::CoreFormKind::LetRec : parse::CoreFormKind::Let,
-        .bind = 0,
-        .rhs = 1,
-        .body = 2,
-    };
-    let_stx->children = {binder, rhs_stx->clone(), cur};
-    cur = let_stx;
+    return binder;
+  };
+  auto locate = [](syntax::SyntaxObj *n, const syntax::SyntaxObj *at) {
+    n->node_id = syntax::SyntaxObj::next_node_id();
+    n->file = at->file;
+    n->line = at->line;
+    n->col = at->col;
+    n->end_line = at->end_line;
+    n->end_col = at->end_col;
+  };
+  auto is_lambda_stx = [](const syntax::SyntaxObj *n) {
+    while (n) {
+      if (n->core.kind == parse::CoreFormKind::Lambda) return true;
+      if (n->core.kind == parse::CoreFormKind::Paren && n->core.inner >= 0 &&
+          static_cast<size_t>(n->core.inner) < n->children.size()) {
+        n = n->children[static_cast<size_t>(n->core.inner)];
+        continue;
+      }
+      if (n->core.kind == parse::CoreFormKind::PassThrough && n->children.size() == 1) {
+        n = n->children[0];
+        continue;
+      }
+      break;
+    }
+    return false;
+  };
+  // The helpers are blocks of definitions, `{ def f = …; def g = …; body }`,
+  // in declaration order, so each function sees all the others in its block
+  // (mutual recursion, MLite FL-8, Calc FC-39) and a value sees what is
+  // declared before it. A helper that redefines a name ends the block: a
+  // function starts the next one, and a value is a `let`, whose right-hand
+  // side sees the earlier definition (`for_syntax k => k + 41`).
+  struct Segment {
+    std::vector<syntax::SyntaxObj *> defs;  // a block
+    syntax::SyntaxObj *let = nullptr;       // or a `let` (body: child 2)
+  };
+  std::vector<Segment> segments(1);
+  std::unordered_set<std::string> declared;
+  for (size_t i = 0; i < for_syntax_defs_.size(); ++i) {
+    if (!keep[i]) continue;
+    const auto &[name, rhs_stx] = for_syntax_defs_[i];
+    if (!rhs_stx) return nullptr;
+    bool redefines = !declared.insert(name).second;
+    bool fn = is_lambda_stx(rhs_stx);
+    if (redefines && !fn) {
+      auto *let_stx = new syntax::SyntaxObj();
+      locate(let_stx, rhs_stx);
+      let_stx->symbol = "for_syntax_def";
+      let_stx->core = parse::CoreRuleMeta{
+          .kind = parse::CoreFormKind::Let, .bind = 0, .rhs = 1, .body = 2};
+      let_stx->children = {make_binder(name, rhs_stx), rhs_stx->clone()};
+      segments.push_back(Segment{.let = let_stx});
+      segments.emplace_back();
+      continue;
+    }
+    if (redefines) segments.emplace_back();
+    auto *def = new syntax::SyntaxObj();
+    locate(def, rhs_stx);
+    def->symbol = "for_syntax_def";
+    def->core = parse::CoreRuleMeta{.kind = parse::CoreFormKind::Define, .bind = 0, .rhs = 1};
+    def->children = {make_binder(name, rhs_stx), rhs_stx->clone()};
+    segments.back().defs.push_back(def);
+  }
+  syntax::SyntaxObj *cur = body_stx;
+  for (size_t i = segments.size(); i-- > 0;) {
+    Segment &seg = segments[i];
+    if (seg.let) {
+      seg.let->children.push_back(cur);
+      cur = seg.let;
+    } else if (!seg.defs.empty()) {
+      auto *block = new syntax::SyntaxObj();
+      locate(block, body_stx);
+      block->symbol = "for_syntax_block";
+      block->core = parse::CoreRuleMeta{.kind = parse::CoreFormKind::Seq, .inner = -1};
+      block->children.assign(seg.defs.begin(), seg.defs.end());
+      block->children.push_back(cur);
+      cur = block;
+    }
   }
   return cur;
 }

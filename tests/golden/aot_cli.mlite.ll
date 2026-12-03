@@ -228,10 +228,10 @@ entry:
 
 define noundef ptr @_CG_f_78_9() {
 main_prelude:
-  %proto = call ptr @GC_malloc(i64 24)
-  store ptr %proto, ptr @"MList::MCons", align 8
-  %proto4 = call ptr @GC_malloc(i64 16)
-  store ptr %proto4, ptr @"MList::MNil", align 8
+  %proto = call ptr @GC_malloc(i64 16)
+  store ptr %proto, ptr @"MList::MNil", align 8
+  %proto4 = call ptr @GC_malloc(i64 24)
+  store ptr %proto4, ptr @"MList::MCons", align 8
   br label %entry
 
 entry:                                            ; preds = %main_prelude

@@ -564,6 +564,7 @@ issue:
 - Workaround: the helpers above (`cat3`, `case_q`, `case_fold`, `case_bind_vars`, right-recursive `pat_vars`).
 - Proposed fix: `bool`-returning Meta-ABI predicates; a multi-placeholder splice (`stx_splice_n(tmpl, "__a__", a, "__b__", b, ...)` or quasiquote with `,(expr)` holes available under replaced grammars); a Phase-1 handle list / `stx_children_of(n, "case_arm")` that flattens repeaters; mutually recursive `for_syntax` groups.
 - Target: Step 13 (Meta-ABI), Deferred (mutual recursion)
+- **Resolved in Step 14 M1** (except item 2's string escapes): `syntax_template` with `$1` … `$9` holes, `syntax_children_named`, mutually recursive helpers; `case_fold` and the right-recursive `pat_vars` are gone.
 
 ### M1 notes on hypotheses
 - **F3 (`match` coupled to minilang):** confirmed; the `form_macro case_expr` route works end-to-end once FL-6 (`stx_text`) and FL-7 (`stx_copy_loc`) exist, and needed no other workbench change. Scrutinee hygiene (`__m__`) and single evaluation hold.
