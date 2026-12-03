@@ -1097,6 +1097,10 @@ std::string summarize_alt(const syntax::SyntaxObj *alt) {
 // (replacing other sibling Amb sites with a neutral `0` datum — note that this
 // biases neutral probes toward int-typed contexts and greedy round order), and
 // recurses into alternatives that contain nested Amb nodes (e.g. `@(@p)`).
+// Why the innermost failed resolution failed, for the note of the
+// alternative that contains it (M1.5).
+thread_local std::string g_nested_why;
+
 syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
                                            ifa_bridge::PrimRegistry *prims, bool quiet,
                                            int nest_depth, Compilation *comp) {
@@ -1111,10 +1115,19 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
 
     bool made_progress = false;
     std::unordered_map<uint64_t, syntax::SyntaxObj *> resolved_this_round;
+    // Why each alternative's probe failed (M1.5, Step 16): its first error.
+    std::unordered_map<uint64_t, std::vector<std::string>> why_invalid;
+    // Ambiguities with more than one valid reading this round. Their probes
+    // saw the other ambiguities as a neutral `0`, so a function called only
+    // from one of those looked unused; they are probed again once another
+    // ambiguity resolves, and reported only when none does.
+    std::vector<std::pair<const syntax::SyntaxObj *, std::vector<syntax::SyntaxObj *>>> still_ambiguous;
 
     for (size_t i = 0; i < ambs.size(); ++i) {
       const syntax::SyntaxObj *amb = ambs[i];
       std::vector<std::pair<syntax::SyntaxObj *, bool>> valid_alts;  // (node, is_full_tree)
+      auto &why = why_invalid[amb->node_id];
+      why.assign(amb->children.size(), std::string());
       for (size_t alt_i = 0; alt_i < amb->children.size(); ++alt_i) {
         syntax::SyntaxObj *alt = amb->children[alt_i];
         std::unordered_map<uint64_t, syntax::SyntaxObj *> probe_map = resolved_this_round;
@@ -1133,6 +1146,10 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
             comp->recorder->amb_probe(*comp, amb->node_id, alt_i,
                                       inner_resolved ? "valid" : "invalid",
                                       inner_resolved ? "" : "its nested ambiguity did not resolve", -1);
+          }
+          if (!inner_resolved) {
+            why[alt_i] = g_nested_why.empty() ? "no reading of its nested ambiguity is valid"
+                                              : g_nested_why;
           }
           if (inner_resolved) {
             if (ambs.size() == 1) {
@@ -1158,6 +1175,8 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
           }
           if (ok) {
             valid_alts.emplace_back(alt, false);
+          } else {
+            why[alt_i] = reason;
           }
         }
       }
@@ -1169,17 +1188,9 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
         resolved_this_round[amb->node_id] = valid_alts[0].first;
         made_progress = true;
       } else if (valid_alts.size() > 1) {
-        if (!quiet) {
-          diag::Builder b(diag::Severity::Error, "ambiguity", syntax::range_of(amb), amb->node_id);
-          b.printf("unresolved syntax ambiguity for '%s' (%zu of %zu "
-                   "alternatives valid)", amb->text.c_str(),
-                   valid_alts.size(), amb->children.size());
-          for (size_t k = 0; k < valid_alts.size(); ++k) {
-            b.note(syntax::range_of(amb), diag::strf("alternative %zu: %s", k + 1,
-                                                     summarize_alt(valid_alts[k].first).c_str()));
-          }
-        }
-        return nullptr;
+        std::vector<syntax::SyntaxObj *> alts;
+        for (const auto &v : valid_alts) alts.push_back(v.first);
+        still_ambiguous.emplace_back(amb, std::move(alts));
       }
     }
 
@@ -1188,16 +1199,50 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
       continue;
     }
 
+    if (!still_ambiguous.empty()) {
+      const auto &[amb, alts] = still_ambiguous.front();
+      g_nested_why = diag::strf("'%s' has %zu valid readings", amb->text.c_str(), alts.size());
+      if (!quiet) {
+        diag::Builder b(diag::Severity::Error, "ambiguity", syntax::range_of(amb), amb->node_id);
+        b.printf("unresolved syntax ambiguity for '%s' (%zu of %zu "
+                 "alternatives valid)", amb->text.c_str(),
+                 alts.size(), amb->children.size());
+        for (size_t k = 0; k < alts.size(); ++k) {
+          b.note(syntax::range_of(amb), diag::strf("alternative %zu: %s", k + 1,
+                                                   summarize_alt(alts[k]).c_str()));
+        }
+      }
+      return nullptr;
+    }
+
     // No Amb resolved in this round (all remaining Amb nodes had 0 valid alternatives).
+    {
+      const syntax::SyntaxObj *amb = ambs[0];
+      const auto &why = why_invalid[amb->node_id];
+      std::string nested = "in '" + amb->text + "'";
+      for (size_t k = 0; k < amb->children.size(); ++k) {
+        std::string kind = summarize_alt(amb->children[k]);
+        kind = kind.substr(0, kind.find(' '));
+        nested += (k ? "; as " : ": as ") + kind + ": " +
+                  (k < why.size() && !why[k].empty() ? why[k] : std::string("invalid"));
+      }
+      // Keep the innermost failure: an ambiguity whose readings fail only
+      // inside a nested one adds nothing to it.
+      bool direct = false;
+      for (const auto &w : why) direct |= !w.empty() && !w.starts_with("in '");
+      if (direct) g_nested_why = std::move(nested);
+    }
     if (!quiet) {
       const syntax::SyntaxObj *amb = ambs[0];
       diag::Builder b(diag::Severity::Error, "ambiguity", syntax::range_of(amb), amb->node_id);
       b.printf("unresolved syntax ambiguity for '%s' (0 of %zu "
                "alternatives valid)", amb->text.c_str(),
                amb->children.size());
+      const auto &why = why_invalid[amb->node_id];
       for (size_t k = 0; k < amb->children.size(); ++k) {
-        b.note(syntax::range_of(amb),
-               diag::strf("alternative %zu: %s", k + 1, summarize_alt(amb->children[k]).c_str()));
+        std::string line = diag::strf("alternative %zu: %s", k + 1, summarize_alt(amb->children[k]).c_str());
+        if (k < why.size() && !why[k].empty()) line += ", rejected: " + why[k];
+        b.note(syntax::range_of(amb), line);
       }
     }
     return nullptr;

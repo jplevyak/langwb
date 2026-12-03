@@ -152,7 +152,7 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
       "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome, reason, probe_run_id) "
       "VALUES (?, 3, ?, ?, ?, ?)");
   amb_ = db_.prepare(
-      "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome) VALUES (?, ?, ?, ?)");
+      "INSERT INTO amb_resolution (amb_syntax_id, tier, alt_index, outcome, reason) VALUES (?, ?, ?, ?, ?)");
 }
 
 void SqliteRecorder::compilation_begin(const Compilation &) {
@@ -391,9 +391,11 @@ void SqliteRecorder::step_end(uint32_t id, Outcome outcome, syntax::SyntaxObj *r
 }
 
 void SqliteRecorder::amb_alternative(const syntax::SyntaxObj *amb, size_t alt,
-                                     const char *outcome) {
+                                     const char *outcome, const char *reason) {
   amb_.bind(1, static_cast<int64_t>(amb->node_id)).bind(2, int64_t{2});
-  amb_.bind(3, static_cast<int64_t>(alt)).bind(4, outcome).run();
+  amb_.bind(3, static_cast<int64_t>(alt)).bind(4, outcome);
+  if (reason && *reason) amb_.bind(5, std::string_view(reason)); else amb_.bind_null(5);
+  amb_.run();
 }
 
 namespace {

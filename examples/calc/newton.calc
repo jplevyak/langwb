@@ -1,0 +1,15 @@
+#lang calc
+# newton.calc — Newton's method for the square root of 2 (Step 16 M1).
+#
+# `f x / df x` is `(f x) / (df x)`: juxtaposition binds tighter than `/`.
+# Inside `newton`, `f` and `df` are parameters, so the grammar cannot tell
+# a call from a product; IFA sees that every caller passes functions.
+# `2x` is a product without asking IFA: a number is never a function.
+
+newton(f, df, x, n) = if n == 0 then x else newton(f, df, x - f x / df x, n - 1);
+sq2(x) = x^2 - 2;
+dsq2(x) = 2x;
+
+r = newton(sq2, dsq2, 1.0, 6);
+println(r);
+r r

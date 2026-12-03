@@ -1,0 +1,16 @@
+#lang calc
+# kinematics.calc — how long a stone takes to fall 20 m, and how fast it
+# lands (Step 16 M1: without units; M3 adds them, docs/STEP16_CALC.md §2.1).
+#
+# `2h` and `g t` are products; `sqrt(...)` and `speed t` are calls. The
+# grammar cannot tell `g t` from `speed t`, so both are ambiguous, and IFA
+# decides: `g` is a number, `speed` a function.
+
+g = 9.81;
+fall_time(h) = sqrt(2h / g);
+speed(t) = g t;
+
+t = fall_time(20);
+println(t);
+println(speed t);
+speed t / g == t

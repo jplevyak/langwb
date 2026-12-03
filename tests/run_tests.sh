@@ -4167,7 +4167,87 @@ expect_eval "s16_analysis_f64_split" '
   let h = fn(x) => halve(x) in h(3.0) + h(5.0) * 10.0' "26.5"
 expect_eval "s16_transfer_f64" \
   "$(printf 'prim fsq c_call "sqrt" (float64) -> float64 transfer =>\n  if transfer_argument_is_constant_float64(0)\n  then transfer_result_constant_float64(transfer_argument_constant_float64(0) * 2.0)\n  else transfer_result_float64();\nfsq(2.25) + fsq(runtime_val(4) * 1.0)')" "6.5"
+# Step 16, M1: W8 (quiet Tier-2 losers), W9 (syntax_call), Calc's grammar.
+S16_AMB='grammar {
+    expr += amb_a core(passthrough) | amb_b core(passthrough);
+    amb_a : '"'"'@'"'"' expr;
+    amb_b : '"'"'@'"'"' expr;
+  };
+'
+expect_eval "s16_tier2_quiet" "${S16_AMB}"'
+  form_macro amb_a => syntax_error(syntax_form(), "not as a");
+  syntax_rule form amb_b(_, $e:expr) => "($e + 2)";
+  @40' "42"
+expect_error "s16_tier2_all_fail" "${S16_AMB}"'
+  form_macro amb_a => syntax_error(syntax_form(), "not as a");
+  form_macro amb_b => syntax_error(syntax_child(syntax_form(), 1), "not as b either");
+  @40' "no reading of '@40' is valid"
+expect_error "s16_tier2_all_fail_notes" "${S16_AMB}"'
+  form_macro amb_a => syntax_error(syntax_form(), "not as a");
+  form_macro amb_b => syntax_error(syntax_child(syntax_form(), 1), "not as b either");
+  @40' "note: as amb_b: not as b either"
+expect_eval "s16_syntax_call" '
+  macro mk => syntax_call(syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1));
+  let inc = fn(x) => x + 1 in mk(inc, 40) + mk(inc, 2 * 3)' "48"
+# A call template that is itself a juxtaposition re-creates its ambiguity
+# (the Step 16 §1.1 prototype hung): reported, not expanded forever.
+mkdir -p "$AOT_TMP_DIR/s16"
+cat > "$AOT_TMP_DIR/s16/loop.lang" <<'LANGEOF'
+form_macro jmul =>
+  let f = syntax_form() in
+  syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) * (__b__)"), "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 1));
+form_macro jcall =>
+  let f = syntax_form() in
+  syntax_replace(syntax_replace(syntax_parse("expr", "__a__(__b__)"), "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 1));
+grammar {
+  expr := jux core(passthrough);
+  jux   : jmul core(passthrough) | jcall core(passthrough) | atom core(passthrough);
+  jmul  : jux atom;
+  jcall : jux atom;
+  atom  : '(' expr ')' core(paren, inner=1) | "[0-9]+" core(datum) | "[a-zA-Z_][a-zA-Z0-9_]*" core(ident);
+  stmt := "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr core(define, bind=0, rhs=2, const)
+        | expr core(passthrough, inner=0);
+};
+LANGEOF
+expect_error "s16_syntax_call_loop" \
+  "$(printf '#lang %s/s16/loop.lang\nk = 3;\nk(4)' "$AOT_TMP_DIR")" \
+  "re-creates the ambiguity it came from"
+expect_eval "calc_juxt" \
+  "$(printf '#lang calc\nf(x) = x + 1;\nk = 3;\na = 2;\nb = 5;\nc = 7;\nprintln(k 2);\nprintln(k (2 + 1));\nprintln(f (2 + 1));\nprintln(f(4) + k(2) + 2k);\na b c')" \
+  "$(printf '6\n9\n4\n17\n70')"
+expect_eval "calc_precedence" \
+  "$(printf '#lang calc\ng = 10;\nt = 3;\nx = 4;\ny = 3;\nprintln(g t^2 / 2);\nprintln(1/2x);\nprintln(-y^2);\nprintln(1/2);\nsin y^2 == sin(9.0)')" \
+  "$(printf '45.0\n0.125\n-9.0\n0.5\ntrue')"
+expect_eval "calc_float_literals" "$(printf '#lang calc\n1e3 + 2.5e-1')" "1000.25"
+expect_eval "calc_tuple_call" "$(printf '#lang calc\nh(x, y) = x - y;\nh(5, 2)')" "3"
+expect_error "calc_tuple_call_number" "$(printf '#lang calc\nk = 3;\nk(1, 2)')" "illegal call argument type 'k'"
+expect_error "calc_tuple_operand" "$(printf '#lang calc\n2 (3, 4)')" "note: as jmul: a tuple is not a number"
+expect_error "calc_no_reading" "$(printf '#lang calc\nf(x) = x + 1;\na = 2;\nf a f a')" \
+  "rejected: in 'f a': as binop: invalid operand in 'jmul': function 'f'"
+expect_error "calc_no_reading_param" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2)')" \
+  "rejected: illegal call argument type 'h'"
+expect_file "calc_kinematics" "examples/calc/kinematics.calc"
+expect_file "calc_newton" "examples/calc/newton.calc"
 wait_for_tests
+
+# `2x` is settled in Tier 2: no IFA probe.
+rm -f "$AOT_TMP_DIR/calc_2x.db"
+"$LANGWB" explore --record "$AOT_TMP_DIR/calc_2x.db" -e "$(printf '#lang calc\nx = 3;\n2x')" >/dev/null 2>&1
+if [[ "$("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-probe%'" "$AOT_TMP_DIR/calc_2x.db")" == "0" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [calc_probe_count]: '2x' should need no amb-probe run" >&2
+  FAIL=$((FAIL + 1))
+fi
+# The explorer's Parse page data lists newton.calc's juxtapositions with their probes.
+if "$LANGWB" explore --export "$AOT_TMP_DIR/calc_newton_site" examples/calc/newton.calc >/dev/null 2>&1 \
+   && grep -q '"tier":3,"alt_index":1,"outcome":"invalid","reason":"invalid operand in '"'"'jmul'"'"': function '"'"'sq2'"'"'"' \
+        "$AOT_TMP_DIR/calc_newton_site/data/meta.js"; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [calc_explore]: the export of newton.calc should list the probe that rejected 'sq2' as a product" >&2
+  FAIL=$((FAIL + 1))
+fi
 
 # Step 16, M0: a float64 program built ahead of time links libm.
 printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nsqrt(2) + 0.5\n' > "$AOT_TMP_DIR/s16_float.ml"

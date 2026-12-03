@@ -49,8 +49,10 @@ class ExpansionObserver {
   // `result` is the rewrite (Rewrote only), before it is expanded further.
   virtual void step_end(uint32_t step, Outcome outcome, SyntaxObj *result) = 0;
   // Tier 2 of GLR disambiguation: alternative `alt` of the `Amb` node `amb`
-  // "survived", was a "duplicate" of an earlier one, or "failed" to expand.
-  virtual void amb_alternative(const SyntaxObj *amb, size_t alt, const char *outcome) = 0;
+  // "survived", was a "duplicate" of an earlier one, or "failed" to expand
+  // (`reason`: its first error, or empty).
+  virtual void amb_alternative(const SyntaxObj *amb, size_t alt, const char *outcome,
+                               const char *reason = "") = 0;
 };
 
 class ScopeAllocator {

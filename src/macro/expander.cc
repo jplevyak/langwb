@@ -1,6 +1,7 @@
 #include "macro/expander.h"
 #include "ifa_bridge/attrs.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "parse/grammar_def.h"
@@ -489,6 +490,62 @@ syntax::SyntaxObj *MacroExpander::expand_node(
   // alternatives cannot leak grammar mutations; deduplicate alpha-equivalent
   // surviving expansions so duplicate derivations collapse cleanly.
   if (node->core.kind == CoreFormKind::Amb) {
+    // W9 guard: an alternative whose expansion re-creates the `Amb` it came
+    // from (the same alternatives, over every leaf of that alternative, as a
+    // call template `__a__(__b__)` does under a grammar where that is a
+    // juxtaposition) would expand forever; report it instead.
+    // The production an alternative stands for (`label_of`): the innermost
+    // node of its chain of single children (`jux` -> `jcall`).
+    struct AmbFrame {
+      std::vector<std::string> labels;
+      std::vector<std::vector<uint64_t>> alt_leaves;  // per alternative, sorted terminal ids
+      size_t expanding = 0;                           // the alternative being expanded
+      std::string text;
+    };
+    static thread_local std::vector<AmbFrame> amb_stack;
+    auto leaf_ids = [](const syntax::SyntaxObj *n) {
+      std::vector<uint64_t> ids;
+      std::vector<const syntax::SyntaxObj *> st{n};
+      while (!st.empty()) {
+        const syntax::SyntaxObj *x = st.back();
+        st.pop_back();
+        if (!x) continue;
+        if (x->is_terminal) ids.push_back(x->node_id);
+        for (const syntax::SyntaxObj *c : x->children) st.push_back(c);
+      }
+      std::sort(ids.begin(), ids.end());
+      ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+      return ids;
+    };
+    auto label_of = [](const syntax::SyntaxObj *n) {
+      std::string label = n ? n->symbol : std::string();
+      while (n && !n->is_terminal && n->children.size() == 1 && !n->children[0]->is_terminal) {
+        n = n->children[0];
+        label = n->symbol;
+      }
+      return label;
+    };
+    AmbFrame frame;
+    for (const syntax::SyntaxObj *c : node->children) frame.labels.push_back(label_of(c));
+    for (const syntax::SyntaxObj *c : node->children) frame.alt_leaves.push_back(leaf_ids(c));
+    frame.text = node->text;
+    const std::vector<uint64_t> leaves = leaf_ids(node);
+    for (const AmbFrame &outer : amb_stack) {
+      const auto &from = outer.alt_leaves[outer.expanding];
+      if (outer.labels == frame.labels &&
+          std::includes(leaves.begin(), leaves.end(), from.begin(), from.end())) {
+        diag::emitf(diag::Severity::Error, "ambiguity-loop", syntax::range_of(node),
+                    "expanding '%s' re-creates the ambiguity it came from ('%s'); build the "
+                    "result with core forms (syntax_call) rather than surface syntax\n",
+                    outer.labels[outer.expanding].c_str(), outer.text.c_str());
+        return nullptr;
+      }
+    }
+    amb_stack.push_back(std::move(frame));
+    struct PopFrame {
+      ~PopFrame() { amb_stack.pop_back(); }
+    } pop_frame;
+
     auto is_expanded_core = [](const syntax::SyntaxObj *n) {
       while (n && !n->is_terminal && n->children.size() == 1 &&
              (n->core.kind == CoreFormKind::PassThrough || n->core.kind == CoreFormKind::None)) {
@@ -536,13 +593,42 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     std::vector<syntax::SyntaxObj *> surviving;
     std::vector<std::string> seen_sigs;
     syntax::ExpansionObserver *amb_obs = scopes.observer();
+    // Each alternative's diagnostics (W8, Step 16): an alternative that loses
+    // is silent; when none survives, they become notes of one error.
+    std::vector<std::vector<diag::Diagnostic>> alt_diags(node->children.size());
+    std::vector<bool> alt_survived(node->children.size(), false);
     for (size_t alt_i = 0; alt_i < node->children.size(); ++alt_i) {
       syntax::SyntaxObj *alt = node->children[alt_i];
       if (active_gdef) *active_gdef = saved_gdef;
-      syntax::SyntaxObj *exp =
-          expand_node(alt, grammar, scopes, attrs, depth, max_depth, active_gdef, lexical_env);
-      if (amb_obs && !(exp && is_expanded_core(exp))) amb_obs->amb_alternative(node, alt_i, "failed");
+      syntax::SyntaxObj *exp = nullptr;
+      amb_stack.back().expanding = alt_i;
+      {
+        diag::CollectingSink collect;
+        diag::ScopedSink quiet(collect);
+        exp = expand_node(alt, grammar, scopes, attrs, depth, max_depth, active_gdef, lexical_env);
+        alt_diags[alt_i] = std::move(collect.diags);
+      }
+      // A loop is the language's bug, not a reading that loses: report it
+      // whatever the other alternatives do.
+      for (auto &d : alt_diags[alt_i]) {
+        if (d.code == "ambiguity-loop") {
+          if (active_gdef) *active_gdef = saved_gdef;
+          diag::emit(std::move(d));
+          return nullptr;
+        }
+      }
+      if (amb_obs && !(exp && is_expanded_core(exp))) {
+        std::string reason;
+        for (const auto &d : alt_diags[alt_i]) {
+          if (d.severity == diag::Severity::Error) {
+            reason = d.message;
+            break;
+          }
+        }
+        amb_obs->amb_alternative(node, alt_i, "failed", reason.c_str());
+      }
       if (exp && is_expanded_core(exp)) {
+        alt_survived[alt_i] = true;
         std::string sig;
         std::unordered_map<syntax::ScopeId, uint32_t> sn;
         sig_rec(exp, sn, sig);
@@ -568,9 +654,47 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       *active_gdef = (surviving.size() == 1 && has_winning_gdef) ? winning_gdef : saved_gdef;
     }
     if (surviving.empty()) {
-      diag::emitf(diag::Severity::Error, "ambiguity", syntax::range_of(node),
-                   "unresolved syntax ambiguity for '%s' (0 valid expansions)\n", node->text.c_str());
+      diag::Diagnostic err;
+      err.severity = diag::Severity::Error;
+      err.code = "ambiguity";
+      err.range = syntax::range_of(node);
+      err.node_id = node->node_id;
+      err.message = diag::strf("no reading of '%s' is valid (unresolved syntax ambiguity: "
+                               "none of its %zu alternatives expands)",
+                               node->text.c_str(), node->children.size());
+      for (size_t i = 0; i < node->children.size(); ++i) {
+        std::string label = amb_stack.back().labels[i];
+        bool any = false;
+        for (auto &d : alt_diags[i]) {
+          if (d.severity != diag::Severity::Error) continue;
+          // "macro 'm' failed" only repeats the error before it.
+          if (any && d.message.ends_with("' failed")) continue;
+          diag::Diagnostic note;
+          note.severity = diag::Severity::Note;
+          note.code = d.code;
+          note.range = d.range;
+          note.node_id = d.node_id;
+          note.message = "as " + label + ": " + d.message;
+          err.notes.push_back(std::move(note));
+          for (auto &n : d.notes) err.notes.push_back(std::move(n));
+          any = true;
+        }
+        if (!any) {
+          diag::Diagnostic note;
+          note.severity = diag::Severity::Note;
+          note.code = "ambiguity";
+          note.range = syntax::range_of(node->children[i]);
+          note.message = "as " + label + ": it does not expand to a core form";
+          err.notes.push_back(std::move(note));
+        }
+      }
+      diag::emit(std::move(err));
       return nullptr;
+    }
+    // A surviving alternative's warnings and notes still count.
+    for (size_t i = 0; i < node->children.size(); ++i) {
+      if (!alt_survived[i]) continue;
+      for (auto &d : alt_diags[i]) diag::emit(std::move(d));
     }
     if (surviving.size() == 1) {
       return surviving[0];

@@ -1,0 +1,137 @@
+# calc.lang — Calc, a math-notation language (Step 16, docs/STEP16_CALC.md).
+#
+# Juxtaposition means what it means on paper: `2x` and `a b` are products,
+# `f x` and `sin x^2` are calls. The grammar cannot tell `k 2` (a product)
+# from `f 2` (a call), so it gives both readings (a GLR `Amb`); Tier 2 drops a
+# reading that cannot expand (`2 x` is never a call), and IFA decides the
+# rest (Tier 3): a reading is valid when it type-checks.
+#
+# M1: the grammar and its lowering. Stage-1 unrolling of `^` is M2, units of
+# measure M3.
+
+# ---------------------------------------------------------------------------
+# C functions (Step 16 M0 signatures). `pow` is what `^` lowers to.
+prim pow c_call "pow" (float64, float64) -> float64;
+prim sqrt c_call "sqrt" (float64) -> float64;
+prim sin c_call "sin" (float64) -> float64;
+prim cos c_call "cos" (float64) -> float64;
+prim exp c_call "exp" (float64) -> float64;
+prim ln c_call "log" (float64) -> float64;
+
+# ---------------------------------------------------------------------------
+# The lowering. A template is parsed when the macro runs, with Calc's
+# grammar, so a template must not re-create the form it lowers: `f(x)`
+# would be a juxtaposition again, and `a / b` a `divide`. Calls are built
+# with `syntax_call`, and division is parsed from `fdiv`, a core `/` that no
+# surface rule reaches. Operands are wrapped in `( )`.
+
+# Is `n` a tuple, possibly under a chain of single children (`jux` -> `pow`
+# -> `atom` -> `tuple`)?
+for_syntax is_tuple => fn(n) =>
+  if syntax_production_is(n, "tuple") then true
+  else if syntax_child_count(n) == 1 then is_tuple(syntax_child(n, 0))
+  else false;
+
+# Is `n` a number literal, under such a chain?
+for_syntax is_number => fn(n) =>
+  if syntax_core_form_is(n, "datum") then true
+  else if syntax_child_count(n) == 1 then is_number(syntax_child(n, 0))
+  else false;
+
+# `a b` as a product. A tuple has no value, so `2 (3, 4)` is never one.
+form_macro jmul =>
+  let f = syntax_form() in
+  let a = syntax_child(f, 0) in
+  let b = syntax_child(f, 1) in
+  if is_tuple(a) then syntax_error(a, "a tuple is not a number")
+  else if is_tuple(b) then syntax_error(b, "a tuple is not a number")
+  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) * (__b__)"), "__a__", a), "__b__", b);
+
+# `f x` as a call. A number is never a function, so `2 x` loses this
+# reading here, without asking IFA.
+form_macro jcall =>
+  let f = syntax_form() in
+  let callee = syntax_child(f, 0) in
+  if is_number(callee) then syntax_error(callee, "a number is not a function")
+  else if is_tuple(callee) then syntax_error(callee, "a tuple is not a function")
+  else syntax_call(callee, syntax_child(f, 1));
+
+# `a / b` is always a float64 division: `1/2` is 0.5.
+form_macro divide =>
+  let f = syntax_form() in
+  syntax_replace(syntax_replace(syntax_parse("fdiv", "(1.0 * (__a__)) / (__b__)"),
+                                "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 2));
+
+# `a ^ b`: libm's `pow`.
+form_macro power =>
+  let f = syntax_form() in
+  syntax_call(syntax_parse("expr", "pow"),
+              syntax_replace(syntax_replace(syntax_parse("expr", "(__a__, __b__)"),
+                                            "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 2)));
+
+# `-a`.
+form_macro negate =>
+  syntax_replace(syntax_parse("expr", "0 - (__a__)"), "__a__", syntax_child(syntax_form(), 1));
+
+# ---------------------------------------------------------------------------
+# The grammar. It replaces minilang's `expr` and `stmt` (`:=`); every
+# precedence level is its own non-terminal, so juxtaposition sits exactly
+# between `*` / `/` and `^`:
+#
+#   expr   fn, if, let          (lowest)
+#   cmp    == != < <= > >=      (not associative)
+#   sum    + -
+#   prod   * /
+#   neg    unary -              (-x^2 is -(x^2))
+#   jux    juxtaposition        (f x / df x is (f x) / (df x))
+#   pow    ^                    (right associative)
+#   atom   literals, names, ( e ), tuples
+grammar {
+  reserve 'fn', 'if', 'then', 'else', 'let', 'in';
+  expr := 'fn' '(' params? ')' '=>' expr                  right(0) core(lambda, bind=2, body=5)
+        | 'if' expr 'then' expr 'else' expr               right(0) core(if, test=1, then=3, else=5)
+        | 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' expr
+                                                          right(0) core(let, bind=1, rhs=3, body=5, const)
+        | cmp                                             core(passthrough);
+  cmp   : sum cmp_op sum                                  core(binop, lhs=0, op=1, rhs=2)
+        | sum                                             core(passthrough);
+  sum   : sum add_op prod                                 core(binop, lhs=0, op=1, rhs=2)
+        | prod                                            core(passthrough);
+  prod  : prod '*' neg                                    core(binop, lhs=0, op=1, rhs=2)
+        | divide                                          core(passthrough)
+        | neg                                             core(passthrough);
+  divide : prod '/' neg;
+  # Only `divide`'s template parses this (from the start symbol `fdiv`).
+  fdiv  : prod '/' neg                                    core(binop, lhs=0, op=1, rhs=2);
+  neg   : negate                                          core(passthrough)
+        | jux                                             core(passthrough);
+  negate : '-' neg;
+  jux   : jmul                                            core(passthrough)
+        | jcall                                           core(passthrough)
+        | pow                                             core(passthrough);
+  jmul  : jux pow;
+  jcall : jux pow;
+  pow   : power                                           core(passthrough)
+        | atom                                            core(passthrough);
+  power : atom '^' pow;
+  atom  : '(' expr ')'                                    core(paren, inner=1)
+        | tuple
+        | "[0-9]+\.[0-9]+([eE][\-+]?[0-9]+)?"             core(datum)
+        | "[0-9]+[eE][\-+]?[0-9]+"                         core(datum)
+        | "[0-9]+"                                        core(datum)
+        | "\"([^\"\\]|\\[^])*\""                          core(string)
+        | "[a-zA-Z_][a-zA-Z0-9_]*"                        core(ident);
+  # A tuple is only a call's arguments (`h(5, 2)`); it has no value.
+  tuple : '(' expr (',' expr)+ ')';
+  cmp_op : '==' | '!=' | '<' | '<=' | '>' | '>=';
+  add_op : '+' | '-';
+  stmt := "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs                core(define, bind=0, rhs=1)
+        | "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr               core(define, bind=0, rhs=2, const)
+        | expr                                            core(passthrough, inner=0);
+  fun_rhs : '(' params? ')' '=' expr                      right(0) core(lambda, bind=1, body=4);
+};
+
+# ---------------------------------------------------------------------------
+# The interface: Calc programs see these names, besides their own.
+provide print, println, true, false, sqrt, pow, sin, cos, exp, ln;
+allow declarations import, export;

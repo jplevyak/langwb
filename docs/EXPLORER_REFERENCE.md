@@ -303,7 +303,7 @@ Run `outcome` is `ok`, `failed`, or `pass-cap` (IFA stopped at its pass limit).
 | Tier | Where | Outcomes |
 |---|---|---|
 | 1 | inside DParser, before an `Amb` node exists | recorded in `parse_choice`, not here |
-| 2 | Stage-0 expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed`, `duplicate` |
+| 2 | Stage-0 expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed` (with its first error), `duplicate` |
 | 3 | an IFA probe per remaining alternative | `valid`, `invalid` (with the type error) |
 
 ### Tier-1 decisions (`parse_choice.kind`)

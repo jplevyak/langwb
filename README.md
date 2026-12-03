@@ -210,6 +210,16 @@ $ ./langwb build examples/mlite/aot_cli.mlite -o aot_cli && ./aot_cli   # standa
 ```
 MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. Its programs see only what it provides and declare only `import`, `export`, `type` and `syntax_rule`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
 
+
+### 7. Calc: math notation, where juxtaposition is a product or a call ([`examples/langs/calc.lang`](examples/langs/calc.lang), [`examples/calc/`](examples/calc/))
+```text
+#lang calc
+newton(f, df, x, n) = if n == 0 then x else newton(f, df, x - f x / df x, n - 1);
+sq2(x) = x^2 - 2;
+dsq2(x) = 2x;
+println(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
+```
+Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`) and `^` is libm's `pow`. `./langwb explore examples/calc/newton.calc` shows each juxtaposition and the probe that settled it.
 ---
 
 ## Status & Limitations

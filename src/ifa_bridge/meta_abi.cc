@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -104,6 +105,92 @@ extern "C" int64_t _CG_stx_int(int64_t val) {
   std::string src = (val < 0) ? ("(0 - " + std::to_string(-val) + ")") : std::to_string(val);
   auto *stx = g_meta_session->macro_ctx->parse_template("expr", src);
   return g_meta_session->intern(stx);
+}
+
+// `syntax_call(callee, args)` (W9, Step 16): a core `app` node, built without
+// surface syntax, so a macro under a grammar where `f(x)` means something
+// else (Calc's juxtaposition) can still make a call. `args` is a tuple (its
+// `expr` children are the arguments) or one expression (the argument).
+extern "C" int64_t _CG_stx_make_call(int64_t callee_h, int64_t args_h) {
+  if (!g_meta_session) return 0;
+  langwb::syntax::SyntaxObj *callee = g_meta_session->lookup(callee_h);
+  langwb::syntax::SyntaxObj *args = g_meta_session->lookup(args_h);
+  if (!callee) return 0;
+  using langwb::syntax::SyntaxObj;
+  auto make = [&](const std::string &symbol, const SyntaxObj *loc) {
+    auto *n = new SyntaxObj();
+    n->node_id = SyntaxObj::next_node_id();
+    n->symbol = symbol;
+    n->scopes = callee->scopes;
+    n->line = loc->line;
+    n->col = loc->col;
+    n->end_line = loc->end_line;
+    n->end_col = loc->end_col;
+    return n;
+  };
+  // An argument is read where its node is an `expr` (`collect_call_args`).
+  auto as_expr = [&](SyntaxObj *e) -> SyntaxObj * {
+    if (e->symbol == "expr") return e;
+    SyntaxObj *w = make("expr", e);
+    w->text = e->text;
+    w->core.kind = langwb::parse::CoreFormKind::PassThrough;
+    w->core.inner = 0;
+    w->children.push_back(e);
+    return w;
+  };
+  SyntaxObj *arg_list = make("args", args ? args : callee);
+  if (args) {
+    // A tuple: some node on its chain of single children has a `,` child.
+    SyntaxObj *t = args;
+    while (t && !t->is_terminal && t->children.size() == 1) t = t->children[0];
+    // A `,` outside any `expr`: directly, or in a `(',' expr)*` group.
+    std::function<bool(const SyntaxObj *)> has_comma = [&](const SyntaxObj *n) {
+      for (const SyntaxObj *c : n->children) {
+        if (c->is_terminal ? c->text == "," : (c->symbol != "expr" && has_comma(c))) return true;
+      }
+      return false;
+    };
+    bool tuple = t && !t->is_terminal && has_comma(t);
+    if (tuple) {
+      for (SyntaxObj *c : t->children) {
+        if (c->is_terminal) continue;  // `(`, `,`, `)`
+        if (c->symbol == "expr") {
+          arg_list->children.push_back(c);
+        } else {
+          // `(',' expr)*` groups: their non-terminal children
+          std::vector<SyntaxObj *> stack{c};
+          while (!stack.empty()) {
+            SyntaxObj *g = stack.back();
+            stack.pop_back();
+            if (g->symbol == "expr") {
+              arg_list->children.push_back(g);
+              continue;
+            }
+            for (auto it = g->children.rbegin(); it != g->children.rend(); ++it) {
+              if (!(*it)->is_terminal) stack.push_back(*it);
+            }
+          }
+        }
+      }
+    } else {
+      arg_list->children.push_back(as_expr(args));
+    }
+    arg_list->text = args->text;
+  }
+  SyntaxObj *app = make("expr", callee);
+  if (args) {
+    app->end_line = args->end_line;
+    app->end_col = args->end_col;
+  }
+  app->text = callee->text + "(" + (args ? args->text : std::string()) + ")";
+  app->core.kind = langwb::parse::CoreFormKind::App;
+  app->core.fn = 0;
+  app->children.push_back(callee);
+  if (args) {
+    app->core.args = 1;
+    app->children.push_back(arg_list);
+  }
+  return g_meta_session->intern(app);
 }
 
 // `syntax_float64(v)`: a float64 literal (Step 16, M0). Not a number or
@@ -717,6 +804,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_unhygienic_id", false);
   reg_i64("stx_int", false);
   reg_i64("stx_float", false);
+  reg_i64("stx_make_call", false);
   reg_i64("stx_set_prop", false);
   reg_i64("stx_get_prop", true);
   reg_i64("stx_has_prop", true);

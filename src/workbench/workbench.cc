@@ -2223,6 +2223,7 @@ constexpr Rename kRenames[] = {
     {"stx_splice", "syntax_replace", RenameKind::Meta},
     {"stx_int", "syntax_int64", RenameKind::Meta},
     {"stx_float", "syntax_float64", RenameKind::Meta},
+    {"stx_make_call", "syntax_call", RenameKind::Meta},
     {"stx_unhygienic_id", "syntax_unhygienic_identifier", RenameKind::Meta},
     {"stx_copy_loc", "syntax_copy_location", RenameKind::Meta},
     {"stx_describe", "syntax_describe", RenameKind::Meta},

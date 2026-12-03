@@ -564,6 +564,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_splice(t, ph, n)` | `syntax_replace(t, ph, n)` | replaces placeholder `ph` in `t` |
 | `stx_int(v)` | `syntax_int64(v)` | |
 | `stx_float(v)` | `syntax_float64(v)` | Step 16 |
+| `stx_make_call(f, args)` | `syntax_call(f, args)` | Step 16 (W9): a core `app` without surface syntax; `args` is a tuple or one argument |
 | `stx_unhygienic_id(name)` | `syntax_unhygienic_identifier(name)` | |
 | `stx_copy_loc(dst, src)` | `syntax_copy_location(dst, src)` | |
 | `stx_describe(n, what)` | `syntax_describe(n, what)` | |

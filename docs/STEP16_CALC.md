@@ -10,8 +10,10 @@
 > language interface.
 >
 > **Status: in progress (2026-12-02).** W10 and W11 (units of measure
-> checked by IFA) are done (§4.3), and so is M0, `float64` through the
-> workbench (§10, FC-1…FC-7); M1–M5 are not started. §1 records what
+> checked by IFA) are done (§4.3), and so are M0, `float64` through the
+> workbench, and M1, Calc's grammar and juxtaposition
+> ([`calc.lang`](../examples/langs/calc.lang); §1.2 measures it; §10 logs
+> both); M2–M5 are not started. §1 records what
 > two prototypes established on the current workbench; §4.1 the units
 > spike and §4.2 its decision; §6 lists the workbench work Calc needs; §11
 > is the detailed plan for M0 and M1. M2–M5 are planned in detail when
@@ -198,6 +200,36 @@ Three things it took:
   with minilang's grammar; `syntax_parse` inside a body parses with the
   grammar active at expansion, which is Calc's.
 
+### 1.2 M1's measurements (2026-12-02)
+
+W3's baseline, and M2's budget. `explore --record`, then
+`select count(distinct amb_syntax_id) from amb_resolution where tier = …`
+and `select count(*), sum(ms) from analysis_run where purpose like
+'amb-probe%'`; wall time is `/usr/bin/time` of `langwb <file>` (3 runs,
+release build):
+
+| Program | `Amb`s (Tier 2) | reach Tier 3 | probes | IFA time in probes | wall time |
+|---|---|---|---|---|---|
+| `#lang calc` + `1` (baseline) | 0 | 0 | 0 | 0 | 0.18 s |
+| `x = 3; 2x` | 1 | 0 | 0 | 0 | 0.21 s |
+| `newton.calc` | 7 | 4 | 7 | 5 ms | 0.37 s |
+| `kinematics.calc` | 10 | 8 | 16 | 8 ms | 0.74 s |
+
+- **A probe costs ~35 ms, and IFA is ~0.5 ms of it.** `kinematics.calc`
+  spends 0.56 s over the baseline on 16 probes whose analyses total 8 ms:
+  the cost is around the analysis (lowering the whole program again, and
+  setting up and tearing down IFA for it), not in it. W3's first target is
+  that per-probe overhead, before the probe count.
+- **Tier 2 removes the easy readings.** `2x` and `2h` are products
+  without a probe; 3 of `kinematics.calc`'s 10 ambiguities and 3 of
+  `newton.calc`'s 7 never reach IFA.
+- **A probe round can be premature.** `g t` in `kinematics.calc` was
+  probed while `speed t`, its only caller, was still an ambiguity (and so
+  the neutral `0`, W7): `speed`'s body looked unused, and both readings of
+  `g t` type-checked. Tier 3 now probes such an ambiguity again after
+  another one resolves, and reports it only when a round makes no progress
+  (FC-10).
+
 ---
 
 ## 2. The Language
@@ -239,8 +271,10 @@ Calc replaces the minilang grammar (`expr := …`), as MLite does, so the
   parenthesized expression or a tuple `(a, b)`. A tuple is valid only as
   arguments, so `f(x, y)` is a call by Tier 2.
 - **Unary minus is not an atom.** `a -b` is a subtraction; `a (-b)` a product.
-- **Precedence**, loosest to tightest: `+ -`, `* /`, juxtaposition, unary
-  `-`, `^` (right-associative). As in Julia, juxtaposition binds tighter
+- **Precedence**, loosest to tightest: comparisons (not associative),
+  `+ -`, `* /`, unary `-`, juxtaposition, `^` (right-associative). Unary
+  minus is outside juxtaposition, so `-f x` is `-(f x)` and `-x^2` is
+  `-(x^2)`. As in Julia, juxtaposition binds tighter
   than `/`: `1/2x` is `1/(2x)`, and `g t^2 / 2` is the way to write it.
   `sin x^2` is `sin(x^2)`, and so is `f(x)^2`: write `(f x)^2` for the
   square of a call.
@@ -256,6 +290,14 @@ Calc replaces the minilang grammar (`expr := …`), as MLite does, so the
   makes them unambiguous. `if … then … else …`, `let … in …`.
 - `a b c` is `(a b) c`. `sin cos x` therefore needs parentheses (§8), and
   `f a f a` is an error (`(f a) f` is neither a product nor a call).
+- **The lowering** (M1) is five macros declared before the grammar block.
+  Their templates are parsed when they run, with Calc's grammar, so a
+  template must not re-create the form it lowers: `jcall` builds its call
+  with `syntax_call` (W9) instead of `f(x)`, `^` becomes
+  `syntax_call(pow, (a, b))`, and `/` is parsed from `fdiv`, a core `/`
+  production that no surface rule reaches. `jmul` and `jcall` reject a
+  tuple operand, and `jcall` a number as callee, so `2x` and `f(x, y)` are
+  settled in Tier 2, without a probe.
 - Unicode spellings (`Σ`, `√`, `π`, `·`) only if DParser's UTF-8 terminals
   work from a `.lang` grammar (`dparser/gram.h` has `new_utf8_char`;
   unverified). The ASCII spellings are the language; Unicode is an alias.
@@ -585,6 +627,49 @@ uncovered:
 - **FC-7. Out of scope, as planned:** a list cannot hold a `float64` (list
   cells are `int64`), and minilang has no unary minus (`-1.5`, like `-1`,
   is a syntax error).
+
+### M1: the grammar and juxtaposition (2026-12-02)
+
+M1 is done: [`calc.lang`](../examples/langs/calc.lang) (≈130 lines, no
+C++), `kinematics.calc` (without units) and `newton.calc` run, with 17
+tests. What it took:
+
+- **FC-8. Templates are parsed when the macro runs, with the grammar
+  active then.** The plan assumed that macros declared before the grammar
+  block parse their templates as minilang (§1.1 said so); `syntax_rule`
+  templates, too, are parsed at expansion, with Calc's grammar. So
+  `pow($a, $b)` came back as a juxtaposition and `(1.0 * $a) / $b` as
+  another `divide`, which expanded until the depth limit (64). The fixes
+  are in the language, not the workbench: `syntax_call` for calls, and a
+  core production reached only as a start symbol (`fdiv`) for `/`. A
+  language that lowers an operator to itself needs this trick; it should
+  be documented with the macro API (or templates should name their
+  grammar, as `syntax_parse` names its start symbol).
+- **FC-9. `syntax_call`'s tuple test looked one level too shallow.** A
+  tuple's commas are in its `(',' expr)+` group, not under the tuple
+  itself; the first version passed `(5, 2)` as one argument.
+- **FC-10. Tier 3 gave up on two valid readings in the first round**
+  (§1.2): fixed in `resolve_ambs_tier3_impl`, which now defers those to the
+  next round. No existing test changed.
+- **FC-11. A failing reading's message comes from the probe's program,
+  with the other ambiguities set to `0`.** `f a f a` explains itself
+  through its innermost ambiguity, `in 'f a': as binop: invalid operand in
+  'jmul': function 'f'; as app: illegal call argument type 'f'`, which is
+  right but reads like the compiler's internals. M3's units checks and W5
+  will want messages in the language's terms (§9, question 3).
+- **FC-12. W9's loop guard compares leaves, per alternative.** An `Amb`
+  that contains every leaf of the alternative being expanded, with the
+  same alternatives, is a loop. Comparing with the whole `Amb`'s leaves
+  missed it: each alternative has its own copies of the leaves. The error
+  is always reported, even when another reading survives: a loop is the
+  language's bug, not a losing reading.
+- **FC-13. A loser's errors were noise; now they are notes.** With W8,
+  `2 (3, 4)` reports `no reading of '2 (3, 4)' is valid` with `as jmul: a
+  tuple is not a number` and `as jcall: a number is not a function`.
+  `macro 'm' failed` follow-ups are dropped from the notes.
+- **FC-14. `k(1, 2)` with `k` a number** is a call by Tier 2 (the tuple
+  rules out the product), so the error is IFA's `illegal call argument
+  type 'k' illegal: int64`, not one from Calc. M3's message work covers it.
 
 ---
 

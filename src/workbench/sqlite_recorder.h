@@ -42,7 +42,8 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
                       const syntax::SyntaxObj *call, syntax::ScopeId intro) override;
   void step_def_scope(syntax::ScopeId def_scope) override;
   void step_end(uint32_t step, Outcome outcome, syntax::SyntaxObj *result) override;
-  void amb_alternative(const syntax::SyntaxObj *amb, size_t alt, const char *outcome) override;
+  void amb_alternative(const syntax::SyntaxObj *amb, size_t alt, const char *outcome,
+                       const char *reason = "") override;
 
  private:
   // Writes the tree as `node` rows of `stage` and returns its root's occ_id.
