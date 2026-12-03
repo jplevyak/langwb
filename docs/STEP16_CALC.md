@@ -967,6 +967,36 @@ and it is general: any language with overloaded operators needs it. B is
 the fallback if the bridge cannot express overloads cheaply. **The spike
 decides**, and records its numbers here, as §4.1 did.
 
+**The spike (2026-12-02).** Both A and B were prototyped in minilang,
+with the §4.3 quantities (`{ v, m, s }`, `same_constant` in `qadd`), on
+these programs: `mul(6, 7)`, `mul(3, m)`, `mul(m, s)`, a shared
+`area(w, h) = mul(w, h)` called with numbers and with lengths, a shared
+`sq(x) = mul(x, x)` applied twice, `g t + v0` with `g` in m/s², and the
+mismatches `9.81 m + 2.0 s` and `g t + t`. The code is not kept.
+
+| | A. IFA dispatch | B. Stage-1 dispatch |
+|---|---|---|
+| Prototype | functions named `mul__ov_nq` became overloads: first formal `must_implement_and_specialize(#mul)` as in V's prelude, parameters constrained to `anynum` or `object`; a call of `mul` sends `#mul` | `qtimes(a, b)` is a `stage1_macro` emitting `a * b`, `qscale(k, q)` or `qmul(a, b)` by `analysis_has_field(x, "m")`; its Stage-0 type comes from a `prim … transfer` of the same name |
+| Numbers only, one quantity | pass | pass |
+| One overload or macro reached from two sites | **fails in codegen** ("the attribute read is not a field of the receiver's type") or with "mixed basic types": a function reached by dispatch gets one contour, because langwb's cloning (Stage 1) rewrites calls by name and never sees a dispatched call | pass |
+| `area`, `sq` shared across numbers and quantities | fails, the same way | pass (12, 15): Stage 1 clones per contour |
+| `g t + v0` | – | pass (22.62), in 0.16 s: Stage 0, two transfer runs, the final analysis |
+| Mismatches | caught | caught (`same_constant`), at compile time |
+| Also needed | an overload that calls another top-level function loses its captures (a call through the dispatch symbol passes none); attributes for dispatched functions (`--dump-attrs` shows none); a declaration syntax | two transfer functions: `transfer_result_argument(k)` (the result is argument `k`'s value) and a query whether argument `k` is known yet and is a record |
+
+**Decision: B.** A needs Stage 1 to clone what dispatch reaches, which is
+the cloning B already gets for free; its other gaps (captures, attributes)
+come on top. B's one trap was the Stage-0 placeholder: a pending
+`stage1_macro` call is typed `int64`, so `.v` on `qtimes(3, m)` failed
+before Stage 1 ran, and a transfer that answered before both arguments
+had types committed to the number (IFA's result only grows), giving
+"holds both a number and an object". The transfer must wait for both
+arguments. **W12 is then:** `transfer_result_argument(k)`, a
+`transfer_argument_is_known(k)` / `transfer_argument_has_field(k, name)`
+pair, and a `stage1_macro` that a `prim … transfer` of the same name can
+type (today the prim needs a `c_call`; it should not). M3 continues with
+units on top of it.
+
 ### 12.5 Risks and cuts (M2)
 
 | Risk | Sign | Fallback |
