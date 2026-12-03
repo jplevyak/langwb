@@ -7,9 +7,11 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: proposal (2026-12-03).** Not started. §1 lists the evidence,
-> §2 what IFA already computes, §3 the work items, §4 the questions a
-> spike answers before code, and §5 the milestones.
+> **Status: M0 done (2026-12-03).** The spikes are answered (§4.1):
+> call targets, liveness and purity are built; execution frequency is
+> dropped; checks per contour work with a cost to narrow. §1 lists the
+> evidence, §2 what IFA already computes, §3 the work items, §5 the
+> milestones.
 
 ---
 
@@ -83,7 +85,7 @@ check that warns when a value that must be consumed is dropped. Candidate
 in MLite: a `Result` computed and ignored (`expr_eval.mlite`'s `Err`
 plumbing), reported in MLite's terms.
 
-**A3. Execution frequency** (E9). `analysis_frequency(e)`: IFA's estimate
+**A3. Execution frequency** (E9). **Dropped by S2.** `analysis_frequency(e)`: IFA's estimate
 (a `float64`, 1.0 for straight-line code, growing with loop nesting).
 Use: unrolling or specializing only where it pays. Candidate in Calc:
 `sum(i, lo, hi, body)` unrolls when the bounds are constant and close; with
@@ -91,7 +93,7 @@ frequency it could also unroll a larger sum inside a hot loop, and loop a
 small one in cold code. Whether IFA's estimate is meaningful before
 inlining is spike question S2.
 
-**A4. Purity** (E10, stretch). `analysis_is_pure(call)`: the call reaches
+**A4. Purity** (E10; no longer a stretch after S3). `analysis_is_pure(call)`: the call reaches
 only functions that perform no effectful primitive and write no object
 that escapes them. Use: hoisting or sharing a repeated call (Calc's
 `norm(v)` written twice, `sin x` in a `sum` body that does not use the
@@ -167,16 +169,87 @@ built, and recorded here.
   every check per round is cheap enough (measure on MLite's suite), or run
   only the checks that demanded.
 
+### 4.1 Answers (M0, 2026-12-03)
+
+Each spike was a temporary prototype (debug output behind an environment
+variable), measured and then removed.
+
+- **S1: yes, both map back.** *Call targets:* the bridge already pairs
+  each call node with the IFA functions its edges reach (`call_syms`) and
+  each lambda node with its function (`fn_syms`), per contour (each edge
+  belongs to an `EntrySet`). It keeps only a count today
+  (`set_call_target_count`); keeping the target lambda nodes instead is
+  plumbing. *Liveness:* a node's symbol leads to the variables it
+  defines in every IFA clone of its function (as `extract_sym_attr`
+  already walks them), and each has an `AVar` per contour with
+  `AVar::live`. On a test program, `def unused = 3 * runtime_val(4)` is
+  dead (no live value), and everything feeding the result is live. The
+  call `runtime_val(4)` is still a live *node* (it may have effects); only
+  its value is unused, so the query is about values (`AVar::live`), not
+  nodes. Literals and plain references have no defining node and get no
+  answer; the query is for expressions. **Decision: build A1 and A2.**
+- **S2: no; A3 is dropped.** IFA's estimate is 10× per enclosing loop
+  inside a function (a loop body is 10.0, straight-line code 1.0). Its
+  call-graph step does not carry a caller's loop to its callee: `sq(i)`
+  called ten times in `f`'s loop has a body of frequency 1.0. So it
+  reflects only the loops in the macro's own function, which the macro
+  can see syntactically. Making it interprocedural is IFA work
+  (`global_frequency_estimation` in `ifa/optimize/inline.cc` adds a
+  caller's frequency only when the caller is a loop-tree ancestor), out
+  of Step 14's scope. **Decision: drop A3**; revisit if IFA's estimate
+  becomes interprocedural.
+- **S3: cheap and precise enough; A4 is built.** Prototype, a post-pass
+  over `fa->funs`: a function is impure when it sends an effectful
+  primitive (`RegisteredPrim::is_functional` false: `print`, `c_call`s,
+  MLite's match failure) or stores (`P_prim_setter`) into an object that
+  it or something it calls did not create (every creator of the
+  object's `CreationSet` is reached from the function), or calls an
+  impure function (fixed point). Counting every store as an effect made
+  almost every Calc function impure (a record literal is built with
+  stores); the "own objects" rule fixes that. Results: on a test
+  program, `sq` and a function that only writes its own new record are
+  pure; one that writes its argument, or prints, or calls one that
+  prints, is not. `vectors.calc`: every function pure but the program's
+  top level; `kinematics.calc` likewise; `expr_eval.mlite`: 4 of 37
+  pure, the rest impure through match failure, `println` or stores.
+  Time: 0.3 ms at most. IFA's escape analysis was not needed (it is
+  mid-rollout: intraprocedural, every call escapes its arguments).
+  **Decision: build A4, with the "own objects" rule; no longer a
+  stretch.**
+- **S4: lists work today; `syntax_template` is a workbench macro.** A
+  `for_syntax` helper builds and walks a `cons` list of syntax handles
+  in minilang and in a `.lang` (handles are `int64`, as list cells are),
+  so B2 needs one workbench function that returns such a list, not a new
+  list type. B1: compile-time bodies are expanded by the Stage-0
+  expander, which already has workbench C++ call macros (`comptime`), so
+  `syntax_template(production, text, a, b, …)` can be one more: it takes
+  any number of arguments and expands to the nested `syntax_replace`s,
+  with holes `$1` … `$9` in the text. **Decision: B1 as a workbench call
+  macro, B2 as a function returning a `cons` list.**
+- **S5: it works; its cost must be narrowed.** Prototype: record demands
+  while checks run (as Stage-1 expansion does), and when there are any,
+  run the existing demand-driven split and re-run the checks on the
+  split program. `fun h(d) = safe_div(10, d); h(0) + h(5)` then fails at
+  compile time ("safe_div: divisor is always zero"), and every other
+  test's output is unchanged. The cost: a check that asks about a value
+  that is simply not constant splits every time, up to the split limit.
+  The suite took 16.9 s instead of 16.6 s, but `expr_eval.mlite`, which
+  divides by run-time values, took 0.52 s instead of 0.25 s (four
+  splits, an analysis each). **Decision: build C3, narrowed:** split only
+  the functions that contain a demanding check's call, re-run only the
+  checks that demanded, and stop when a split changes no demanded value
+  from non-constant to constant (or after one split per function).
+
 ## 5. Milestones
 
 | M | Scope | Done when |
 |---|---|---|
-| **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item) |
+| **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item). **Done** (§4.1) |
 | **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded |
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged |
-| **M3** | Checks per contour: C3 | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted |
-| **M4** | Call targets, liveness, frequency: A1–A3, each with its use (§3) or dropped by its spike | each kept attribute has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
-| **M5** | Stretch: purity (A4) | if S3 says build: `analysis_is_pure`, and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
+| **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time |
+| **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
+| **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
 
 Each milestone keeps `make test` and `tests/golden.sh` passing, adds its
 tests to `tests/run_tests.sh`, and records its surprises in §6.
@@ -191,4 +264,15 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
 
 ## 7. Friction log
 
-(Empty until M0.)
+- **FS-1. Frequency is not interprocedural** (S2). IFA's call-graph
+  step adds a caller's frequency to its callee only when the caller is a
+  loop-tree ancestor, so a function called in a loop keeps frequency 1.
+  A3 is dropped rather than fixed here.
+- **FS-2. A record literal is a store** (S3). Lowering builds a record
+  with `P_prim_setter`s, so "any store is an effect" calls almost every
+  Calc function impure. Purity has to tell a store to an object the call
+  made from a store to one it was given.
+- **FS-3. A demanding check splits even when splitting cannot help**
+  (S5). Demands record any non-constant query, and the split clones
+  every function whose calls pass distinct constants, so a check on a
+  run-time divisor costs an analysis per split.
