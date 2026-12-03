@@ -10,8 +10,9 @@
 > language interface.
 >
 > **Status: proposal (2026-12-02).** Nothing is implemented. §1 records
-> what a prototype established on the current workbench; §6 lists the
-> workbench work Calc needs.
+> what two prototypes established on the current workbench; §6 lists the
+> workbench work Calc needs; §11 is the detailed plan for M0 and M1. M2–M5
+> are planned in detail when M1's measurements exist.
 
 ---
 
@@ -128,6 +129,67 @@ is not analyzed again (a staging limit already listed in the
 [ROADMAP](ROADMAP.md)). Any design where every operator is a Stage-1 macro
 hits this on `a * b * c`.
 
+### 1.1 Second prototype: floats and the grammar (2026-12-02)
+
+**Floats need only the bridge.** A temporary patch (reverted) lowered a
+datum containing `.` as `if1_const(if1, sym_float64, text)` and nothing
+else. With `"[0-9]+\.[0-9]+" core(datum)` added to minilang's grammar:
+
+| Program | Result |
+|---|---|
+| `1.5 < 2.0` | `true` |
+| `if 1.5 * 2 > 2.9 then 1 else 0` | `1` (int coerced to float) |
+| `let f = fn(x) => x * 2.0 in f(3) > 5.9` | `true` |
+| `let p = { v: 9.81, m: 1 } in p.v > 9.8` | `true` |
+| `1.5 + 2` | `<val>`: the printer has no float case |
+| `let f = fn(x) => x * 2 in f(1.5) + f(2)` | `<val>`: one function, an int and a float contour |
+| `0.1 + 0.2 == 0.3` | `invalid operand to '==': float64`: `wb_eq`'s check knows ints, strings and bools |
+
+IFA's analysis, coercion (`coerce_num`) and LLVM code generation
+(`ConstantFP`, `SIToFP`, `cg_emit_llvm.cc`) handle the rest.
+
+**Tier 2 prunes without probing, but reports the loser's error.** A
+`jcall` form macro that calls `syntax_error` when the callee is a datum
+(`syntax_core_form_is(…, "datum")`) removed `2[a]`'s call reading in Tier
+2: two `Amb`s were probed instead of three. The program printed 17,
+but also printed `error: a number is not a function` and `error: form
+macro 'jcall' failed`. An error in an alternative that loses should be
+silent unless every alternative fails (W8).
+
+**A stratified grammar with adjacency works.** A small `.lang`
+(`expr := …` with `sum`, `prod`, `jux`, `pow`, `atom` levels, and
+`jmul` / `jcall` both `jux pow`):
+
+| Program | Result |
+|---|---|
+| `k = 3; k 2` | `6` |
+| `k = 3; k (2 + 1)` | `9` |
+| `f(x) = x + 1; f (2 + 1)` | `4` |
+| `f(x) = x + 1; k = 3; f(4) + k(2) + 2k` | `17` |
+| `a = 2; b = 5; c = 7; a b c` | `70` |
+| `g = 10; t = 3; g t^2 / 2` | `5`: `^` is IFA's exclusive or |
+| `f(x) = x + 1; a = 2; f a f a` | `0 of 2 alternatives valid`, as the grammar says (§2.2) |
+
+Three things it took:
+
+- **The call template must not be a juxtaposition.** With Calc's grammar
+  active, `jcall`'s template `__a__(__b__)` parses as another `jux`, an
+  `Amb` whose `jcall` expands the same way: the expansion never ends
+  (`langwb` ran for two minutes without stopping or reporting it; Tier 2 expands both alternatives at each level, so the work may also grow exponentially). The prototype added an
+  internal atom `'call!' atom '(' expr ')' core(app, fn=1, args=3)`. A
+  user can type `call!`, and it appears in diagnostics (`app
+  call!((f)*(a)|...)…`). Phase-1 code needs a way to build a core `app`
+  node without surface syntax (W9).
+- **Arguments must be under an `expr` node.** `collect_call_args`
+  (`bridge.cc`) collects the `expr` nodes under the `args` role. An atom
+  that is a bare identifier has none, so `call! f x` would call `f` with
+  no arguments. The template wraps the argument in parentheses. A
+  tuple atom `'(' expr (',' expr)* ')'` as the `args` role gives each
+  element (from reading the code; untested).
+- **Form macros declared before the grammar block** parse their templates
+  with minilang's grammar; `syntax_parse` inside a body parses with the
+  grammar active at expansion, which is Calc's.
+
 ---
 
 ## 2. The Language
@@ -138,14 +200,14 @@ hits this on `a * b * c`.
 #lang calc
 import "std/units.calc";
 
-g = 9.81 m / s^2
-fall_time(h) = sqrt(2h / g)
-speed(t) = g t
+g = 9.81 m / s^2;
+fall_time(h) = sqrt(2h / g);
+speed(t) = g t;
 
-t = fall_time(20 m)
-print(t)                 # 2.019 s
-print(speed t)           # 19.81 m/s
-print(sum(i, 1, 4, i^2)) # 30
+t = fall_time(20 m);
+print(t);                 # 2.019 s
+print(speed t);           # 19.81 m/s
+print(sum(i, 1, 4, i^2)); # 30
 ```
 
 `9.81 m` is a product of a number and a unit: units are ordinary constants
@@ -159,17 +221,33 @@ time with `cannot add s and m/s`.
 Calc replaces the minilang grammar (`expr := …`), as MLite does, so the
 `.lang`'s own macros after the grammar block are written in Calc.
 
-- **Juxtaposition** is one production with two alternatives of the same
-  shape, `expr atom`, lowered to `app` and to a product. An atom is an
-  identifier, a number, a parenthesized expression or a tuple `(a, b)`. A
-  tuple is valid only as arguments, so `f(x, y)` is a call by Tier 2.
+- **Stratified, not prioritized.** One nonterminal per level (`sum`,
+  `prod`, `jux`, `pow`, `atom`) instead of operator priorities, so the
+  juxtaposition's operands are fixed by the grammar's shape (prototyped,
+  §1.1).
+- **Juxtaposition** is `jux : jmul | jcall | pow`, where `jmul` and `jcall`
+  are both `jux pow`: two alternatives of the same shape, lowered to a
+  product and to a call. An atom is an identifier, a number, a
+  parenthesized expression or a tuple `(a, b)`. A tuple is valid only as
+  arguments, so `f(x, y)` is a call by Tier 2.
 - **Unary minus is not an atom.** `a -b` is a subtraction; `a (-b)` a product.
 - **Precedence**, loosest to tightest: `+ -`, `* /`, juxtaposition, unary
   `-`, `^` (right-associative). As in Julia, juxtaposition binds tighter
   than `/`: `1/2x` is `1/(2x)`, and `g t^2 / 2` is the way to write it.
-- **Definitions**: `name = expr` and `name(params) = expr` (statements;
-  the `=` makes them unambiguous). `if … then … else …`, `let … in …`.
-- `a b c` is `(a b) c`. `sin cos x` therefore needs parentheses (§8).
+  `sin x^2` is `sin(x^2)`, and so is `f(x)^2`: write `(f x)^2` for the
+  square of a call.
+- **`^` is a power**, lowered by a macro: as a `binop` it would reach IFA as
+  `^`, bitwise exclusive or (§1.1).
+- **`/` is always division of reals**: `1/2` is `0.5`. Integer literals stay
+  `int64` (loop bounds, exponents, units' exponents fold as integers, §1);
+  `/` lowers to a product with `1.0` first, and IFA's coercion does the rest.
+- **Statements end with `;`**, as in MLite. DParser skips newlines like any
+  white space, so without a separator `g = 9.81 m / s^2` followed by
+  `fall_time(h) = …` would continue the juxtaposition.
+- **Definitions**: `name = expr;` and `name(params) = expr;`. The `=`
+  makes them unambiguous. `if … then … else …`, `let … in …`.
+- `a b c` is `(a b) c`. `sin cos x` therefore needs parentheses (§8), and
+  `f a f a` is an error (`(f a) f` is neither a product nor a call).
 - Unicode spellings (`Σ`, `√`, `π`, `·`) only if DParser's UTF-8 terminals
   work from a `.lang` grammar (`dparser/gram.h` has `new_utf8_char`;
   unverified). The ASCII spellings are the language; Unicode is an alias.
@@ -262,7 +340,7 @@ coercions); printing; `c_call` return types (the `i64` in
 `register_guest_prim_stx`'s `emit_llvm`) chosen from the transfer's result
 type; `transfer_result_float64`, `analysis_is_constant_float64` and
 `analysis_constant_float64`. This covers part of Step 14's F6 (non-`int64`
-constants).
+constants). Task list: §11.1.
 
 **W2. Ambiguity between different shapes.** Tier 1 prunes it (§1). Calc
 avoids it by design (§2.2). If that design fails anywhere, the fix is a
@@ -294,6 +372,16 @@ alternatives valid`.
 "m")` and its per-contour form, so `check call qadd` can read the
 exponents of its arguments (§4 A). Small; part of Step 14.
 
+**W8. Quiet losers in Tier 2.** Diagnostics raised while expanding an
+`Amb` alternative are kept with that alternative and reported only when
+no alternative survives, as Tier 3 already does for probes (§1.1).
+
+**W9. Building a call from phase 1.** A Meta-ABI function that makes a
+core `app` node from a callee and arguments, so a language whose call
+syntax is ambiguous needs no internal surface syntax (`call!`, §1.1).
+Overlaps Step 14's list builders (FL-8). And an expansion that re-creates the
+`Amb` it came from should be reported as a loop, not run until killed.
+
 **W7. Tier 3's neutral `0`.** A probe replaces the other `Amb`s by the
 datum `0`, an `int64`. In a float program, `0 * x` with `x` a float may
 type differently from the real alternatives (it depends on IFA's
@@ -307,7 +395,7 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | | Scope | Done when |
 |---|---|---|
 | **M0** | W1, in minilang | float literals, arithmetic, printing, a libm `c_call` (`sqrt`) and the float `analysis_*` / `transfer_*` queries have tests; the goldens are unchanged |
-| **M1** | `calc.lang` grammar, juxtaposition, definitions, `print` hook; `kinematics.calc` without units, `newton.calc` | both run; the explorer's **Parse** page shows each juxtaposition's probes; W5's error reads in Calc's terms |
+| **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
 | **M2** | `^` and `sum` (Stage 1, hygiene), `poly.calc`; W3 | `poly.calc` unrolls (checked with `--dump-expanded`) and meets the time budget |
 | **M3** | units (§4 spike, W6), `kinematics.calc` with units, `_bad` twins | the spike's decision written into §4; `kinematics_bad.calc` fails with `cannot add s and m/s` |
 | **M4** | `vectors.calc`, `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
@@ -315,9 +403,10 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 
 Each milestone ends with its friction-log entries written (§10).
 
-**C++ policy** (as Step 11 §6.2): no Calc-specific C++. W1–W7 are
+**C++ policy** (as Step 11 §6.2): no Calc-specific C++. W1–W9 are
 general workbench changes, each justified by a friction-log entry and
-tested in minilang.
+tested in minilang. W8 and W9 are M1 work: Calc's grammar can't be
+written cleanly without them.
 
 ---
 
@@ -355,3 +444,106 @@ tested in minilang.
 
 Same format as [STEP11_DOGFOOD_LANG.md §7](STEP11_DOGFOOD_LANG.md),
 numbered **FC-1…**, written at the end of each milestone.
+
+---
+
+## 11. Detailed Plan: M0 and M1
+
+Tasks are in order; each ends with its tests passing and `make test`
+green. Test names follow `tests/run_tests.sh` (`s16_…` for workbench
+changes tested in minilang, `calc_…` for Calc). Sizes: **S** is under a
+day, **M** a few days.
+
+### 11.1 M0: `float64` through the workbench
+
+Everything is tested in minilang. MLite, whose grammar is replaced, is
+unaffected unless it opts in.
+
+| # | Task | Where | Size |
+|---|---|---|---|
+| M0.1 | **Float literals.** Minilang's grammar gains `"[0-9]+\.[0-9]+([eE][-+]?[0-9]+)?" core(datum)`. The `Datum` cases accept that form: `resolve_node` validates it, and `lower_expr` emits `if1_const(if1, sym_float64, text)` (the §1.1 spike). The error becomes `'…' is not a number literal`. | `bridge.cc` (two `CoreFormKind::Datum` cases); `Workbench::init_default_minilang` | S |
+| M0.2 | **Printing.** `EvalValue::Kind::Float64` with a `double`. `classify_wb_type` maps `sym_float64` (and `IF1_NUM_KIND_FLOAT`) to it, and `emit_llvm_wb_value` calls a new `_CG_wb_emit_f64(double)`. The runtime prints the shortest text that reads back as the same double (`%.Ng` for N = 1…17, checked with `strtod`), always with a `.` or an exponent (`2.0`, not `2`), plus `inf`, `-inf` and `nan`. Floats inside lists stay out of scope: list cells are `int64` (`WB_TAG_*`). | `bridge.{h,cc}`, `src/runtime/langwb_rt.c` | S |
+| M0.3 | **Equality.** `wb_eq` / `wb_ne`: `classify` gains a float class; int with float compares after coercion (`1 == 1.0` is `true`); emit `fcmp oeq` / `une`. | `workbench.cc` (`reg_eq`) | S |
+| M0.4 | **C calls with a signature.** `prim sqrt c_call "sqrt" (float64) -> float64;` The parameter and result types are `int64`, `float64`, `string` or `bool`. Arguments are coerced at the call (`SIToFP` for an int passed as a float); the default transfer returns the declared type, and a type that can't be coerced is a type error at the call. Without a signature, behaviour is unchanged: arguments as they are, `i64` result. AOT links `-lm`, which its `clang` command lacks today. | `workbench.cc` (`decl_prim_*` rules, `register_guest_prim_stx`, `build_aot`) | M |
+| M0.5 | **Analysis queries.** `NodeAttr` and `ContourAttr` gain `has_const_f64` / `const_f64`, filled by `extract_sym_attr` from `imm.v_float64`. New Meta-ABI primitives `attr_is_const_f64`, `attr_const_f64`, `attr_contour_is_const_f64` and `attr_contour_const_f64`, registered by a `reg_f64` helper whose transfer returns `float64`. They are exposed as `analysis_is_constant_float64`, `analysis_constant_float64`, `analysis_contour_is_constant_float64` and `analysis_contour_constant_float64`. Their phases come from the existing `attr_` prefix rule. **Check first** that IFA's generic C-call emission takes the return type from the result variable. If it doesn't, give these primitives an `emit_llvm`. | `attrs.h`, `bridge.cc`, `meta_abi.cc`, `workbench.cc` (rename table) | M |
+| M0.6 | **Transfer queries.** `fa_arg_is_const_f64`, `fa_arg_const_f64`, `fa_emit_const_f64` and `fa_emit_f64`, exposed as `transfer_argument_is_constant_float64`, `transfer_argument_constant_float64`, `transfer_result_constant_float64` and `transfer_result_float64`. With M0.4, a libm primitive can fold constants (`sqrt(4.0)` is the constant `2.0`). | `meta_abi.cc`, `workbench.cc` | S |
+| M0.7 | **The record and the tools.** The explorer's `attr.constant` holds a float (SQLite columns are dynamically typed). Each consumer shows floats: the explorer's Source view, `--dump-attrs` and LSP hover. | `sqlite_recorder.cc`, `src/explore/site/app.js`, `lsp.cc` | S |
+| M0.8 | **Docs.** README *Known limits* and the tutorial's primitive table; `EXPLORER_REFERENCE.md` §8 (`constant`); Step 15's name list (the new `analysis_*` / `transfer_*` names). | docs | S |
+
+**Tests**:
+
+| Test | Checks |
+|---|---|
+| `s16_float_literal` | `1.5`, `1e3`, `2.5e-1` print as `1.5`, `1000.0`, `0.25`; `1.` is a syntax error |
+| `s16_float_arith` | `1.5 + 2`, `7 / 2.0`, `-1.5 * 2`, the comparisons; `0.1 + 0.2` prints `0.30000000000000004` |
+| `s16_float_contours` | `let f = fn(x) => x * 2 in f(1.5) + f(2)` prints `7.0`, and `--dump-attrs` shows `f`'s two contours |
+| `s16_float_eq` | `0.1 + 0.2 == 0.3` is `false`; `1 == 1.0` is `true`; `1.0 == "a"` is the usual operand error |
+| `s16_float_record` | `{ v: 9.81, m: 1 }` prints as written |
+| `s16_c_call_signature` | `prim sqrt c_call "sqrt" (float64) -> float64;` then `sqrt(2)` (an int, coerced) prints `1.4142135623730951`; `sqrt("a")` is a type error naming the parameter |
+| `s16_c_call_unchanged` | MLite's `abs_i` / `clock_ticks` behave as before (`abs_i` with no signature) |
+| `s16_analysis_f64` | a `stage1_macro` reads `analysis_constant_float64` of `2.5 * 2` as `5.0`, and per contour |
+| `s16_transfer_f64` | a `sqrt` with a transfer folding constants: `--dump-attrs` shows `sqrt(4.0)` as the constant `2.0` |
+| `s16_aot_float` | the `s16_c_call_signature` program built with `--aot` prints the same |
+| `s16_record_float` | `explore --query "select constant from attr …"` returns `2.5` |
+
+**Done when** the tests pass, the 34 goldens are unchanged, and the friction
+log has M0's entries.
+
+### 11.2 M1: the grammar and juxtaposition
+
+| # | Task | Where | Size |
+|---|---|---|---|
+| M1.1 | **W8, quiet losers.** In the expander's Tier-2 block, collect the diagnostics of each alternative's `expand_node` (as Tier 3 does with `QuietStderr`). Discard them when some alternative survives. When none does, report each alternative's diagnostics as notes under one `no reading of '…' is valid` error. Record them on the `amb` rows. | `src/macro/expander.cc` (§2.6), the recorder's `amb_alternative` | S |
+| M1.2 | **W9, building a call.** `syntax_call(callee, args)` returns a core `app` node whose arguments are the `expr` children of `args` (as `collect_call_args` reads them), or `args` itself when it is one expression. Scopes and location come from the callee. Also a guard: when expanding an alternative re-creates an `Amb` with the same span and the same alternatives, report `expanding 'jcall' re-creates the ambiguity it came from` instead of recursing. | `meta_abi.cc`, `expander.cc` | M |
+| M1.3 | **`calc.lang`: grammar.** Starts from the §1.1 prototype: `expr`, `cmp` (`==`, `!=`, `<`, `<=`, `>`, `>=`, not associative), `sum`, `prod`, `jux` (`jmul`, `jcall`), `neg`, `pow`, `atom`; integer and float literals; tuples `'(' expr (',' expr)+ ')'`; `if … then … else`, `let x = e in e`, `fn(params) => e`; statements `name = e;` and `name(params) = e;`. Keywords are `reserve`d. | `examples/langs/calc.lang` | M |
+| M1.4 | **`calc.lang`: lowering macros**, declared before the grammar block where their templates are minilang. `jmul` rejects a tuple operand. `jcall` rejects a numeric-literal callee (Tier 2, quiet by M1.1) and builds the call with `syntax_call`. `^` becomes `pow(a, b)`, a libm `c_call` with a signature (M0.4); Stage-1 unrolling is M2. `/` becomes `(1.0 * a) / b`. `neg` becomes `0 - a`. | `calc.lang` | S |
+| M1.5 | **Why no reading is valid.** When Tier 3 finds no valid alternative, each alternative's note gives its probe's first type error (`as a call: 3 is not a function`; `as a product: f is a function`). The reasons are already in `amb_probe` rows; this shows them (§9, question 3). | `contour_clone.cc` (`resolve_ambs_tier3_impl`) | S |
+| M1.6 | **Interface.** `provide print, println, sqrt, pow, true, false` (plus `sin`, `cos`, `exp`, `ln` as signatures), `allow declarations import, export`. | `calc.lang` | S |
+| M1.7 | **Target programs.** `examples/calc/kinematics.calc` without units (M3 adds them) and `newton.calc` (below), with `.expected` files. | `examples/calc/` | S |
+| M1.8 | **Measure.** For each target program: the `Amb` count, the probe count (`explore --query "select count(*) from analysis_run where purpose like 'amb-probe%'"`) and wall time. The numbers go into §1 as W3's baseline and set M2's budget. | this document | S |
+| M1.9 | **Docs and log.** README's language list, Calc's grammar summary in §2.2, the friction log's M1 entries. | docs | S |
+
+`newton.calc` (the M1 target that exercises calls of parameters):
+
+```text
+#lang calc
+newton(f, df, x, n) = if n == 0 then x else newton(f, df, x - f x / df x, n - 1);
+sq2(x) = x^2 - 2;
+dsq2(x) = 2x;
+print(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
+```
+
+`f x / df x` is `(f x) / (df x)`. Juxtaposition binds tighter than `/`, and
+IFA picks the call reading because `f` and `df` are only ever functions.
+`2x` is a product without a probe (M1.4).
+
+**Tests**:
+
+| Test | Checks |
+|---|---|
+| `s16_tier2_quiet` | the §1.1 `jcall` / `jmul` program prints 17 and nothing on stderr |
+| `s16_tier2_all_fail` | when every alternative fails to expand, one error with a note per alternative |
+| `s16_syntax_call` | a minilang `form_macro` builds `f(1, 2)` with `syntax_call`; a template that re-creates its `Amb` is reported, not run forever (with a timeout) |
+| `calc_juxt` | `k 2`, `k (2 + 1)`, `f (2 + 1)`, `f(4) + k(2) + 2k`, `a b c` give 6, 9, 4, 17, 70 |
+| `calc_precedence` | `g t^2 / 2` is 45.0; `1/2x` with `x = 4` is 0.125; `-x^2` with `x = 3` is -9.0; `sin x^2` calls `sin` on `x^2` |
+| `calc_tuple_call` | `h(x, y) = x - y; h(5, 2)` is 3; `k(1, 2)` with `k` a number is an error |
+| `calc_no_reading` | `f a f a` reports why each reading failed; `g(h, y) = h y` used both ways reports the same way (W5's own message is M5) |
+| `calc_probe_count` | `2x` produces no `amb-probe` run |
+| `calc_kinematics`, `calc_newton` | the target programs' `.expected` |
+| `calc_explore` | `explore --export` of `newton.calc` has a Parse page listing each juxtaposition with its probes |
+
+**Done when** the tests pass, M1.8's measurements are in this document,
+and the friction log has M1's entries.
+
+### 11.3 Risks and Cuts
+
+| Risk | Sign | Fallback |
+|---|---|---|
+| IFA's generic C-call emission ignores a `float64` result (M0.5) | a float query returns garbage | give the `reg_f64` primitives their own `emit_llvm` (S) |
+| A signature grammar for `prim` conflicts with an existing declaration form (M0.4) | a parse error in `.lang` files that declare `prim`s | `transfer_result_float64` decides the result type, and Calc's stdlib coerces arguments (`sqrt(x) = c_sqrt(1.0 * x)`); log it |
+| W9 needs more than one primitive | `syntax_call` can't produce a node the bridge lowers | keep the prototype's `call!` atom, `reserve`d, and log the leak in diagnostics |
+| Tier-2 expansion of both readings at every level is exponential | `a b c d e f` takes seconds before any probe | measure in M1.8; memoize alternatives' expansions by node id (part of W3, pulled into M1) |
+| Probes are too slow for `kinematics.calc` / `newton.calc` | over 2 s | pull W3's first candidate (Tier-2 pruning of obvious readings) further, then the second |
+
+Cut from M1 if needed, in this order: `calc_explore`, the trig signatures
+(M1.6 keeps `sqrt` and `pow`), tuples (single-argument calls only).
