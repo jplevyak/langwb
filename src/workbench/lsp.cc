@@ -420,6 +420,7 @@ std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::Node
     md << ifa_bridge::display_type_name(a->type_names[i]);
   }
   if (a->has_const_i64) md << " = " << a->const_i64;
+  else if (a->has_const_f64) md << " = " << ifa_bridge::f64_text(a->const_f64);
   if (!a->field_names.empty()) {
     md << " { ";
     for (size_t i = 0; i < a->field_names.size(); ++i) {

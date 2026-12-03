@@ -461,7 +461,8 @@ kept.
 **`attr`** (`run_id`, `syntax_id`, `types`, `constant`, `monomorphic`,
 `fields`, `contours`, `binder`): IFA's attributes for each analyzed node,
 for the runs Stage 1 reads (`stage0`, `clone-round <n>`) and `inspect`.
-`types` and `fields` are JSON; `constant` is an `int64` constant or NULL;
+`types` and `fields` are JSON; `constant` is an `int64` constant, a
+`float64` constant (a REAL, `typeof(constant) = 'real'`) or NULL;
 `binder` is the `syntax_id` of the binding a reference resolves to.
 
 **`clone_decision`** (`id`, `strategy`, `function`, `call_sites`, `groups`,

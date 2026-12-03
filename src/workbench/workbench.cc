@@ -519,8 +519,12 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("core_ann", "'core' '(' core_body ')'");
   add("core_body", "\"[^)]+\"");
 
-  add("decl_prim_simple", "'prim' ident 'c_call' str ';'");
-  add("decl_prim_transfer_head", "'prim' ident 'c_call' str 'transfer' '=>'");
+  add("decl_prim_simple", "'prim' ident 'c_call' str prim_sig? ';'");
+  add("decl_prim_transfer_head", "'prim' ident 'c_call' str prim_sig? 'transfer' '=>'");
+  // `(float64, int64) -> float64`: the C function's parameter and result types.
+  add("prim_sig", "'(' prim_types? ')' '->' prim_type");
+  add("prim_types", "prim_type (',' prim_type)*");
+  add("prim_type", "'int64' | 'float64' | 'string'");
   add("decl_hook_head", "'hook' ident '=>'");
   add("decl_for_syntax_head", "'for_syntax' ident '=>'");
   add("decl_syntax_rule",
@@ -1322,7 +1326,17 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     if (!id || !s) return false;
     std::string c_sym;
     if (!unquote_cst_str(s->text, c_sym)) return false;
-    if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx)) return false;
+    std::string sig;
+    if (const parse::CstNode *ps = find_cst_sym(d, "prim_sig")) {
+      std::vector<const parse::CstNode *> types;
+      collect_cst_sym(ps, "prim_type", types);
+      for (size_t i = 0; i < types.size(); ++i) {
+        if (i + 1 == types.size()) sig.push_back(':');
+        const std::string &t = types[i]->text;
+        sig.push_back(t.starts_with("float") ? 'f' : t.starts_with("string") ? 's' : 'i');
+      }
+    }
+    if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx, std::move(sig))) return false;
     claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
@@ -1722,6 +1736,10 @@ void Workbench::init_default_minilang() {
   grammar_def_.add_rule("expr", R"d("\"([^\"\\]|\\[^])*\"")d", {},
                         CoreRuleMeta{.kind = CoreFormKind::String});
   grammar_def_.add_rule("expr", "\"[0-9]+\"", {}, CoreRuleMeta{.kind = CoreFormKind::Datum});
+  // float64 literals (Step 16, M0): `1.5`, `2.5e-1`, `1e3`. A digit is
+  // required on both sides of `.`, so `p.x` and `1.` keep their meaning.
+  grammar_def_.add_rule("expr", "\"[0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)?|[0-9]+[eE][\\-+]?[0-9]+\"", {},
+                        CoreRuleMeta{.kind = CoreFormKind::Datum});
   grammar_def_.add_rule("expr", "\"[a-zA-Z_][a-zA-Z0-9_]*\"", {},
                         CoreRuleMeta{.kind = CoreFormKind::Ident});
   grammar_def_.add_rule("args", "expr (',' expr)*");
@@ -2204,6 +2222,7 @@ constexpr Rename kRenames[] = {
     {"stx_parse", "syntax_parse", RenameKind::Meta},
     {"stx_splice", "syntax_replace", RenameKind::Meta},
     {"stx_int", "syntax_int64", RenameKind::Meta},
+    {"stx_float", "syntax_float64", RenameKind::Meta},
     {"stx_unhygienic_id", "syntax_unhygienic_identifier", RenameKind::Meta},
     {"stx_copy_loc", "syntax_copy_location", RenameKind::Meta},
     {"stx_describe", "syntax_describe", RenameKind::Meta},
@@ -2226,11 +2245,19 @@ constexpr Rename kRenames[] = {
     {"attr_contour_is_const_i64", "analysis_contour_is_constant_int64", RenameKind::Predicate},
     {"attr_contour_const_i64", "analysis_contour_constant_int64", RenameKind::Meta},
     {"attr_contour_num_fields", "analysis_contour_field_count", RenameKind::Meta},
+    {"attr_is_const_f64", "analysis_is_constant_float64", RenameKind::Predicate},
+    {"attr_const_f64", "analysis_constant_float64", RenameKind::Meta},
+    {"attr_contour_is_const_f64", "analysis_contour_is_constant_float64", RenameKind::Predicate},
+    {"attr_contour_const_f64", "analysis_contour_constant_float64", RenameKind::Meta},
     {"fa_num_args", "transfer_argument_count", RenameKind::Meta},
     {"fa_arg_is_const_i64", "transfer_argument_is_constant_int64", RenameKind::Predicate},
     {"fa_arg_const_i64", "transfer_argument_constant_int64", RenameKind::Meta},
     {"fa_emit_const_i64", "transfer_result_constant_int64", RenameKind::Meta},
     {"fa_emit_i64", "transfer_result_int64", RenameKind::Meta},
+    {"fa_arg_is_const_f64", "transfer_argument_is_constant_float64", RenameKind::Predicate},
+    {"fa_arg_const_f64", "transfer_argument_constant_float64", RenameKind::Meta},
+    {"fa_emit_const_f64", "transfer_result_constant_float64", RenameKind::Meta},
+    {"fa_emit_f64", "transfer_result_float64", RenameKind::Meta},
     {"str_concat", "string_concat", RenameKind::RunTime},
     {"str_len", "string_length", RenameKind::RunTime},
     {"str_eq", "string_equal", RenameKind::RunTime},
@@ -2784,6 +2811,8 @@ void Workbench::init_builtin_prims() {
                     }
                     return;
                   }
+                  // Numbers (int64 and float64, compared after coercion),
+                  // strings and bools each compare only with their own kind.
                   auto classify = [](AVar *av, bool &has_str, bool &has_bool, bool &has_int,
                                      bool &has_other) {
                     for (CreationSet *cs : *av->out) {
@@ -2794,7 +2823,8 @@ void Workbench::init_builtin_prims() {
                       } else if (s == sym_bool) {
                         has_bool = true;
                       } else if (s == sym_int64 || s == sym_int ||
-                                 (s->num_kind == IF1_NUM_KIND_INT && s != wb_list_type_sym())) {
+                                 (s->num_kind == IF1_NUM_KIND_INT && s != wb_list_type_sym()) ||
+                                 s->num_kind == IF1_NUM_KIND_FLOAT) {
                         has_int = true;
                       } else {
                         has_other = true;
@@ -2844,6 +2874,18 @@ void Workbench::init_builtin_prims() {
                     llvm::Value *eq1 =
                         Builder->CreateICmpNE(eq8, llvm::ConstantInt::get(i8_ty, 0), "streq1");
                     res = is_ne ? Builder->CreateNot(eq1, "strne1") : eq1;
+                  } else if (lv->getType()->isFloatingPointTy() || rv->getType()->isFloatingPointTy()) {
+                    // A float with an int or a float: compare as doubles.
+                    llvm::Type *f64_ty = llvm::Type::getDoubleTy(*TheContext);
+                    auto to_f64 = [&](llvm::Value *x) -> llvm::Value * {
+                      if (x->getType()->isDoubleTy()) return x;
+                      if (x->getType()->isFloatingPointTy()) return Builder->CreateFPExt(x, f64_ty);
+                      return Builder->CreateSIToFP(x, f64_ty);
+                    };
+                    lv = to_f64(lv);
+                    rv = to_f64(rv);
+                    res = is_ne ? Builder->CreateFCmpUNE(lv, rv, "fne")
+                                : Builder->CreateFCmpOEQ(lv, rv, "feq");
                   } else {
                     if (lv->getType() != rv->getType()) {
                       llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
@@ -3822,7 +3864,7 @@ bool Workbench::register_guest_hook(std::string_view hook_kind, std::string gues
 }
 
 bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
-                                        syntax::SyntaxObj *transfer_stx) {
+                                        syntax::SyntaxObj *transfer_stx, std::string sig) {
   std::shared_ptr<LLVMJitModule> jit_tfn;
   if (transfer_stx) {
     auto gram = compiled_grammar();
@@ -3843,6 +3885,12 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
   handler.is_functional = true;
   handler.is_visible = true;
 
+  // The signature's types (Step 16, M0): `params` one letter per
+  // parameter, `ret` the result's; `has_sig` false keeps the old behaviour.
+  const bool has_sig = !sig.empty();
+  const std::string params = has_sig ? sig.substr(0, sig.find(':')) : std::string();
+  const char ret = has_sig ? sig.back() : 'i';
+
   if (jit_tfn) {
     handler.transfer = [jit_tfn](PNode *pn, EntrySet *es) {
       ifa_bridge::TransferSession session{pn, es};
@@ -3850,22 +3898,68 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
       ifa_bridge::run_persistent_i64(jit_tfn);
     };
   } else {
-    handler.transfer = [](PNode *pn, EntrySet *es) {
-      ifa_bridge::prim_emit_result(pn, es, make_abstract_type(sym_int64));
+    // IFA's builtin type Syms are made per analysis: look them up per call.
+    handler.transfer = [ret](PNode *pn, EntrySet *es) {
+      Sym *t = ret == 'f' ? sym_float64 : ret == 's' ? sym_string : sym_int64;
+      ifa_bridge::prim_emit_result(pn, es, make_abstract_type(t));
     };
   }
 
-  handler.emit_llvm = [sym_name = std::move(c_sym)](PNode *pn, Fun * /*f*/) {
+  if (has_sig) handler.arity = static_cast<int>(params.size());
+  if (has_sig) {
+    // An argument must be of its parameter's type; an int64 is also a
+    // float64 (it is converted at the call). The count is checked when the
+    // call is lowered (`arity`).
+    handler.check = [params](PNode *pn, EntrySet *es) {
+      if (pn->lvals.n < 1) return;
+      AVar *result = make_AVar(pn->lvals[0], es);
+      const int nargs = std::min(pn->rvals.n - 2, static_cast<int>(params.size()));
+      for (int i = 0; i < nargs; ++i) {
+        AVar *a = make_AVar(pn->rvals[2 + i], es);
+        if (!a || !a->out) continue;
+        for (CreationSet *cs : *a->out) {
+          if (!cs || !cs->sym) continue;
+          Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
+          bool is_int = t == sym_int64 || t == sym_int || t->num_kind == IF1_NUM_KIND_INT;
+          bool is_float = t->num_kind == IF1_NUM_KIND_FLOAT;
+          bool ok = params[i] == 'f'   ? (is_int || is_float)
+                    : params[i] == 's' ? (cs->sym == sym_string || t == sym_string)
+                                       : is_int;
+          if (!ok) {
+            type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, a, a->out, result);
+            break;
+          }
+        }
+      }
+    };
+  }
+
+  handler.emit_llvm = [sym_name = std::move(c_sym), has_sig, params, ret](PNode *pn, Fun * /*f*/) {
+    llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+    llvm::Type *f64_ty = llvm::Type::getDoubleTy(*TheContext);
+    llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+    auto llvm_of = [&](char t) -> llvm::Type * {
+      return t == 'f' ? f64_ty : t == 's' ? ptr_ty : i64_ty;
+    };
     std::vector<llvm::Type *> param_tys;
     std::vector<llvm::Value *> args;
     for (int i = 2; i < pn->rvals.n; ++i) {
       llvm::Value *v = llvm_emit_get_var(pn->rvals[i]);
       if (!v) return;
+      if (has_sig && static_cast<size_t>(i - 2) < params.size()) {
+        llvm::Type *want = llvm_of(params[static_cast<size_t>(i - 2)]);
+        if (want == f64_ty && v->getType()->isIntegerTy()) {
+          v = Builder->CreateSIToFP(v, f64_ty);
+        } else if (want == f64_ty && v->getType()->isFloatingPointTy() && !v->getType()->isDoubleTy()) {
+          v = Builder->CreateFPExt(v, f64_ty);
+        } else if (want == i64_ty && v->getType()->isIntegerTy() && !v->getType()->isIntegerTy(64)) {
+          v = Builder->CreateSExt(v, i64_ty);
+        }
+      }
       args.push_back(v);
       param_tys.push_back(v->getType());
     }
-    llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
-    llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, param_tys, false);
+    llvm::FunctionType *ft = llvm::FunctionType::get(llvm_of(ret), param_tys, false);
     llvm::FunctionCallee fn = TheModule->getOrInsertFunction(sym_name, ft);
     llvm::Value *res = Builder->CreateCall(ft, fn.getCallee(), args, "fprim");
     if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
@@ -4106,6 +4200,7 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
       "-L/opt/homebrew/lib",
       "-L/usr/local/lib",
       "-lgc",
+      "-lm",  // libm primitives (`prim sqrt c_call "sqrt" (float64) -> float64;`)
   };
   std::vector<char *> argv;
   argv.reserve(args.size() + 1);

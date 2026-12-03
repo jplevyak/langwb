@@ -10,7 +10,8 @@
 > language interface.
 >
 > **Status: in progress (2026-12-02).** W10 and W11 (units of measure
-> checked by IFA) are done (§4.3); M0–M5 are not started. §1 records what
+> checked by IFA) are done (§4.3), and so is M0, `float64` through the
+> workbench (§10, FC-1…FC-7); M1–M5 are not started. §1 records what
 > two prototypes established on the current workbench; §4.1 the units
 > spike and §4.2 its decision; §6 lists the workbench work Calc needs; §11
 > is the detailed plan for M0 and M1. M2–M5 are planned in detail when
@@ -545,6 +546,45 @@ written cleanly without them.
 
 Same format as [STEP11_DOGFOOD_LANG.md §7](STEP11_DOGFOOD_LANG.md),
 numbered **FC-1…**, written at the end of each milestone.
+
+### M0: `float64` through the workbench (2026-12-02)
+
+M0 is done as planned, with 25 tests. The deviations and what they
+uncovered:
+
+- **FC-1. IFA's builtin type `Sym`s are made per analysis.** The first
+  version of M0.4 captured `sym_float64` when the `prim` was declared; it was
+  null then, and the first call crashed in `make_abstract_type`. The
+  default transfer now looks the type up when it runs. Any C++ handler that
+  closes over a builtin `Sym` has the same trap.
+- **FC-2. A folded constant passed to a function is rejected** (open,
+  predates M0). `g(isq(3))`, where `isq`'s transfer returns
+  `transfer_result_constant_int64(…)` and `g = fn(x) => x`, fails with
+  `illegal call argument type 'function'`; `isq(3) + 1` works. Floats
+  behave the same. Calc will hit it once `sqrt(4.0)` folds inside a
+  function call, so it is a W-item candidate for M2.
+- **FC-3. Macros had no way to build a float literal.** `syntax_int64`
+  exists; a Stage-1 macro that folds a float constant needs the float
+  form, so M0 adds `syntax_float64(v)` (negative values become
+  `(0.0 - v)`, since minilang has no unary minus).
+- **FC-4. The record lost float digits twice.** `attr.constant` was
+  declared `INTEGER`, whose affinity turns `2.0` into `2`; the column is now
+  untyped. The explorer's JSON writer printed every REAL with `%.3f`
+  (written for timings, which the page formats itself); it now writes the
+  shortest round-trip text.
+- **FC-5. Signatures cover `int64`, `float64` and `string`, not `bool`.**
+  No C function Calc calls takes or returns one. A wrong argument count is
+  reported when the call is lowered, with the message user functions
+  already use (`wrong number of arguments to 'sqrt': expected 1, got 2`);
+  a wrong type is an IFA type error at the argument.
+- **FC-6. A transfer function's constant is the call's value.**
+  `fsq(2.25)` prints `4.5` when the transfer folds to `2 × 2.25`, even though
+  C's `sqrt` would return `1.5`: IFA emits the constant instead of the
+  call. Integers already behave this way; a folding transfer must compute
+  what the C function computes.
+- **FC-7. Out of scope, as planned:** a list cannot hold a `float64` (list
+  cells are `int64`), and minilang has no unary minus (`-1.5`, like `-1`,
+  is a syntax error).
 
 ---
 

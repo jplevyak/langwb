@@ -36,7 +36,7 @@ CREATE TABLE analysis_run (id INTEGER PRIMARY KEY, purpose TEXT, outcome TEXT, p
                            summary_json TEXT, codegen TEXT);
 CREATE TABLE analysis_pass (run_id INTEGER, pass INTEGER, summary_only INTEGER,
                             keyframe INTEGER, summary_json TEXT, delta_json TEXT);
-CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant INTEGER,
+CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant,
                    monomorphic INTEGER, fields TEXT, contours INTEGER, binder INTEGER);
 CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEXT,
                              call_sites INTEGER, groups INTEGER, redirected INTEGER,
@@ -438,10 +438,16 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
   const auto &binders = attrs.all_ref_binders();
   std::unordered_set<uint64_t> written;
   for (const auto &[syntax_id, a] : attrs.all()) {
-    if (!a.analyzed && a.type_names.empty() && !a.has_const_i64) continue;
+    if (!a.analyzed && a.type_names.empty() && !a.has_const_i64 && !a.has_const_f64) continue;
     written.insert(syntax_id);
     attr_.bind_id(1, id).bind(2, static_cast<int64_t>(syntax_id)).bind(3, json_list(a.type_names));
-    if (a.has_const_i64) attr_.bind(4, a.const_i64); else attr_.bind_null(4);
+    if (a.has_const_i64) {
+      attr_.bind(4, a.const_i64);
+    } else if (a.has_const_f64) {
+      attr_.bind_real(4, a.const_f64);
+    } else {
+      attr_.bind_null(4);
+    }
     attr_.bind(5, int64_t{a.is_monomorphic ? 1 : 0});
     if (a.field_names.empty()) attr_.bind_null(6); else attr_.bind(6, json_list(a.field_names));
     attr_.bind(7, static_cast<int64_t>(a.contour_count));

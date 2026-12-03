@@ -1,7 +1,9 @@
 #include "ifa_bridge/prim_registry.h"
 
 #include <cassert>
+#include <charconv>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace langwb::ifa_bridge {
@@ -162,6 +164,41 @@ bool try_get_const_i64(AVar *av, int64_t *out) {
     return true;
   }
   return false;
+}
+
+bool imm_const_f64(Sym *s, double *out) {
+  if (!s || !s->is_constant || s->imm.const_kind != IF1_NUM_KIND_FLOAT) return false;
+  Sym *t = s->type ? s->type : s;
+  if (t->num_index == IF1_FLOAT_TYPE_32) {
+    *out = s->imm.v_float32;
+  } else if (t->num_index == IF1_FLOAT_TYPE_64) {
+    *out = s->imm.v_float64;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool try_get_const_f64(AVar *av, double *out) {
+  if (!av || !av->out || av->out->n != 1 || !out) return false;
+  CreationSet *cs = av->out->v[0];
+  return cs && imm_const_f64(cs->sym, out);
+}
+
+std::string f64_text(double value) {
+  char buf[64];
+  auto [end, ec] = std::to_chars(buf, buf + sizeof(buf), value);
+  std::string s(buf, ec == std::errc() ? end : buf);
+  if (s.find_first_of(".eEn") == std::string::npos) s += ".0";
+  return s;
+}
+
+AType *make_const_f64_type(double value) {
+  char buf[40];
+  std::snprintf(buf, sizeof(buf), "%.17g", value);
+  if (!std::strpbrk(buf, ".eEn")) std::strcat(buf, ".0");
+  Sym *c = if1_const(if1, sym_float64, buf);
+  return make_abstract_type(c);
 }
 
 AType *make_const_i64_type(int64_t value) {

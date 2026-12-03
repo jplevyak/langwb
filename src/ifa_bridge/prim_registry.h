@@ -34,6 +34,10 @@ struct PrimitiveHandler {
   bool is_functional = true;
   bool is_visible = false;
   bool reads_fields = false;
+  // The number of arguments a call must pass, checked when it is lowered
+  // ("wrong number of arguments"); -1 for any (Step 16: a `c_call` with a
+  // signature).
+  int arity = -1;
   PrimPhase phase = PrimPhase::Any;
 };
 
@@ -329,6 +333,13 @@ void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index = 0);
 // Extracts a compile-time constant int64 if `av->out` is a singleton constant
 // integer CreationSet.
 bool try_get_const_i64(AVar *av, int64_t *out);
+// A float64 (or float32) constant (Step 16, M0).
+bool try_get_const_f64(AVar *av, double *out);
+bool imm_const_f64(Sym *s, double *out);
+AType *make_const_f64_type(double value);
+// A float64 as the shortest text that reads back as the same value, with a
+// `.0` when it would otherwise read as an int64 (`2.0`, `0.1`, `1e+20`).
+std::string f64_text(double value);
 
 // Constructs an AType representing a singleton constant int64 value.
 AType *make_const_i64_type(int64_t value);

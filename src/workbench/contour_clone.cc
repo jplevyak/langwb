@@ -30,6 +30,8 @@ void dump_attrs_tree_local(const syntax::SyntaxObj *node, const ifa_bridge::Anal
     }
     if (a->has_const_i64) {
       std::fprintf(fp, " const=%lld", static_cast<long long>(a->const_i64));
+    } else if (a->has_const_f64) {
+      std::fprintf(fp, " const=%s", ifa_bridge::f64_text(a->const_f64).c_str());
     }
     if (!a->field_names.empty()) {
       std::fprintf(fp, " fields={");
@@ -321,6 +323,9 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
               if (aa && aa->has_const_i64) {
                 any_const = true;
                 key += "C:" + std::to_string(aa->const_i64) + ";";
+              } else if (aa && aa->has_const_f64) {
+                any_const = true;
+                key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
               } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
                          !aa->field_names.empty()) {
                 any_const = true;
@@ -407,6 +412,9 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                 if (aa && aa->has_const_i64) {
                   any_key = true;
                   key += "C:" + std::to_string(aa->const_i64) + ";";
+                } else if (aa && aa->has_const_f64) {
+                  any_key = true;
+                  key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
                 } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
                            !aa->field_names.empty()) {
                   any_key = true;
@@ -512,6 +520,9 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                     (pi < cs.arg_node_ids.size()) ? attrs.get_raw(cs.arg_node_ids[pi]) : nullptr;
                 if (aa && aa->has_const_i64) {
                   key += "c:" + std::to_string(aa->const_i64);
+                  has_any_const = true;
+                } else if (aa && aa->has_const_f64) {
+                  key += "c:" + ifa_bridge::f64_text(aa->const_f64);
                   has_any_const = true;
                 } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
                            !aa->field_names.empty()) {

@@ -555,7 +555,19 @@ prim exit_with c_call "exit" transfer => transfer_result_int64();
 ```
 
 `abs_i(- 7)` is folded to `7` during analysis; other calls return an
-`int64`. A transfer function must be monotonic: if an argument can take more
+`int64`. A primitive with a C signature needs no transfer function: its
+result has the declared type, and arguments are checked and converted at the
+call (an `int64` passed as a `float64` is converted):
+
+```text
+prim sqrt c_call "sqrt" (float64) -> float64;
+prim slen c_call "strlen" (string) -> int64;
+```
+
+The types are `int64`, `float64` and `string`. The `float64` queries
+(`transfer_argument_is_constant_float64`, `transfer_argument_constant_float64`,
+`transfer_result_constant_float64`, `transfer_result_float64`) fold such a
+call the same way. A transfer function must be monotonic: if an argument can take more
 values, the result may only take more values too. Debug builds check this.
 
 **A hook: `module_begin`.** Hooks let a language intercept core forms.

@@ -249,7 +249,7 @@ async function source(moduleId) {
       ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th></tr>${attrs.map(a =>
         `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td>
           <td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}${a.monomorphic ? '' : (JSON.parse(a.types || '[]').length ? ' <span class="muted">(not monomorphic)</span>' : '')}</td>
-          <td class="mono">${a.constant == null ? '' : a.constant}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
+          <td class="mono">${a.constant == null ? '' : (Number.isInteger(a.constant) && JSON.parse(a.types || '[]').includes('float64') ? a.constant.toFixed(1) : a.constant)}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
           <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}
       ${ifaceHtml}`;

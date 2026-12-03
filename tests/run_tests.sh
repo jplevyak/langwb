@@ -3901,7 +3901,7 @@ printf '#lang prelude\nprovide inherited, head, cons, nil;\n' > "$AOT_TMP_DIR/m2
 fl20_check "m4_bare_language_provides_minilang_name" "1" \
   bash -c "cd '$AOT_TMP_DIR/m2' && '$LANGWB_ABS' --bare -e \$'#lang prelude_lists\nhead(cons(1, nil()))'"
 expect_error "datum_rejects_non_integer" "$(hyg "$AOT_TMP_DIR/hyg/datum" 'yes')" \
-  "2:0: error: 'yes' is not an int64 literal (a datum must be one)"
+  "2:0: error: 'yes' is not a number literal (a datum must be one)"
 expect_error "datum_rejects_int64_overflow" '99999999999999999999' \
   "1:0: error: '99999999999999999999' is not an int64 literal"
 # Review 2026-11-30 (4b82f4c4..3cc0c2a9).
@@ -4121,7 +4121,72 @@ expect_eval "s16_units_helper" \
   "${S16_UNITS}let sum2 = fn(a, b) => qadd(a, b) in sum2(m, m).v + sum2(s, s).v" "4"
 expect_error "s16_units_helper_mismatch" \
   "${S16_UNITS}let sum2 = fn(a, b) => qadd(a, b) in sum2(m, m).v + sum2(m, s).v" "invalid argument to 'same_constant'"
+
+# Step 16, M0: float64 through the workbench.
+expect_eval "s16_float_literal" '1.5 + 2.5e-1 + 1e1' "11.75"
+expect_eval "s16_float_print_shortest" '0.1 + 0.2' "0.30000000000000004"
+expect_eval "s16_float_print_whole" '2.0 * 3' "6.0"
+expect_eval "s16_float_print_exponent" '1e20 + 0.00001 * 0.0' "1e+20"
+expect_eval "s16_float_arith" 'let k = 7 / 2.0 in k * k - 0.25' "12.0"
+expect_eval "s16_float_contours" \
+  'let f = fn(x) => x * 2 in let a = f(1.5) in let b = f(2) in if b == 4 then a else 0.0' "3.0"
+expect_eval "s16_float_eq" '(0.1 + 0.2 == 0.3) == (1 == 1.0)' "false"
+expect_eval "s16_float_ne" 'if 1.5 != 1.5 then 0 else 1' "1"
+expect_error "s16_float_eq_string" '1.0 == "a"' "invalid operand to '=='"
+expect_eval "s16_float_record" '{ g: 9.81, n: 2 }' "{ g: 9.81, n: 2 }"
+expect_eval "s16_record_float_field" 'let p = { x: 0.5, y: 2 } in p.x * p.y' "1.0"
+expect_error "s16_datum_not_number" '1.' "syntax error"
+expect_eval "s16_c_call_signature" \
+  "$(printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nprim p c_call "pow" (float64, float64) -> float64;\nsqrt(2.25) + p(2, 10)')" "1025.5"
+expect_eval "s16_c_call_string" \
+  "$(printf 'prim slen c_call "strlen" (string) -> int64;\nslen("hello")')" "5"
+expect_eval "s16_c_call_unchanged" "$(printf 'prim aa c_call "llabs";\naa(0 - 7)')" "7"
+expect_error "s16_c_call_arg_type" \
+  "$(printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nsqrt("a")')" "invalid argument to 'sqrt': string"
+expect_error "s16_c_call_int_param" \
+  "$(printf 'prim aa c_call "llabs" (int64) -> int64;\naa(1.5)')" "invalid argument to 'aa': float64"
+expect_error "s16_c_call_arity" \
+  "$(printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nsqrt(1, 2)')" \
+  "wrong number of arguments to 'sqrt': expected 1, got 2"
+expect_error "s16_analysis_f64" '
+  check binop =>
+    let n = syntax_form() in
+    if syntax_text_is(syntax_child(n, 1), "/") then
+      if analysis_is_constant_float64(syntax_child(n, 2)) then
+        if analysis_constant_float64(syntax_child(n, 2)) == 0.0
+        then syntax_error(n, "float division by zero") else 0
+      else 0
+    else 0;
+  let k = 0.5 - 0.5 in 1.0 / k' "float division by zero"
+expect_eval "s16_analysis_f64_split" '
+  stage1_macro halve =>
+    let a = syntax_argument(syntax_form(), 0) in
+    if analysis_is_constant_float64(a)
+    then syntax_float64(analysis_constant_float64(a) / 2.0)
+    else syntax_float64(0.0 - 1.0);
+  let h = fn(x) => halve(x) in h(3.0) + h(5.0) * 10.0' "26.5"
+expect_eval "s16_transfer_f64" \
+  "$(printf 'prim fsq c_call "sqrt" (float64) -> float64 transfer =>\n  if transfer_argument_is_constant_float64(0)\n  then transfer_result_constant_float64(transfer_argument_constant_float64(0) * 2.0)\n  else transfer_result_float64();\nfsq(2.25) + fsq(runtime_val(4) * 1.0)')" "6.5"
 wait_for_tests
+
+# Step 16, M0: a float64 program built ahead of time links libm.
+printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nsqrt(2) + 0.5\n' > "$AOT_TMP_DIR/s16_float.ml"
+if "$LANGWB" build "$AOT_TMP_DIR/s16_float.ml" -o "$AOT_TMP_DIR/s16_float" >/dev/null 2>&1 \
+   && [[ "$("$AOT_TMP_DIR/s16_float")" == "1.9142135623730951" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [s16_aot_float]: expected the standalone binary to print 1.9142135623730951" >&2
+  FAIL=$((FAIL + 1))
+fi
+# The record keeps a float64 constant as a REAL, every digit of it.
+rm -f "$AOT_TMP_DIR/s16_float.db"
+"$LANGWB" explore --record "$AOT_TMP_DIR/s16_float.db" -e 'let k = 0.25 + 0.5 in k * 2.0' >/dev/null 2>&1
+if [[ "$("$LANGWB" explore --query "select count(*) from attr where typeof(constant) = 'real' and constant = 0.75" "$AOT_TMP_DIR/s16_float.db")" != "0" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [s16_record_float]: expected attr.constant 0.75 as a REAL" >&2
+  FAIL=$((FAIL + 1))
+fi
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

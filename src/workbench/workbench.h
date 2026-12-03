@@ -188,8 +188,12 @@ class Workbench {
                       std::string_view raw_tmpl = {});
   syntax::SyntaxObj *wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) const;
   bool register_guest_hook_stx(std::string_view hook_kind, syntax::SyntaxObj *body_stx);
+  // `sig` is a C signature, one letter per type (`i` int64, `f` float64,
+  // `s` string): the parameters, `:`, the result (`"f:f"` for
+  // `(float64) -> float64`). Empty: no signature (arguments as they are,
+  // an int64 result).
   bool register_guest_prim_stx(std::string name, std::string c_sym,
-                               syntax::SyntaxObj *transfer_stx);
+                               syntax::SyntaxObj *transfer_stx, std::string sig = {});
   enum class CheckKind { Any, Core, Call };
   bool register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
                                  CheckKind kind = CheckKind::Any);

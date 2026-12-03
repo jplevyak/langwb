@@ -233,9 +233,11 @@ std::string RecordDb::Row::json(int i) const {
     case SQLITE_NULL: return "null";
     case SQLITE_INTEGER: return std::to_string(integer(i));
     case SQLITE_FLOAT: {
+      // The shortest text that reads back as the same double: a float64
+      // constant (`attr.constant`) keeps every digit (Step 16, M0).
       char buf[32];
-      std::snprintf(buf, sizeof buf, "%.3f", real(i));
-      return buf;
+      auto [end, ec] = std::to_chars(buf, buf + sizeof buf, real(i));
+      return ec == std::errc() ? std::string(buf, end) : std::string("null");
     }
     default: return "\"" + json_escape(text(i)) + "\"";
   }

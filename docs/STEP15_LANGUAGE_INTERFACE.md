@@ -563,6 +563,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_parse(nt, text)` | `syntax_parse(nt, text)` | |
 | `stx_splice(t, ph, n)` | `syntax_replace(t, ph, n)` | replaces placeholder `ph` in `t` |
 | `stx_int(v)` | `syntax_int64(v)` | |
+| `stx_float(v)` | `syntax_float64(v)` | Step 16 |
 | `stx_unhygienic_id(name)` | `syntax_unhygienic_identifier(name)` | |
 | `stx_copy_loc(dst, src)` | `syntax_copy_location(dst, src)` | |
 | `stx_describe(n, what)` | `syntax_describe(n, what)` | |
@@ -591,6 +592,10 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `attr_contour_is_const_i64(e, i)` | `analysis_contour_is_constant_int64(e, i)` (bool) |
 | `attr_contour_const_i64(e, i)` | `analysis_contour_constant_int64(e, i)` |
 | `attr_contour_num_fields(e, i)` | `analysis_contour_field_count(e, i)` |
+| `attr_is_const_f64(e)` | `analysis_is_constant_float64(e)` (bool; Step 16) |
+| `attr_const_f64(e)` | `analysis_constant_float64(e)` (Step 16) |
+| `attr_contour_is_const_f64(e, i)` | `analysis_contour_is_constant_float64(e, i)` (bool; Step 16) |
+| `attr_contour_const_f64(e, i)` | `analysis_contour_constant_float64(e, i)` (Step 16) |
 
 **Transfer functions** (`prim … transfer` bodies):
 
@@ -601,6 +606,10 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `fa_arg_const_i64(i)` | `transfer_argument_constant_int64(i)` |
 | `fa_emit_const_i64(v)` | `transfer_result_constant_int64(v)` |
 | `fa_emit_i64()` | `transfer_result_int64()` |
+| `fa_arg_is_const_f64(i)` | `transfer_argument_is_constant_float64(i)` (bool; Step 16) |
+| `fa_arg_const_f64(i)` | `transfer_argument_constant_float64(i)` (Step 16) |
+| `fa_emit_const_f64(v)` | `transfer_result_constant_float64(v)` (Step 16) |
+| `fa_emit_f64()` | `transfer_result_float64()` (Step 16) |
 
 **Grammar** (compile time; in a program macro, requires `grammar` in `allow declarations`):
 
@@ -621,6 +630,7 @@ them, possibly renamed with `as`):
 | `print`, `println` | unchanged |
 | `str_concat`, `str_len`, `str_eq`, `str_slice` | `string_concat`, `string_length`, `string_equal`, `string_slice` |
 | `int_to_str`, `str_to_int` | `int64_to_string`, `string_to_int64` |
+| `same_constant(a, b, v)` (Step 16, W10) | unchanged: `v`, and a type error unless IFA finds `a` and `b` the same `int64` constant |
 
 **Lowering and IF1 primitives** (visible only to language code and compiler
 lowering, never to programs; the C / IF1 backend symbols stay whatever

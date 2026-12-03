@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <charconv>
 #include <algorithm>
 #include <cstring>
@@ -267,6 +268,19 @@ const syntax::SyntaxObj *unwrap_lambda_node(const syntax::SyntaxObj *node) {
     break;
   }
   return nullptr;
+}
+
+// A float64 literal: an optional `-`, digits, and a fraction (`.` with
+// digits on both sides) or an exponent or both, all of it parsed by strtod.
+bool datum_is_float(std::string_view text) {
+  std::string_view t = text.starts_with('-') ? text.substr(1) : text;
+  if (t.empty() || t[0] < '0' || t[0] > '9') return false;
+  if (t.find_first_of(".eE") == std::string_view::npos) return false;
+  std::string s(text);
+  char *end = nullptr;
+  errno = 0;
+  (void)std::strtod(s.c_str(), &end);
+  return end == s.c_str() + s.size() && errno == 0 && s.back() != '.';
 }
 
 void collect_call_args(const syntax::SyntaxObj *node,
@@ -611,23 +625,32 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       return bad_core_role("missing or out-of-range 'inner' role");
 
     case CoreFormKind::Datum: {
-      // A datum is an int64 literal; any other text (a grammar rule
-      // `'true' core(datum)`) would silently lower to 0.
+      // A datum is an int64 or a float64 literal (datum_is_float); any
+      // other text (a grammar rule `'true' core(datum)`) would silently
+      // lower to 0.
       const syntax::SyntaxObj *t =
           (!node->is_terminal && node->children.size() == 1) ? node->children[0] : node;
       std::string_view text = t->text;
-      std::string_view digits = text.starts_with('-') ? text.substr(1) : text;
-      bool ok = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char ch) {
-        return ch >= '0' && ch <= '9';
-      });
-      int64_t value = 0;
-      if (ok) {
-        auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        ok = ec == std::errc() && ptr == text.data() + text.size();
+      bool ok = datum_is_float(text);
+      bool all_digits = false;
+      if (!ok) {
+        std::string_view digits = text.starts_with('-') ? text.substr(1) : text;
+        ok = all_digits = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char ch) {
+          return ch >= '0' && ch <= '9';
+        });
+        int64_t value = 0;
+        if (ok) {
+          auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+          ok = ec == std::errc() && ptr == text.data() + text.size();
+        }
       }
       if (!ok) {
         diag::Builder b(diag::Severity::Error, "lower", syntax::range_of(node));
-        b.printf("'%s' is not an int64 literal (a datum must be one)", t->text.c_str());
+        if (all_digits) {
+          b.printf("'%s' is not an int64 literal (it is out of range)", t->text.c_str());
+        } else {
+          b.printf("'%s' is not a number literal (a datum must be one)", t->text.c_str());
+        }
         print_origin_suffix(b, node);
         return false;
       }
@@ -1420,6 +1443,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
     case CoreFormKind::Datum: {
       const syntax::SyntaxObj *t =
           (!node->is_terminal && node->children.size() == 1) ? node->children[0] : node;
+      if (datum_is_float(t->text)) return record(if1_const(if1, sym_float64, t->text.c_str()));
       return record(if1_const(if1, sym_int64, t->text.c_str()));
     }
 
@@ -1701,6 +1725,17 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       auto pit = lctx.resolved ? lctx.resolved->prim_calls.find(node->node_id)
                                : std::unordered_map<uint64_t, std::string>::const_iterator{};
       bool is_prim = (lctx.resolved && pit != lctx.resolved->prim_calls.end());
+      if (is_prim && lctx.prims) {
+        const PrimitiveHandler *h = lctx.prims->find(pit->second);
+        if (h && h->arity >= 0 && arg_nodes.size() != static_cast<size_t>(h->arity)) {
+          const syntax::SyntaxObj *fn_id =
+              unwrap_ident_node(node->children[static_cast<size_t>(node->core.fn)]);
+          diag::emitf(diag::Severity::Error, "lower", syntax::range_of(node),
+                      "wrong number of arguments to '%s': expected %d, got %zu\n",
+                      fn_id ? fn_id->text.c_str() : pit->second.c_str(), h->arity, arg_nodes.size());
+          return nullptr;
+        }
+      }
       Sym *callee_sym = nullptr;
       if (!is_prim) {
         callee_sym =
@@ -2235,6 +2270,20 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     attr.contours.push_back(std::move(ca));
     return attr;
   }
+  if (double f = 0; imm_const_f64(s, &f)) {
+    attr.is_monomorphic = true;
+    attr.has_const_f64 = true;
+    attr.const_f64 = f;
+    attr.type_names.push_back("float64");
+    attr.contour_count = 1;
+    ContourAttr ca;
+    ca.is_monomorphic = true;
+    ca.has_const_f64 = true;
+    ca.const_f64 = f;
+    ca.type_names.push_back("float64");
+    attr.contours.push_back(std::move(ca));
+    return attr;
+  }
 
   if (!top) return attr;
 
@@ -2244,6 +2293,16 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   bool saw_any_value = false;
   bool all_same_const = true;
   int64_t common_const = 0;
+  // float64 constants, the same way (Step 16, M0): 0 none seen, 1 one
+  // value, 2 different values or a non-constant.
+  int fstate = 0;
+  double common_f = 0.0;
+  auto note_f = [](int &state, double &val, bool is_const, double f) {
+    if (state == 2) return;
+    if (!is_const) state = 2;
+    else if (state == 0) { state = 1; val = f; }
+    else if (val != f) state = 2;
+  };
 
   // Deduplicate repeated Var* / (Fun*, EntrySet*) observations across PNodes.
   std::set<Var *> seen_vars;
@@ -2253,6 +2312,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     bool has_const = false;
     bool all_same_const = true;
     int64_t const_val = 0;
+    int fstate = 0;
+    double fval = 0.0;
     std::set<std::string> types;
     std::vector<std::string> fields;
     std::set<std::string> seen_fields;
@@ -2306,6 +2367,12 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         ca.saw_value = true;
         attr.contour_count++;
       }
+      {
+        double f = 0;
+        bool fc = try_get_const_f64(av, &f);
+        note_f(ca.fstate, ca.fval, fc, f);
+        note_f(fstate, common_f, fc, f);
+      }
       int64_t c = 0;
       if (try_get_const_i64(av, &c)) {
         if (!ca.has_const) {
@@ -2343,6 +2410,11 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     }
     if (!saw_av && v->type) {
       saw_any_value = true;
+      {
+        double f = 0;
+        bool fc = imm_const_f64(v->type, &f);
+        note_f(fstate, common_f, fc, f);
+      }
       if (v->type->is_constant && v->type->imm.const_kind == IF1_NUM_KIND_INT) {
         if (!attr.has_const_i64) {
           common_const = v->type->imm.v_int64;
@@ -2380,6 +2452,10 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       out_ca.has_const_i64 = true;
       out_ca.const_i64 = ca.const_val;
     }
+    if (ca.saw_value && ca.fstate == 1) {
+      out_ca.has_const_f64 = true;
+      out_ca.const_f64 = ca.fval;
+    }
     attr.contours.push_back(std::move(out_ca));
   }
 
@@ -2390,6 +2466,10 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     attr.has_const_i64 = false;
   } else if (attr.has_const_i64) {
     attr.const_i64 = common_const;
+  }
+  if (saw_any_value && fstate == 1) {
+    attr.has_const_f64 = true;
+    attr.const_f64 = common_f;
   }
   return attr;
 }
@@ -2416,6 +2496,7 @@ EvalValue::Kind classify_wb_type(Sym *ty) {
   if (ty->name && std::strcmp(ty->name, "wb_list") == 0) return K::List;
   if (ty == sym_bool) return K::Bool;
   if (ty == sym_int64 || ty == sym_int || ty->num_kind == IF1_NUM_KIND_INT) return K::Int64;
+  if (ty->num_kind == IF1_NUM_KIND_FLOAT) return K::Float64;
   if (ty->type_kind == Type_RECORD) return K::Record;
   return K::Other;
 }
@@ -2752,6 +2833,14 @@ void emit_llvm_wb_value(Sym *ty, llvm::Value *v, bool quote_strings, int depth) 
     llvm::FunctionType *ft = llvm::FunctionType::get(void_ty, {i64_ty}, false);
     llvm::FunctionCallee fn = TheModule->getOrInsertFunction("_CG_wb_emit_i64", ft);
     Builder->CreateCall(ft, fn.getCallee(), {v64});
+    return;
+  }
+  if (ty && ty->num_kind == IF1_NUM_KIND_FLOAT && v->getType()->isFloatingPointTy()) {
+    llvm::Type *f64_ty = llvm::Type::getDoubleTy(*TheContext);
+    llvm::Value *d = v->getType()->isDoubleTy() ? v : Builder->CreateFPExt(v, f64_ty);
+    llvm::FunctionType *ft = llvm::FunctionType::get(void_ty, {f64_ty}, false);
+    llvm::FunctionCallee fn = TheModule->getOrInsertFunction("_CG_wb_emit_f64", ft);
+    Builder->CreateCall(ft, fn.getCallee(), {d});
     return;
   }
   if (ty && ty->type_kind == Type_RECORD && v->getType()->isPointerTy()) {
@@ -3846,6 +3935,8 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
     } else {
       out_value->kind = EvalValue::Kind::Other;
     }
+  } else if (root_kind == EvalValue::Kind::Float64) {
+    out_value->f64 = std::strtod(out_str.c_str(), nullptr);
   }
   return true;
 }

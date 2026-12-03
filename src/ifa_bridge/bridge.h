@@ -78,9 +78,10 @@ struct CompileInfo {
 
 // General runtime value returned by top-level evaluation.
 struct EvalValue {
-  enum class Kind { Int64, Bool, String, List, Record, Function, Other };
+  enum class Kind { Int64, Bool, String, List, Record, Function, Other, Float64 };
   Kind kind = Kind::Int64;
   int64_t i64 = 0;
+  double f64 = 0.0;
   bool b = false;
   bool stdout_dirty = false;
   std::string str;

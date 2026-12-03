@@ -326,6 +326,7 @@ int run_smoke_test() {
     };
     static constexpr KindCase kKindCases[] = {
         {"41 + 1", K::Int64},
+        {"1.5 * 2", K::Float64},
         {"1 == 1", K::Bool},
         {"\"{not a record}\"", K::String},
         {"[1, 2]", K::List},

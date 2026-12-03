@@ -1,6 +1,7 @@
 #include "ifa_bridge/meta_abi.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -101,6 +102,16 @@ extern "C" int64_t _CG_stx_unhygienic_id(const char *name) {
 extern "C" int64_t _CG_stx_int(int64_t val) {
   if (!g_meta_session || !g_meta_session->macro_ctx) return 0;
   std::string src = (val < 0) ? ("(0 - " + std::to_string(-val) + ")") : std::to_string(val);
+  auto *stx = g_meta_session->macro_ctx->parse_template("expr", src);
+  return g_meta_session->intern(stx);
+}
+
+// `syntax_float64(v)`: a float64 literal (Step 16, M0). Not a number or
+// infinite: 0 (no syntax).
+extern "C" int64_t _CG_stx_float(double val) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !std::isfinite(val)) return 0;
+  std::string text = langwb::ifa_bridge::f64_text(std::fabs(val));
+  std::string src = std::signbit(val) ? "(0.0 - " + text + ")" : text;
   auto *stx = g_meta_session->macro_ctx->parse_template("expr", src);
   return g_meta_session->intern(stx);
 }
@@ -304,6 +315,27 @@ extern "C" int64_t _CG_attr_const_i64(int64_t h) {
   return val;
 }
 
+// float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
+extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
+  if (stage0_reads_analysis("analysis_is_constant_float64")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 0;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  return g_meta_session->macro_ctx->attrs()->is_const_f64(stx) ? 1 : 0;
+}
+
+extern "C" double _CG_attr_const_f64(int64_t h) {
+  if (stage0_reads_analysis("analysis_constant_float64")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 0;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  double val = 0;
+  g_meta_session->macro_ctx->attrs()->is_const_f64(stx, &val);
+  return val;
+}
+
 extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
   if (!g_meta_session) return 0;
   auto *stx = g_meta_session->lookup(h);
@@ -414,6 +446,28 @@ extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
   const auto *a = g_meta_session->macro_ctx->attrs()->get_raw(stx ? stx->node_id : 0);
   if (!a || static_cast<size_t>(c) >= a->contours.size()) return 0;
   return a->contours[static_cast<size_t>(c)].const_i64;
+}
+
+extern "C" int64_t _CG_attr_contour_is_const_f64(int64_t h, int64_t c) {
+  if (stage0_reads_analysis("analysis_contour_is_constant_float64")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
+    return 0;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  const auto *a = g_meta_session->macro_ctx->attrs()->get_raw(stx ? stx->node_id : 0);
+  if (!a || static_cast<size_t>(c) >= a->contours.size()) return 0;
+  return a->contours[static_cast<size_t>(c)].has_const_f64 ? 1 : 0;
+}
+
+extern "C" double _CG_attr_contour_const_f64(int64_t h, int64_t c) {
+  if (stage0_reads_analysis("analysis_contour_constant_float64")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
+    return 0;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  const auto *a = g_meta_session->macro_ctx->attrs()->get_raw(stx ? stx->node_id : 0);
+  if (!a || static_cast<size_t>(c) >= a->contours.size()) return 0;
+  return a->contours[static_cast<size_t>(c)].const_f64;
 }
 
 extern "C" int64_t _CG_attr_contour_num_fields(int64_t h, int64_t c) {
@@ -558,6 +612,37 @@ extern "C" int64_t _CG_fa_emit_i64() {
   return 1;
 }
 
+extern "C" int64_t _CG_fa_arg_is_const_f64(int64_t idx) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  double val = 0;
+  AVar *av = langwb::ifa_bridge::prim_arg_avar(g_transfer_session->pn, g_transfer_session->es,
+                                               static_cast<int>(idx));
+  return langwb::ifa_bridge::try_get_const_f64(av, &val) ? 1 : 0;
+}
+
+extern "C" double _CG_fa_arg_const_f64(int64_t idx) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  double val = 0;
+  AVar *av = langwb::ifa_bridge::prim_arg_avar(g_transfer_session->pn, g_transfer_session->es,
+                                               static_cast<int>(idx));
+  langwb::ifa_bridge::try_get_const_f64(av, &val);
+  return val;
+}
+
+extern "C" int64_t _CG_fa_emit_const_f64(double val) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es,
+                                       langwb::ifa_bridge::make_const_f64_type(val));
+  return 1;
+}
+
+extern "C" int64_t _CG_fa_emit_f64() {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es,
+                                       make_abstract_type(sym_float64));
+  return 1;
+}
+
 namespace langwb::ifa_bridge {
 
 MetaSession::MetaSession(syntax::SyntaxObj *call, macro::MacroContext *ctx,
@@ -604,6 +689,17 @@ void register_meta_abi_prims(PrimRegistry &reg) {
                             });
   };
 
+  auto reg_f64 = [&](const char *name, bool functional) {
+    reg.register_prim(name, PrimitiveHandler{
+                                .transfer =
+                                    [](PNode *pn, EntrySet *es) {
+                                      prim_emit_result(pn, es, make_abstract_type(sym_float64));
+                                    },
+                                .is_functional = functional,
+                                .is_visible = true,
+                            });
+  };
+
   reg.register_prim("stx_text", PrimitiveHandler{
                                    .transfer =
                                        [](PNode *pn, EntrySet *es) {
@@ -620,6 +716,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_splice", false);
   reg_i64("stx_unhygienic_id", false);
   reg_i64("stx_int", false);
+  reg_i64("stx_float", false);
   reg_i64("stx_set_prop", false);
   reg_i64("stx_get_prop", true);
   reg_i64("stx_has_prop", true);
@@ -646,6 +743,10 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_contour_is_const_i64", true);
   reg_i64("attr_contour_const_i64", true);
   reg_i64("attr_contour_num_fields", true);
+  reg_i64("attr_is_const_f64", true);
+  reg_f64("attr_const_f64", true);
+  reg_i64("attr_contour_is_const_f64", true);
+  reg_f64("attr_contour_const_f64", true);
   reg_i64("grammar_add_rule", false);
 
   // Transfer-function lattice ABI primitives.
@@ -654,6 +755,10 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_arg_const_i64", true);
   reg_i64("fa_emit_const_i64", false);
   reg_i64("fa_emit_i64", false);
+  reg_i64("fa_arg_is_const_f64", true);
+  reg_f64("fa_arg_const_f64", true);
+  reg_i64("fa_emit_const_f64", false);
+  reg_i64("fa_emit_f64", false);
 
   // Where each may be called (Step 15 M0): resolve_node rejects a call
   // outside it instead of letting it evaluate to 0.

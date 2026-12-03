@@ -104,7 +104,7 @@ Proposal: [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md). Programs
 
 ### Step 16 — A Notation Language: Calc
 Proposal: [STEP16_CALC.md](STEP16_CALC.md). A second dogfood language, written the way math is written on paper: `f x` is a call or a product depending on what `f` is, so juxtaposition is a GLR `Amb` that IFA resolves (Tier 3), with Stage-1 unrolling, units of measure as `check call`s, and the explorer as the demo.
-- **Prerequisite (M0):** `float64` through the workbench (literals, printing, `c_call` return types, float `analysis_*` / `transfer_*` queries).
+- **Prerequisite (M0, done):** `float64` through the workbench (literals, printing, `==`, `c_call` signatures with `-lm` for AOT, float `analysis_*` / `transfer_*` queries, `syntax_float64`).
 - **Driven by Calc:** Tier-3 probe cost (quadratic today), per-contour disambiguation, a `same_constant` primitive whose violations drive IFA's constant splitting, with records made per contour, for units of measure (both done, §4.3), and re-analysis of Stage-1 output (from *Deferred* below).
 
 ### Deferred (needs a concrete use case or data)

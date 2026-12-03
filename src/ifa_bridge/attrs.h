@@ -15,6 +15,8 @@ struct ContourAttr {
   bool is_monomorphic = false;
   bool has_const_i64 = false;
   int64_t const_i64 = 0;
+  bool has_const_f64 = false;  // Step 16, M0
+  double const_f64 = 0.0;
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -26,6 +28,8 @@ struct NodeAttr {
   bool is_monomorphic = false;
   bool has_const_i64 = false;
   int64_t const_i64 = 0;
+  bool has_const_f64 = false;  // Step 16, M0
+  double const_f64 = 0.0;
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;  // populated when inferred type is a Type_RECORD
   int contour_count = 0;
@@ -98,6 +102,8 @@ class AnalysisAttrs {
       cached.is_monomorphic = c.is_monomorphic;
       cached.has_const_i64 = c.has_const_i64;
       cached.const_i64 = c.const_i64;
+      cached.has_const_f64 = c.has_const_f64;
+      cached.const_f64 = c.const_f64;
       cached.type_names = c.type_names;
       cached.field_names = c.field_names;
       cached.contour_count = 1;
@@ -123,6 +129,16 @@ class AnalysisAttrs {
       return false;
     }
     if (out) *out = a->const_i64;
+    return true;
+  }
+
+  bool is_const_f64(const syntax::SyntaxObj *stx, double *out = nullptr) const {
+    const NodeAttr *a = get(stx);
+    if (!a || !a->has_const_f64) {
+      if (stx && record_const_demands_) const_demands_.insert(stx->node_id);
+      return false;
+    }
+    if (out) *out = a->const_f64;
     return true;
   }
 

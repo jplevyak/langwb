@@ -1,4 +1,5 @@
 #include <gc/gc.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -188,6 +189,39 @@ void _CG_wb_emit_i64(int64_t v) {
 }
 
 void _CG_wb_emit_bool(int8_t v) { wb_emit_cstr(v ? "true" : "false"); }
+
+// A float64 as the shortest text that reads back as the same double, always
+// with a `.` or an exponent so it reads as a float: positional between 1e-4
+// and 1e16 (`1000.0`, `0.30000000000000004`), exponential outside (`1e-05`).
+void _CG_wb_emit_f64(double v) {
+  char buf[64];
+  if (isnan(v)) {
+    wb_emit_cstr("nan");
+    return;
+  }
+  if (isinf(v)) {
+    wb_emit_cstr(v < 0 ? "-inf" : "inf");
+    return;
+  }
+  int digits = 17;
+  for (int p = 1; p <= 17; ++p) {
+    snprintf(buf, sizeof(buf), "%.*e", p - 1, v);
+    if (strtod(buf, NULL) == v) {
+      digits = p;
+      break;
+    }
+  }
+  snprintf(buf, sizeof(buf), "%.*e", digits - 1, v);
+  int exp10 = atoi(strchr(buf, 'e') + 1);
+  if (v != 0.0 && (exp10 < -4 || exp10 >= 16)) {
+    wb_emit_cstr(buf);
+    return;
+  }
+  int decimals = digits - 1 - exp10;
+  snprintf(buf, sizeof(buf), "%.*f", decimals > 0 ? decimals : 0, v);
+  if (!strchr(buf, '.')) strcat(buf, ".0");
+  wb_emit_cstr(buf);
+}
 
 void _CG_wb_emit_raw(const char *s) { wb_emit_cstr(s); }
 
