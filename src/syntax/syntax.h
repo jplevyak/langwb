@@ -70,34 +70,114 @@ class ScopeAllocator {
   ExpansionObserver *observer_ = nullptr;
 };
 
-// Sorted set of lexical / macro-introduction scopes (Racket sets-of-scopes model).
+// An interned, immutable string (Step 16 M5, FC-37). A syntax node's names
+// and text are interned so that the node owns no `malloc` memory and needs
+// no finalizer: finalizers kept every dead node alive for one more
+// collection and cost half of Stage 1's time. Interned strings live for
+// the process. Reads convert to `const std::string &`; equality of two
+// `Str`s is a pointer comparison.
+class Str {
+ public:
+  Str() : p_(empty_ptr()) {}
+  Str(const std::string &s) : p_(intern(s)) {}
+  Str(std::string_view s) : p_(intern(s)) {}
+  Str(const char *s) : p_(s ? intern(std::string_view(s)) : empty_ptr()) {}
+
+  const std::string &str() const { return *p_; }
+  operator const std::string &() const { return *p_; }
+  operator std::string_view() const { return *p_; }
+
+  bool empty() const { return p_->empty(); }
+  size_t size() const { return p_->size(); }
+  size_t length() const { return p_->size(); }
+  const char *c_str() const { return p_->c_str(); }
+  const char *data() const { return p_->data(); }
+  char operator[](size_t i) const { return (*p_)[i]; }
+  char front() const { return p_->front(); }
+  char back() const { return p_->back(); }
+  std::string::const_iterator begin() const { return p_->begin(); }
+  std::string::const_iterator end() const { return p_->end(); }
+  size_t find(std::string_view t, size_t pos = 0) const { return p_->find(t, pos); }
+  size_t find(char c, size_t pos = 0) const { return p_->find(c, pos); }
+  size_t rfind(std::string_view t, size_t pos = std::string::npos) const { return p_->rfind(t, pos); }
+  size_t rfind(char c, size_t pos = std::string::npos) const { return p_->rfind(c, pos); }
+  size_t find_first_of(std::string_view t, size_t pos = 0) const { return p_->find_first_of(t, pos); }
+  size_t find_first_not_of(std::string_view t, size_t pos = 0) const {
+    return p_->find_first_not_of(t, pos);
+  }
+  size_t find_last_of(std::string_view t, size_t pos = std::string::npos) const {
+    return p_->find_last_of(t, pos);
+  }
+  std::string substr(size_t pos = 0, size_t n = std::string::npos) const { return p_->substr(pos, n); }
+  bool starts_with(std::string_view t) const { return p_->starts_with(t); }
+  bool starts_with(char c) const { return p_->starts_with(c); }
+  bool ends_with(std::string_view t) const { return p_->ends_with(t); }
+  bool ends_with(char c) const { return p_->ends_with(c); }
+  int compare(std::string_view t) const { return p_->compare(t); }
+  int compare(size_t pos, size_t n, std::string_view t) const { return p_->compare(pos, n, t); }
+  Str &operator+=(std::string_view t) {
+    p_ = intern(*p_ + std::string(t));
+    return *this;
+  }
+  Str &operator+=(char c) {
+    p_ = intern(*p_ + c);
+    return *this;
+  }
+
+  friend bool operator==(const Str &a, const Str &b) { return a.p_ == b.p_; }
+  friend bool operator==(const Str &a, const std::string &b) { return *a.p_ == b; }
+  friend bool operator==(const std::string &a, const Str &b) { return a == *b.p_; }
+  friend bool operator==(const Str &a, std::string_view b) { return *a.p_ == b; }
+  friend bool operator==(const Str &a, const char *b) { return *a.p_ == b; }
+  friend bool operator<(const Str &a, const Str &b) { return *a.p_ < *b.p_; }
+  friend std::string operator+(const Str &a, const Str &b) { return *a.p_ + *b.p_; }
+  friend std::string operator+(const Str &a, const std::string &b) { return *a.p_ + b; }
+  friend std::string operator+(const std::string &a, const Str &b) { return a + *b.p_; }
+  friend std::string operator+(const Str &a, const char *b) { return *a.p_ + b; }
+  friend std::string operator+(const char *a, const Str &b) { return a + *b.p_; }
+  friend std::string operator+(const Str &a, char b) { return *a.p_ + b; }
+  friend std::string operator+(char a, const Str &b) { return a + *b.p_; }
+
+ private:
+  static const std::string *intern(std::string_view s);
+  static const std::string *empty_ptr();
+  const std::string *p_;
+};
+
+// A set of lexical / macro-introduction scopes (Racket sets-of-scopes
+// model), interned: each distinct set exists once, and adding, removing or
+// flipping a scope is memoized, so the copies of a large subtree that
+// expansion makes share their sets and compare them by pointer.
 class ScopeSet {
  public:
+  ScopeSet();
   void add(ScopeId s);
   void remove(ScopeId s);
   void flip(ScopeId s);
   bool contains(ScopeId s) const;
   bool is_subset_of(const ScopeSet &other) const;
 
-  size_t size() const { return scopes_.size(); }
-  bool empty() const { return scopes_.empty(); }
-  const std::vector<ScopeId> &raw() const { return scopes_; }
+  size_t size() const;
+  bool empty() const;
+  const std::vector<ScopeId> &raw() const;
 
-  bool operator==(const ScopeSet &other) const { return scopes_ == other.scopes_; }
+  bool operator==(const ScopeSet &other) const { return rep_ == other.rep_; }
+
+  struct Rep;
 
  private:
-  std::vector<ScopeId> scopes_;
+  const Rep *rep_;
 };
 
 // Hygienic syntax tree node carrying source span, grammar symbol, ScopeSet,
 // and Racket-style key-value syntax properties.
-struct SyntaxObj : public parse::GcFinalized {
+struct SyntaxObj : public gc {
   uint64_t node_id = 0;
   // While an evaluation is recorded: the expansion step that introduced this
   // node (0 for a node from the source), kept by every copy (Step 13 R3).
   uint32_t derived_step = 0;
-  std::string symbol;
-  std::string text;
+  Str symbol;
+  Str text;
   int line = 0;
   int col = 0;
   // Position just past the node's source text (0 when unknown, e.g. for nodes
@@ -109,16 +189,16 @@ struct SyntaxObj : public parse::GcFinalized {
   // Macro provenance: the innermost expansion that produced (or contained)
   // this node and that macro's call site, then the expansions enclosing that
   // call (outermost last), so each step can be reported as a note.
-  std::string origin_macro;
+  Str origin_macro;
   int origin_line = 0;
   int origin_col = 0;
   struct Origin {
-    std::string macro;
+    Str macro;
     const char *file = nullptr;
     int line = 0;
     int col = 0;
   };
-  std::vector<Origin> outer_origins;
+  std::vector<Origin, parse::GcAlloc<Origin>> outer_origins;
   // Introduced by a macro template (`parse_template`): its own position is
   // relative to the template text, so the expansion that introduces it gives
   // it the macro call's range (FL-11), unless the macro `located` it
@@ -128,13 +208,41 @@ struct SyntaxObj : public parse::GcFinalized {
   // How diagnostics name this node's role (`stx_describe`): e.g. "operand of
   // 'not'" on the `if` a `not` macro generates, used instead of "condition of
   // 'if'". Not inherited by children.
-  std::string description;
+  Str description;
   // Source file of an imported module or `.lang` (interned; see `intern_file`).
   // Null for the program being evaluated (`diag::main_file_name()`).
   const char *file = nullptr;
   bool is_terminal = false;
   ScopeSet scopes;
-  std::unordered_map<std::string, int64_t> props;
+  // Syntax properties (`syntax_property`): a few per node at most.
+  struct Props {
+    using Entry = std::pair<Str, int64_t>;
+    std::vector<Entry, parse::GcAlloc<Entry>> entries;
+    using iterator = decltype(entries)::iterator;
+    using const_iterator = decltype(entries)::const_iterator;
+    iterator begin() { return entries.begin(); }
+    iterator end() { return entries.end(); }
+    const_iterator begin() const { return entries.begin(); }
+    const_iterator end() const { return entries.end(); }
+    bool empty() const { return entries.empty(); }
+    iterator find(const Str &k) {
+      for (auto it = entries.begin(); it != entries.end(); ++it)
+        if (it->first == k) return it;
+      return entries.end();
+    }
+    const_iterator find(const Str &k) const {
+      for (auto it = entries.begin(); it != entries.end(); ++it)
+        if (it->first == k) return it;
+      return entries.end();
+    }
+    size_t count(const Str &k) const { return find(k) != end() ? 1 : 0; }
+    int64_t &operator[](const Str &k) {
+      if (auto it = find(k); it != end()) return it->second;
+      entries.emplace_back(k, 0);
+      return entries.back().second;
+    }
+  };
+  Props props;
   std::vector<SyntaxObj *, parse::GcAlloc<SyntaxObj *>> children;
 
   static uint64_t next_node_id();

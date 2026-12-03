@@ -107,6 +107,12 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 - `:attrs <expr>` — dump IFA's inferred `AnalysisAttrs` (types, constants, record fields)
 - `:quit` / `:q` — exit
 
+### Grammar Table Cache
+Compiled grammar tables are cached in `$XDG_CACHE_HOME/langwb/grammars` (or
+`~/.cache/langwb/grammars`): one file per grammar, rebuilt when `langwb` is.
+`LANGWB_GRAMMAR_CACHE=<dir>` moves it, and `LANGWB_GRAMMAR_CACHE=off`
+disables it.
+
 ### Debug Environment Variables
 - `LANGWB_TRACE=1` — print each smoke test case as it runs
 - `LANGWB_DUMP_IF1=1` — dump generated IF1 and verbose IFA diagnostics

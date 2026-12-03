@@ -231,7 +231,7 @@ class MacroExpander {
                                  const ifa_bridge::AnalysisAttrs *attrs = nullptr) const;
   const MacroFn *find_call_macro(const syntax::SyntaxObj *callee) const {
     if (!callee) return nullptr;
-    const std::string *name = &callee->text;
+    const std::string *name = &callee->text.str();
     const Interface *iface = interface_for(callee);
     if (iface && !iface->is_language_code(callee) && !carries_language_scope(callee)) {
       if (auto pit = iface->provided.find(callee->text); pit != iface->provided.end()) {

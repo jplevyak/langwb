@@ -237,6 +237,7 @@ class DynamicGrammar {
   std::string last_error_;
   std::unordered_set<std::string> reserved_;
   bool compile_tables(std::string &grammar_src);
+  bool load_tables(unsigned char *buf, unsigned int buf_len);
   static int reject_reserved(void *new_ps, void **children, int n_children, int pn_offset,
                              D_Parser *parser);
   std::string syntax_error_suffix(const std::string &src, const char *err_pos) const;

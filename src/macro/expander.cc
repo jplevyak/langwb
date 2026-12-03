@@ -535,7 +535,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       return ids;
     };
     auto label_of = [](const syntax::SyntaxObj *n) {
-      std::string label = n ? n->symbol : std::string();
+      std::string label = n ? n->symbol.str() : std::string();
       while (n && !n->is_terminal && n->children.size() == 1 && !n->children[0]->is_terminal) {
         n = n->children[0];
         label = n->symbol;

@@ -778,6 +778,29 @@ tests. What it took:
   The list is now a `__call_args` node whose non-terminal children are
   the arguments, read by the bridge and by `syntax_argument`.
 
+### M5: compile time (2026-12-03)
+
+- **FC-37. Finalizers, not copying, made Stage 1 slow.** FC-34 blamed
+  the copies each macro step makes. A profile showed garbage collection
+  instead: every `SyntaxObj` had a finalizer (to free its `std::string`s,
+  scope vector and property map), so each dead node and everything it
+  pointed to survived one more collection, and the finalizers themselves
+  ran: 455 ms of marking and 172 ms of finalizing out of 1.4 s for
+  Calc's imports. A node now owns no `malloc` memory: its strings are
+  interned (`syntax::Str`), its scope set is an interned, hash-consed
+  `ScopeSet` (adding or flipping a scope is memoized, equality is a
+  pointer comparison), and its origins and properties are in GC memory.
+  It needs no finalizer. Imports 1.4 s → 0.68 s, `vectors.calc` 4.0 s →
+  1.4 s, `kinematics.calc` 1.34 s → 0.70 s; goldens unchanged.
+  (Pre-growing bdwgc's finalizer table, the first guess, changed nothing.)
+- **FC-38. Every process rebuilt the same grammar tables.** Building
+  DParser's tables was 70% of an empty Calc program. They are now cached
+  on disk (`~/.cache/langwb/grammars`, `LANGWB_GRAMMAR_CACHE`), one file
+  per grammar, keyed by the grammar's text and this binary's size and
+  modification time, written atomically. An empty Calc program 0.34 s →
+  0.16 s; `make test` 47 s → 14.5 s (the tests use a private cache
+  directory).
+
 ### M4: vectors, the stdlib, the tools (2026-12-03)
 
 - **FC-30. A library's unused functions failed its importers.** Both
@@ -804,7 +827,8 @@ tests. What it took:
   its intro scope over its whole input, and each round copies the
   program: `add_scope` and `clone` dominate a profile of the imports
   alone (1.4 s, against 0.4 s for an empty program). Lazy scope
-  propagation, as Racket does it, would fix it; open for M5.
+  propagation, as Racket does it, would fix it; open for M5. (M5's
+  profile said otherwise: FC-37.)
 - **FC-35. A syntax extension is a name.** `matrix` was "unknown syntax
   extension" in programs until `provide` listed it, as MLite does with
   `power`: the interface seals extensions too.

@@ -3,7 +3,11 @@
 #include "diag/diagnostic.h"
 
 #include <cctype>
+#include <cstdio>
 #include <csetjmp>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -468,7 +472,126 @@ bool DynamicGrammar::compile(std::string_view grammar_src, std::vector<std::stri
   return compile_tables(copy);
 }
 
+namespace {
+// Compiled grammar tables on disk (Step 16 M5, FC-38). Building DParser's
+// tables is most of a small program's run time (70% of an empty Calc
+// program), and the same grammars are built in every process. A table file
+// is keyed by the grammar's text and by this `langwb` binary (its size and
+// modification time), so a rebuild never reads tables an older DParser
+// wrote; the key is stored in the file and compared in full.
+// `LANGWB_GRAMMAR_CACHE` names the directory, `LANGWB_GRAMMAR_CACHE=off`
+// disables it; the default is `$XDG_CACHE_HOME/langwb/grammars` or
+// `~/.cache/langwb/grammars`.
+uint64_t fnv1a(std::string_view s, uint64_t h = 1469598103934665603ULL) {
+  for (unsigned char c : s) {
+    h ^= c;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+const std::string &grammar_cache_dir() {
+  static const std::string dir = [] {
+    std::string d;
+    if (const char *e = std::getenv("LANGWB_GRAMMAR_CACHE")) {
+      if (std::strcmp(e, "off") == 0 || !*e) return std::string();
+      d = e;
+    } else if (const char *x = std::getenv("XDG_CACHE_HOME"); x && *x) {
+      d = std::string(x) + "/langwb/grammars";
+    } else if (const char *home = std::getenv("HOME"); home && *home) {
+      d = std::string(home) + "/.cache/langwb/grammars";
+    } else {
+      return std::string();
+    }
+    // mkdir -p
+    for (size_t i = 1; i <= d.size(); ++i) {
+      if (i == d.size() || d[i] == '/') ::mkdir(d.substr(0, i).c_str(), 0755);
+    }
+    struct stat st;
+    if (::stat(d.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return std::string();
+    return d;
+  }();
+  return dir;
+}
+
+const std::string &binary_identity() {
+  static const std::string id = [] {
+    struct stat st;
+    if (::stat("/proc/self/exe", &st) != 0) return std::string();
+    return std::to_string(st.st_size) + ":" + std::to_string(st.st_mtim.tv_sec) + "." +
+           std::to_string(st.st_mtim.tv_nsec);
+  }();
+  return id;
+}
+
+// The cache file's key: the binary, then the grammar text.
+constexpr std::string_view kKeyHeader = "langwb-grammar-tables 1\n";
+std::string table_key(const std::string &grammar) {
+  return std::string(kKeyHeader) + binary_identity() + "\n" + grammar;
+}
+
+// Named by the grammar alone: a rebuilt `langwb` overwrites its tables for
+// the same grammar rather than adding a file.
+std::string table_path(const std::string &key) {
+  std::string_view grammar = key;
+  grammar.remove_prefix(kKeyHeader.size() + binary_identity().size() + 1);
+  char name[32];
+  std::snprintf(name, sizeof name, "/%016llx.dpt", static_cast<unsigned long long>(fnv1a(grammar)));
+  return grammar_cache_dir() + name;
+}
+
+// The tables for `key`, or empty.
+std::string read_cached_tables(const std::string &key) {
+  if (grammar_cache_dir().empty() || binary_identity().empty()) return {};
+  FILE *f = std::fopen(table_path(key).c_str(), "rb");
+  if (!f) return {};
+  std::string data;
+  char buf[1 << 16];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, n);
+  std::fclose(f);
+  // [key length (8 bytes)][key][tables]
+  if (data.size() < 8) return {};
+  uint64_t klen = 0;
+  std::memcpy(&klen, data.data(), 8);
+  if (data.size() < 8 + klen || data.compare(8, klen, key) != 0) return {};
+  return data.substr(8 + klen);
+}
+
+void write_cached_tables(const std::string &key, const unsigned char *tables, unsigned int len) {
+  if (grammar_cache_dir().empty() || binary_identity().empty()) return;
+  std::string path = table_path(key);
+  std::string tmp = path + ".tmp." + std::to_string(::getpid());
+  FILE *f = std::fopen(tmp.c_str(), "wb");
+  if (!f) return;
+  uint64_t klen = key.size();
+  bool ok = std::fwrite(&klen, 8, 1, f) == 1 && std::fwrite(key.data(), 1, key.size(), f) == key.size() &&
+            std::fwrite(tables, 1, len, f) == len;
+  ok = (std::fclose(f) == 0) && ok;
+  if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) std::remove(tmp.c_str());
+}
+}  // namespace
+
+bool DynamicGrammar::load_tables(unsigned char *buf, unsigned int buf_len) {
+  // With reserved words, every rule reduction is checked by `reject_reserved`
+  // (DParser calls a rule's speculative code on each reduction).
+  tables_ = read_binary_tables_from_string(buf, buf_len,
+                                           reserved_.empty() ? nullptr : reject_reserved, nullptr);
+  return tables_ != nullptr && tables_->parser_tables_gram != nullptr;
+}
+
 bool DynamicGrammar::compile_tables(std::string &copy) {
+  const std::string key = table_key(copy);
+  if (std::string cached = read_cached_tables(key); !cached.empty()) {
+    if (load_tables(reinterpret_cast<unsigned char *>(cached.data()),
+                    static_cast<unsigned int>(cached.size()))) {
+      return true;
+    }
+    if (tables_) {
+      free_BinaryTables(tables_);
+      tables_ = nullptr;
+    }
+  }
   char gram_name[] = "-";
   Grammar *g = new_D_Grammar(gram_name);
   g->set_op_priority_from_rule = 1;
@@ -506,13 +629,10 @@ bool DynamicGrammar::compile_tables(std::string &copy) {
   if (rc < 0 || !buf) {
     return false;
   }
-
-  // With reserved words, every rule reduction is checked by `reject_reserved`
-  // (DParser calls a rule's speculative code on each reduction).
-  tables_ = read_binary_tables_from_string(buf, buf_len,
-                                           reserved_.empty() ? nullptr : reject_reserved, nullptr);
+  write_cached_tables(key, buf, buf_len);
+  bool ok = load_tables(buf, buf_len);
   FREE(buf);
-  return tables_ != nullptr && tables_->parser_tables_gram != nullptr;
+  return ok;
 }
 
 void DynamicGrammar::set_rule_meta(std::string prod_name, int rule_index, CoreRuleMeta meta) {

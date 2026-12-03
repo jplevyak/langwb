@@ -14,6 +14,8 @@ FAIL=0
 TEST_JOBS="${LANGWB_TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 TEST_RESULTS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/langwb_results.XXXXXX")
 trap 'rm -rf "$TEST_RESULTS_DIR"' EXIT
+# Compiled grammar tables (FC-38) go to this run's own directory, not ~/.cache.
+export LANGWB_GRAMMAR_CACHE="$TEST_RESULTS_DIR/grammars"
 TEST_SEQ=0
 TEST_RUNNING=0
 run_test_async() {
@@ -4312,6 +4314,22 @@ expect_error "calc_units_subtract" "$(printf "${CALC_U}"'t = 2.0 s;\nv = 3.0 m /
 expect_error "calc_units_odd_root" "$(printf "${CALC_U}"'sqrt(4 m)')" \
   "error: cannot take the square root of a quantity with an odd power of a unit"
 expect_file "calc_newton" "examples/calc/newton.calc"
+# Step 16 M5 (FC-38): compiled grammar tables are cached on disk, keyed by
+# the grammar and this binary; a file that does not match is rebuilt, and
+# `off` disables the cache.
+GC_DIR="$AOT_TMP_DIR/gcache"
+mkdir -p "$GC_DIR"
+got1="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
+n1=$(ls "$GC_DIR"/*.dpt 2>/dev/null | wc -l)
+for f in "$GC_DIR"/*.dpt; do printf 'not tables' > "$f"; done
+got2="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
+got3="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
+mkdir -p "$AOT_TMP_DIR/gcache_off"
+got4="$(cd "$AOT_TMP_DIR/gcache_off" && HOME="$AOT_TMP_DIR/gcache_off" XDG_CACHE_HOME= LANGWB_GRAMMAR_CACHE=off "$LANGWB_ABS" -e 1 2>&1)"
+n4=$(find "$AOT_TMP_DIR/gcache_off" -name '*.dpt' | wc -l)
+if [[ "$got1" == 1024 && "$got2" == 1024 && "$got3" == 1024 && "$n1" -ge 2 && "$got4" == 1 && "$n4" == 0 ]] \
+   && ! grep -q 'not tables' "$GC_DIR"/*.dpt; then PASS=$((PASS + 1)); else
+  echo "FAIL [grammar_table_cache]: got '$got1' '$got2' '$got3' '$got4', $n1 files, $n4 with off" >&2; FAIL=$((FAIL + 1)); fi
 # Step 16 M4: vectors and matrices as records, from std/vec.calc; `2 v`,
 # `v + w` and `R v` choose their arithmetic by shape. A library function the
 # program does not call is never analyzed: its juxtapositions take their

@@ -179,7 +179,7 @@ extern "C" int64_t _CG_stx_make_call(int64_t callee_h, int64_t args_h) {
     app->end_line = args->end_line;
     app->end_col = args->end_col;
   }
-  app->text = callee->text + "(" + (args ? args->text : std::string()) + ")";
+  app->text = callee->text + "(" + (args ? args->text.str() : std::string()) + ")";
   app->core.kind = langwb::parse::CoreFormKind::App;
   app->core.fn = 0;
   app->children.push_back(callee);

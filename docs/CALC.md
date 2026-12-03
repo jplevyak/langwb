@@ -219,7 +219,6 @@ primitives or macros. The stdlib modules are Calc programs themselves.
 ### What it cost
 
 Each workbench change Calc needed is in [STEP16_CALC.md](STEP16_CALC.md)
-§6, and each surprise along the way is in its friction log (§10). One limit
-remains: compile time grows with the size of the program after Stage 1
-(about 1 s for `kinematics.calc`, 3 s for `vectors.calc`), because every
-macro step copies and re-scopes its operands.
+§6, and each surprise along the way is in its friction log (§10).
+`kinematics.calc` compiles and runs in about 0.5 s and `vectors.calc` in
+about 1.3 s, most of it Stage 1 and the analyses between its rounds.

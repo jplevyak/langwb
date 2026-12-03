@@ -4,36 +4,119 @@
 
 namespace langwb::syntax {
 
-void ScopeSet::add(ScopeId s) {
-  auto it = std::lower_bound(scopes_.begin(), scopes_.end(), s);
-  if (it == scopes_.end() || *it != s) {
-    scopes_.insert(it, s);
+namespace {
+struct StrHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
+};
+struct StrEq {
+  using is_transparent = void;
+  bool operator()(std::string_view a, std::string_view b) const { return a == b; }
+};
+std::unordered_set<std::string, StrHash, StrEq> &str_table() {
+  static auto *t = new std::unordered_set<std::string, StrHash, StrEq>();
+  return *t;
+}
+}  // namespace
+
+const std::string *Str::intern(std::string_view s) {
+  auto &t = str_table();
+  if (auto it = t.find(s); it != t.end()) return &*it;
+  return &*t.emplace(s).first;
+}
+
+const std::string *Str::empty_ptr() {
+  static const std::string *e = intern(std::string_view());
+  return e;
+}
+
+struct ScopeSet::Rep {
+  std::vector<ScopeId> ids;
+  mutable std::unordered_map<ScopeId, const Rep *> add_memo, remove_memo, flip_memo;
+};
+
+namespace {
+struct RepHash {
+  size_t operator()(const std::vector<ScopeId> &v) const {
+    size_t h = v.size();
+    for (ScopeId s : v) h = h * 1000003u ^ s;
+    return h;
   }
+};
+const ScopeSet::Rep *intern_scopes(std::vector<ScopeId> ids) {
+  static auto *table = new std::unordered_map<std::vector<ScopeId>, ScopeSet::Rep *, RepHash>();
+  if (auto it = table->find(ids); it != table->end()) return it->second;
+  auto *rep = new ScopeSet::Rep{ids, {}, {}, {}};
+  table->emplace(std::move(ids), rep);
+  return rep;
+}
+const ScopeSet::Rep *empty_scopes() {
+  static const ScopeSet::Rep *e = intern_scopes({});
+  return e;
+}
+}  // namespace
+
+ScopeSet::ScopeSet() : rep_(empty_scopes()) {}
+
+void ScopeSet::add(ScopeId s) {
+  auto &memo = rep_->add_memo;
+  if (auto it = memo.find(s); it != memo.end()) {
+    rep_ = it->second;
+    return;
+  }
+  std::vector<ScopeId> ids = rep_->ids;
+  auto it = std::lower_bound(ids.begin(), ids.end(), s);
+  if (it == ids.end() || *it != s) ids.insert(it, s);
+  const Rep *next = intern_scopes(std::move(ids));
+  memo.emplace(s, next);
+  rep_ = next;
 }
 
 void ScopeSet::remove(ScopeId s) {
-  auto it = std::lower_bound(scopes_.begin(), scopes_.end(), s);
-  if (it != scopes_.end() && *it == s) {
-    scopes_.erase(it);
+  auto &memo = rep_->remove_memo;
+  if (auto it = memo.find(s); it != memo.end()) {
+    rep_ = it->second;
+    return;
   }
+  std::vector<ScopeId> ids = rep_->ids;
+  auto it = std::lower_bound(ids.begin(), ids.end(), s);
+  if (it != ids.end() && *it == s) ids.erase(it);
+  const Rep *next = intern_scopes(std::move(ids));
+  memo.emplace(s, next);
+  rep_ = next;
 }
 
 void ScopeSet::flip(ScopeId s) {
-  auto it = std::lower_bound(scopes_.begin(), scopes_.end(), s);
-  if (it != scopes_.end() && *it == s) {
-    scopes_.erase(it);
-  } else {
-    scopes_.insert(it, s);
+  auto &memo = rep_->flip_memo;
+  if (auto it = memo.find(s); it != memo.end()) {
+    rep_ = it->second;
+    return;
   }
+  std::vector<ScopeId> ids = rep_->ids;
+  auto it = std::lower_bound(ids.begin(), ids.end(), s);
+  if (it != ids.end() && *it == s) {
+    ids.erase(it);
+  } else {
+    ids.insert(it, s);
+  }
+  const Rep *next = intern_scopes(std::move(ids));
+  memo.emplace(s, next);
+  rep_ = next;
 }
 
 bool ScopeSet::contains(ScopeId s) const {
-  return std::binary_search(scopes_.begin(), scopes_.end(), s);
+  return std::binary_search(rep_->ids.begin(), rep_->ids.end(), s);
 }
 
 bool ScopeSet::is_subset_of(const ScopeSet &other) const {
-  return std::includes(other.scopes_.begin(), other.scopes_.end(), scopes_.begin(), scopes_.end());
+  if (rep_ == other.rep_) return true;
+  return std::includes(other.rep_->ids.begin(), other.rep_->ids.end(), rep_->ids.begin(),
+                       rep_->ids.end());
 }
+
+size_t ScopeSet::size() const { return rep_->ids.size(); }
+bool ScopeSet::empty() const { return rep_->ids.empty(); }
+const std::vector<ScopeId> &ScopeSet::raw() const { return rep_->ids; }
 
 uint64_t SyntaxObj::next_node_id() {
   static uint64_t counter = 0;

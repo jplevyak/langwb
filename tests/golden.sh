@@ -16,6 +16,7 @@ if [[ "${1:-}" == "--update" ]]; then UPDATE=1; shift; fi
 LANGWB="${1:-./langwb}"
 GOLDEN="tests/golden"
 TMP="$(mktemp -d)"
+export LANGWB_GRAMMAR_CACHE="$TMP/grammars"  # not ~/.cache (FC-38)
 trap 'rm -rf "$TMP"' EXIT
 
 produce() {  # <name> <command...>: stdout, stderr and the exit status

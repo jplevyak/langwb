@@ -414,7 +414,7 @@ bool indexable(const syntax::SyntaxObj *n) {
 
 std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::NodeAttr *a) {
   std::ostringstream md;
-  md << "```langwb\n" << node->text << " : ";
+  md << "```langwb\n" << node->text.str() << " : ";
   for (size_t i = 0; i < a->type_names.size(); ++i) {
     if (i > 0) md << " | ";
     md << ifa_bridge::display_type_name(a->type_names[i]);
