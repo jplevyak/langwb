@@ -324,7 +324,9 @@ Run `outcome` is `ok`, `failed`, or `pass-cap` (IFA stopped at its pass limit).
 
 `strategy` is `value-split-{let,record,def}` (one clone per tuple of
 constant or type arguments, `keys`) or `contour-{let,record,def}` (one clone
-per IFA contour). `outcome` is `cloned` or `declined`; `reason` says why
+per IFA contour), or `amb-call-site` (Tier 3 cloned a function per call
+site because an ambiguity in it had no reading valid for every call; Step
+16 W5). `outcome` is `cloned` or `declined`; `reason` says why
 not (no constant tuple, one tuple for every call site, contours that expand
 alike, a contour that failed to expand, no call site reaching a single
 group).

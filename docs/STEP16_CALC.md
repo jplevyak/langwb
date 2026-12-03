@@ -9,16 +9,13 @@
 > disambiguation, Stage-1 specialization, static checks, hygiene and the
 > language interface.
 >
-> **Status: in progress (2026-12-02).** W10 and W11 (units of measure
-> checked by IFA) are done (§4.3), and so are M0, `float64` through the
-> workbench, and M1, Calc's grammar and juxtaposition
-> ([`calc.lang`](../examples/langs/calc.lang); §1.2 measures it; §10 logs
-> both); M2–M5 are not started, and §12 revises their plan with what M1
-> found. §1 records what
-> two prototypes established on the current workbench; §4.1 the units
-> spike and §4.2 its decision; §6 lists the workbench work Calc needs; §11
-> is the detailed plan for M0 and M1. M2–M5 are planned in detail when
-> M1's measurements exist.
+> **Status: done (2026-12-03).** M0–M5 are complete: Calc
+> ([`calc.lang`](../examples/langs/calc.lang), guide [CALC.md](CALC.md))
+> runs its target programs under the JIT, AOT and the LSP, with units
+> checked at compile time and erased before code generation, and
+> juxtaposition decided per call site where its uses differ. W7 was
+> dropped (FC-41). §10 is the friction log, §12 the plan as revised after
+> M1, §7 the milestones.
 
 ---
 
@@ -98,6 +95,7 @@ g(f, 1) + g(3, 2)
 
 An `Amb` is resolved once per syntax site. Here the right answer differs
 per contour, which is the question contour cloning answers (§6, W5).
+(M5: Tier 3 now clones such a function per call site, W5.)
 
 **Probing is quadratic.** Each probe is a whole-program analysis, and each
 `Amb` needs one probe per alternative:
@@ -545,6 +543,19 @@ clone's `Amb`. Until then, Calc reports it in its own terms: `h is a
 function in one call of g and a number in another`, not `0 of 2
 alternatives valid`.
 
+**Done in M5,** per call site rather than per contour: Tier 3 runs
+before any contour exists, and a call site is what tells two uses apart
+there. When an `exclusive` ambiguity has no valid reading, and it is in a
+top-level `def` of a function whose every reference is a direct call (2
+to 16 call sites), Tier 3 clones the function per call site
+(`__w5_g_0`, `__w5_g_1`; a recursive call goes to its own clone), and the
+rounds go on with each clone's copy of the ambiguity. A function called
+from one place is split at its caller instead, whose clones then call it
+from as many places (`k(h, y) = g(h, y)`). At most 4 splits per program.
+A clone with no valid reading is reported as before, at the original
+source. The clone decision is recorded (`amb-call-site`). The Calc-own
+message is not needed: the program now works.
+
 **W6. A record field's constant** (dropped). `analysis_field_constant_int64`
 would let a `check` read exponents, but a `check` can't make IFA split
 (§4.1). W10 replaces it.
@@ -609,6 +620,13 @@ type differently from the real alternatives (it depends on IFA's
 coercions), and results depend on round order. Replace it with a typeless
 hole, or fold into W3's second candidate, which needs no neutral value.
 
+**Dropped in M5** (FC-41). Batch probing (W3) decides every `exclusive`
+ambiguity without a stand-in. The neutral `0` is left only where an
+ambiguity is probed alone (nested ones, a lone one), and no program in
+the suite, nor any built to fail (`k = g f; u(t) = k t 1`, with `k`'s
+ambiguity defined after its use), decides wrongly with it. A typeless
+hole fails outright: IFA reports `expression has no type`.
+
 ---
 
 ## 7. Milestones
@@ -620,7 +638,7 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
 | **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s`. **Done** (FC-22–FC-29) |
 | **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names. **Done** (W13, W14; FC-30–FC-36; [CALC.md](CALC.md)) |
-| **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR). Erasure and compile time **done** (FC-37–FC-39) |
+| **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR). **Done**: compile time, erasure, W5; W7 dropped (FC-37–FC-41) |
 
 Each milestone ends with its friction-log entries written (§10).
 
@@ -824,6 +842,17 @@ tests. What it took:
   and `for_syntax` helpers cannot call each other in a cycle, so the
   record search is one recursive helper. The extra analysis costs about
   0.15 s on `vectors.calc`.
+- **FC-40. W5 is per call site, not per contour.** The plan said "clone
+  `g` per contour". Tier 3 runs on Stage 0's output, before the analysis
+  that makes contours, and its probes fail as a whole (the reading that
+  suits one call is a type error in the other), so there is no contour to
+  read. A call site is a syntactic stand-in that is good enough: each
+  clone is probed (or batched) on its own. Contour cloning in Stage 1
+  merges nothing back, so two calls that want the same reading keep two
+  copies of the function.
+- **FC-41. W7 had no case left.** See W7: batch probing removed the
+  stand-in where it mattered, and a typeless hole is not something IFA
+  accepts.
 
 ### M4: vectors, the stdlib, the tools (2026-12-03)
 
@@ -982,7 +1011,7 @@ IFA picks the call reading because `f` and `df` are only ever functions.
 | `calc_juxt` | `k 2`, `k (2 + 1)`, `f (2 + 1)`, `f(4) + k(2) + 2k`, `a b c` give 6, 9, 4, 17, 70 |
 | `calc_precedence` | `g t^2 / 2` is 45.0; `1/2x` with `x = 4` is 0.125; `-x^2` with `x = 3` is -9.0; `sin x^2` calls `sin` on `x^2` |
 | `calc_tuple_call` | `h(x, y) = x - y; h(5, 2)` is 3; `k(1, 2)` with `k` a number is an error |
-| `calc_no_reading` | `f a f a` reports why each reading failed; `g(h, y) = h y` used both ways reports the same way (W5's own message is M5) |
+| `calc_no_reading` | `f a f a` reports why each reading failed (`g(h, y) = h y` used both ways works since M5: `calc_w5_*`) |
 | `calc_probe_count` | `2x` produces no `amb-probe` run |
 | `calc_kinematics`, `calc_newton` | the target programs' `.expected` |
 | `calc_explore` | `explore --export` of `newton.calc` has a Parse page listing each juxtaposition with its probes |

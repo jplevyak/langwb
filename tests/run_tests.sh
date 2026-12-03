@@ -4226,8 +4226,14 @@ expect_error "calc_tuple_call_number" "$(printf '#lang calc\nk = 3;\nk(1, 2)')" 
 expect_error "calc_tuple_operand" "$(printf '#lang calc\n2 (3, 4)')" "note: as jmul: a tuple is not a number"
 expect_error "calc_no_reading" "$(printf '#lang calc\nf(x) = x + 1;\na = 2;\nf a f a')" \
   "rejected: in 'f a': as jmul: invalid operand to '*': function 'f'"
-expect_error "calc_no_reading_param" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2)')" \
-  "rejected: illegal call argument type 'h'"
+# Step 16 M5 (W5): `h y` is a call in one call of `g` and a product in the
+# other; `g` is cloned per call site and each clone decided on its own,
+# also when `g` is reached through a caller with one call site.
+expect_eval "calc_w5_per_call_site" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2)')" "9"
+expect_eval "calc_w5_through_caller" "$(printf '#lang calc\ng(h, y) = h y;\nk(h, y) = g(h, y);\ninc(x) = x + 1;\nprintln(k(inc, 2));\nk(3, 2)')" \
+  "$(printf '3\n6')"
+expect_error "calc_w5_no_reading" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2) + g(inc, inc)')" \
+  "<input>:2:10: error: unresolved syntax ambiguity for 'h y' (0 of 2 alternatives valid)"
 # Step 16, M2.4: `^` with a small int64 constant exponent is multiplied out
 # by Stage 1, per contour; otherwise it calls libm's `pow`.
 expect_eval "calc_pow_unrolled" "$(printf '#lang calc\nx = 1.5;\nprintln(2^10);\nprintln(x^3);\nprintln(x^0);\n2^0.5')" \

@@ -1111,6 +1111,167 @@ std::string summarize_alt(const syntax::SyntaxObj *alt) {
   return u->symbol + " `" + surf + "`";
 }
 
+// W5 (Step 16 M5): per-call-site disambiguation. An ambiguity no reading
+// of which type-checks may be one whose right reading differs between the
+// calls of its function (`g(h, y) = h y`, called with a function and with
+// a number). Tier 3 decides one reading per syntax site, so the function
+// is cloned per call site, each clone with its own copy of the ambiguity,
+// and the round starts again. A function called from one place only is
+// split at its caller instead (whose clones then call it from as many
+// places). Only a top-level `def` of a lambda whose every reference is a
+// direct call is split, at most 16 call sites.
+
+const syntax::SyntaxObj *unwrap_single(const syntax::SyntaxObj *n) {
+  while (n && !n->is_terminal && n->children.size() == 1) n = n->children[0];
+  return n;
+}
+
+// The path from `root` down to the node `target` (inclusive), or empty.
+bool path_to(syntax::SyntaxObj *root, uint64_t target, std::vector<syntax::SyntaxObj *> &path) {
+  if (!root) return false;
+  path.push_back(root);
+  if (root->node_id == target) return true;
+  for (syntax::SyntaxObj *c : root->children) {
+    if (c && !c->is_terminal && path_to(c, target, path)) return true;
+  }
+  path.pop_back();
+  return false;
+}
+
+// The innermost `def <name> = <lambda>` on `path`, with the index on `path`.
+syntax::SyntaxObj *enclosing_fn_def(const std::vector<syntax::SyntaxObj *> &path, size_t below,
+                                    size_t *at) {
+  for (size_t i = std::min(below, path.size()); i-- > 0;) {
+    syntax::SyntaxObj *n = path[i];
+    if (n->core.kind == parse::CoreFormKind::Define && n->core.bind >= 0 && n->core.rhs >= 0 &&
+        static_cast<size_t>(std::max(n->core.bind, n->core.rhs)) < n->children.size() &&
+        unwrap_lambda_stx(n->children[static_cast<size_t>(n->core.rhs)])) {
+      *at = i;
+      return n;
+    }
+  }
+  return nullptr;
+}
+
+struct FnRefs {
+  std::vector<syntax::SyntaxObj *> calls;  // App nodes calling it
+  int other = 0;                           // references that are not a call's callee
+};
+
+void collect_fn_refs(syntax::SyntaxObj *n, const std::string &name, const syntax::ScopeSet &binder,
+                     const syntax::SyntaxObj *binder_leaf, FnRefs &out) {
+  if (!n) return;
+  if (n->is_terminal) {
+    if (n != binder_leaf && n->text == name && binder.is_subset_of(n->scopes)) ++out.other;
+    return;
+  }
+  if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
+      static_cast<size_t>(n->core.fn) < n->children.size()) {
+    const syntax::SyntaxObj *callee = unwrap_single(n->children[static_cast<size_t>(n->core.fn)]);
+    if (callee && callee->is_terminal && callee->text == name && binder.is_subset_of(callee->scopes)) {
+      out.calls.push_back(n);
+      for (size_t i = 0; i < n->children.size(); ++i) {
+        if (i != static_cast<size_t>(n->core.fn)) collect_fn_refs(n->children[i], name, binder, binder_leaf, out);
+      }
+      return;
+    }
+  }
+  for (syntax::SyntaxObj *c : n->children) collect_fn_refs(c, name, binder, binder_leaf, out);
+}
+
+bool contains_node(const syntax::SyntaxObj *n, const syntax::SyntaxObj *target) {
+  if (!n) return false;
+  if (n == target) return true;
+  for (const syntax::SyntaxObj *c : n->children) {
+    if (contains_node(c, target)) return true;
+  }
+  return false;
+}
+
+// `root` with the function around `amb` cloned per call site, or null.
+syntax::SyntaxObj *split_amb_fn_per_call_site(syntax::SyntaxObj *root, const syntax::SyntaxObj *amb,
+                                              syntax::ScopeAllocator *scopes, Compilation *comp) {
+  if (!scopes || !amb->core.exclusive) return nullptr;
+  std::vector<syntax::SyntaxObj *> path;
+  if (!path_to(root, amb->node_id, path)) return nullptr;
+  size_t below = path.size();
+  for (int up = 0; up < 4; ++up) {
+    size_t at = 0;
+    syntax::SyntaxObj *def = enclosing_fn_def(path, below, &at);
+    if (!def) return nullptr;
+    syntax::SyntaxObj *binder = def->children[static_cast<size_t>(def->core.bind)];
+    const syntax::SyntaxObj *leaf = unwrap_single(binder);
+    if (!leaf || !leaf->is_terminal || leaf->text.empty()) return nullptr;
+    const std::string name = leaf->text;
+    FnRefs refs;
+    collect_fn_refs(root, name, leaf->scopes, leaf, refs);
+    if (refs.other > 0) return nullptr;
+    syntax::SyntaxObj *rhs = def->children[static_cast<size_t>(def->core.rhs)];
+    std::vector<syntax::SyntaxObj *> external, internal;
+    for (syntax::SyntaxObj *c : refs.calls) (contains_node(rhs, c) ? internal : external).push_back(c);
+    if (external.size() == 1) {
+      // Split the one caller, so that this function has a call site per clone.
+      std::vector<syntax::SyntaxObj *> caller_path;
+      if (!path_to(root, external[0]->node_id, caller_path)) return nullptr;
+      path = std::move(caller_path);
+      below = path.size();
+      continue;
+    }
+    if (external.size() < 2 || external.size() > 16) return nullptr;
+    // The `seq` holding the definition, and the statement that is (or wraps) it.
+    syntax::SyntaxObj *seq = nullptr;
+    for (size_t i = at; i-- > 0;) {
+      if (path[i]->core.kind == parse::CoreFormKind::Seq) {
+        seq = path[i];
+        break;
+      }
+    }
+    if (!seq) return nullptr;
+    std::vector<syntax::SyntaxObj *> stmts;
+    gather_seq_stmts_local(seq, stmts);
+    std::vector<CloneTarget> clones;
+    std::unordered_map<uint64_t, CloneTarget> ext_redirects;
+    for (size_t k = 0; k < external.size(); ++k) {
+      syntax::ScopeSet cs;
+      cs.add(scopes->fresh(syntax::ScopeKind::Clone));
+      clones.push_back(CloneTarget{.name = "__w5_" + name + "_" + std::to_string(k), .scopes = cs});
+      ext_redirects[external[k]->node_id] = clones.back();
+    }
+    std::vector<syntax::SyntaxObj *> new_stmts;
+    bool placed = false;
+    for (syntax::SyntaxObj *s : stmts) {
+      if (!placed && contains_node(s, def)) {
+        for (size_t k = 0; k < clones.size(); ++k) {
+          std::unordered_map<uint64_t, CloneTarget> self;
+          for (syntax::SyntaxObj *c : internal) self[c->node_id] = clones[k];
+          syntax::SyntaxObj *body = clone_fresh_ids(rewrite_redirected_calls(rhs, self));
+          new_stmts.push_back(make_clone_define(def, clones[k].name, clones[k].scopes, body));
+        }
+        placed = true;
+        continue;
+      }
+      new_stmts.push_back(s);
+    }
+    if (!placed) return nullptr;
+    syntax::SyntaxObj *flat = seq->clone_shallow();
+    flat->core.inner = -1;
+    flat->children.assign(new_stmts.begin(), new_stmts.end());
+    syntax::SyntaxObj *out = replace_ambs_map(root, {{seq->node_id, flat}});
+    out = rewrite_redirected_calls(out, ext_redirects);
+    if (comp && comp->recorder) {
+      CloneDecision d{.strategy = "amb-call-site", .function = name,
+                      .call_sites = static_cast<int>(external.size()),
+                      .groups = static_cast<int>(clones.size()),
+                      .redirected = static_cast<int>(external.size()), .cloned = true};
+      d.clone_names = clone_names_of(clones);
+      d.run = comp->last_run();
+      comp->recorder->clone_decision(*comp, d);
+    }
+    return out;
+  }
+  return nullptr;
+}
+
 // Tier-3 (Analysis-tier) GLR ambiguity disambiguation:
 // Resolves independent outermost Amb nodes iteratively in O(k * a) IFA probes
 // (replacing other sibling Amb sites with a neutral `0` datum — note that this
@@ -1122,13 +1283,15 @@ thread_local std::string g_nested_why;
 
 syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
                                            ifa_bridge::PrimRegistry *prims, bool quiet,
-                                           int nest_depth, Compilation *comp) {
+                                           int nest_depth, Compilation *comp,
+                                           syntax::ScopeAllocator *scopes) {
   if (!root || nest_depth > 8) return nullptr;
+  int w5_splits = 0;
   // Each round decides at least one ambiguity or ends, so the bound only
   // stops a bug; batches can take a round per link of a chain of readings.
   std::vector<const syntax::SyntaxObj *> all_ambs;
   collect_all_ambs(root, all_ambs);
-  const int kMaxRounds = std::max<int>(8, static_cast<int>(all_ambs.size()) + 1);
+  int kMaxRounds = std::max<int>(8, static_cast<int>(all_ambs.size()) + 1);
 
   syntax::SyntaxObj *cur = root;
   for (int round = 0; round < kMaxRounds; ++round) {
@@ -1307,7 +1470,7 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
         syntax::SyntaxObj *cand = replace_ambs_map(cur, probe_map);
         if (find_first_amb(cand) != nullptr) {
           syntax::SyntaxObj *inner_resolved =
-              resolve_ambs_tier3_impl(cand, prims, /*quiet=*/true, nest_depth + 1, comp);
+              resolve_ambs_tier3_impl(cand, prims, /*quiet=*/true, nest_depth + 1, comp, nullptr);
           if (comp && comp->recorder) {
             comp->recorder->amb_probe(*comp, amb->node_id, alt_i,
                                       inner_resolved ? "valid" : "invalid",
@@ -1408,7 +1571,23 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
       return nullptr;
     }
 
-    // No Amb resolved in this round (all remaining Amb nodes had 0 valid alternatives).
+    // No Amb resolved in this round (all remaining Amb nodes had 0 valid
+    // alternatives). W5: one whose function's calls want different
+    // readings is split per call site, and the rounds go on.
+    if (nest_depth == 0 && w5_splits < 4) {
+      syntax::SyntaxObj *split = nullptr;
+      for (const syntax::SyntaxObj *a : ambs) {
+        if ((split = split_amb_fn_per_call_site(cur, a, scopes, comp))) break;
+      }
+      if (split) {
+        ++w5_splits;
+        cur = split;
+        std::vector<const syntax::SyntaxObj *> now;
+        collect_all_ambs(cur, now);
+        kMaxRounds += static_cast<int>(now.size()) + 1;
+        continue;
+      }
+    }
     {
       const syntax::SyntaxObj *amb = ambs[0];
       const auto &why = why_invalid[amb->node_id];
@@ -1449,8 +1628,8 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
 }
 
 syntax::SyntaxObj *resolve_ambs_tier3(syntax::SyntaxObj *root, ifa_bridge::PrimRegistry *prims,
-                                      Compilation *comp) {
-  return resolve_ambs_tier3_impl(root, prims, /*quiet=*/false, 0, comp);
+                                      Compilation *comp, syntax::ScopeAllocator *scopes) {
+  return resolve_ambs_tier3_impl(root, prims, /*quiet=*/false, 0, comp, scopes);
 }
 
 }  // namespace
@@ -1539,7 +1718,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
                                       syntax::ScopeAllocator &scopes, const EvalOptions &opts,
                                       syntax::SyntaxObj **out_final) {
   if (find_first_amb(stx0)) {
-    stx0 = resolve_ambs_tier3(stx0, &prims_, compilation_);
+    stx0 = resolve_ambs_tier3(stx0, &prims_, compilation_, &scopes);
     if (!stx0) return false;
   }
 

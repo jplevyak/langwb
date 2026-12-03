@@ -153,6 +153,11 @@ juxtapositions takes a handful of analyses instead of 200. A library
 function the program never calls is never analyzed, so its ambiguities
 keep their first reading.
 
+**Per call site.** In `g(h, y) = h y`, `h y` is a call when `g` is
+called with a function and a product when it is called with a number.
+When no one reading suits every call, Tier 3 makes a copy of `g` for each
+call site and decides each copy's `h y` on its own.
+
 ### 2. Operators chosen by type, after analysis
 
 `a * b` multiplies numbers, scales a quantity or a vector, or multiplies a
