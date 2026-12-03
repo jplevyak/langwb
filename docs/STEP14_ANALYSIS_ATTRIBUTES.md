@@ -7,11 +7,11 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: M2 done (2026-12-03).** The spikes are answered (§4.1):
+> **Status: M3 done (2026-12-03).** The spikes are answered (§4.1):
 > call targets, liveness and purity are built; execution frequency is
 > dropped; checks per contour work with a cost to narrow. M1 (building
-> syntax) and M2 (bool constants, `bool` and `void` in signatures) are
-> done (§5.1, §5.2). §1 lists the
+> syntax), M2 (bool constants, `bool` and `void` in signatures) and M3
+> (checks per contour) are done (§5.1–§5.3). §1 lists the
 > evidence, §2 what IFA already computes, §3 the work items, §5 the
 > milestones.
 
@@ -249,7 +249,7 @@ variable), measured and then removed.
 | **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item). **Done** (§4.1) |
 | **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded. **Done** (§5.1) |
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged. **Done** (§5.2) |
-| **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time |
+| **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time. **Done** (§5.3) |
 | **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
 | **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
 
@@ -319,6 +319,34 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
 - No standard C function has a `bool` in its signature, so the runtime
   has a test helper, `_CG_wb_test_bool_not`.
 
+### 5.3 M3 (2026-12-03)
+
+- **C3.** The checks record demands as Stage-1 macros do. When a check
+  passes but asked for a constant it could not see, the demand-driven
+  split runs, narrowed three ways (FS-3):
+  1. only the functions whose body holds a demanded node and,
+     transitively, their callers (`functions_to_split`; through a caller,
+     so `fun g(x) = h(x); g(0) + g(5)` is caught: `g` is split first, then
+     `h`);
+  2. calls grouped by constant arguments only, never by record type (a
+     type split cannot make a constant; on `expr_eval.mlite` the type
+     splits were the whole cost);
+  3. at most two such split rounds per compilation.
+
+  The checks then run again on the split program (the "did not match"
+  warning only on the first pass).
+- **Errors name the call.** An error inside a copy the split made gets a
+  note at each call that reached the copy, through a wrapper's copies to
+  the user's calls: `in the copy for this call` at `h(x)` and at both
+  `g(0)`s.
+- **Results.** `h(0) + h(5)` and the wrapper case fail at compile time;
+  `h(2) + h(5)` runs. `mlite_m4_safe_div_shared_contour_missed` is now
+  `…_shared_contour` (an error), with tests for the note, the wrapper and
+  the non-zero case. Time (best of 5): `expr_eval.mlite` 0.257 s →
+  0.265 s (+3%; the spike's unnarrowed version took 0.52 s); the other
+  MLite and Calc examples unchanged within noise. `expr_eval.mlite`'s
+  trace records the three functions the check considered and declined.
+
 ## 6. Out of scope
 
 - A phase tower (ROADMAP *Deferred*): Step 14 stays within phase 1.
@@ -346,4 +374,5 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   argument type expression illegal: int64` (and `closure`) instead of
   the check's error. It did not recur in three more suite runs or in
   72 runs of the case alone, 24 at a time. Not yet explained; watch
-  for it in M3, which changes the same check.
+  for it in M3, which changes the same check. (M3: not seen in its
+  suite runs.)

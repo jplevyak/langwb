@@ -97,6 +97,9 @@ run 7 form-macro-jit or_e ok passes=2
 run 8 check-jit safe_div ok passes=2
 run 9 form-macro-jit not_e ok passes=2
 run 10 check-jit assert ok passes=2
+clone value-split-def and_then declined call_sites=9 groups=0 redirected=0 run=5 reason=no call site passes a constant (a check's split)
+clone value-split-def eval_expr declined call_sites=27 groups=0 redirected=0 run=5 reason=no call site passes a constant (a check's split)
+clone value-split-def report declined call_sites=4 groups=0 redirected=0 run=5 reason=no call site passes a constant (a check's split)
 clone contour-def map_ok declined call_sites=2 groups=1 redirected=0 run=5 reason=its contours expand alike
 clone contour-def and_then declined call_sites=9 groups=1 redirected=0 run=5 reason=its contours expand alike
 clone contour-def pick_ok declined call_sites=2 groups=1 redirected=0 run=5 reason=its contours expand alike

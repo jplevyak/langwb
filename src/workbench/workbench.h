@@ -237,6 +237,20 @@ class Workbench {
                                                  const ifa_bridge::AnalysisAttrs &attrs,
                                                  bool allow_demand_reanalyze = false,
                                                  bool *out_did_reanalyze_split = nullptr);
+  // While set, the demand-driven split clones only these functions (their
+  // lambdas' node ids), and groups their calls by constant arguments only,
+  // not by record type: a check's demands are for constants, so it splits
+  // only what can make one (Step 14 C3).
+  const std::unordered_set<uint64_t> *split_only_lambdas_ = nullptr;
+  // The calls each split copy was made for (by the copy's name), so an
+  // error a check reports inside a copy can name them (Step 14 C3); and
+  // the copy the checks are inside while they run.
+  struct CloneCall {
+    diag::SourceRange at;
+    std::string in_copy;  // the split copy the call is in, if any
+  };
+  std::unordered_map<std::string, std::vector<CloneCall>> clone_call_sites_;
+  const std::vector<CloneCall> *checking_clone_calls_ = nullptr;
   // Records a contour-cloning decision while recording (Step 13 M3).
   void note_clone_decision(CloneDecision d) const;
   bool recording_clones() const { return compilation_ && compilation_->recorder; }

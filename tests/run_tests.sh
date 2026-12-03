@@ -2913,10 +2913,22 @@ mlite_m4_error safe_div_zero_through_pipe "$M4_LIBS 7 |> safe_div(0)" \
   "safe_div: divisor is always zero"
 mlite_m4_error safe_div_zero_through_helper "$M4_LIBS fun h(d) = safe_div(10, d); h(0)" \
   "safe_div: divisor is always zero"
-# Recorded, not desired: when `h(0)` and `h(5)` share a contour the zero
-# merges away and the check misses it (Err at run time).
-mlite_m4_case safe_div_shared_contour_missed \
-  "$M4_LIBS fun h(d) = safe_div(10, d); (h(0) |> unwrap_ok_or(0)) + (h(5) |> unwrap_ok_or(0))" "2"
+# Step 14 C3: when `h(0)` and `h(5)` share a contour the divisor is not a
+# constant there; the check's demand splits `h` by its constant argument
+# and checks again, so the zero is caught, with a note at the call.
+mlite_m4_error safe_div_shared_contour \
+  "$M4_LIBS fun h(d) = safe_div(10, d); (h(0) |> unwrap_ok_or(0)) + (h(5) |> unwrap_ok_or(0))" \
+  "safe_div: divisor is always zero"
+mlite_m4_error safe_div_shared_contour_note \
+  "$M4_LIBS fun h(d) = safe_div(10, d); (h(5) |> unwrap_ok_or(0)) + (h(0) |> unwrap_ok_or(0))" \
+  "2:141: note: in the copy for this call"
+# Through a wrapper: `g` is split first, then `h`; the notes reach `g(0)`.
+mlite_m4_error safe_div_shared_contour_wrapper \
+  "$M4_LIBS fun h(d) = safe_div(10, d); fun g(x) = h(x); (g(5) |> unwrap_ok_or(0)) + (g(0) |> unwrap_ok_or(0))" \
+  "2:158: note: in the copy for this call"
+# No zero: the split finds none, and the program runs.
+mlite_m4_case safe_div_shared_contour_nonzero \
+  "$M4_LIBS fun h(d) = safe_div(10, d); (h(2) |> unwrap_ok_or(0)) + (h(5) |> unwrap_ok_or(0))" "7"
 # `check call assert` and run-time assertions.
 mlite_m4_case assert_passes "$M4_LIBS assert(1 < 2, \"ok\")" "true"
 mlite_m4_error assert_literal_false "$M4_LIBS assert(false, \"never\")" \

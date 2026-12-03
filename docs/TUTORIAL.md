@@ -533,11 +533,13 @@ half(4)'
 <input>:3:26: error: safe_div: divisor is always zero
 ```
 
-A check sees only what
-the analysis proves: when two calls of a helper share a contour, one with
-`0` and one with `5`, the divisor is not a constant there, and the check
-passes. The run-time half of `safe_div` returns `Err`, so the program stays
-safe. `check call assert` rejects a condition that is `false` after
+A check sees what the analysis proves. When two calls of a helper share
+a contour, one with `0` and one with `5`, the divisor is not a constant
+there; the check's question (`analysis_is_constant_int64`) then asks for a
+copy of the helper per constant argument, and the checks run again on the
+copies. So `h(0) + h(5)` is an error too, with a note at `h(0)`. A divisor
+that is simply not known until run time is left to the run-time half of
+`safe_div`, which returns `Err`, so the program stays safe. `check call assert` rejects a condition that is `false` after
 analysis, `assert(2 < 1, …)` as well as `assert(false, …)`, with
 `analysis_is_constant_bool` and `analysis_constant_bool`.
 

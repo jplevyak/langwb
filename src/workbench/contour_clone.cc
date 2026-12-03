@@ -125,6 +125,38 @@ struct CloneTarget {
   syntax::ScopeSet scopes;  // fresh hygienic ScopeSet containing ONLY the clone's ScopeId
 };
 
+// Records, for a split a check asked for, the calls redirected to each copy
+// (by the copy's name), so an error inside a copy can name them (Step 14 C3).
+template <typename CloneCall>
+void note_clone_calls(std::unordered_map<std::string, std::vector<CloneCall>> &out,
+                      const syntax::SyntaxObj *root,
+                      const std::unordered_map<uint64_t, CloneTarget> &redirects) {
+  std::unordered_map<std::string, std::vector<CloneCall>> calls;
+  // `in_copy`: the earlier split copy (`def __c_g_0 = …`) the walk is in.
+  auto find = [&](auto &self, const syntax::SyntaxObj *n, const std::string &in_copy) -> void {
+    if (!n) return;
+    if (auto it = redirects.find(n->node_id); it != redirects.end()) {
+      calls[it->second.name].push_back(CloneCall{syntax::range_of(n), in_copy});
+    }
+    std::string inner = in_copy;
+    if ((n->core.kind == parse::CoreFormKind::Define || n->core.kind == parse::CoreFormKind::Let ||
+         n->core.kind == parse::CoreFormKind::LetRec) &&
+        n->core.bind >= 0 && static_cast<size_t>(n->core.bind) < n->children.size()) {
+      const syntax::SyntaxObj *b = n->children[static_cast<size_t>(n->core.bind)];
+      while (b && !b->is_terminal && b->children.size() == 1) b = b->children[0];
+      if (b && out.count(b->text.str())) inner = b->text.str();
+    }
+    for (const syntax::SyntaxObj *c : n->children) {
+      // A `let`'s body is outside the copy its right-hand side is.
+      bool in_rhs = n->core.rhs >= 0 && static_cast<size_t>(n->core.rhs) < n->children.size() &&
+                    n->children[static_cast<size_t>(n->core.rhs)] == c;
+      self(self, c, in_rhs ? inner : in_copy);
+    }
+  };
+  find(find, root, std::string());
+  for (auto &[name, list] : calls) out[name] = std::move(list);
+}
+
 // Rewrites App nodes whose node_id is in `redirects` to call the specialized clone
 // identifier using the clone's fresh ScopeSet (cannot be captured by user bindings).
 // A copy of `node` whose children are still `node`'s own (each caller
@@ -299,6 +331,11 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
   if (!node) return nullptr;
   using parse::CoreFormKind;
   static constexpr size_t kMaxValueSplits = 8;
+  // A check's split (Step 14 C3) groups calls by constants only.
+  auto no_key_reason = [this]() -> const char * {
+    return split_only_lambdas_ ? "no call site passes a constant (a check's split)"
+                               : "no call site passes a constant or a known record type";
+  };
 
   // When `allow_demand_reanalyze` is true, we are in the pre-reanalysis split pass:
   // look for `let f = fn(params) => body` with >= 2 exclusive call sites passing
@@ -314,6 +351,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           bodyi < node->children.size()) {
         syntax::SyntaxObj *lam = unwrap_lambda_stx(node->children[ri]);
         const ifa_bridge::FnContourInfo *finfo = lam ? attrs.get_fn_info(lam->node_id) : nullptr;
+        if (lam && split_only_lambdas_ && !split_only_lambdas_->count(lam->node_id)) finfo = nullptr;
         if (lam && finfo && finfo->call_sites.size() >= 2 && !finfo->param_node_ids.empty()) {
           std::string orig_name = node->children[bi]->text;
           const syntax::ScopeSet orig_binder_scopes = node->children[bi]->scopes;
@@ -337,7 +375,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                 any_const = true;
                 key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
               } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                         !aa->field_names.empty()) {
+                         !aa->field_names.empty() && !split_only_lambdas_) {
                 any_const = true;
                 key += "T:" + aa->type_names[0] + ";";
               } else {
@@ -372,11 +410,12 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                 .call_sites = static_cast<int>(finfo->call_sites.size()),
                 .groups = static_cast<int>(clones.size()),
                 .redirected = static_cast<int>(redirects.size()), .cloned = split,
-                .reason = split ? "" : clones.empty() ? "no call site passes a constant or a known record type"
+                .reason = split ? "" : clones.empty() ? no_key_reason()
                                                       : "one tuple covers every call site",
                 .keys = tuple_keys, .clone_names = clone_names_of(clones)});
           }
           if (split) {
+            if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node->children[bodyi], redirects);
             syntax::SyntaxObj *body_rewritten =
                 rewrite_redirected_calls(node->children[bodyi], redirects);
             bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
@@ -405,6 +444,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           std::unordered_map<uint64_t, CloneTarget> redirects;
 
           for (const auto &[fname, rlam] : rec_lams) {
+            if (split_only_lambdas_ && !split_only_lambdas_->count(rlam->node_id)) continue;
             const ifa_bridge::FnContourInfo *rfinfo = attrs.get_fn_info(rlam->node_id);
             if (!rfinfo || rfinfo->call_sites.size() < 2 || rfinfo->param_node_ids.empty()) {
               continue;
@@ -426,7 +466,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                   any_key = true;
                   key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
                 } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                           !aa->field_names.empty()) {
+                           !aa->field_names.empty() && !split_only_lambdas_) {
                   any_key = true;
                   key += "T:" + aa->type_names[0] + ";";
                 } else {
@@ -459,7 +499,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                   .call_sites = static_cast<int>(rfinfo->call_sites.size()),
                   .groups = static_cast<int>(clones.size()),
                   .redirected = static_cast<int>(f_redirects.size()), .cloned = split,
-                  .reason = split ? "" : clones.empty() ? "no call site passes a constant or a known record type"
+                  .reason = split ? "" : clones.empty() ? no_key_reason()
                                                         : "one tuple covers every call site",
                   .keys = tuple_keys, .clone_names = clone_names_of(clones)});
             }
@@ -515,6 +555,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           size_t ri = static_cast<size_t>(u->core.rhs);
           syntax::SyntaxObj *lam = unwrap_lambda_stx(u->children[ri]);
           const ifa_bridge::FnContourInfo *finfo = lam ? attrs.get_fn_info(lam->node_id) : nullptr;
+          if (lam && split_only_lambdas_ && !split_only_lambdas_->count(lam->node_id)) finfo = nullptr;
           if (lam && finfo && finfo->call_sites.size() >= 2 && !finfo->param_node_ids.empty()) {
             std::string orig_name = u->children[bi]->text;
             std::vector<std::string> tuple_keys;
@@ -535,7 +576,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                   key += "c:" + ifa_bridge::f64_text(aa->const_f64);
                   has_any_const = true;
                 } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                           !aa->field_names.empty()) {
+                           !aa->field_names.empty() && !split_only_lambdas_) {
                   key += "t:" + aa->type_names[0];
                   has_any_const = true;
                 } else {
@@ -568,7 +609,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
                   .call_sites = static_cast<int>(finfo->call_sites.size()),
                   .groups = static_cast<int>(clones.size()),
                   .redirected = static_cast<int>(redirects.size()), .cloned = split,
-                  .reason = split ? "" : clones.empty() ? "no call site passes a constant or a known record type"
+                  .reason = split ? "" : clones.empty() ? no_key_reason()
                                                         : "one tuple covers every call site",
                   .keys = tuple_keys, .clone_names = clone_names_of(clones)});
             }
@@ -587,6 +628,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
       }
 
       if (seq_split) {
+        if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node, all_redirects);
         auto *flat = new syntax::SyntaxObj();
         flat->node_id = syntax::SyntaxObj::next_node_id();
         flat->symbol = node->symbol;
@@ -1656,6 +1698,50 @@ void collect_param_binders(const syntax::SyntaxObj *n, std::unordered_set<uint64
 
 }  // namespace
 
+namespace {
+
+// The functions a check's demands can be answered by splitting (Step 14
+// C3): those whose body holds a demanded node, and, transitively, those
+// that call one of them (a constant may come from a caller's caller). As
+// the node ids of their lambdas.
+std::unordered_set<uint64_t> functions_to_split(const syntax::SyntaxObj *root,
+                                                const ifa_bridge::AnalysisAttrs &attrs,
+                                                const std::unordered_set<uint64_t> &demands) {
+  // The innermost lambda around each node, and every lambda.
+  std::unordered_map<uint64_t, uint64_t> enclosing;
+  std::vector<uint64_t> lambdas;
+  auto walk = [&](auto &self, const syntax::SyntaxObj *n, uint64_t lam) -> void {
+    if (!n) return;
+    if (lam) enclosing[n->node_id] = lam;
+    uint64_t inner = lam;
+    if (n->core.kind == parse::CoreFormKind::Lambda) {
+      inner = n->node_id;
+      lambdas.push_back(inner);
+    }
+    for (const syntax::SyntaxObj *c : n->children) self(self, c, inner);
+  };
+  walk(walk, root, 0);
+  std::unordered_set<uint64_t> out;
+  std::vector<uint64_t> work;
+  for (uint64_t d : demands) {
+    auto it = enclosing.find(d);
+    if (it != enclosing.end() && out.insert(it->second).second) work.push_back(it->second);
+  }
+  while (!work.empty()) {
+    uint64_t lam = work.back();
+    work.pop_back();
+    const ifa_bridge::FnContourInfo *info = attrs.get_fn_info(lam);
+    if (!info) continue;
+    for (const auto &cs : info->call_sites) {
+      auto it = enclosing.find(cs.call_node_id);
+      if (it != enclosing.end() && out.insert(it->second).second) work.push_back(it->second);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
 bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicGrammar &gram,
                                   syntax::ScopeAllocator &scopes,
                                   const ifa_bridge::AnalysisAttrs &attrs,
@@ -1674,10 +1760,54 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
-      if (!entry.fn(node, ctx)) return false;
+      if (!entry.fn(node, ctx)) {
+        // Inside a copy a check's split made: the calls that reach it.
+        // Through the copies a wrapper's calls are in (`g(0)` -> `h(x)`),
+        // to the user's calls.
+        std::vector<const std::vector<CloneCall> *> todo;
+        if (checking_clone_calls_) todo.push_back(checking_clone_calls_);
+        for (size_t depth = 0; !todo.empty() && depth < 8; ++depth) {
+          std::vector<const std::vector<CloneCall> *> next;
+          for (const auto *calls : todo) {
+            for (const CloneCall &call : *calls) {
+              diag::emitf(diag::Severity::Note, "check", call.at, "in the copy for this call\n");
+              if (auto it = clone_call_sites_.find(call.in_copy); it != clone_call_sites_.end()) {
+                next.push_back(&it->second);
+              }
+            }
+          }
+          todo = std::move(next);
+        }
+        return false;
+      }
     }
     return true;
   };
+
+  // Entering a copy a check's split made (`let __c_h_0 = fn … in …`): its
+  // right-hand side is checked as that copy.
+  const std::vector<CloneCall> *outer_clone = checking_clone_calls_;
+  struct Restore {
+    const std::vector<CloneCall> *&slot;
+    const std::vector<CloneCall> *saved;
+    ~Restore() { slot = saved; }
+  } restore{checking_clone_calls_, outer_clone};
+  const syntax::SyntaxObj *clone_rhs = nullptr;
+  const std::vector<CloneCall> *clone_calls = nullptr;
+  if ((node->core.kind == parse::CoreFormKind::Let || node->core.kind == parse::CoreFormKind::LetRec ||
+       node->core.kind == parse::CoreFormKind::Define) &&
+      node->core.bind >= 0 && node->core.rhs >= 0 &&
+      static_cast<size_t>(node->core.bind) < node->children.size() &&
+      static_cast<size_t>(node->core.rhs) < node->children.size() && !clone_call_sites_.empty()) {
+    const syntax::SyntaxObj *b = node->children[static_cast<size_t>(node->core.bind)];
+    while (b && !b->is_terminal && b->children.size() == 1) b = b->children[0];
+    if (b) {
+      if (auto it = clone_call_sites_.find(b->text); it != clone_call_sites_.end()) {
+        clone_rhs = node->children[static_cast<size_t>(node->core.rhs)];
+        clone_calls = &it->second;
+      }
+    }
+  }
 
   if (node->core.kind != parse::CoreFormKind::None) {
     if (!run_for_key(parse::core_form_name(node->core.kind), /*is_core_match=*/true)) return false;
@@ -1708,6 +1838,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
   }
   for (syntax::SyntaxObj *c : node->children) {
     if (c && !c->is_terminal) {
+      checking_clone_calls_ = c == clone_rhs ? clone_calls : outer_clone;
       if (!run_static_checks(c, gram, scopes, attrs, param_binders)) return false;
     }
   }
@@ -1796,6 +1927,10 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       ~RoundGuard() { r = macro::Stage1Round{}; }
     } round_guard{r1};
     syntax::SyntaxObj *cur = stx0;
+    clone_call_sites_.clear();
+    bool recheck = false;
+    int check_split_rounds = 0;
+    static constexpr int kMaxCheckSplitRounds = 2;
     for (int round = 0; round < kMaxFixpointRounds; ++round) {
       ifa_bridge::AnalysisAttrs attrs;
       {
@@ -1816,7 +1951,9 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         std::fprintf(opts.diag_fp, "=== IFA AnalysisAttrs ===\n");
         dump_attrs_tree_local(cur, attrs, opts.diag_fp);
       }
-      if (round == 0 && !static_checks_.empty()) {
+      // Checks run on Stage 0's analysis, and again after a split their
+      // demands asked for (Step 14 C3).
+      if ((round == 0 || recheck) && !static_checks_.empty()) {
         std::unordered_set<std::string> seen_ids;
         auto collect_ids = [&](auto &self, const syntax::SyntaxObj *n) -> void {
           if (!n) return;
@@ -1842,6 +1979,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         };
         collect_ids(collect_ids, cur);
         for (const auto &[target, entries] : static_checks_) {
+          if (round > 0) break;  // warned on the first check
           bool all_call = true;
           bool all_from_lang = true;
           for (const auto &e : entries) {
@@ -1862,7 +2000,35 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
                         target.c_str());
           }
         }
-        if (!run_static_checks(cur, gram, scopes, attrs)) return false;
+        attrs.begin_demand_recording();
+        bool ok = run_static_checks(cur, gram, scopes, attrs);
+        auto check_demands = attrs.end_demand_recording();
+        if (!ok) return false;
+        recheck = false;
+        // A check asked for a constant it could not see (a divisor merged
+        // to {0, 5} in a shared contour): split the functions that can
+        // make it one, and check the split program. Only those functions,
+        // and a bounded number of times, so a check on a value that is
+        // simply not constant costs little.
+        if (!check_demands.empty() && check_split_rounds < kMaxCheckSplitRounds &&
+            round + 1 < kMaxFixpointRounds) {
+          std::unordered_set<uint64_t> only = functions_to_split(cur, attrs, check_demands);
+          if (!only.empty()) {
+            bool did_split = false;
+            split_only_lambdas_ = &only;
+            syntax::SyntaxObj *split_tree = expand_stage1_contour_aware(
+                cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
+            split_only_lambdas_ = nullptr;
+            if (!split_tree) return false;
+            if (did_split) {
+              ++check_split_rounds;
+              cur = split_tree;
+              recheck = true;
+              round_kind = "check-split-round";
+              continue;
+            }
+          }
+        }
       }
 
       r1.deferred = r1.rewrites = 0;
