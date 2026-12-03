@@ -4091,6 +4091,36 @@ for c in "skip_plain:0:-e:1 + 2" "skip_hello:0:examples/minilang/hello.ml" \
   fi
 done
 expect_file_error "stage0_mlite_check_still_fires" "$STG/check.mlite" "safe_div: divisor is always zero"
+
+# Step 16 W10/W11: `same_constant(a, b)` is `a`, and an IFA type violation
+# unless both are one constant in a contour. The violation drives IFA's
+# constant demand (ifa/151), which splits contours until the constants are
+# apart, so only a real disagreement is left. Records make their own
+# CreationSet per contour (`clone_methods_per_cs`), which carries it into
+# record fields: units of measure as exponent fields (docs/STEP16_CALC.md §4).
+expect_eval "s16_same_constant_scalar" \
+  'let f = fn(x, y) => same_constant(x + 1, y) in f(1, 2) + f(2, 3)' "5"
+expect_error "s16_same_constant_mismatch" \
+  'let f = fn(x, y) => same_constant(x + 1, y) in f(1, 2) + f(1, 3)' "invalid argument to 'same_constant'"
+S16_UNITS='let dim_ok = fn(a, b) => same_constant(a, b) in
+let q = fn(v, m, s) => { v: v, m: m, s: s } in
+let qmul = fn(a, b) => q(a.v * b.v, a.m + b.m, a.s + b.s) in
+let qdiv = fn(a, b) => q(a.v / b.v, a.m - b.m, a.s - b.s) in
+let qadd = fn(a, b) => q(a.v + b.v, dim_ok(a.m, b.m), dim_ok(a.s, b.s)) in
+let m = q(1, 1, 0) in
+let s = q(1, 0, 1) in
+let speed = fn(d, t) => qdiv(d, t) in
+let v1 = speed(qmul(q(3, 0, 0), m), s) in
+let v2 = speed(m, qmul(s, s)) in
+'
+# One `speed` contour per dimension: m/s and m/s^2 each add to themselves...
+expect_eval "s16_units_shared_function" "${S16_UNITS}qadd(v1, v1).v + qadd(v2, v2).v" "8"
+# ...but not to each other.
+expect_error "s16_units_mismatch" "${S16_UNITS}qadd(v1, v2).v" "invalid argument to 'same_constant'"
+expect_eval "s16_units_helper" \
+  "${S16_UNITS}let sum2 = fn(a, b) => qadd(a, b) in sum2(m, m).v + sum2(s, s).v" "4"
+expect_error "s16_units_helper_mismatch" \
+  "${S16_UNITS}let sum2 = fn(a, b) => qadd(a, b) in sum2(m, m).v + sum2(m, s).v" "invalid argument to 'same_constant'"
 wait_for_tests
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

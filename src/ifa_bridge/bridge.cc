@@ -1499,6 +1499,10 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Sym *rec_type = new_Sym(rec_name.c_str());
       attach_loc(rec_type, node);
       rec_type->type_kind = Type_RECORD;
+      // Each contour that makes this record makes its own CreationSet
+      // (ifa/issues/045), so a contour split for constants keeps the
+      // fields it writes apart (Step 16, W11; units of measure).
+      rec_type->clone_methods_per_cs = 1;
       rec_type->implements.add(sym_object);
       rec_type->specializes.add(sym_object);
 

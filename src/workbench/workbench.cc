@@ -2693,6 +2693,65 @@ void Workbench::init_builtin_prims() {
   reg_str_prim("int64_to_string", "_CG_wb_int_to_str", StrRet::String, "i");
   reg_str_prim("string_to_int64", "_CG_wb_str_to_int", StrRet::Int64, "s");
 
+  // `same_constant(a, b)` is `a`, and a type violation in any contour where
+  // `a` and `b` are not one and the same int64 constant (Step 16, W10). The
+  // violation blames the argument that isn't constant, which is where IFA's
+  // constant demand (ifa/151) starts the walk that splits contours until
+  // the constants are apart; only a real disagreement is left as an error.
+  prims_.register_prim(
+      "same_constant",
+      PrimitiveHandler{
+          // The result is `a` itself, constant included: `qadd`'s exponent
+          // field stays the constant its callers can be checked against.
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                if (pn->rvals.n < 3 || pn->lvals.n < 1) return;
+                flow_vars(make_AVar(pn->rvals[2], es), make_AVar(pn->lvals[0], es));
+              },
+          .check =
+              [](PNode *pn, EntrySet *es) {
+                if (pn->rvals.n < 4 || pn->lvals.n < 1) return;
+                AVar *args[2] = {make_AVar(pn->rvals[2], es), make_AVar(pn->rvals[3], es)};
+                if (!args[0] || !args[1] || !args[0]->out || !args[1]->out || !args[0]->out->n ||
+                    !args[1]->out->n) {
+                  return;
+                }
+                std::set<int64_t> constants;
+                bool nonconst[2] = {false, false};
+                for (int i = 0; i < 2; ++i) {
+                  for (CreationSet *cs : *args[i]->out) {
+                    if (!cs || !cs->sym) continue;
+                    if (cs->sym->constant && cs->sym->imm.const_kind == IF1_NUM_KIND_INT) {
+                      constants.insert(cs->sym->imm.v_int64);
+                    } else {
+                      nonconst[i] = true;
+                    }
+                  }
+                }
+                AVar *result = make_AVar(pn->lvals[0], es);
+                if (nonconst[0] || nonconst[1]) {
+                  for (int i = 0; i < 2; ++i) {
+                    if (nonconst[i]) {
+                      type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, args[i], args[i]->out,
+                                     result);
+                    }
+                  }
+                } else if (constants.size() > 1) {
+                  type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, args[0], args[0]->out,
+                                 result);
+                }
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                if (pn->rvals.n < 4 || pn->lvals.n < 1) return;
+                if (llvm::Value *v = llvm_emit_get_var(pn->rvals[2])) {
+                  llvm_emit_put_result(pn->lvals[0], v);
+                }
+              },
+          .is_functional = true,
+          .is_visible = true,
+      });
+
   // Polymorphic `==` / `!=` supporting int64, bool, and string (via `_CG_wb_str_eq`).
   auto reg_eq = [&](const char *name, bool is_ne) {
     prims_.register_prim(
