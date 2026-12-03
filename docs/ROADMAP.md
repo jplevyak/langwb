@@ -105,7 +105,7 @@ Proposal: [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md). Programs
 ### Step 16 — A Notation Language: Calc
 Proposal: [STEP16_CALC.md](STEP16_CALC.md). A second dogfood language, written the way math is written on paper: `f x` is a call or a product depending on what `f` is, so juxtaposition is a GLR `Amb` that IFA resolves (Tier 3), with Stage-1 unrolling, units of measure as `check call`s, and the explorer as the demo.
 - **Prerequisite (M0):** `float64` through the workbench (literals, printing, `c_call` return types, float `analysis_*` / `transfer_*` queries).
-- **Driven by Calc:** Tier-3 probe cost (quadratic today), per-contour disambiguation, a record field's constant for checks, and re-analysis of Stage-1 output (from *Deferred* below).
+- **Driven by Calc:** Tier-3 probe cost (quadratic today), per-contour disambiguation, a `same_constant` primitive whose violations drive IFA's constant splitting, constant demand through record fields (in IFA) for units of measure, and re-analysis of Stage-1 output (from *Deferred* below).
 
 ### Deferred (needs a concrete use case or data)
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `stage1_macro`, and `check` declarations of imported modules and of an imported module's different `#lang` (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); selective and qualified imports (`import "m" (f, g);`, `m.f`).

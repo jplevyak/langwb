@@ -10,9 +10,10 @@
 > language interface.
 >
 > **Status: proposal (2026-12-02).** Nothing is implemented. §1 records
-> what two prototypes established on the current workbench; §6 lists the
-> workbench work Calc needs; §11 is the detailed plan for M0 and M1. M2–M5
-> are planned in detail when M1's measurements exist.
+> what two prototypes established on the current workbench; §4.1 the units
+> spike and §4.2 its decision; §6 lists the workbench work Calc needs; §11
+> is the detailed plan for M0 and M1. M2–M5 are planned in detail when M1's
+> measurements exist.
 
 ---
 
@@ -38,7 +39,7 @@ can do better, and Calc exists to show it:
 | Tier-3 disambiguation (IFA) | Whole-program types pick the reading, across functions and modules. |
 | Stage-1 macros | `x^n` unrolls for a constant `n`; `sum(i, 1, n, e)` unrolls for constant bounds. |
 | Contour cloning | Shared helpers are specialized per call (per exponent, per dimension). |
-| `check call` | Units of measure: `t + v` with `t` in seconds and `v` in m/s is a compile-time error. |
+| IFA's demand-driven splitting | Units of measure: `t + v` with `t` in seconds and `v` in m/s is a compile-time error, found by IFA splitting contours per dimension (§4). |
 | Hygiene | `sum(i, …)` binds the program's `i`; its own loop variable can't capture it. |
 | `using syntax` | `matrix { 1 2; 3 4 }` without putting matrix syntax in `expr`. |
 | Interface (Step 15) | Programs see `sin`, `sqrt`, `sum`, units; the compile-time API is hidden. |
@@ -110,17 +111,22 @@ an int64 literal"), result printing has no float case, a `c_call` primitive
 always returns `i64` (`Workbench::register_guest_prim_stx`), and every
 `analysis_*` / `transfer_*` query is `int64`-only.
 
-**Constants flow through records and arithmetic.** With MLite's `fast_pow`:
+**Constants do not survive a record built in a shared function.**
+(Corrected by the units spike, §4.1; the first version of this section
+said the opposite.) With MLite's `fast_pow`:
 
 ```text
 fun qmul(a, b) = { v: a.v * b.v, m: a.m + b.m };
 val x = qmul({ v: 2, m: 1 }, { v: 3, m: 1 });
 val y = qmul({ v: 2, m: 3 }, { v: 3, m: 1 });
-fast_pow(2, x.m) + fast_pow(2, y.m)    # 20, both unrolled
+fast_pow(2, x.m) + fast_pow(2, y.m)    # 20, but both stay loops
 ```
 
-IFA knows `x.m` is 2 and `y.m` is 4, through two calls of one function.
-That is what the units design (§4) rests on.
+The answer is right, but `--dump-expanded` shows both `fast_pow` calls as
+loops: IFA has no constant for `x.m` or `y.m`. The record made in
+`qmul`'s body is one creation set for both calls, so its `m` field holds 2
+and 4 at once. Stage 1 declined to clone `qmul`: its value-split key is
+the argument's record type (`t:record { v, m }`), the same at both calls.
 
 **Nested Stage-1 calls do not compose.** `fast_pow(2, fast_pow(1, 3))`
 unrolls the inner call but leaves the outer one a loop: the Stage-0
@@ -275,34 +281,84 @@ MLite's do.
 
 ## 4. Units of Measure
 
-The design question of Step 16. Three options, given §1's facts:
+The design question of Step 16. Three options:
 
 | | **A. Exponents as constant fields** | B. Dimension in the record shape | C. A phase-1 unit checker |
 |---|---|---|---|
 | Representation | `{ v: 9.81, m: 1, s: -2, kg: 0 }` | `{ m1s_2: 9.81 }` (field name = dimension) | floats; units erased in Stage 0 |
 | `*`, `/`, `+` | ordinary library functions `qmul`, `qdiv`, `qadd` in `std/units.calc` | Stage-1 macros that build the result's shape | ordinary float arithmetic |
-| Checking | `check call qadd`: the exponents' constants must agree in every contour | shapes must match | phase-1 code infers dimensions itself |
-| Works today? | yes, IFA folds the exponents (§1); needs one query (W6) | no: every operator is a Stage-1 macro, and nested Stage-1 calls don't compose (§1) | yes, but phase-1 code can't see across function calls |
+| Checking | IFA proves the exponents equal in every contour | shapes must match | phase-1 code infers dimensions itself |
+| Works today? | no: needs W10 and W11 (§4.1) | no: every operator is a Stage-1 macro, and nested Stage-1 calls don't compose (§1) | yes, but phase-1 code can't see across function calls |
 | Uses IFA | yes, per contour | yes | no, which defeats the purpose |
 | Run-time cost | records for every number with a unit | same | none |
 
-**Recommendation: A first, then erase.** Every value with a unit is a
-record, `qmul` adds exponents, and IFA proves them constant per contour;
-`check call qadd` and `check call qsub` reject a mismatch with
-`cannot add s and m/s`, naming dimensions in Calc's terms (Step 12).
-Plain numbers stay floats; `*` on two floats must stay the primitive.
-Because a product doesn't know its operands' types until analysis, each
-`*` lowers to `qmul`, and float × float is a `qmul` overload chosen by
-record shape. How to pick that overload is the M3 spike: a `stage1_macro`
-(blocked on composition, W4), a Tier-3 `Amb` of the two lowerings (cost,
-W3), or every number a quantity with all-zero exponents (cost at run time).
+### 4.1 The units spike (2026-12-02)
+
+Prototypes in MLite (integer values; the exponents are integers either
+way), with `qmul`, `qdiv` and `qadd` as library functions. The test
+programs:
+
+- the correct `qadd(qmul(g, t), v0)`, with `g` in m/s², `t` in s and `v0`
+  in m/s
+- the mismatch `qadd(t, qmul(g, t))`
+- `qadd(m, s)`
+- a helper `sum2(a, b) = qadd(a, b)` used correctly with `(m, m)` and
+  `(s, s)`, and wrongly with `(m, s)`
+
+| Checking with | Correct programs | Mismatches |
+|---|---|---|
+| `check call` on `dim_ok(a.m, b.m)` inside `qadd` (per-contour constants, as `safe_div` does) | pass | `qadd(m, s)` and the helper's `(m, s)` caught; the mismatch after two `qmul`s **missed** |
+| the same as a `stage1_macro` | pass | the same misses: Stage 1's value-split keys are record types (§1), so it never clones `qmul` |
+| a primitive `same_constant(a, b)` that raises an IFA type violation unless both are one constant, exponents passed as **scalars** | pass, through helpers, arithmetic and three contours of one function | all caught |
+| `same_constant` with exponents in **records** | **false errors** | all caught |
+
+What the table shows:
+
+- **IFA can already do dimensional analysis on scalars.** A violation from
+  `same_constant` starts IFA's demand-driven constant splitting (ifa/151,
+  `split_for_constant_demand`). It walks back from the violation to a
+  parameter whose callers pass different constants, splits that function's
+  contours, and analyzes again. Only a real mismatch is left, reported as a
+  type error. With `fun f(x, y) = dim_ok(add(x, 1), y)` called as `f(1, 2)`
+  and `f(2, 3)`, it split `add` and `f` and passed; `f(1, 0)` failed.
+- **Records defeat it.** A record built in a function (`qmul`'s result, or
+  a constructor `q(v, m, s)`) is one creation set for every contour, and
+  the walk doesn't continue from a field read into the field's setters. Two
+  records written as literals at different places, read through a shared
+  accessor, do work: they are different creation sets. Marking the
+  constructor's parameters `clone_for_constants` (pyc's annotation for
+  constructors, which the workbench never sets) did not help on its own.
+  pyc pairs it with a per-class flag, `clone_methods_per_cs`.
+- **A `check` can't drive splitting.** It runs after the analysis has
+  finished. A primitive's check raises a violation during the analysis, and
+  only a violation creates a demand.
+- **Not reached:** how `*` chooses between the float primitive and `qmul`.
+  That matters only once checking works.
+
+### 4.2 Decision
+
+**A, checked by IFA.** Quantities are records with exponent fields; `qadd`
+calls `same_constant` on each exponent (W10). The missing piece is in IFA
+(W11): when a demand reaches a field read, follow it into the creation
+set's setters, and split the creation set (and the contours that make it)
+by the setters' constants. This is the constant-demand counterpart of
+ifa/133's element demand, which already splits a creation set by setters.
+With W11, dimensional analysis becomes IFA's own demand-driven splitting,
+with no Calc-specific analysis at all. That's the strongest demonstration
+of the workbench's features working together Step 16 can make.
+
+**Fallback for M3, if W11 isn't ready:** `qadd` compares exponents at run
+time and stops the program with `cannot add s and m/s`. This works today.
+`kinematics_bad.calc` then fails when run, not when compiled, and the
+compile-time version replaces it when W11 lands. The programs don't change.
 
 `sqrt` of a quantity halves its exponents, so `std/units.calc` wraps the
-libm `sqrt` and `check call sqrt` rejects an odd exponent.
+libm `sqrt`, and an odd exponent is an error (with W10, a `same_constant`
+on the exponent's parity).
 
-**Erasure** is the stretch goal and the synergy point. Once checking has
-passed, a Stage-1 rewrite replaces each quantity record by its `v` field,
-so units cost nothing at run time. This needs W4 as well.
+**Erasure** is the stretch goal. Once checking has passed, a Stage-1
+rewrite replaces each quantity record by its `v` field, so units cost
+nothing at run time. This needs W4 as well.
 
 ---
 
@@ -319,7 +375,7 @@ on purpose).
 | `syntax_rule`, `form_macro` | definitions, `sum(i, a, b, e)` | O |
 | Hygiene | `sum`'s loop variable vs the program's `i` | O |
 | `stage1_macro` + contour cloning | `x^n`, `sum` with constant bounds | O |
-| `check call` + contour queries | units | O |
+| a primitive's IFA check, constant-demand splitting | units (§4.2) | O |
 | `prim … c_call` with a transfer | `sqrt`, `sin`, `exp` from libm (W1) | O |
 | `using syntax` | `matrix { … }` | C |
 | `hook module_begin` | print each top-level expression's value | O |
@@ -368,9 +424,24 @@ clone's `Amb`. Until then, Calc reports it in its own terms: `h is a
 function in one call of g and a number in another`, not `0 of 2
 alternatives valid`.
 
-**W6. A record field's constant.** `analysis_field_constant_int64(e,
-"m")` and its per-contour form, so `check call qadd` can read the
-exponents of its arguments (§4 A). Small; part of Step 14.
+**W6. A record field's constant** (dropped). `analysis_field_constant_int64`
+would let a `check` read exponents, but a `check` can't make IFA split
+(§4.1). W10 replaces it.
+
+**W10. `same_constant(a, b)`.** A workbench primitive that returns `a`.
+Its IFA check raises a violation in any contour where `a` and `b` are not
+one and the same constant, blaming whichever argument isn't constant. The
+violation is what starts IFA's constant-demand splitting. Its message can
+come from the language (`cannot add s and m/s`), by a third argument or a
+Step 12 description. It is general: array lengths, matrix shapes, protocol
+states. About 40 lines; the spike's version is in §4.1. **S**, in M0.
+
+**W11. Constant demand through record fields** (in IFA, `ifa/`). When
+`split_for_constant_demand`'s walk reaches a field read, follow it to the
+creation set's setters. When the setters disagree on a constant, split the
+creation set and the contours that create it. Test against the §4.1
+programs: the correct ones pass, the mismatches fail. **M–L**, IFA work,
+in parallel with M0–M2. M3 has a fallback without it (§4.2).
 
 **W8. Quiet losers in Tier 2.** Diagnostics raised while expanding an
 `Amb` alternative are kept with that alternative and reported only when
@@ -397,13 +468,13 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | **M0** | W1, in minilang | float literals, arithmetic, printing, a libm `c_call` (`sqrt`) and the float `analysis_*` / `transfer_*` queries have tests; the goldens are unchanged |
 | **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
 | **M2** | `^` and `sum` (Stage 1, hygiene), `poly.calc`; W3 | `poly.calc` unrolls (checked with `--dump-expanded`) and meets the time budget |
-| **M3** | units (§4 spike, W6), `kinematics.calc` with units, `_bad` twins | the spike's decision written into §4; `kinematics_bad.calc` fails with `cannot add s and m/s` |
+| **M3** | units (§4.2: W10, W11 or the run-time fallback), `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails with `cannot add s and m/s`: at compile time with W11, at run time without |
 | **M4** | `vectors.calc`, `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
 | **M5** | stretch: W4 and unit erasure, W5 | the twins above pass with records erased (checked in the IR) |
 
 Each milestone ends with its friction-log entries written (§10).
 
-**C++ policy** (as Step 11 §6.2): no Calc-specific C++. W1–W9 are
+**C++ policy** (as Step 11 §6.2): no Calc-specific C++. W1–W11 are
 general workbench changes, each justified by a friction-log entry and
 tested in minilang. W8 and W9 are M1 work: Calc's grammar can't be
 written cleanly without them.
@@ -468,7 +539,8 @@ unaffected unless it opts in.
 | M0.5 | **Analysis queries.** `NodeAttr` and `ContourAttr` gain `has_const_f64` / `const_f64`, filled by `extract_sym_attr` from `imm.v_float64`. New Meta-ABI primitives `attr_is_const_f64`, `attr_const_f64`, `attr_contour_is_const_f64` and `attr_contour_const_f64`, registered by a `reg_f64` helper whose transfer returns `float64`. They are exposed as `analysis_is_constant_float64`, `analysis_constant_float64`, `analysis_contour_is_constant_float64` and `analysis_contour_constant_float64`. Their phases come from the existing `attr_` prefix rule. **Check first** that IFA's generic C-call emission takes the return type from the result variable. If it doesn't, give these primitives an `emit_llvm`. | `attrs.h`, `bridge.cc`, `meta_abi.cc`, `workbench.cc` (rename table) | M |
 | M0.6 | **Transfer queries.** `fa_arg_is_const_f64`, `fa_arg_const_f64`, `fa_emit_const_f64` and `fa_emit_f64`, exposed as `transfer_argument_is_constant_float64`, `transfer_argument_constant_float64`, `transfer_result_constant_float64` and `transfer_result_float64`. With M0.4, a libm primitive can fold constants (`sqrt(4.0)` is the constant `2.0`). | `meta_abi.cc`, `workbench.cc` | S |
 | M0.7 | **The record and the tools.** The explorer's `attr.constant` holds a float (SQLite columns are dynamically typed). Each consumer shows floats: the explorer's Source view, `--dump-attrs` and LSP hover. | `sqlite_recorder.cc`, `src/explore/site/app.js`, `lsp.cc` | S |
-| M0.8 | **Docs.** README *Known limits* and the tutorial's primitive table; `EXPLORER_REFERENCE.md` §8 (`constant`); Step 15's name list (the new `analysis_*` / `transfer_*` names). | docs | S |
+| M0.8 | **W10, `same_constant`.** The primitive, its check and its emitter (§4.1, W10), visible to `.lang` code and provided like any other name. | `workbench.cc` | S |
+| M0.9 | **Docs.** README *Known limits* and the tutorial's primitive table; `EXPLORER_REFERENCE.md` §8 (`constant`); Step 15's name list (the new `analysis_*` / `transfer_*` names). | docs | S |
 
 **Tests**:
 
@@ -484,6 +556,7 @@ unaffected unless it opts in.
 | `s16_analysis_f64` | a `stage1_macro` reads `analysis_constant_float64` of `2.5 * 2` as `5.0`, and per contour |
 | `s16_transfer_f64` | a `sqrt` with a transfer folding constants: `--dump-attrs` shows `sqrt(4.0)` as the constant `2.0` |
 | `s16_aot_float` | the `s16_c_call_signature` program built with `--aot` prints the same |
+| `s16_same_constant` | with scalar arguments: `fun f(x, y) = same_constant(x + 1, y); f(1, 2) + f(2, 3)` passes and `f(1, 1)` is a compile-time error; with records, the §4.1 programs as a known failure until W11 |
 | `s16_record_float` | `explore --query "select constant from attr …"` returns `2.5` |
 
 **Done when** the tests pass, the 34 goldens are unchanged, and the friction
