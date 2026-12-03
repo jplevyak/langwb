@@ -701,6 +701,24 @@ tests. What it took:
   `rewrite_redirected_calls` and two Stage-1 rewrites cloned a node deeply
   and then rewrote its children, copying them again. §1.2 has the numbers.
 
+### M2: probes in linear time, `^` and `sum` (in progress)
+
+- **FC-16. Batching needs the language's promise** (M2.1). Proving that
+  an ambiguity's other readings fail cannot be batched soundly under IFA's
+  merging, so the plan's version (flip what the errors blame, accept the
+  first program that passes) would pick silently when two readings both
+  type-check. `core(…, exclusive)` makes that the language's claim; an
+  unmarked `Amb` is probed as before.
+- **FC-17. A wrong reading upstream blames a right one downstream.** In
+  the first batch, `a a` read as a call gives `y_{i-1}` no type, and IFA
+  reports `f(y_{i-1})` on the next line. Dropping an `Amb` that runs out
+  of readings, instead of ending the batch, and deciding the rest in the
+  next round settles a 100-line chain in 4 analyses.
+- **FC-18. Unreached code passes either way.** A batch must not decide an
+  ambiguity in a function its program never calls (`u(t) = g t` with no
+  call of `u`): both readings type-check. Only readings IFA gave a type
+  are decided; the rest are probed singly and reported (§9, question 1).
+
 ---
 
 ## 11. Detailed Plan: M0 and M1
@@ -835,6 +853,25 @@ of `y_i = …` after `a = 2; f(x) = x + 1;`:
 | `y_i = f(a) + a * a`, 40 lines | 80 | 80 | – | 19.4 s |
 | minilang, `def y_i = f(a) + a * a`, 80 lines | 0 | 0 | 0 | 0.13 s |
 
+**After batch probing (M2.1).** The same programs, with Calc's
+juxtaposition marked `exclusive`:
+
+| Program | `Amb`s | batch analyses | single probes | wall time |
+|---|---|---|---|---|
+| `y_i = f a + a a`, 20 lines | 40 | 2 | 0 | 0.28 s (was 0.43) |
+| the same, 40 lines | 80 | 2 | 0 | 0.39 s (was 4.1) |
+| `y_i = f(a) + a * a`, 80 lines | 80 | 1 | 0 | 0.54 s (was 19.4) |
+| `y_i = f a + a a + f(y_{i-1})`, 34 lines (a chain: each line uses the last) | 102 | 4 | 0 | 0.57 s |
+| the same, 100 lines | 300 | 4 | 0 | 2.9 s |
+| `kinematics.calc` | 10 | 2 | 12 | 0.26 s |
+| `newton.calc` | 7 | 0 | 7 | 0.25 s |
+
+The 100-`Amb` budget is met with room to spare. What still uses single
+probes: ambiguities nested in another's readings (`a b c`, `f x / df x`'s
+operands), which batches skip, and readings in functions that the batch's
+program never calls (`kinematics.calc`'s `speed`), which a batch must not
+decide (below).
+
 At 80 `Amb`s, Tier 3 is 72% of the instructions (`callgrind`). Half of
 that is IFA: every probe analyzes the whole program, so the work is
 probes × program size. The rest is building each probe's program (a full
@@ -861,7 +898,7 @@ two probes today.
 
 | # | Task | Where | Size |
 |---|---|---|---|
-| M2.1 | **Batch probing (W3).** Each round, analyze the program once with every undecided `Amb` at its first surviving alternative. If it type-checks, all of them are decided. If not, attribute each type error to the `Amb` whose alternative contains the blamed node (`ATypeViolation`'s `AVar`s, by their `Var`'s syntax node); flip those `Amb`s to their next alternative and analyze again. Fall back to today's one-`Amb`-at-a-time probes only for an `Amb` the errors don't locate, or one that stays ambiguous. Record each batch as one `analysis_run` (`amb-batch <round>`) with an `amb_resolution` row per `Amb` it decided. | `contour_clone.cc` (`resolve_ambs_tier3_impl`), the recorder | L |
+| M2.1 | **Batch probing (W3). Done.** Tier 3 must also show that an `Amb`'s other readings fail, and batching that proof is unsound: flipping one `Amb` changes the types that reach another through shared functions. So a language declares the promise instead: `core(…, exclusive)` on every reading's rule says at most one reading type-checks (Calc's `jmul` / `jcall`: no value is both a number and a function). For exclusive `Amb`s with no `Amb` nested in them, each round analyzes the program once with each at its first reading; an error whose node lies in a reading rules that reading out, and the next analysis tries the next. A reading that runs out drops out of the batch (a wrong reading upstream can make a right one fail), and is decided in a later round. Only readings IFA reached (gave a type) are decided; the others go to the single probes, which report them as ambiguous. Recorded as `amb-batch <round>:<n>` runs. | `parse.{h,cc}` (`exclusive`), `expander.cc` (marks the `Amb`), `contour_clone.cc` | L |
 | M2.2 | **Shared subtrees.** A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; Stage 1 clones before rewriting). | `contour_clone.cc` | S |
 | M2.3 | **Measure.** The §12.1 table again, plus a generated 100-`Amb` program; the numbers go into §12.1. | this document | S |
 | M2.4 | **`^` unrolled.** `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is a Stage-1 macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
@@ -873,10 +910,10 @@ two probes today.
 
 | Test | Checks |
 |---|---|
-| `s16_batch_probe` | a minilang program with 20 `Amb`s, all resolvable, is decided by one `amb-batch` run (`explore --query`) |
-| `s16_batch_probe_flip` | 20 `Amb`s whose first alternatives are all wrong: decided in two batches, not 40 probes |
-| `s16_batch_probe_fallback` | an `Amb` that stays ambiguous is still reported with both readings |
-| `calc_probe_scale` | the generated 100-`Amb` Calc program runs in under 2 s (with a timeout, so a regression fails rather than hangs) |
+| `s16_batch_probe` | a minilang program with 20 exclusive `Amb`s of two kinds is decided by 2 `amb-batch` runs and no probes (done) |
+| `s16_batch_probe_flip` | 20 `Amb`s whose first readings are all wrong: 2 batches, no probes (done) |
+| `s16_batch_probe_unreached` | an exclusive `Amb` in a function nobody calls is still reported with both readings (done) |
+| `calc_probe_scale` | a generated, chained 102-`Amb` Calc program runs in under 2 s, with a timeout (done) |
 | `calc_pow_unroll` | `x^3` has no `pow` call in `--dump-expanded`; `x^n` with `n` a parameter called with 2 and 3 unrolls per contour; `x^0.5` calls `pow` |
 | `calc_pow_types` | `2^10` is `1024` (`int64`); `2^0.5` is `1.4142135623730951` |
 | `calc_sum` | `sum(i, 1, 4, i^2)` is 30 and unrolled; `sum(i, 1, n, i)` with `n` a parameter is a loop; a body using an outer `i` by another name |
@@ -910,9 +947,8 @@ decides**, and records its numbers here, as §4.1 did.
 
 | Risk | Sign | Fallback |
 |---|---|---|
-| A type error can't be attributed to an `Amb` (M2.1) | batches that fail but locate nothing | split the batch in halves (bisection: O(k log n) analyses) instead of falling back to one `Amb` at a time |
-| Batches change results: two `Amb`s whose first readings are each fine alone but wrong together, or the reverse | a test's resolution differs from one-at-a-time | keep one-at-a-time for `Amb`s that share a function (by reachability), batch the rest |
-| Something writes into a shared subtree (M2.2) | a probe changes the program | keep M1's one copy per node; the batch alone makes the count linear |
+| A type error can't be attributed to an `Amb` (M2.1) | batches that fail but locate nothing | split the batch in halves (bisection: O(k log n) analyses) instead of falling back to one `Amb` at a time; not seen yet |
+| Something writes into a shared subtree (M2.2) | a probe changes the program | keep M1's one copy per node; the batch alone made the count linear, so M2.2 is now optional |
 | `sum`'s hygiene (`i` bound by a macro over a user body) | a body's `i` captured or unbound | bind `i` with the user's own identifier (it is the user's name), as `let` does; log it |
 
 Cut from M2 if needed, in this order: Stage-1 unrolling of `sum` (keep

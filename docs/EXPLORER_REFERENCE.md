@@ -292,6 +292,7 @@ clone), `meta`, `other`.
 | `stage0` | analyzing the Stage-0 program for Stage 1 |
 | `clone-round <n>` | re-analyzing after round *n* of contour cloning |
 | `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
+| `amb-batch <round>:<n>` | a Tier-3 analysis deciding many `exclusive` `Amb` nodes at once; its `amb_resolution` rows name the readings it ruled out and those it chose |
 | `inspect` | the attributes `--dump-attrs` and the LSP ask for |
 | `final` | the evaluation itself (JIT) |
 | `aot` | `langwb build` |

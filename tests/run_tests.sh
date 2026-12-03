@@ -4249,6 +4249,41 @@ else
   FAIL=$((FAIL + 1))
 fi
 
+# Step 16, M2.1: exclusive ambiguities are decided in batches (W3).
+S16_EXCL='grammar {
+    expr += at_rec core(passthrough, exclusive) | at_int core(passthrough, exclusive);
+    at_rec : '"'"'@'"'"' expr;
+    at_int : '"'"'@'"'"' expr;
+  };
+  syntax_rule form at_rec(_, $e:expr) => "$e.x";
+  syntax_rule form at_int(_, $e:expr) => "($e + 100)";
+  let p = { x: 2 } in let n = 40 in '
+s16_amb_runs() {  # $1 program, $2 db; prints "<batches> <probes> <result>"
+  rm -f "$2"
+  local out
+  out="$("$LANGWB" explore --record "$2" -e "$1" 2>&1 | head -1)"
+  echo "$("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-batch%'" "$2") $("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-probe%'" "$2") $out"
+}
+got="$(s16_amb_runs "${S16_EXCL}$(for i in $(seq 1 10); do printf '(@p) + (@n) + '; done)0" "$AOT_TMP_DIR/s16_batch.db")"
+if [[ "$got" == "2 0 1420" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s16_batch_probe]: expected 2 batches, 0 probes, 1420; got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$(s16_amb_runs "${S16_EXCL}$(for i in $(seq 1 20); do printf '(@p) + '; done)0" "$AOT_TMP_DIR/s16_batch_flip.db")"
+if [[ "$got" == "2 0 40" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s16_batch_probe_flip]: expected 2 batches (every first reading wrong), 0 probes, 40; got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# Readings in a function nobody calls both type-check: still reported, not picked.
+got="$("$LANGWB" -e "${S16_EXCL}let u = fn(q) => @q in (@p) + (@n)" 2>&1 || true)"
+if [[ "$got" == *"unresolved syntax ambiguity for '@q' (2 of 2"* ]]; then
+  PASS=$((PASS + 1)); else
+  echo "FAIL [s16_batch_probe_unreached]: an unreached exclusive ambiguity should be reported" >&2; FAIL=$((FAIL + 1)); fi
+# The budget (STEP16_CALC.md §12.3): 102 chained Calc juxtapositions in under 2 s.
+{ echo '#lang calc'; echo 'a = 2;'; echo 'f(x) = x + 1;'; echo 'y1 = f a + a a + f(a);'
+  for i in $(seq 2 34); do echo "y$i = f a + a a + f(y$((i-1)));"; done; echo 'y34'; } > "$AOT_TMP_DIR/calc_scale.calc"
+start=$(date +%s%N)
+got="$(timeout 20 "$LANGWB" "$AOT_TMP_DIR/calc_scale.calc" 2>&1)"
+ms=$(( ($(date +%s%N) - start) / 1000000 ))
+if [[ "$got" == "274" && "$ms" -lt 2000 ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_probe_scale]: 102 ambiguities: got '$got' in ${ms} ms (want 274 in under 2000 ms)" >&2; FAIL=$((FAIL + 1)); fi
+
 # Step 16, M0: a float64 program built ahead of time links libm.
 printf 'prim sqrt c_call "sqrt" (float64) -> float64;\nsqrt(2) + 0.5\n' > "$AOT_TMP_DIR/s16_float.ml"
 if "$LANGWB" build "$AOT_TMP_DIR/s16_float.ml" -o "$AOT_TMP_DIR/s16_float" >/dev/null 2>&1 \

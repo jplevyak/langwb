@@ -702,6 +702,16 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     syntax::SyntaxObj *out = node->clone();
     out->children.clear();
     for (syntax::SyntaxObj *s : surviving) out->children.push_back(s);
+    // Exclusive when every reading's rule says so (`core(..., exclusive)`,
+    // anywhere on its chain of single children); Tier 3 sees only the
+    // expanded readings, so the mark goes on the `Amb` now.
+    auto marked = [](const syntax::SyntaxObj *n) {
+      for (; n; n = (!n->is_terminal && n->children.size() == 1) ? n->children[0] : nullptr) {
+        if (n->core.exclusive) return true;
+      }
+      return false;
+    };
+    out->core.exclusive = std::all_of(node->children.begin(), node->children.end(), marked);
     return out;
   }
 

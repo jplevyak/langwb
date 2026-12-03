@@ -121,6 +121,10 @@ bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out) {
         meta.is_const = true;
         continue;
       }
+      if (tok == "exclusive") {
+        meta.exclusive = true;
+        continue;
+      }
       return false;
     }
     std::string_view key = trim(tok.substr(0, eq));

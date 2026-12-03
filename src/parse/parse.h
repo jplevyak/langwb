@@ -64,6 +64,10 @@ struct CoreRuleMeta {
   int8_t field = -1;
   // `core(define|let|letrec, ..., const)`: the binder cannot be assigned.
   bool is_const = false;
+  // `core(..., exclusive)` (Step 16, M2): the language promises that at most
+  // one of an ambiguity's readings type-checks when every alternative is
+  // marked, so Tier 3 may decide many such ambiguities with one analysis.
+  bool exclusive = false;
 
   bool operator==(const CoreRuleMeta &) const = default;
 };

@@ -1119,7 +1119,11 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
                                            ifa_bridge::PrimRegistry *prims, bool quiet,
                                            int nest_depth, Compilation *comp) {
   if (!root || nest_depth > 8) return nullptr;
-  static constexpr int kMaxRounds = 8;
+  // Each round decides at least one ambiguity or ends, so the bound only
+  // stops a bug; batches can take a round per link of a chain of readings.
+  std::vector<const syntax::SyntaxObj *> all_ambs;
+  collect_all_ambs(root, all_ambs);
+  const int kMaxRounds = std::max<int>(8, static_cast<int>(all_ambs.size()) + 1);
 
   syntax::SyntaxObj *cur = root;
   for (int round = 0; round < kMaxRounds; ++round) {
@@ -1137,8 +1141,124 @@ syntax::SyntaxObj *resolve_ambs_tier3_impl(syntax::SyntaxObj *root,
     // ambiguity resolves, and reported only when none does.
     std::vector<std::pair<const syntax::SyntaxObj *, std::vector<syntax::SyntaxObj *>>> still_ambiguous;
 
+    // Batch probing (W3, Step 16 M2.1). Exclusive ambiguities (at most one
+    // reading type-checks, the language's promise) with no ambiguity nested
+    // in them are decided together: analyze the program with each at its
+    // first reading; an error inside a reading rules that reading out, and
+    // the next analysis tries the next one. The first analysis that passes
+    // decides them all. An error that falls outside the batch's readings, or
+    // an ambiguity that runs out of readings, leaves the rest to the probes
+    // below (one ambiguity at a time, as before).
+    std::unordered_set<uint64_t> batch_done;
+    {
+      std::vector<const syntax::SyntaxObj *> batch;
+      for (const syntax::SyntaxObj *a : ambs) {
+        if (!a->core.exclusive || a->children.size() < 2) continue;
+        bool nested = false;
+        for (const syntax::SyntaxObj *c : a->children) nested |= find_first_amb(c) != nullptr;
+        if (!nested) batch.push_back(a);
+      }
+      if (batch.size() >= 2) {
+        // node id -> (batch index, reading) for every node of every reading
+        std::unordered_map<uint64_t, std::pair<size_t, size_t>> owner;
+        for (size_t b = 0; b < batch.size(); ++b) {
+          for (size_t k = 0; k < batch[b]->children.size(); ++k) {
+            std::vector<const syntax::SyntaxObj *> st{batch[b]->children[k]};
+            while (!st.empty()) {
+              const syntax::SyntaxObj *n = st.back();
+              st.pop_back();
+              if (!n) continue;
+              owner.emplace(n->node_id, std::make_pair(b, k));
+              for (const syntax::SyntaxObj *c : n->children) st.push_back(c);
+            }
+          }
+        }
+        std::vector<size_t> choice(batch.size(), 0);
+        std::vector<bool> active(batch.size(), true);
+        // Each analysis that fails rules out at least one reading, so the
+        // batch ends within (number of readings) analyses.
+        size_t max_iters = 1;
+        for (const syntax::SyntaxObj *a : batch) max_iters += a->children.size();
+        for (size_t iter = 0; iter < max_iters; ++iter) {
+          std::unordered_map<uint64_t, syntax::SyntaxObj *> probe_map = resolved_this_round;
+          for (size_t b = 0; b < batch.size(); ++b) {
+            if (active[b]) probe_map[batch[b]->node_id] = batch[b]->children[choice[b]];
+          }
+          for (const syntax::SyntaxObj *a : ambs) {
+            if (!probe_map.count(a->node_id)) probe_map[a->node_id] = make_neutral_datum(a);
+          }
+          syntax::SyntaxObj *cand = replace_ambs_map(cur, probe_map);
+          ifa_bridge::AnalysisAttrs probe_attrs;
+          bool ok = false;
+          std::vector<diag::Diagnostic> errors;
+          {
+            ifa_bridge::ScopedAnalysisPurpose purpose("amb-batch " + std::to_string(round) + ":" +
+                                                      std::to_string(iter));
+            QuietStderr q;
+            ok = ifa_bridge::analyze_syntax(cand, prims, &probe_attrs);
+            errors = std::move(q.collected.diags);
+          }
+          int run = comp ? comp->last_run() : -1;
+          if (ok) {
+            for (size_t b = 0; b < batch.size(); ++b) {
+              if (!active[b]) continue;
+              // Code the analysis never reached type-checks either way: only
+              // a reading IFA gave a type is decided here. The probes below
+              // report the others as ambiguous, as before.
+              const syntax::SyntaxObj *alt = batch[b]->children[choice[b]];
+              const ifa_bridge::NodeAttr *at = probe_attrs.get_raw(alt->node_id);
+              if (!at || at->type_names.empty()) continue;
+              resolved_this_round[batch[b]->node_id] = batch[b]->children[choice[b]];
+              batch_done.insert(batch[b]->node_id);
+              if (comp && comp->recorder) {
+                comp->recorder->amb_probe(*comp, batch[b]->node_id, choice[b], "valid", "", run);
+              }
+              made_progress = true;
+            }
+            break;
+          }
+          std::vector<std::string> blamed(batch.size());
+          bool any = false;
+          for (const auto &d : errors) {
+            auto it = owner.find(d.node_id);
+            if (it == owner.end()) continue;
+            auto [b, k] = it->second;
+            if (!active[b] || k != choice[b] || !blamed[b].empty()) continue;
+            blamed[b] = d.message.empty() ? "a type error" : d.message;
+            any = true;
+          }
+          if (!any) break;
+          // A wrong reading can make a later, right one fail too (its
+          // argument has no valid type), so a reading ruled out here may be
+          // right after all. An ambiguity that runs out of readings leaves
+          // the batch (it stands as the neutral `0`) and is decided in a
+          // later round, once the ambiguities it depends on are.
+          bool left = false;
+          for (size_t b = 0; b < batch.size(); ++b) {
+            if (blamed[b].empty()) {
+              left |= active[b];
+              continue;
+            }
+            if (comp && comp->recorder) {
+              comp->recorder->amb_probe(*comp, batch[b]->node_id, choice[b], "invalid", blamed[b], run);
+            }
+            if (++choice[b] >= batch[b]->children.size()) active[b] = false;
+            left |= active[b];
+          }
+          if (!left) break;
+        }
+      }
+    }
+    // A batch that decided something leaves the rest to the next round's
+    // batch, whose program now has those readings in place.
+    if (made_progress) {
+      cur = replace_ambs_map(cur, resolved_this_round);
+      continue;
+    }
+
     for (size_t i = 0; i < ambs.size(); ++i) {
       const syntax::SyntaxObj *amb = ambs[i];
+      if (batch_done.count(amb->node_id)) continue;
       std::vector<std::pair<syntax::SyntaxObj *, bool>> valid_alts;  // (node, is_full_tree)
       auto &why = why_invalid[amb->node_id];
       why.assign(amb->children.size(), std::string());

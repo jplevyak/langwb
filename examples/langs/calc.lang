@@ -106,8 +106,11 @@ grammar {
   neg   : negate                                          core(passthrough)
         | jux                                             core(passthrough);
   negate : '-' neg;
-  jux   : jmul                                            core(passthrough)
-        | jcall                                           core(passthrough)
+  # A value is never both a number and a function, so at most one reading
+  # of a juxtaposition type-checks: `exclusive` lets Tier 3 decide them all
+  # with a few analyses instead of two per juxtaposition.
+  jux   : jmul                                            core(passthrough, exclusive)
+        | jcall                                           core(passthrough, exclusive)
         | pow                                             core(passthrough);
   jmul  : jux pow;
   jcall : jux pow;
