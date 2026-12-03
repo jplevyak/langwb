@@ -333,6 +333,8 @@ void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index = 0);
 // Extracts a compile-time constant int64 if `av->out` is a singleton constant
 // integer CreationSet.
 bool try_get_const_i64(AVar *av, int64_t *out);
+// A bool constant, `true` or `false` (Step 14 C1).
+bool try_get_const_bool(AVar *av, bool *out);
 // A float64 (or float32) constant (Step 16, M0).
 bool try_get_const_f64(AVar *av, double *out);
 bool imm_const_f64(Sym *s, double *out);

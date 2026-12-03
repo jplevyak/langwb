@@ -91,7 +91,7 @@ Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md); gu
 - **Found and fixed along the way:** the garbage collector was 85–90% of an MLite evaluation (ordered finalization of syntax nodes and a small initial heap); MLite programs now run 2.5–3.9× faster and `make test` takes 37 s instead of 86 s (FL-16's cycle warnings are gone with it). IFA's explorer showed nothing for a failed run, and jumped to the entry file's line for functions in other modules.
 
 ### Step 14 — Analysis Attributes and Meta-ABI Gaps
-Plan: [STEP14_ANALYSIS_ATTRIBUTES.md](STEP14_ANALYSIS_ATTRIBUTES.md). **M0 (spikes) and M1 (building syntax: `syntax_template`, `syntax_children_named`, mutually recursive helpers) done**; M2 next.
+Plan: [STEP14_ANALYSIS_ATTRIBUTES.md](STEP14_ANALYSIS_ATTRIBUTES.md). **M0 (spikes), M1 (building syntax: `syntax_template`, `syntax_children_named`, mutually recursive helpers) and M2 (`bool` constants; `bool` and `void` in `prim` signatures) done**; M3 (checks per contour) next.
 - **Remaining analysis attributes (SKETCH.md goal 5):** call targets and liveness (IFA computes them; nothing exposes them yet), and purity (a new post-pass, prototyped in M0), for Stage-1 macros and checks. Execution frequency is dropped: IFA's estimate is not interprocedural.
 - **Building syntax (MLite FL-8, F5; Calc FC-39):** one call for a template with several holes, the children of a repeated production as a list, and `for_syntax` helpers that call each other.
 - **Constants beyond `int64` / `float64` (F6, FC-5):** `bool` constants for `check call assert`, `void` C functions.

@@ -7,10 +7,11 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: M1 done (2026-12-03).** The spikes are answered (§4.1):
+> **Status: M2 done (2026-12-03).** The spikes are answered (§4.1):
 > call targets, liveness and purity are built; execution frequency is
 > dropped; checks per contour work with a cost to narrow. M1 (building
-> syntax) is done (§5.1). §1 lists the
+> syntax) and M2 (bool constants, `bool` and `void` in signatures) are
+> done (§5.1, §5.2). §1 lists the
 > evidence, §2 what IFA already computes, §3 the work items, §5 the
 > milestones.
 
@@ -247,7 +248,7 @@ variable), measured and then removed.
 |---|---|---|
 | **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item). **Done** (§4.1) |
 | **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded. **Done** (§5.1) |
-| **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged |
+| **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged. **Done** (§5.2) |
 | **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time |
 | **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
 | **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
@@ -289,6 +290,35 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   hole as `syntax_parse("expr", case_q(ctor))`. A `syntax_string(s)`
   constructor, like `syntax_int64`, would remove `case_q`.
 
+### 5.2 M2 (2026-12-03)
+
+- **C1.** IFA's `true` and `false` are int-kind constants of type `bool`,
+  so the attributes already held them as `int64` constants
+  (`analysis_is_constant_int64(2 < 1)` was true, with value 0).
+  `analysis_is_constant_bool(e)` / `analysis_constant_bool(e)` answer only
+  for a constant whose one type is `bool`; in a transfer,
+  `transfer_argument_is_constant_bool(i)`,
+  `transfer_argument_constant_bool(i)`,
+  `transfer_result_constant_bool(b)` (IFA's `true`/`false`, so an `if` on
+  it folds) and `transfer_result_bool()`. The `int64` queries still answer
+  for a `bool` constant, as before.
+- MLite's `check call assert` rejects `assert(2 < 1, …)`, through a `val`
+  and a folded `if`; the literal `false` is still matched by its text, as
+  a literal has no attribute (S1). The tests that relied on a constant
+  `false` failing at run time now use `clock_ticks() < 0`.
+- **C2.** A `prim` signature may use `bool` (C's `bool`, passed and
+  returned `zeroext i1`) and a `void` result. A `void` call has no value
+  (IFA's `void`): it is a statement, and using its value is a type error
+  (`invalid operand to '+': void_type`); `void` as a parameter is a
+  declaration error. An argument must now be a `bool` for a `bool`
+  parameter, and a `bool` is no longer accepted for an `int64` or
+  `float64` one. MLite's (and the tutorial's) `exit_with` is
+  `(int64) -> void`, so it has no transfer function to compile: one JIT
+  run fewer per MLite program. AOT: `call void @exit(i64 1)`, the only
+  change in the `.ll` golden.
+- No standard C function has a `bool` in its signature, so the runtime
+  has a test helper, `_CG_wb_test_bool_not`.
+
 ## 6. Out of scope
 
 - A phase tower (ROADMAP *Deferred*): Step 14 stays within phase 1.
@@ -311,3 +341,9 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   (S5). Demands record any non-constant query, and the split clones
   every function whose calls pass distinct constants, so a check on a
   run-time divisor costs an analysis per split.
+- **FS-5. One unexplained failure** (M2). Once in four full suite runs,
+  `mlite_m4_safe_div_zero_through_helper` reported IFA's `illegal call
+  argument type expression illegal: int64` (and `closure`) instead of
+  the check's error. It did not recur in three more suite runs or in
+  72 runs of the case alone, 24 at a time. Not yet explained; watch
+  for it in M3, which changes the same check.

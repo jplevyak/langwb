@@ -461,6 +461,26 @@ extern "C" int64_t _CG_attr_const_i64(int64_t h) {
   return val;
 }
 
+// bool constants (Step 14 C1): `analysis_is_constant_bool`,
+// `analysis_constant_bool` (false when not a constant).
+extern "C" int64_t _CG_attr_is_const_bool(int64_t h) {
+  if (stage0_reads_analysis("analysis_is_constant_bool")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 0;
+  }
+  return g_meta_session->macro_ctx->attrs()->is_const_bool(g_meta_session->lookup(h)) ? 1 : 0;
+}
+
+extern "C" int64_t _CG_attr_const_bool(int64_t h) {
+  if (stage0_reads_analysis("analysis_constant_bool")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 0;
+  }
+  bool val = false;
+  g_meta_session->macro_ctx->attrs()->is_const_bool(g_meta_session->lookup(h), &val);
+  return val ? 1 : 0;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (stage0_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -778,6 +798,38 @@ extern "C" int64_t _CG_fa_emit_const_i64(int64_t val) {
   if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
   langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es,
                                        langwb::ifa_bridge::make_const_i64_type(val));
+  return 1;
+}
+
+// Step 14 C1: bool constants in a transfer function.
+extern "C" int64_t _CG_fa_arg_is_const_bool(int64_t idx) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  bool val = false;
+  AVar *av = langwb::ifa_bridge::prim_arg_avar(g_transfer_session->pn, g_transfer_session->es,
+                                               static_cast<int>(idx));
+  return langwb::ifa_bridge::try_get_const_bool(av, &val) ? 1 : 0;
+}
+
+extern "C" int64_t _CG_fa_arg_const_bool(int64_t idx) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  bool val = false;
+  AVar *av = langwb::ifa_bridge::prim_arg_avar(g_transfer_session->pn, g_transfer_session->es,
+                                               static_cast<int>(idx));
+  langwb::ifa_bridge::try_get_const_bool(av, &val);
+  return val ? 1 : 0;
+}
+
+extern "C" int64_t _CG_fa_emit_const_bool(int64_t val) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es,
+                                       make_abstract_type(val ? sym_true : sym_false));
+  return 1;
+}
+
+extern "C" int64_t _CG_fa_emit_bool() {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return 0;
+  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es,
+                                       make_abstract_type(sym_bool));
   return 1;
 }
 
@@ -1104,6 +1156,12 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_contour_is_const_i64", true);
   reg_i64("attr_contour_const_i64", true);
   reg_i64("attr_contour_num_fields", true);
+  reg_i64("attr_is_const_bool", true);
+  reg_i64("attr_const_bool", true);
+  reg_i64("fa_arg_is_const_bool", true);
+  reg_i64("fa_arg_const_bool", true);
+  reg_i64("fa_emit_const_bool", false);
+  reg_i64("fa_emit_bool", false);
   reg_i64("attr_is_const_f64", true);
   reg_f64("attr_const_f64", true);
   reg_i64("attr_contour_is_const_f64", true);

@@ -1,6 +1,7 @@
 #lang mlite
 # std/assert.mlite — run-time assertions. `mlite.lang`'s `check call assert`
-# rejects `assert(false, ...)` statically.
+# rejects an assertion whose condition is always false (`assert(2 < 1, ...)`)
+# at compile time.
 
 fun assert(c, msg) =
   if c then true

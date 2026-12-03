@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <gc/gc.h>
 #include <math.h>
 #include <stddef.h>
@@ -361,3 +362,7 @@ int64_t _CG_wb_str_to_int(const char *s) {
   if (!s) return 0;
   return (int64_t)strtoll(s, NULL, 10);
 }
+
+/* A C function with `bool` in its signature, for the tests of `prim`
+ * signatures with `bool` (Step 14 C2): no standard C function has one. */
+bool _CG_wb_test_bool_not(bool b) { return !b; }

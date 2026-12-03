@@ -597,6 +597,8 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `attr_contour_is_const_i64(e, i)` | `analysis_contour_is_constant_int64(e, i)` (bool) |
 | `attr_contour_const_i64(e, i)` | `analysis_contour_constant_int64(e, i)` |
 | `attr_contour_num_fields(e, i)` | `analysis_contour_field_count(e, i)` |
+| `attr_is_const_bool(e)` | `analysis_is_constant_bool(e)` (bool; Step 14, C1) |
+| `attr_const_bool(e)` | `analysis_constant_bool(e)` (bool; Step 14, C1) |
 | `attr_is_const_f64(e)` | `analysis_is_constant_float64(e)` (bool; Step 16) |
 | `attr_const_f64(e)` | `analysis_constant_float64(e)` (Step 16) |
 | `attr_contour_is_const_f64(e, i)` | `analysis_contour_is_constant_float64(e, i)` (bool; Step 16) |
@@ -614,6 +616,10 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `fa_arg_const_i64(i)` | `transfer_argument_constant_int64(i)` |
 | `fa_emit_const_i64(v)` | `transfer_result_constant_int64(v)` |
 | `fa_emit_i64()` | `transfer_result_int64()` |
+| `fa_arg_is_const_bool(i)` | `transfer_argument_is_constant_bool(i)` (bool; Step 14, C1) |
+| `fa_arg_const_bool(i)` | `transfer_argument_constant_bool(i)` (bool; Step 14, C1) |
+| `fa_emit_const_bool(b)` | `transfer_result_constant_bool(b)` (Step 14, C1) |
+| `fa_emit_bool()` | `transfer_result_bool()` (Step 14, C1) |
 | `fa_arg_is_const_f64(i)` | `transfer_argument_is_constant_float64(i)` (bool; Step 16) |
 | `fa_arg_const_f64(i)` | `transfer_argument_constant_float64(i)` (Step 16) |
 | `fa_emit_const_f64(v)` | `transfer_result_constant_float64(v)` (Step 16) |

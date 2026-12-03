@@ -2390,6 +2390,35 @@ expect_eval "for_syntax_recursive_helper_minilang" \
 expect_eval "for_syntax_nonlambda_shadows_previous" \
   'for_syntax k => 1; for_syntax k => k + 41; macro getk => syntax_int64(k); getk()' \
   "42"
+# Step 14 M2 (C1): bool constants, after analysis and in a transfer.
+expect_error "s14_analysis_constant_bool" \
+  'check call cb => let c = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(c) then (if analysis_constant_bool(c) then 0 else syntax_error(c, "always false")) else 0; prim cb c_call "_CG_wb_test_bool_not" (bool) -> bool; let v = 2 < 1 in cb(v)' \
+  "always false"
+expect_eval "s14_analysis_constant_bool_not_int64" \
+  'check call cb => let c = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(c) then syntax_error(c, "a bool") else 0; prim cb c_call "labs" (int64) -> int64; cb(7)' \
+  "7"
+expect_error "s14_transfer_constant_bool" \
+  'prim both transfer => if transfer_argument_is_constant_bool(0) then transfer_result_constant_bool(if transfer_argument_constant_bool(0) then transfer_argument_constant_bool(1) else false) else transfer_result_bool(); check call cb => let c = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(c) then syntax_error(c, if analysis_constant_bool(c) then "T" else "F") else 0; prim cb c_call "_CG_wb_test_bool_not" (bool) -> bool; cb(both(1 < 2, 4 < 3))' \
+  "error: F"
+# C2: bool and void in a prim's signature (a C `bool`; no value).
+expect_eval "s14_prim_sig_bool" \
+  'prim bnot c_call "_CG_wb_test_bool_not" (bool) -> bool; if bnot(runtime_val(5) < 3) then 10 else 20' \
+  "10"
+expect_eval "s14_prim_sig_bool_false" \
+  'prim bnot c_call "_CG_wb_test_bool_not" (bool) -> bool; if bnot(runtime_val(1) < 3) then 10 else 20' \
+  "20"
+expect_error "s14_prim_sig_bool_given_int64" \
+  'prim bnot c_call "_CG_wb_test_bool_not" (bool) -> bool; bnot(3)' \
+  "invalid argument to 'bnot': int64"
+expect_eval "s14_prim_sig_void" \
+  'prim seed c_call "srand" (int64) -> void; prim r c_call "rand" () -> int64; { seed(7); r() >= 0 }' \
+  "true"
+expect_error "s14_prim_sig_void_value_used" \
+  'prim seed c_call "srand" (int64) -> void; seed(1) + 1' \
+  "invalid operand to '+': void_type"
+expect_error "s14_prim_sig_void_parameter" \
+  'prim seed c_call "srand" (void) -> int64; 1' \
+  "'void' is only a result type: a parameter has a value"
 # Step 14 M1: building syntax.
 # B3: helpers see each other (mutual recursion), and a value the functions
 # declared before it.
@@ -2892,9 +2921,16 @@ mlite_m4_case safe_div_shared_contour_missed \
 mlite_m4_case assert_passes "$M4_LIBS assert(1 < 2, \"ok\")" "true"
 mlite_m4_error assert_literal_false "$M4_LIBS assert(false, \"never\")" \
   "assert: condition is always false"
-mlite_m4_error assert_fails_at_runtime "$M4_LIBS val f = 2 < 1; assert(f, \"boom\"); println(\"unreached\")" \
+# Step 14 C1: a condition that is a constant `false` after analysis.
+mlite_m4_error assert_const_false "$M4_LIBS assert(2 < 1, \"never\")" \
+  "assert: condition is always false"
+mlite_m4_error assert_const_false_through_val "$M4_LIBS val f = 2 < 1; assert(f, \"never\")" \
+  "assert: condition is always false"
+mlite_m4_error assert_const_false_through_if "$M4_LIBS val f = if 1 < 2 then 3 > 4 else true; assert(f, \"never\")" \
+  "assert: condition is always false"
+mlite_m4_error assert_fails_at_runtime "$M4_LIBS val f = clock_ticks() < 0; assert(f, \"boom\"); println(\"unreached\")" \
   "assertion failed: boom"
-out_m4_assert=$("$LANGWB" -e "$(printf '#lang mlite\n%s val f = 2 < 1; assert(f, "boom"); println("unreached")' "$M4_LIBS")" 2>&1 || true)
+out_m4_assert=$("$LANGWB" -e "$(printf '#lang mlite\n%s val f = clock_ticks() < 0; assert(f, "boom"); println("unreached")' "$M4_LIBS")" 2>&1 || true)
 if ! grep -q unreached <<<"$out_m4_assert"; then
   PASS=$((PASS + 1))
 else
@@ -2972,7 +3008,7 @@ done
 printf '#lang mlite\nimport "%s/examples/mlite/std/result.mlite";\nsafe_div(1, 0)\n' "$(pwd)" > "$AOT_TMP_DIR/m5/bad.mlite"
 fl20_check "mlite_m5_aot_build_runs_checks" "$(printf 'bad.mlite:3:12: error: safe_div: divisor is always zero\nlangwb: build failed\n1')" \
   bash -c "'$LANGWB_ABS' build '$AOT_TMP_DIR/m5/bad.mlite' -o '$AOT_TMP_DIR/m5/bad' 2>&1 | sed 's|^.*/||'; echo \${PIPESTATUS[0]}"
-printf '#lang mlite\nimport "%s/examples/mlite/std/assert.mlite";\nval f = 2 < 1;\nprintln("before");\nassert(f, "boom");\nprintln("after");\n0\n' "$(pwd)" > "$AOT_TMP_DIR/m5/as.mlite"
+printf '#lang mlite\nimport "%s/examples/mlite/std/assert.mlite";\nval f = clock_ticks() < 0;\nprintln("before");\nassert(f, "boom");\nprintln("after");\n0\n' "$(pwd)" > "$AOT_TMP_DIR/m5/as.mlite"
 fl20_check "mlite_m5_aot_assert_exits" "$(printf 'before\nassertion failed: boom\n1')" \
   bash -c "'$LANGWB_ABS' build '$AOT_TMP_DIR/m5/as.mlite' -o '$AOT_TMP_DIR/m5/as' >/dev/null && '$AOT_TMP_DIR/m5/as'; echo \$?"
 
@@ -3350,14 +3386,14 @@ fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2
   s13_rq "$S13/region.db" "select id, kind, macro, parent_step, intro_scope from expansion_step where id = 1;
     select id, kind, macro, parent_step from expansion_step where id = 2" \
   -e 'syntax_ext ext { grammar { expr += op_e core(passthrough); op_e : "op" expr; }; syntax_rule form op_e(_, $x:expr) => "($x + 1)"; }; using syntax ext in { op 41 }'
-# Step 13 M3: analysis runs. MLite's wordcount, in a fresh process: 11 runs,
+# Step 13 M3: analysis runs. MLite's wordcount, in a fresh process: 10 runs,
 # each labelled by what asked for it (most are the language's macros' first
 # JITs), and the final run's IFA clones of fold_l (from std/list.mlite).
 # The string primitives' argument checks split contours that merge a string
 # and an int64 argument, so the final run takes 13 passes.
 fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
-  '11|prim-transfer abs_i,prim-transfer clock_ticks,prim-transfer exit_with,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit and_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
-  '13|12|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|9')" \
+  '10|prim-transfer abs_i,prim-transfer clock_ticks,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit and_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
+  '13|12|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|8')" \
   s13_rq "$S13/wc.db" "select count(*), group_concat(purpose, ',') from analysis_run;
     select r.passes, count(*), json_extract(f.value, '\$.filename') from analysis_run r,
       json_each(json_extract(r.summary_json, '\$.phase2_cfg.functions')) f
@@ -3432,10 +3468,10 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
   'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 35 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
-  'run 9 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
-  'run 10 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
+  'run 8 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
+  'run 9 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_wc' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
-    python3 -I '$S13/check_export.py' '$S13/export_wc' | grep -v '^run [0-8] '"
+    python3 -I '$S13/check_export.py' '$S13/export_wc' | grep -v '^run [0-7] '"
 # The server serves the same files on localhost, and nothing else.
 cat > "$S13/check_serve.py" <<'PYEOF'
 import subprocess, sys, urllib.request, urllib.error
@@ -3504,7 +3540,7 @@ fl20_check "s13_explore_serve_non_record" "$(printf '%s\n' 'not a database' 'exi
 # macros are compiled lazily while other modules expand, and stay
 # mlite.lang's; whole-program runs have no module (review 2026-11-28
 # 0f6204e..1e8503d9 §2.3). An entry module's macro is the entry's.
-fl20_check "s13_record_run_modules" "$(printf '%s\n' '9|mlite.lang' '2|' 'macro-jit two|0')" \
+fl20_check "s13_record_run_modules" "$(printf '%s\n' '8|mlite.lang' '2|' 'macro-jit two|0')" \
   bash -c "'$LANGWB_ABS' explore --record '$S13/runmod.db' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
     '$LANGWB_ABS' explore --query \"select count(*), replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '')
       from analysis_run r left join module m on m.id = r.module_id group by r.module_id order by r.module_id desc\" '$S13/runmod.db' &&

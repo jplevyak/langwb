@@ -142,6 +142,19 @@ class AnalysisAttrs {
     return true;
   }
 
+  // A bool constant (Step 14 C1): IFA's `true` and `false` are int-kind
+  // constants of type bool, so this is an int64 constant whose only type
+  // is `bool`.
+  bool is_const_bool(const syntax::SyntaxObj *stx, bool *out = nullptr) const {
+    const NodeAttr *a = get(stx);
+    if (!a || !a->has_const_i64 || a->type_names.size() != 1 || a->type_names[0] != "bool") {
+      if (stx && record_const_demands_) const_demands_.insert(stx->node_id);
+      return false;
+    }
+    if (out) *out = a->const_i64 != 0;
+    return true;
+  }
+
   bool is_const_f64(const syntax::SyntaxObj *stx, double *out = nullptr) const {
     const NodeAttr *a = get(stx);
     if (!a || !a->has_const_f64) {

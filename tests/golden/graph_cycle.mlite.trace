@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/graph_cycle.mlite lang=mlite scope=1 source_bytes=1577
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17782
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17979
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -25,20 +25,19 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17782
   form 1 decl 233:0 "stage1_macro fast_pow => ..."
   form 1 decl 254:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 259:0 "check call safe_div => ..."
-  form 1 decl 269:0 "check call assert => ..."
+  form 1 decl 271:0 "check call assert => ..."
 run 0 prim-transfer abs_i ok passes=2
-  form 1 decl 278:0 "prim abs_i c_call "llabs" transfer => ..."
+  form 1 decl 281:0 "prim abs_i c_call "llabs" transfer => ..."
 run 1 prim-transfer clock_ticks ok passes=2
-  form 1 decl 282:0 "prim clock_ticks c_call "clock" transfer..."
-run 2 prim-transfer exit_with ok passes=2
-  form 1 decl 283:0 "prim exit_with c_call "exit" transfer =>..."
-  form 1 decl 286:0 "hook module_begin => ..."
-  form 1 decl 294:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
-  form 1 decl 296:0 "syntax_ext power { ..."
-  form 1 decl 309:0 grammar=8 "grammar { ..."
-  form 1 decl 321:0 "syntax_rule form unless_e(_, $c:expr, _,..."
-  form 1 decl 328:0 "provide print, println, true, false, ..."
-  form 1 decl 337:0 "allow declarations import, export, type,..."
+  form 1 decl 285:0 "prim clock_ticks c_call "clock" transfer..."
+  form 1 decl 286:0 "prim exit_with c_call "exit" (int64) -> ..."
+  form 1 decl 289:0 "hook module_begin => ..."
+  form 1 decl 297:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
+  form 1 decl 299:0 "syntax_ext power { ..."
+  form 1 decl 312:0 grammar=8 "grammar { ..."
+  form 1 decl 324:0 "syntax_rule form unless_e(_, $c:expr, _,..."
+  form 1 decl 331:0 "provide print, println, true, false, ..."
+  form 1 decl 340:0 "allow declarations import, export, type,..."
 end module 1 ok forms=35
   form 0 lang 1:0 -> module 1 "#lang mlite"
   form 0 decl 5:0 "type List = Nil | Cons(head, tail);"
@@ -47,7 +46,7 @@ end module 1 ok forms=35
   form 0 stmt 10:0 cst=stmt/28 stage0=stmt/28 "val b = { name: "b", next: Link(a) }"
   form 0 stmt 11:0 cst=stmt/28 stage0=stmt/28 "val c = { name: "c", next: Link(b) }"
   form 0 stmt 12:0 parser-choices=1 cst=stmt/16 stage0=stmt/16 "a.next := Link(c)"
-run 3 form-macro-jit case_expr ok passes=2
+run 2 form-macro-jit case_expr ok passes=2
   form 0 stmt 14:0 cst=stmt/108 stage0=stmt/166 "fun walk(node, steps) = ..."
   form 0 stmt 21:0 cst=stmt/21 stage0=stmt/21 "println(walk(a, 4))"
   form 0 stmt 22:0 cst=stmt/10 stage0=stmt/10 "println(a)"
@@ -67,11 +66,11 @@ run 3 form-macro-jit case_expr ok passes=2
   form 0 stmt 49:0 cst=stmt/10 stage0=stmt/10 "println(mixed)"
   form 0 stmt 50:0 cst=stmt/25 stage0=stmt/25 "println(pick(clock_ticks() < 0))"
   form 0 stmt 51:0 parser-choices=8 cst=stmt/44 stage0=stmt/44 "len(ints) * 10 + len(strs) + len(mixed) ..."
-run 4 hook-jit module_begin ok passes=2
+run 3 hook-jit module_begin ok passes=2
 stage0 expr/763
-run 5 stage0 ok passes=6
-clone contour-def len declined call_sites=7 groups=1 redirected=0 run=5 reason=its contours expand alike
+run 4 stage0 ok passes=6
+clone contour-def len declined call_sites=7 groups=1 redirected=0 run=4 reason=its contours expand alike
 final expr/742
-run 6 final ok passes=6
+run 5 final ok passes=6
 end module 0 ok forms=26
 end ok modules=2

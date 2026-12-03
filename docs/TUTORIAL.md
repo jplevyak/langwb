@@ -537,8 +537,9 @@ A check sees only what
 the analysis proves: when two calls of a helper share a contour, one with
 `0` and one with `5`, the divisor is not a constant there, and the check
 passes. The run-time half of `safe_div` returns `Err`, so the program stays
-safe. `check call assert` is purely syntactic: it rejects
-`assert(false, …)`.
+safe. `check call assert` rejects a condition that is `false` after
+analysis, `assert(2 < 1, …)` as well as `assert(false, …)`, with
+`analysis_is_constant_bool` and `analysis_constant_bool`.
 
 `safe_div` and `assert` themselves are ordinary functions, so they live in a
 module, [`checked.mlite`](../examples/tutorial/checked.mlite), not in the
@@ -554,7 +555,7 @@ prim abs_i c_call "llabs" transfer =>
     let val v = transfer_argument_constant_int64(0) in transfer_result_constant_int64(if v < 0 then 0 - v else v) end
   else transfer_result_int64();
 prim clock_ticks c_call "clock" transfer => transfer_result_int64();
-prim exit_with c_call "exit" transfer => transfer_result_int64();
+prim exit_with c_call "exit" (int64) -> void;
 ```
 
 `abs_i(- 7)` is folded to `7` during analysis; other calls return an
@@ -567,7 +568,11 @@ prim sqrt c_call "sqrt" (float64) -> float64;
 prim slen c_call "strlen" (string) -> int64;
 ```
 
-The types are `int64`, `float64` and `string`. The `float64` queries
+The types are `int64`, `float64`, `string` and `bool` (C's `bool`), and a
+result may be `void`: such a call has no value, so it is a statement
+(`exit_with(1); false`), and using its value is a type error. The `bool`
+queries (`transfer_argument_is_constant_bool`, `transfer_argument_constant_bool`,
+`transfer_result_constant_bool`, `transfer_result_bool`) and the `float64` queries
 (`transfer_argument_is_constant_float64`, `transfer_argument_constant_float64`,
 `transfer_result_constant_float64`, `transfer_result_float64`) fold such a
 call the same way. A transfer function must be monotonic: if an argument can take more

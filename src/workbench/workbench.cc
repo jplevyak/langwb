@@ -525,10 +525,11 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // W12: a primitive with only a type, for a stage1_macro of the same name
   // to replace before code generation.
   add("decl_prim_transfer_head", "'prim' ident 'transfer' '=>'");
-  // `(float64, int64) -> float64`: the C function's parameter and result types.
+  // `(float64, int64) -> float64`: the C function's parameter and result
+  // types; `bool` is C's `bool`, and `void` is a result only (Step 14 C2).
   add("prim_sig", "'(' prim_types? ')' '->' prim_type");
   add("prim_types", "prim_type (',' prim_type)*");
-  add("prim_type", "'int64' | 'float64' | 'string'");
+  add("prim_type", "'int64' | 'float64' | 'string' | 'bool' | 'void'");
   add("decl_hook_head", "'hook' ident '=>'");
   add("decl_for_syntax_head", "'for_syntax' ident '=>'");
   add("decl_syntax_rule",
@@ -1337,7 +1338,16 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       for (size_t i = 0; i < types.size(); ++i) {
         if (i + 1 == types.size()) sig.push_back(':');
         const std::string &t = types[i]->text;
-        sig.push_back(t.starts_with("float") ? 'f' : t.starts_with("string") ? 's' : 'i');
+        if (t.starts_with("void") && i + 1 != types.size()) {
+          diag::emitf(diag::Severity::Error, "workbench", decl_range(types[i]),
+                      "'void' is only a result type: a parameter has a value\n");
+          return false;
+        }
+        sig.push_back(t.starts_with("float")    ? 'f'
+                      : t.starts_with("string") ? 's'
+                      : t.starts_with("bool")   ? 'b'
+                      : t.starts_with("void")   ? 'v'
+                                                : 'i');
       }
     }
     if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx, std::move(sig))) return false;
@@ -2264,6 +2274,12 @@ constexpr Rename kRenames[] = {
     {"attr_contour_is_const_i64", "analysis_contour_is_constant_int64", RenameKind::Predicate},
     {"attr_contour_const_i64", "analysis_contour_constant_int64", RenameKind::Meta},
     {"attr_contour_num_fields", "analysis_contour_field_count", RenameKind::Meta},
+    {"attr_is_const_bool", "analysis_is_constant_bool", RenameKind::Predicate},
+    {"attr_const_bool", "analysis_constant_bool", RenameKind::Predicate},
+    {"fa_arg_is_const_bool", "transfer_argument_is_constant_bool", RenameKind::Predicate},
+    {"fa_arg_const_bool", "transfer_argument_constant_bool", RenameKind::Predicate},
+    {"fa_emit_const_bool", "transfer_result_constant_bool", RenameKind::Meta},
+    {"fa_emit_bool", "transfer_result_bool", RenameKind::Meta},
     {"attr_is_const_f64", "analysis_is_constant_float64", RenameKind::Predicate},
     {"attr_const_f64", "analysis_constant_float64", RenameKind::Meta},
     {"attr_contour_is_const_f64", "analysis_contour_is_constant_float64", RenameKind::Predicate},
@@ -4145,7 +4161,11 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
   } else {
     // IFA's builtin type Syms are made per analysis: look them up per call.
     handler.transfer = [ret](PNode *pn, EntrySet *es) {
-      Sym *t = ret == 'f' ? sym_float64 : ret == 's' ? sym_string : sym_int64;
+      Sym *t = ret == 'f'   ? sym_float64
+               : ret == 's' ? sym_string
+               : ret == 'b' ? sym_bool
+               : ret == 'v' ? sym_void
+                            : sym_int64;
       ifa_bridge::prim_emit_result(pn, es, make_abstract_type(t));
     };
   }
@@ -4167,9 +4187,11 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
           Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
           bool is_int = t == sym_int64 || t == sym_int || t->num_kind == IF1_NUM_KIND_INT;
           bool is_float = t->num_kind == IF1_NUM_KIND_FLOAT;
-          bool ok = params[i] == 'f'   ? (is_int || is_float)
+          bool is_bool = t == sym_bool;
+          bool ok = params[i] == 'f'   ? (is_int || is_float) && !is_bool
                     : params[i] == 's' ? (cs->sym == sym_string || t == sym_string)
-                                       : is_int;
+                    : params[i] == 'b' ? is_bool
+                                       : is_int && !is_bool;
           if (!ok) {
             type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, a, a->out, result);
             break;
@@ -4194,8 +4216,14 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
     llvm::Type *f64_ty = llvm::Type::getDoubleTy(*TheContext);
     llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+    llvm::Type *i1_ty = llvm::Type::getInt1Ty(*TheContext);
+    llvm::Type *void_ty = llvm::Type::getVoidTy(*TheContext);
     auto llvm_of = [&](char t) -> llvm::Type * {
-      return t == 'f' ? f64_ty : t == 's' ? ptr_ty : i64_ty;
+      return t == 'f'   ? f64_ty
+             : t == 's' ? ptr_ty
+             : t == 'b' ? i1_ty
+             : t == 'v' ? void_ty
+                        : i64_ty;
     };
     std::vector<llvm::Type *> param_tys;
     std::vector<llvm::Value *> args;
@@ -4210,6 +4238,8 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
           v = Builder->CreateFPExt(v, f64_ty);
         } else if (want == i64_ty && v->getType()->isIntegerTy() && !v->getType()->isIntegerTy(64)) {
           v = Builder->CreateSExt(v, i64_ty);
+        } else if (want == i1_ty && v->getType()->isIntegerTy() && !v->getType()->isIntegerTy(1)) {
+          v = Builder->CreateICmpNE(v, llvm::ConstantInt::get(v->getType(), 0));
         }
       }
       args.push_back(v);
@@ -4217,7 +4247,22 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     }
     llvm::FunctionType *ft = llvm::FunctionType::get(llvm_of(ret), param_tys, false);
     llvm::FunctionCallee fn = TheModule->getOrInsertFunction(sym_name, ft);
-    llvm::Value *res = Builder->CreateCall(ft, fn.getCallee(), args, "fprim");
+    llvm::CallInst *call = Builder->CreateCall(ft, fn.getCallee(), args, ret == 'v' ? "" : "fprim");
+    // A C `bool` is passed and returned zero-extended (the C ABI).
+    auto *decl = llvm::dyn_cast<llvm::Function>(fn.getCallee());
+    for (unsigned i = 0; i < param_tys.size(); ++i) {
+      if (!param_tys[i]->isIntegerTy(1)) continue;
+      call->addParamAttr(i, llvm::Attribute::ZExt);
+      if (decl) decl->addParamAttr(i, llvm::Attribute::ZExt);
+    }
+    if (ret == 'v') return;  // no value (Step 14 C2)
+    llvm::Value *res = call;
+    if (ret == 'b') {
+      call->addRetAttr(llvm::Attribute::ZExt);
+      if (decl) decl->addRetAttr(llvm::Attribute::ZExt);
+      llvm::Type *dst_ty = llvm_emit_type(sym_bool);
+      if (dst_ty && dst_ty != res->getType()) res = Builder->CreateZExt(res, dst_ty);
+    }
     if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
   };
 

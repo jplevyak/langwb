@@ -166,6 +166,14 @@ bool try_get_const_i64(AVar *av, int64_t *out) {
   return false;
 }
 
+bool try_get_const_bool(AVar *av, bool *out) {
+  if (!av || !av->out || av->out->n != 1 || !out) return false;
+  CreationSet *cs = av->out->v[0];
+  if (!cs || !cs->sym || !cs->sym->is_constant || cs->sym->type != sym_bool) return false;
+  *out = cs->sym->imm.v_bool != 0;
+  return true;
+}
+
 bool imm_const_f64(Sym *s, double *out) {
   if (!s || !s->is_constant || s->imm.const_kind != IF1_NUM_KIND_FLOAT) return false;
   Sym *t = s->type ? s->type : s;

@@ -173,7 +173,7 @@ L13:                                              ; preds = %f_edge
   %pr_beg = call ptr @_CG_wb_print_begin()
   call void @_CG_wb_emit_str_unquoted(ptr %strcall)
   %pr_end = call i64 @_CG_wb_print_end(ptr %pr_beg, i64 1)
-  %fprim = call i64 @exit(i64 1)
+  call void @exit(i64 1)
   br label %L14
 
 L14:                                              ; preds = %L13, %L12
@@ -453,7 +453,7 @@ declare void @_CG_wb_emit_str_unquoted(ptr)
 
 declare i64 @_CG_wb_print_end(ptr, i64)
 
-declare i64 @exit(i64)
+declare void @exit(i64)
 
 declare ptr @_CG_wb_int_to_str(i64)
 
