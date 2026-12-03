@@ -26,12 +26,11 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18686
   form 1 decl 286:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 291:0 "check call safe_div => ..."
   form 1 decl 301:0 "check call assert => ..."
-run 0 form-macro-jit and_e ok passes=2
-run 1 prim-transfer abs_i ok passes=2
+run 0 prim-transfer abs_i ok passes=2
   form 1 decl 310:0 "prim abs_i c_call "llabs" transfer => ..."
-run 2 prim-transfer clock_ticks ok passes=2
+run 1 prim-transfer clock_ticks ok passes=2
   form 1 decl 314:0 "prim clock_ticks c_call "clock" transfer..."
-run 3 prim-transfer exit_with ok passes=2
+run 2 prim-transfer exit_with ok passes=2
   form 1 decl 315:0 "prim exit_with c_call "exit" transfer =>..."
   form 1 decl 318:0 "hook module_begin => ..."
   form 1 decl 326:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
@@ -47,7 +46,7 @@ module 2 examples/mlite/std/result.mlite lang=mlite scope=3 source_bytes=1300
 module 3 examples/mlite/std/option.mlite lang=mlite scope=5 source_bytes=372
   form 3 lang 1:0 -> module 1 "#lang mlite"
   form 3 decl 4:0 "type Option = None | Some(value);"
-run 4 form-macro-jit case_expr ok passes=2
+run 3 form-macro-jit case_expr ok passes=2
   form 3 stmt 6:0 cst=stmt/58 stage0=stmt/117 "fun map_opt(o, f) = ..."
   form 3 stmt 12:0 cst=stmt/44 stage0=stmt/103 "fun unwrap_or(o, d) = ..."
   form 3 stmt 18:0 cst=stmt/41 stage0=stmt/76 "fun is_some(o) = ..."
@@ -76,7 +75,7 @@ end module 4 ok forms=3
   form 0 import 8:0 -> module 4 "import "std/assert.mlite";"
   form 0 stmt 10:0 cst=stmt/24 stage0=stmt/24 "fun cube(x) = fast_pow(x, 3)"
   form 0 decl 12:0 "type Expr = ..."
-run 5 form-macro-jit pipe_e ok passes=2
+run 4 form-macro-jit pipe_e ok passes=2
   form 0 stmt 19:0 parser-choices=15 cst=stmt/365 stage0=stmt/787 "fun eval_expr(e) = ..."
   form 0 stmt 40:0 cst=stmt/20 stage0=stmt/20 "fun show_int(v) = int_to_str(v)"
   form 0 stmt 42:0 parser-choices=3 cst=stmt/64 stage0=stmt/67 "fun report(name, e) = ..."
@@ -91,17 +90,18 @@ run 5 form-macro-jit pipe_e ok passes=2
   form 0 stmt 57:0 cst=stmt/28 stage0=stmt/28 "println(str_concat("fallbacks: ", int_to..."
   form 0 stmt 58:0 cst=stmt/19 stage0=stmt/19 "assert(total == 84, "total is 84")"
   form 0 stmt 59:0 cst=stmt/3 stage0=stmt/3 "total"
-run 6 hook-jit module_begin ok passes=2
+run 5 hook-jit module_begin ok passes=2
 stage0 program/2637
-run 7 stage0 ok passes=5
+run 6 stage0 ok passes=5
+run 7 form-macro-jit and_e ok passes=2
 run 8 form-macro-jit or_e ok passes=2
 run 9 check-jit safe_div ok passes=2
 run 10 check-jit assert ok passes=2
-clone contour-def map_ok declined call_sites=2 groups=1 redirected=0 run=7 reason=its contours expand alike
-clone contour-def and_then declined call_sites=9 groups=1 redirected=0 run=7 reason=its contours expand alike
-clone contour-def pick_ok declined call_sites=2 groups=1 redirected=0 run=7 reason=its contours expand alike
-clone contour-def eval_expr declined call_sites=27 groups=1 redirected=0 run=7 reason=its contours expand alike
-clone contour-def report declined call_sites=4 groups=1 redirected=0 run=7 reason=its contours expand alike
+clone contour-def map_ok declined call_sites=2 groups=1 redirected=0 run=6 reason=its contours expand alike
+clone contour-def and_then declined call_sites=9 groups=1 redirected=0 run=6 reason=its contours expand alike
+clone contour-def pick_ok declined call_sites=2 groups=1 redirected=0 run=6 reason=its contours expand alike
+clone contour-def eval_expr declined call_sites=27 groups=1 redirected=0 run=6 reason=its contours expand alike
+clone contour-def report declined call_sites=4 groups=1 redirected=0 run=6 reason=its contours expand alike
 run 11 stage1-macro-jit fast_pow ok passes=2
 final program/2556
 run 12 final ok passes=5

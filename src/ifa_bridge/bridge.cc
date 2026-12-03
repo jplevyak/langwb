@@ -2297,6 +2297,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   std::set<std::string> types;
   std::vector<std::string> fields;
   std::set<std::string> seen_fields;
+  std::map<std::string, std::pair<bool, int64_t>> field_consts;  // name -> (constant?, value)
   bool saw_any_value = false;
   bool all_same_const = true;
   int64_t common_const = 0;
@@ -2400,6 +2401,23 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       }
       for (int i = 0; i < av->out->n; ++i) {
         CreationSet *cs = av->out->v[i];
+        // Field constants (Step 16 M3): one constant per field name, across
+        // every record this value may be.
+        if (cs) {
+          for (int k = 0; k < cs->vars.n; ++k) {
+            AVar *fv = cs->vars[k];
+            if (!fv || !fv->var || !fv->var->sym || !fv->var->sym->name) continue;
+            std::string fname = fv->var->sym->name;
+            int64_t fc = 0;
+            bool is_c = try_get_const_i64(fv, &fc);
+            auto it = field_consts.find(fname);
+            if (it == field_consts.end()) {
+              field_consts.emplace(fname, std::make_pair(is_c, fc));
+            } else if (!is_c || it->second.second != fc) {
+              it->second.first = false;
+            }
+          }
+        }
         if (cs && cs->sym) {
           collect_record_fields_into(cs->sym, fields, seen_fields);
           collect_record_fields_into(cs->sym->type, fields, seen_fields);
@@ -2468,6 +2486,9 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
 
   for (const auto &t : types) attr.type_names.push_back(t);
   attr.field_names = std::move(fields);
+  for (const auto &[fname, st] : field_consts) {
+    if (st.first) attr.field_const_i64.emplace_back(fname, st.second);
+  }
   attr.is_monomorphic = (attr.type_names.size() == 1);
   if (!saw_any_value || !all_same_const) {
     attr.has_const_i64 = false;

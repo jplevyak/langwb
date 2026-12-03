@@ -1,0 +1,19 @@
+#lang calc
+# kinematics_bad.calc — kinematics.calc with a dimension error: the last line
+# adds seconds to metres per second, which fails at compile time.
+#
+# `2h`, `g t` and `9.81 m` are products; `sqrt(...)` and `speed t` are
+# calls. The grammar cannot tell `g t` from `speed t`, so both are
+# ambiguous, and IFA decides: `g` is a quantity, `speed` a function. Units
+# are ordinary values from `std/units.calc`; `kinematics_bad.calc` adds
+# seconds to metres per second and fails at compile time.
+import "std/units.calc";
+
+g = 9.81 m / s^2;
+fall_time(h) = sqrt(2h / g);
+speed(t) = g t;
+
+t = fall_time(20 m);
+println(t);
+println(speed t);
+t + speed t

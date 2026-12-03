@@ -26,6 +26,22 @@ namespace langwb::macro {
 
 class MacroExpander;
 
+// Stage-1 rounds (W4, Step 16 M3). Stage 1 expands, analyzes the result and
+// expands again while that makes progress. Within a round, a Stage-1 call
+// whose arguments the round's analysis has not seen (syntax another
+// Stage-1 macro just wrote) waits for the next round (`deferred`), and
+// `rewrites` counts the calls that were rewritten. In the `final` round
+// nothing waits, and `analysis_is_final_round()` tells a macro that it must
+// decide now.
+struct Stage1Round {
+  bool active = false;
+  bool final = false;
+  int deferred = 0;
+  int rewrites = 0;
+  bool asked_final = false;  // a macro waited for the final round
+};
+Stage1Round &stage1_round();
+
 class MacroContext {
  public:
   MacroContext(const parse::DynamicGrammar &grammar, syntax::ScopeAllocator &scopes,

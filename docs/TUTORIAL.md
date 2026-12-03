@@ -570,6 +570,41 @@ The types are `int64`, `float64` and `string`. The `float64` queries
 call the same way. A transfer function must be monotonic: if an argument can take more
 values, the result may only take more values too. Debug builds check this.
 
+A `prim` with a `transfer` and no `c_call` is a type only: it types the calls
+of a `stage1_macro` of the same name before Stage 1 replaces them (a pending
+`stage1_macro` call is otherwise an `int64`). `transfer_result_argument(k)`
+passes argument `k`'s value through, `transfer_argument_is_known(k)` says
+whether the analysis has reached it yet, and
+`transfer_argument_has_field(k, "f")` whether it may hold a record with the
+field `f`. Wait until the arguments are known: a result only grows, so an
+early answer cannot be taken back. A call Stage 1 leaves in place is an
+error.
+
+```text
+prim qtimes transfer =>
+  if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "m") == 1 then transfer_result_argument(0)
+  else transfer_result_argument(1);
+stage1_macro qtimes => ...   # emits a * b, a scaling or a product of quantities
+```
+
+Three more help write such a transfer: `transfer_argument_is_number(k)`
+(known, and every value a number), `transfer_result_operator("*")` (the
+core operator's result for numeric arguments, constants folded) and
+`transfer_argument_error(k)` (a type error on argument `k`, described by
+the call's `syntax_describe`). `examples/langs/calc.lang` types its
+operators this way.
+
+Stage 1 runs in rounds. A `stage1_macro` call whose arguments another
+Stage-1 macro has just written waits for the next round, after the
+program is analyzed again, so it reads their real types, not the
+placeholder's. A macro that must see every operand settled (a check of
+units, say) asks `analysis_is_final_round()`: it is `0` while other
+macros are still rewriting (return the call unchanged to wait) and `1` in
+the last round, when the macro must decide. `analysis_field_is_constant_int64(e, f)`
+and `analysis_field_constant_int64(e, f)` read a constant record field.
+
 **A hook: `module_begin`.** Hooks let a language intercept core forms.
 `module_begin` receives the entry module's own top-level forms and returns
 what to compile instead. MLite wraps them in a binding of `mlite_version`.

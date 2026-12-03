@@ -256,16 +256,16 @@ fall_time(h) = sqrt(2h / g);
 speed(t) = g t;
 
 t = fall_time(20 m);
-print(t);                 # 2.019 s
-print(speed t);           # 19.81 m/s
-print(sum(i, 1, 4, i^2)); # 30
+println(t);         # 2.019275109384609 s
+println(speed t);   # 19.809088823063014 m/s
+sum(i, 1, 4, i^2)   # 30
 ```
 
 `9.81 m` is a product of a number and a unit: units are ordinary constants
 exported by `std/units.calc`, and need no syntax of their own. `g t` is a
 product and `speed t` a call; Tier 3 tells them apart. The twin
-`kinematics_bad.calc` adds `print(t + speed t)` and must fail at compile
-time with `cannot add s and m/s`.
+`kinematics_bad.calc` ends with `t + speed t` and fails at compile time
+with `cannot add s and m/s` (M3).
 
 ### 2.2 Grammar
 
@@ -444,14 +444,16 @@ disabled, every program above gives the same result, so it was dropped.
 and 50.1 s), and every golden is unchanged. Tests: `s16_same_constant_*`
 and `s16_units_*` (minilang).
 
-**Left for M3:** the error says `invalid argument to 'same_constant':
-int64`, not `cannot add s and m/s`. The message should come from the
-language: a third argument, or a Step 12 description that renders the two
-exponents. The run-time fallback is no longer needed.
+**Done in M3:** the message comes from the language. Calc's `+` is a
+Stage-1 macro that, in Stage 1's final round (W4), reads both operands'
+exponents as field constants and reports `cannot add s and m/s` with
+`syntax_error`; it falls back to `same_constant` only when an exponent is
+not a constant.
 
-`sqrt` of a quantity halves its exponents, so `std/units.calc` wraps the
-libm `sqrt`, and an odd exponent is an error (with W10, a `same_constant`
-on the exponent's parity).
+`sqrt` of a quantity halves its exponents: Calc's `sqrt` wraps libm's
+(`c_sqrt`), and an odd exponent is an error (`cannot take the square
+root of a quantity with an odd power of a unit`, from `even_exp`, a
+Stage-1 macro that waits for the final round like `+`).
 
 **Erasure** is the stretch goal. Once checking has passed, a Stage-1
 rewrite replaces each quantity record by its `v` field, so units cost
@@ -516,7 +518,13 @@ under 2 s. Candidates, with their status:
 
 **W4. Stage-1 output analyzed again** (the ROADMAP's first staging limit).
 Needed for nested operator macros (§1) and for unit erasure (§4).
-Entry criterion met by Calc, if §4's spike chooses a Stage-1 dispatch.
+**Done for nesting (M3):** Stage 1 runs in rounds, analyzing the program
+between them. A `stage1_macro` call whose arguments the round's analysis
+has not seen (another macro just wrote them) waits for the next round; a
+macro that needs every operand settled returns its call while
+`analysis_is_final_round()` is `0`, and decides in the last round, which
+runs when a round rewrites nothing more. Constant-demand splits come
+first in each round. At most 16 rounds. Erasure is still M5.
 
 **W5. Per-contour disambiguation** (stretch). `g(h, y) = h y` called with
 a function and with a number fails today (§1). Clone `g` per contour (as
@@ -535,7 +543,7 @@ one and the same constant, blaming whichever argument isn't constant. The
 violation is what starts IFA's constant-demand splitting. Its message can
 come from the language (`cannot add s and m/s`), by a third argument or a
 Step 12 description. It is general: array lengths, matrix shapes, protocol
-states. **Done** (§4.3), except the language's message.
+states. **Done** (§4.3); Calc's message comes from a Stage-1 check (M3).
 
 **W11. Constants in record fields.** **Done** (§4.3): records are
 `clone_methods_per_cs`, so each contour makes its own creation set. No IFA
@@ -554,7 +562,16 @@ Overlaps Step 14's list builders (FL-8). And an expansion that re-creates the
 **W12. `*` on quantities** (M3, a spike first, §12.4). §4.1 left open
 how `*` chooses between a number product and `qmul`. In Calc it is
 unavoidable: `9.81 m` is a juxtaposition that lowers to a core `*` on a
-number and a record, which IFA rejects.
+number and a record, which IFA rejects. **Done (M3):** Stage-1 dispatch
+(§12.4). A `prim` with a `transfer` and no `c_call` types a
+`stage1_macro`'s pending calls; `transfer_result_argument`,
+`transfer_argument_is_known` and `transfer_argument_has_field` write
+such a transfer; a call Stage 1 leaves in place fails in code generation.
+Calc's operators added `transfer_argument_is_number`,
+`transfer_argument_is_int64`, `transfer_result_operator` and
+`transfer_argument_error`, and its checks
+`analysis_field_is_constant_int64` / `analysis_field_constant_int64`.
+Tests `s16_w12_*` and `calc_units_*`.
 
 **W7. Tier 3's neutral `0`.** A probe replaces the other `Amb`s by the
 datum `0`, an `int64`. In a float program, `0 * x` with `x` a float may
@@ -571,7 +588,7 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | **M0** | W1, in minilang | float literals, arithmetic, printing, a libm `c_call` (`sqrt`) and the float `analysis_*` / `transfer_*` queries have tests; the goldens are unchanged |
 | **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
 | **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
-| **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s` |
+| **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s`. **Done** (FC-22–FC-29) |
 | **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
 | **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR) |
 
@@ -742,6 +759,46 @@ tests. What it took:
   list, so `fast_pow((b, e))` lost both arguments ("expected 2, got 0").
   The list is now a `__call_args` node whose non-terminal children are
   the arguments, read by the bridge and by `syntax_argument`.
+
+### M3: units (2026-12-02)
+
+- **FC-22. Constants made during analysis had no type hierarchy.** A
+  transfer's folded constant (`make_const_i64_type`) was not in IFA's
+  type hierarchy, so a recursive Calc function passed one and failed with
+  `illegal call argument type 'f'`. The bridge now calls
+  `build_type_hierarchy()` after making one, as IFA's `make_constant` does.
+- **FC-23. A Stage-1 macro read another's placeholder.** `qplus` read the
+  exponents of `3.0 m / s` while `qdiv` was still pending, and its
+  placeholder (the quantity argument) said `m`: "cannot add s and m".
+  This is W4, done for nesting: calls whose arguments the round's
+  analysis has not seen wait, and checks wait for the final round
+  (`analysis_is_final_round`).
+- **FC-24. Splits must precede W4's rounds.** A round's expansion made
+  without the constants a macro demanded (`x^n` in `p(x, n)`) is dropped
+  when the demand splits the function; keeping it, and moving on, lost
+  the split.
+- **FC-25. A placeholder transfer must not depend on what is not yet
+  known.** `fast_pow`'s transfer chose `int64` while the exponent was the
+  constant 3 and `float64` once it was {2, 3}, and IFA kept both:
+  "expression has mixed basic types". Its result now depends on the
+  base's type only.
+- **FC-26. Waiting serializes Tier 3's batches.** A transfer that waited
+  for both operands reported `function 'f'` only once the other operand
+  had a type, which came from the previous line's reading: 35 batch runs
+  for 102 ambiguities. An operand that is known and is neither a number
+  nor a quantity is now an error at once: 4 runs.
+- **FC-27. Every macro carried every helper.** Each macro and transfer
+  was wrapped in all of the language's `for_syntax` helpers, and
+  expanded with them: Calc's startup went from 0.18 s to 1.14 s. Only the
+  helpers a body names (directly or through another helper) are wrapped
+  now: 0.32 s, and the 102-ambiguity program 1.2 s. The goldens change in
+  node ids and JIT order only.
+- **FC-28. Tier 3 labelled readings by core form.** Both `jmul` and
+  `jcall` now lower to calls, so both readings said `as app`. A reading
+  written by a form macro is labelled by that form.
+- **FC-29. "macro 'qplus' failed" after the macro's own message.** A
+  macro that reports its error (`syntax_error`) no longer gets the
+  generic second line.
 
 ---
 

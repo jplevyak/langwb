@@ -1,0 +1,23 @@
+#lang calc
+# std/units.calc — units of measure (Step 16 M3, docs/STEP16_CALC.md §4).
+#
+# A quantity is a record: a magnitude `v` and the exponents of metres,
+# seconds and kilograms. Calc's arithmetic (`calc.lang`) multiplies,
+# divides, adds and takes square roots of quantities, and adding two with
+# different units is a compile-time error.
+
+m = { v: 1, m: 1, s: 0, kg: 0 };
+s = { v: 1, m: 0, s: 1, kg: 0 };
+kg = { v: 1, m: 0, s: 0, kg: 1 };
+
+km = 1000 m;
+cm = 0.01 m;
+mm = 0.001 m;
+minute = 60 s;
+hour = 3600 s;
+g_unit = 0.001 kg;
+N = kg m / s^2;
+J = N m;
+W = J / s;
+
+export m, s, kg, km, cm, mm, minute, hour, g_unit, N, J, W;

@@ -156,6 +156,11 @@ void MacroExpander::register_call_macro(std::string callee_name, MacroFn fn) {
   call_macros_[std::move(callee_name)] = std::move(fn);
 }
 
+Stage1Round &stage1_round() {
+  static thread_local Stage1Round r;
+  return r;
+}
+
 std::vector<syntax::SyntaxObj *> MacroExpander::collect_call_args(syntax::SyntaxObj *args_node) {
   std::vector<syntax::SyntaxObj *> out;
   collect_args_rec(args_node, out);
@@ -451,10 +456,14 @@ syntax::SyntaxObj *MacroExpander::expand_node(
         syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
         MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                          active_gdef, &lexical_env);
+        const std::size_t errors_before = diag::error_count();
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
         if (!expanded) {
-          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
-                      "macro '%s' failed\n", callee->text.c_str());
+          // A macro that reported why (`syntax_error`) needs no second line.
+          if (diag::error_count() == errors_before) {
+            diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
+                        "macro '%s' failed\n", callee->text.c_str());
+          }
           return nullptr;
         }
         if (expanded != flipped_in) {
@@ -920,18 +929,34 @@ syntax::SyntaxObj *MacroExpander::expand_head(
         unwrap_ident(node->children[static_cast<size_t>(node->core.fn)]);
     if (callee) {
       if (const MacroFn *macro_fn = find_call_macro(callee, lexical_env, attrs)) {
+        Stage1Round &r1 = stage1_round();
+        if (phase_ == 1 && attrs && r1.active && !r1.final && node->core.args >= 0 &&
+            static_cast<size_t>(node->core.args) < node->children.size()) {
+          for (syntax::SyntaxObj *a :
+               collect_call_args(node->children[static_cast<size_t>(node->core.args)])) {
+            if (a && !attrs->get_raw(a->node_id)) {
+              ++r1.deferred;
+              return node;
+            }
+          }
+        }
         syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
         StepRecord step(scopes, phase_, "macro", callee->text, node, intro);
         syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
         MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                          active_gdef, lexical_env);
+        const std::size_t errors_before = diag::error_count();
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
         if (!expanded) {
-          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
-                      "macro '%s' failed\n", callee->text.c_str());
+          // A macro that reported why (`syntax_error`) needs no second line.
+          if (diag::error_count() == errors_before) {
+            diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
+                        "macro '%s' failed\n", callee->text.c_str());
+          }
           return nullptr;
         }
         if (expanded != flipped_in) {
+          if (phase_ == 1) ++stage1_round().rewrites;
           syntax::SyntaxObj *res =
               step.rewrote(expanded->flip_scope(intro)->with_origin(callee->text, node));
           return expand_head(res, grammar, scopes, attrs, depth + 1, max_depth, active_gdef,

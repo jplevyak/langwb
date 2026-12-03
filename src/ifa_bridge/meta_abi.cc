@@ -9,6 +9,9 @@
 #include <unordered_map>
 
 #include "ifa_bridge/attrs.h"
+#include <set>
+#include "fa_internal.h"
+#include "num.h"
 
 namespace {
 
@@ -445,6 +448,36 @@ extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
   return (a && a->is_monomorphic && a->type_names.size() == 1 && a->type_names[0] == tname) ? 1 : 0;
 }
 
+// Step 16 M3: is the record field `fname` of the value at `h` one int64
+// constant (in every record it may be), and which?
+static const int64_t *attr_field_const(int64_t h, const char *fname) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
+      !fname) {
+    return nullptr;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  const auto *a = g_meta_session->macro_ctx->attrs()->get(stx);
+  return a ? a->field_const(fname) : nullptr;
+}
+extern "C" int64_t _CG_attr_field_is_const_i64(int64_t h, const char *fname) {
+  if (stage0_reads_analysis("analysis_field_is_constant_int64")) return 0;
+  return attr_field_const(h, fname) ? 1 : 0;
+}
+extern "C" int64_t _CG_attr_field_const_i64(int64_t h, const char *fname) {
+  if (stage0_reads_analysis("analysis_field_constant_int64")) return 0;
+  const int64_t *v = attr_field_const(h, fname);
+  return v ? *v : 0;
+}
+
+// W4: is this Stage 1's final round (a macro that waits for its operands to
+// settle must decide now)? Outside Stage 1's rounds, always.
+extern "C" int64_t _CG_attr_is_final_round() {
+  auto &r = langwb::macro::stage1_round();
+  if (!r.active || r.final) return 1;
+  r.asked_final = true;
+  return 0;
+}
+
 extern "C" int64_t _CG_attr_has_field(int64_t h, const char *fname) {
   if (stage0_reads_analysis("analysis_has_field")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
@@ -724,6 +757,143 @@ extern "C" int64_t _CG_fa_emit_f64() {
   return 1;
 }
 
+// W12 (Step 16 M3): a transfer that passes an argument through, and asks
+// what an argument holds. An argument whose value IFA has not reached yet
+// is unknown: a transfer that answers before both arguments are known
+// commits to a result it cannot take back (a result only grows).
+namespace {
+AVar *transfer_arg(int64_t idx) {
+  if (!g_transfer_session || !g_transfer_session->pn || !g_transfer_session->es) return nullptr;
+  return langwb::ifa_bridge::prim_arg_avar(g_transfer_session->pn, g_transfer_session->es,
+                                           static_cast<int>(idx));
+}
+}  // namespace
+
+extern "C" int64_t _CG_fa_emit_arg(int64_t idx) {
+  AVar *av = transfer_arg(idx);
+  if (!av || !av->out || av->out->n == 0) return 0;
+  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es, av->out);
+  return 1;
+}
+
+extern "C" int64_t _CG_fa_arg_is_known(int64_t idx) {
+  AVar *av = transfer_arg(idx);
+  return av && av->out && av->out->n > 0 ? 1 : 0;
+}
+
+// Does some value argument `idx` may hold have the field `fname`?
+extern "C" int64_t _CG_fa_arg_has_field(int64_t idx, const char *fname) {
+  AVar *av = transfer_arg(idx);
+  if (!av || !av->out || !fname) return 0;
+  for (int i = 0; i < av->out->n; ++i) {
+    CreationSet *cs = av->out->v[i];
+    if (!cs || !cs->sym) continue;
+    for (Sym *ty : {cs->sym, cs->sym->type}) {
+      if (!ty || ty->type_kind != Type_RECORD) continue;
+      for (int k = 0; k < ty->has.n; ++k) {
+        if (ty->has[k] && ty->has[k]->name && std::strcmp(ty->has[k]->name, fname) == 0) return 1;
+      }
+    }
+    for (int k = 0; k < cs->vars.n; ++k) {
+      AVar *v = cs->vars[k];
+      if (v && v->var && v->var->sym && v->var->sym->name &&
+          std::strcmp(v->var->sym->name, fname) == 0) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+namespace {
+bool cs_is_number(CreationSet *cs) {
+  if (!cs || !cs->sym) return false;
+  Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
+  return t->num_kind == IF1_NUM_KIND_INT || t->num_kind == IF1_NUM_KIND_FLOAT ||
+         cs->sym->num_kind == IF1_NUM_KIND_INT || cs->sym->num_kind == IF1_NUM_KIND_FLOAT;
+}
+AVar *transfer_result() {
+  PNode *pn = g_transfer_session->pn;
+  return pn->lvals.n > 0 ? make_AVar(pn->lvals[0], g_transfer_session->es) : nullptr;
+}
+}  // namespace
+
+// The result `a <op> b` has for two numbers (`+ - * /`, IFA's own folding:
+// two constants give a constant), and a type error on an argument that may
+// hold anything else. Nothing until both arguments are known.
+extern "C" int64_t _CG_fa_emit_operator(const char *op) {
+  AVar *a = transfer_arg(0);
+  AVar *b = transfer_arg(1);
+  if (!a || !b || !a->out || !b->out || a->out->n == 0 || b->out->n == 0 || !op) return 0;
+  Prim *prim = if1->primitives->prim_map[1][1].get(if1_cannonicalize_string(if1, op));
+  if (!prim) return 0;
+  AVar *res = transfer_result();
+  bool ok = true;
+  for (AVar *x : {a, b}) {
+    for (int i = 0; i < x->out->n; ++i) {
+      if (!cs_is_number(x->out->v[i])) {
+        if (res) type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, x, x->out, res);
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (!ok) return 0;
+  AType *nt = type_num_fold(prim, a->out, b->out);
+  if (!nt || !nt->n) return 0;
+  if (a->out->n == 1 && b->out->n == 1 && a->out->v[0]->sym->imm.const_kind &&
+      b->out->v[0]->sym->imm.const_kind) {
+    Immediate imm;
+    if (!fold_constant(prim->index, &a->out->v[0]->sym->imm, &b->out->v[0]->sym->imm, &imm)) {
+      Sym *rt = nt->v[0]->sym->type ? nt->v[0]->sym->type : nt->v[0]->sym;
+      // As IFA's own operators do (fa.cc): the constant goes in with
+      // `update_in`, which recursion does not split on.
+      if (rt == sym_int64 && imm.const_kind == IF1_NUM_KIND_INT) {
+        update_in(res, langwb::ifa_bridge::make_const_i64_type(imm.v_int64));
+        return 1;
+      }
+      if (rt == sym_float64 && imm.const_kind == IF1_NUM_KIND_FLOAT) {
+        update_in(res, langwb::ifa_bridge::make_const_f64_type(imm.v_float64));
+        return 1;
+      }
+    }
+  }
+  update_in(res, nt);
+  return 1;
+}
+
+// Is argument `idx` known, and every value it may hold a number?
+extern "C" int64_t _CG_fa_arg_is_number(int64_t idx) {
+  AVar *av = transfer_arg(idx);
+  if (!av || !av->out || av->out->n == 0) return 0;
+  for (int i = 0; i < av->out->n; ++i) {
+    if (!cs_is_number(av->out->v[i])) return 0;
+  }
+  return 1;
+}
+
+// Is argument `idx` known, and every value it may hold an integer?
+extern "C" int64_t _CG_fa_arg_is_int64(int64_t idx) {
+  AVar *av = transfer_arg(idx);
+  if (!av || !av->out || av->out->n == 0) return 0;
+  for (int i = 0; i < av->out->n; ++i) {
+    CreationSet *cs = av->out->v[i];
+    if (!cs || !cs->sym) return 0;
+    Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
+    if (t->num_kind != IF1_NUM_KIND_INT && cs->sym->num_kind != IF1_NUM_KIND_INT) return 0;
+  }
+  return 1;
+}
+
+// A type error on argument `idx`: this call cannot take what it may hold.
+extern "C" int64_t _CG_fa_arg_error(int64_t idx) {
+  AVar *av = transfer_arg(idx);
+  AVar *res = av ? transfer_result() : nullptr;
+  if (!av || !av->out || !res) return 0;
+  type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out, res);
+  return 1;
+}
+
 namespace langwb::ifa_bridge {
 
 MetaSession::MetaSession(syntax::SyntaxObj *call, macro::MacroContext *ctx,
@@ -818,6 +988,9 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_const_i64", true);
   reg_i64("attr_is_type", true);
   reg_i64("attr_has_field", true);
+  reg_i64("attr_field_is_const_i64", true);
+  reg_i64("attr_is_final_round", false);
+  reg_i64("attr_field_const_i64", true);
   reg_i64("attr_is_monomorphic", true);
   reg_i64("attr_num_fields", true);
   reg_i64("attr_field_name", true);
@@ -841,6 +1014,13 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_f64("fa_arg_const_f64", true);
   reg_i64("fa_emit_const_f64", false);
   reg_i64("fa_emit_f64", false);
+  reg_i64("fa_emit_arg", false);
+  reg_i64("fa_arg_is_known", true);
+  reg_i64("fa_arg_has_field", true);
+  reg_i64("fa_emit_operator", false);
+  reg_i64("fa_arg_error", false);
+  reg_i64("fa_arg_is_number", true);
+  reg_i64("fa_arg_is_int64", true);
 
   // Where each may be called (Step 15 M0): resolve_node rejects a call
   // outside it instead of letting it evaluate to 0.

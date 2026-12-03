@@ -19,6 +19,7 @@
 
 #include "ifa_bridge/meta_abi.h"
 #include "llvm_internal.h"
+#include "codegen_common.h"
 
 // Runtime helpers (_CG_wb_pow_i64, _CG_wb_nil/cons/head/tail/is_nil/list_len,
 // _CG_wb_emit_*, _CG_wb_match_fail) are provided by src/runtime/langwb_rt.c.
@@ -521,6 +522,9 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
 
   add("decl_prim_simple", "'prim' ident 'c_call' str prim_sig? ';'");
   add("decl_prim_transfer_head", "'prim' ident 'c_call' str prim_sig? 'transfer' '=>'");
+  // W12: a primitive with only a type, for a stage1_macro of the same name
+  // to replace before code generation.
+  add("decl_prim_transfer_head", "'prim' ident 'transfer' '=>'");
   // `(float64, int64) -> float64`: the C function's parameter and result types.
   add("prim_sig", "'(' prim_types? ')' '->' prim_type");
   add("prim_types", "prim_type (',' prim_type)*");
@@ -1323,9 +1327,9 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     }
     const parse::CstNode *id = find_cst_sym(d, "ident");
     const parse::CstNode *s = find_cst_sym(d, "str");
-    if (!id || !s) return false;
-    std::string c_sym;
-    if (!unquote_cst_str(s->text, c_sym)) return false;
+    if (!id || (!s && !body_stx)) return false;
+    std::string c_sym;  // empty: a type only (W12)
+    if (s && !unquote_cst_str(s->text, c_sym)) return false;
     std::string sig;
     if (const parse::CstNode *ps = find_cst_sym(d, "prim_sig")) {
       std::vector<const parse::CstNode *> types;
@@ -2259,6 +2263,16 @@ constexpr Rename kRenames[] = {
     {"fa_arg_const_f64", "transfer_argument_constant_float64", RenameKind::Meta},
     {"fa_emit_const_f64", "transfer_result_constant_float64", RenameKind::Meta},
     {"fa_emit_f64", "transfer_result_float64", RenameKind::Meta},
+    {"fa_emit_arg", "transfer_result_argument", RenameKind::Meta},
+    {"attr_field_is_const_i64", "analysis_field_is_constant_int64", RenameKind::Meta},
+    {"attr_is_final_round", "analysis_is_final_round", RenameKind::Meta},
+    {"attr_field_const_i64", "analysis_field_constant_int64", RenameKind::Meta},
+    {"fa_arg_is_known", "transfer_argument_is_known", RenameKind::Meta},
+    {"fa_arg_has_field", "transfer_argument_has_field", RenameKind::Meta},
+    {"fa_emit_operator", "transfer_result_operator", RenameKind::Meta},
+    {"fa_arg_error", "transfer_argument_error", RenameKind::Meta},
+    {"fa_arg_is_number", "transfer_argument_is_number", RenameKind::Meta},
+    {"fa_arg_is_int64", "transfer_argument_is_int64", RenameKind::Meta},
     {"str_concat", "string_concat", RenameKind::RunTime},
     {"str_len", "string_length", RenameKind::RunTime},
     {"str_eq", "string_equal", RenameKind::RunTime},
@@ -3063,8 +3077,33 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) c
     }
     return false;
   };
+  // Only the helpers the body names, directly or through another helper:
+  // a language with many helpers would otherwise expand and compile all of
+  // them for every macro and transfer function (Step 16 M3).
+  std::unordered_set<std::string> needed;
+  auto collect = [&needed](const syntax::SyntaxObj *root) {
+    std::vector<const syntax::SyntaxObj *> st{root};
+    while (!st.empty()) {
+      const syntax::SyntaxObj *n = st.back();
+      st.pop_back();
+      if (!n) continue;
+      if (n->is_terminal) {
+        if (!n->text.empty()) needed.insert(n->text);
+        continue;
+      }
+      for (const syntax::SyntaxObj *c : n->children) st.push_back(c);
+    }
+  };
+  collect(body_stx);
+  std::vector<bool> keep(for_syntax_defs_.size(), false);
+  for (size_t i = for_syntax_defs_.size(); i-- > 0;) {
+    if (!needed.count(for_syntax_defs_[i].first)) continue;
+    keep[i] = true;
+    collect(for_syntax_defs_[i].second);
+  }
   syntax::SyntaxObj *cur = body_stx;
   for (size_t i = for_syntax_defs_.size(); i-- > 0;) {
+    if (!keep[i]) continue;
     const auto &[name, rhs_stx] = for_syntax_defs_[i];
     if (!rhs_stx) return nullptr;
     auto *binder = new syntax::SyntaxObj();
@@ -3933,6 +3972,17 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
         }
       }
     };
+  }
+
+  if (c_sym.empty()) {
+    // A type only: a call left for code generation is an error (its
+    // stage1_macro should have replaced it).
+    handler.emit_llvm = [name](PNode *pn, Fun * /*f*/) {
+      codegen_fail(pn, "'%s' has no run-time definition: it is a type for a stage1_macro of that "
+                   "name, which left this call in place", name.c_str());
+    };
+    prims_.register_prim(std::move(name), std::move(handler));
+    return true;
   }
 
   handler.emit_llvm = [sym_name = std::move(c_sym), has_sig, params, ret](PNode *pn, Fun * /*f*/) {

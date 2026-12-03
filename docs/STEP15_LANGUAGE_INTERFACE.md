@@ -597,6 +597,9 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `attr_const_f64(e)` | `analysis_constant_float64(e)` (Step 16) |
 | `attr_contour_is_const_f64(e, i)` | `analysis_contour_is_constant_float64(e, i)` (bool; Step 16) |
 | `attr_contour_const_f64(e, i)` | `analysis_contour_constant_float64(e, i)` (Step 16) |
+| `attr_field_is_const_i64(e, f)` | `analysis_field_is_constant_int64(e, f)` (Step 16, M3) |
+| `attr_field_const_i64(e, f)` | `analysis_field_constant_int64(e, f)` (Step 16, M3) |
+| `attr_is_final_round()` | `analysis_is_final_round()` (Step 16, M3: W4) |
 
 **Transfer functions** (`prim … transfer` bodies):
 
@@ -611,6 +614,13 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `fa_arg_const_f64(i)` | `transfer_argument_constant_float64(i)` (Step 16) |
 | `fa_emit_const_f64(v)` | `transfer_result_constant_float64(v)` (Step 16) |
 | `fa_emit_f64()` | `transfer_result_float64()` (Step 16) |
+| `fa_emit_arg(k)` | `transfer_result_argument(k)` (Step 16, W12) |
+| `fa_arg_is_known(k)` | `transfer_argument_is_known(k)` (Step 16, W12) |
+| `fa_arg_has_field(k, name)` | `transfer_argument_has_field(k, name)` (Step 16, W12) |
+| `fa_arg_is_number(k)` | `transfer_argument_is_number(k)` (Step 16, M3) |
+| `fa_arg_is_int64(k)` | `transfer_argument_is_int64(k)` (Step 16, M3) |
+| `fa_emit_operator(op)` | `transfer_result_operator(op)` (Step 16, M3) |
+| `fa_arg_error(k)` | `transfer_argument_error(k)` (Step 16, M3) |
 
 **Grammar** (compile time; in a program macro, requires `grammar` in `allow declarations`):
 

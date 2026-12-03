@@ -1100,6 +1100,11 @@ std::string summarize_alt(const syntax::SyntaxObj *alt) {
   }
   if (!u) return alt->symbol;
   std::string surf = render_surface(u);
+  // A reading a form macro wrote is named by that form (`jmul`, `jcall`):
+  // two readings may expand to the same core form.
+  if (!u->origin_macro.empty() && u->origin_macro.find(' ') == std::string::npos) {
+    return u->origin_macro + " `" + surf + "`";
+  }
   if (u->core.kind != parse::CoreFormKind::None) {
     return std::string(parse::core_form_name(u->core.kind)) + " `" + surf + "`";
   }
@@ -1542,7 +1547,18 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
   bool needs_stage1 = opts.dump_attrs || recording || stage1_.may_expand(stx0) ||
                       may_run_checks(stx0);
   if (opts.staged && needs_stage1) {
-    static constexpr int kMaxFixpointRounds = 4;
+    // Demand splits take a round each (at most 3, as before); W4's rounds
+    // take one per level of Stage-1 output that another Stage-1 call reads.
+    static constexpr int kMaxFixpointRounds = 16;
+    static constexpr int kMaxSplitRounds = 4;
+    int split_rounds = 0;
+    macro::Stage1Round &r1 = macro::stage1_round();
+    r1 = macro::Stage1Round{};
+    r1.active = true;
+    struct RoundGuard {
+      macro::Stage1Round &r;
+      ~RoundGuard() { r = macro::Stage1Round{}; }
+    } round_guard{r1};
     syntax::SyntaxObj *cur = stx0;
     for (int round = 0; round < kMaxFixpointRounds; ++round) {
       ifa_bridge::AnalysisAttrs attrs;
@@ -1613,28 +1629,49 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         if (!run_static_checks(cur, gram, scopes, attrs)) return false;
       }
 
+      r1.deferred = r1.rewrites = 0;
+      r1.asked_final = false;
       attrs.begin_demand_recording();
       syntax::SyntaxObj *expanded =
           expand_stage1_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
       auto demands = attrs.end_demand_recording();
       if (!expanded) return false;
 
-      if (demands.empty() || round + 1 >= kMaxFixpointRounds) {
-        final_stx = expanded;
-        break;
+      // A Stage-1 macro demanded a compile-time constant that was not yet
+      // known. Clone functions called with distinct constant argument tuples
+      // and re-run IFA so constants propagate through expressions (`n + 1`)
+      // and nested calls (`g(n)`). This comes first: the round's expansion
+      // was made without the constants, so it is dropped.
+      if (!demands.empty() && split_rounds < kMaxSplitRounds && round + 1 < kMaxFixpointRounds) {
+        bool did_split = false;
+        syntax::SyntaxObj *split_tree = expand_stage1_contour_aware(
+            cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
+        if (split_tree && did_split) {
+          ++split_rounds;
+          cur = split_tree;
+          continue;
+        }
       }
 
-      // A Stage-1 macro demanded a compile-time constant that was not yet known.
-      // Clone functions called with distinct constant argument tuples and re-run
-      // IFA so constants propagate through expressions (`n + 1`) and nested calls (`g(n)`).
-      bool did_split = false;
-      syntax::SyntaxObj *split_tree = expand_stage1_contour_aware(
-          cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
-      if (!split_tree || !did_split) {
-        final_stx = expanded;
-        break;
+      // W4: Stage-1 output that another Stage-1 call reads is analyzed
+      // before that call expands (it waited: `deferred`), and a macro that
+      // waits for its operands to settle (`analysis_is_final_round`) sees
+      // the program again after the others have rewritten theirs. When a
+      // round rewrites nothing more, the final round makes it decide.
+      if (!r1.final && round + 1 < kMaxFixpointRounds) {
+        if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
+          cur = expanded;
+          continue;
+        }
+        if (r1.asked_final) {
+          r1.final = true;
+          r1.deferred = r1.rewrites = 0;
+          expanded = expand_stage1_contour_aware(cur, gram, scopes, attrs, false);
+          if (!expanded) return false;
+        }
       }
-      cur = split_tree;
+      final_stx = expanded;
+      break;
     }
   }
 

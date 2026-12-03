@@ -7,12 +7,12 @@
 # rest (Tier 3): a reading is valid when it type-checks.
 #
 # M1: the grammar and its lowering. M2: `^` and `sum` unrolled by Stage 1.
-# Units of measure are M3.
+# M3: units of measure, by Stage-1 dispatch of the arithmetic operators.
 
 # ---------------------------------------------------------------------------
 # C functions (Step 16 M0 signatures). `pow` is what `^` lowers to.
 prim pow c_call "pow" (float64, float64) -> float64;
-prim sqrt c_call "sqrt" (float64) -> float64;
+prim c_sqrt c_call "sqrt" (float64) -> float64;
 prim sin c_call "sin" (float64) -> float64;
 prim cos c_call "cos" (float64) -> float64;
 prim exp c_call "exp" (float64) -> float64;
@@ -38,6 +38,233 @@ for_syntax is_number => fn(n) =>
   else if syntax_child_count(n) == 1 then is_number(syntax_child(n, 0))
   else false;
 
+# ---------------------------------------------------------------------------
+# Arithmetic on numbers and quantities (M3, W12). A quantity is a record
+# `{ v, m, s, kg }`: a magnitude and the exponents of metres, seconds and
+# kilograms (`std/units.calc` defines the units). `*`, `/`, `+`, `-` and
+# `sqrt` lower to calls of the Stage-1 macros `qtimes`, `qdiv`, `qplus`,
+# `qminus` and `sqrt`, which see each operand's type per contour and emit a
+# core operation for numbers or the record arithmetic of a quantity; adding
+# quantities checks that their exponents are the same constants
+# (`same_constant`, W10), so a dimension error is a type error, found by
+# IFA in every contour. Until Stage 1 replaces a call, a type-only `prim` of
+# the same name types it: for numbers, what the core operator gives
+# (constants folded); for a quantity, the quantity; anything else, a type
+# error (so Tier 3 still rejects `f * x` with `f` a function).
+
+# An operand that is known and is neither a number nor a quantity (known,
+# not a number, no unit: the sum is 1) is an error at once, without waiting
+# for the other: Tier 3's batches rule out every such reading in one run.
+prim qtimes transfer =>
+  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
+  then transfer_argument_error(0)
+  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
+  then transfer_argument_error(1)
+  else if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then
+    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
+     else if transfer_argument_is_number(1) == 1 then transfer_result_argument(0)
+     else transfer_argument_error(1))
+  else if transfer_argument_has_field(1, "kg") == 1 then
+    (if transfer_argument_is_number(0) == 1 then transfer_result_argument(1)
+     else transfer_argument_error(0))
+  else transfer_result_operator("*");
+prim qdiv transfer =>
+  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
+  then transfer_argument_error(0)
+  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
+  then transfer_argument_error(1)
+  else if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then
+    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
+     else if transfer_argument_is_number(1) == 1 then transfer_result_argument(0)
+     else transfer_argument_error(1))
+  else if transfer_argument_has_field(1, "kg") == 1 then
+    (if transfer_argument_is_number(0) == 1 then transfer_result_argument(1)
+     else transfer_argument_error(0))
+  else if transfer_argument_is_number(0) == 0 then transfer_argument_error(0)
+  else if transfer_argument_is_number(1) == 0 then transfer_argument_error(1)
+  else transfer_result_float64();
+prim qplus transfer =>
+  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
+  then transfer_argument_error(0)
+  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
+  then transfer_argument_error(1)
+  else if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then
+    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
+     else transfer_argument_error(1))
+  else if transfer_argument_has_field(1, "kg") == 1 then transfer_argument_error(0)
+  else transfer_result_operator("+");
+prim qminus transfer =>
+  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
+  then transfer_argument_error(0)
+  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
+  then transfer_argument_error(1)
+  else if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then
+    (if transfer_argument_has_field(1, "kg") == 1 then transfer_result_argument(0)
+     else transfer_argument_error(1))
+  else if transfer_argument_has_field(1, "kg") == 1 then transfer_argument_error(0)
+  else transfer_result_operator("-");
+prim sqrt transfer =>
+  if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then transfer_result_argument(0)
+  else if transfer_argument_is_number(0) == 1 then transfer_result_float64()
+  else transfer_argument_error(0);
+
+# Building blocks. Every template is parsed from a start symbol whose rule
+# is a core form (`fmul`, `fadd`, `fsub`, `fdiv`), so Stage 1's output never
+# re-creates the surface operators it replaces.
+for_syntax p => fn(t) => syntax_parse("expr", t);
+for_syntax splice2 => fn(t, a, b) => syntax_replace(syntax_replace(t, "__a__", a), "__b__", b);
+for_syntax cmul => fn(a, b) => splice2(syntax_parse("fmul", "(__a__) * (__b__)"), a, b);
+for_syntax cadd => fn(a, b) => splice2(syntax_parse("fadd", "(__a__) + (__b__)"), a, b);
+for_syntax csub => fn(a, b) => splice2(syntax_parse("fsub", "(__a__) - (__b__)"), a, b);
+for_syntax cdiv => fn(a, b) => splice2(syntax_parse("fdiv", "(__a__) / (__b__)"), cmul(p("1.0"), a), b);
+for_syntax idiv => fn(a, b) => splice2(syntax_parse("fdiv", "(__a__) / (__b__)"), a, b);
+for_syntax call1 => fn(name, a) => syntax_call(p(name), a);
+for_syntax call2 => fn(name, a, b) => syntax_call(p(name), splice2(p("(__a__, __b__)"), a, b));
+# An operator's call, described as the operator's so that a type error on
+# an operand reads `invalid operand to '*': function 'f'`.
+for_syntax op2 => fn(name, sym, a, b) =>
+  syntax_copy_location(syntax_describe(call2(name, a, b), string_concat(string_concat("operand to '", sym), "'")),
+                       syntax_form());
+for_syntax same => fn(a, b) => call2("same_constant", a, b);
+for_syntax has_unit => fn(e) => analysis_has_field(e, "kg");
+for_syntax qrec => fn(v, m, s, kg) =>
+  syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+    p("{ v: __V__, m: __M__, s: __S__, kg: __K__ }"), "__V__", v), "__M__", m), "__S__", s), "__K__", kg);
+for_syntax bind2 => fn(a, b, body) =>
+  syntax_replace(syntax_replace(syntax_replace(p("let __qa = __A__ in let __qb = __B__ in __BODY__"),
+                                               "__A__", a), "__B__", b), "__BODY__", body);
+# Exponent arithmetic, field by field, over `__qa` and `__qb`.
+for_syntax exps => fn(op) =>
+  qrec(p("__V__"), op(p("__qa.m"), p("__qb.m")), op(p("__qa.s"), p("__qb.s")), op(p("__qa.kg"), p("__qb.kg")));
+# Half an exponent; an odd one is a dimension error, checked by `even_exp`
+# in the final round.
+for_syntax half => fn(f) => idiv(syntax_copy_location(call1("even_exp", p(f)), syntax_form()), p("2"));
+
+stage1_macro qtimes =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  if has_unit(a) then
+    (if has_unit(b) then bind2(a, b, syntax_replace(exps(cadd), "__V__", cmul(p("__qa.v"), p("__qb.v"))))
+     else bind2(a, b, qrec(cmul(p("__qa.v"), p("__qb")), p("__qa.m"), p("__qa.s"), p("__qa.kg"))))
+  else if has_unit(b) then bind2(a, b, qrec(cmul(p("__qa"), p("__qb.v")), p("__qb.m"), p("__qb.s"), p("__qb.kg")))
+  else cmul(a, b);
+stage1_macro qdiv =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  if has_unit(a) then
+    (if has_unit(b) then bind2(a, b, syntax_replace(exps(csub), "__V__", cdiv(p("__qa.v"), p("__qb.v"))))
+     else bind2(a, b, qrec(cdiv(p("__qa.v"), p("__qb")), p("__qa.m"), p("__qa.s"), p("__qa.kg"))))
+  else if has_unit(b) then
+    bind2(a, b, qrec(cdiv(p("__qa"), p("__qb.v")), csub(p("0"), p("__qb.m")), csub(p("0"), p("__qb.s")),
+                     csub(p("0"), p("__qb.kg"))))
+  else cdiv(a, b);
+# A unit as text: `m/s^2`, `kg m`, `1` for none.
+for_syntax unit_term => fn(name, e) =>
+  if e == 1 then name else string_concat(string_concat(name, "^"), int64_to_string(e));
+for_syntax unit_join => fn(x, y) =>
+  if string_length(x) == 0 then y
+  else if string_length(y) == 0 then x
+  else string_concat(string_concat(x, " "), y);
+for_syntax unit_side => fn(m, s, kg, sign) =>
+  unit_join(unit_join(if sign * kg > 0 then unit_term("kg", sign * kg) else "",
+                      if sign * m > 0 then unit_term("m", sign * m) else ""),
+            if sign * s > 0 then unit_term("s", sign * s) else "");
+for_syntax unit_text => fn(m, s, kg) =>
+  let num = unit_side(m, s, kg, 1) in
+  let den = unit_side(m, s, kg, 0 - 1) in
+  let top = if string_length(num) == 0 then "1" else num in
+  if string_length(den) == 0 then top else string_concat(string_concat(top, "/"), den);
+# The exponents of `e`, when they are constants (per contour, after Stage 1
+# has cloned): `unit_of(e)` is its unit's text, "" when they are not known.
+for_syntax exp_known => fn(e) =>
+  if analysis_field_is_constant_int64(e, "m") == 0 then false
+  else if analysis_field_is_constant_int64(e, "s") == 0 then false
+  else analysis_field_is_constant_int64(e, "kg") == 1;
+for_syntax unit_of => fn(e) =>
+  if exp_known(e) then
+    unit_text(analysis_field_constant_int64(e, "m"), analysis_field_constant_int64(e, "s"),
+              analysis_field_constant_int64(e, "kg"))
+  else "";
+# `a + b` or `a - b` on quantities. With both units known, a mismatch is
+# reported here, in the language's words; otherwise `same_constant` checks
+# each exponent in every contour (W10).
+for_syntax q_addsub => fn(c, a, b, op, verb) =>
+  let ua = unit_of(a) in
+  let ub = unit_of(b) in
+  if string_length(ua) == 0 then bind2(a, b, syntax_replace(exps(same), "__V__", op(p("__qa.v"), p("__qb.v"))))
+  else if string_length(ub) == 0 then bind2(a, b, syntax_replace(exps(same), "__V__", op(p("__qa.v"), p("__qb.v"))))
+  else if string_equal(ua, ub) then
+    bind2(a, b, qrec(op(p("__qa.v"), p("__qb.v")), p("__qa.m"), p("__qa.s"), p("__qa.kg")))
+  else syntax_error(c, string_concat(string_concat(string_concat(string_concat(verb, " "), ua), " and "), ub));
+# Adding quantities reads both units, which are exact only once the other
+# operators have been rewritten (their placeholders type a quantity by its
+# shape alone): it waits for Stage 1's final round (W4).
+stage1_macro qplus =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  if has_unit(a) then
+    (if analysis_is_final_round() == 1 then q_addsub(c, a, b, cadd, "cannot add") else c)
+  else cadd(a, b);
+stage1_macro qminus =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  if has_unit(a) then
+    (if analysis_is_final_round() == 1 then q_addsub(c, a, b, csub, "cannot subtract") else c)
+  else csub(a, b);
+stage1_macro sqrt =>
+  let c = syntax_form() in
+  let x = syntax_argument(c, 0) in
+  if has_unit(x) then
+    bind2(x, p("0"), qrec(call1("c_sqrt", p("__qa.v")), half("__qa.m"), half("__qa.s"), half("__qa.kg")))
+  else call1("c_sqrt", x);
+# `even_exp(e)` is `e`, and an error when `e` is odd. It waits for the final
+# round (W4), when `e` is exact; so may only macros whose placeholder is
+# exact, as this one's is (`e` itself): another waiting macro may read it.
+prim even_exp transfer => transfer_result_argument(0);
+stage1_macro even_exp =>
+  let c = syntax_form() in
+  let e = syntax_argument(c, 0) in
+  if analysis_is_final_round() == 0 then c
+  else if analysis_is_constant_int64(e) then
+    (if analysis_constant_int64(e) == 2 * (analysis_constant_int64(e) / 2) then e
+     else syntax_error(c, "cannot take the square root of a quantity with an odd power of a unit"))
+  else same(e, cmul(idiv(e, p("2")), p("2")));
+
+# `print` and `println`: a quantity prints as its magnitude and its unit
+# (`2.0 s`), which is known once the arithmetic is (the final round); a
+# dimensionless one (`(6 m) / (2 m)`) as its magnitude.
+prim qprint transfer => transfer_result_int64();
+prim qprintln transfer => transfer_result_int64();
+for_syntax show => fn(c, x, fin) =>
+  if has_unit(x) then
+    (if analysis_is_final_round() == 0 then c
+     else if string_length(unit_of(x)) == 0 then call1(fin, x)
+     else if string_equal(unit_of(x), "1") then bind2(x, p("0"), call1(fin, p("__qa.v")))
+     else bind2(x, p("0"),
+                syntax_replace(syntax_replace(p("let __u = __P__ in __F__"),
+                                              "__P__", call1("print", p("__qa.v"))),
+                               "__F__", call1(fin, p(string_concat(string_concat("\" ", unit_of(x)), "\""))))))
+  else call1(fin, x);
+stage1_macro qprint => let c = syntax_form() in show(c, syntax_argument(c, 0), "print");
+stage1_macro qprintln => let c = syntax_form() in show(c, syntax_argument(c, 0), "println");
+
+form_macro times => let f = syntax_form() in op2("qtimes", "*", syntax_child(f, 0), syntax_child(f, 2));
+form_macro plus => let f = syntax_form() in op2("qplus", "+", syntax_child(f, 0), syntax_child(f, 2));
+form_macro minus => let f = syntax_form() in op2("qminus", "-", syntax_child(f, 0), syntax_child(f, 2));
+
 # `a b` as a product. A tuple has no value, so `2 (3, 4)` is never one.
 form_macro jmul =>
   let f = syntax_form() in
@@ -45,7 +272,7 @@ form_macro jmul =>
   let b = syntax_child(f, 1) in
   if is_tuple(a) then syntax_error(a, "a tuple is not a number")
   else if is_tuple(b) then syntax_error(b, "a tuple is not a number")
-  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) * (__b__)"), "__a__", a), "__b__", b);
+  else op2("qtimes", "*", a, b);
 
 # `f x` as a call. A number is never a function, so `2 x` loses this
 # reading here, without asking IFA.
@@ -56,24 +283,34 @@ form_macro jcall =>
   else if is_tuple(callee) then syntax_error(callee, "a tuple is not a function")
   else syntax_call(callee, syntax_child(f, 1));
 
-# `a / b` is always a float64 division: `1/2` is 0.5.
-form_macro divide =>
-  let f = syntax_form() in
-  syntax_replace(syntax_replace(syntax_parse("fdiv", "(1.0 * (__a__)) / (__b__)"),
-                                "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 2));
+# `a / b` is always a float64 division for numbers: `1/2` is 0.5.
+form_macro divide => let f = syntax_form() in op2("qdiv", "/", syntax_child(f, 0), syntax_child(f, 2));
 
 # `a ^ b`. With an `int64` constant exponent from 0 to 16, Stage 1 (which
 # knows the exponent per contour) multiplies it out, binding the base once:
 # `x^3` is `let t = x in t * t * t`, and an `int64` base stays an `int64`
 # (`2^10` is 1024). Otherwise it is libm's `pow`, a `float64`.
 for_syntax pow_chain => fn(t, n) =>
-  if n == 1 then t
-  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) * (__b__)"), "__a__", t),
-                      "__b__", pow_chain(t, n - 1));
+  if n == 1 then p(t) else call2("qtimes", p(t), pow_chain(t, n - 1));
 for_syntax pow_call => fn(b, e) =>
   syntax_call(syntax_parse("expr", "pow"),
               syntax_replace(syntax_replace(syntax_parse("expr", "(__a__, __b__)"), "__a__", b),
                              "__b__", e));
+# The placeholder's type is the base's: a transfer's results accumulate over
+# IFA's passes, so it must not depend on whether the exponent is (yet) a
+# constant. Stage 1 writes the real arithmetic.
+prim fast_pow transfer =>
+  if transfer_argument_is_known(0) + transfer_argument_is_number(0) + transfer_argument_has_field(0, "kg") == 1
+  then transfer_argument_error(0)
+  else if transfer_argument_is_known(1) + transfer_argument_is_number(1) + transfer_argument_has_field(1, "kg") == 1
+  then transfer_argument_error(1)
+  else if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "kg") == 1 then transfer_result_argument(0)
+  else if transfer_argument_is_number(0) == 0 then transfer_argument_error(0)
+  else if transfer_argument_is_number(1) == 0 then transfer_argument_error(1)
+  else if transfer_argument_is_int64(0) == 1 then transfer_result_int64()
+  else transfer_result_float64();
 stage1_macro fast_pow =>
   let c = syntax_form() in
   let b = syntax_argument(c, 0) in
@@ -84,7 +321,7 @@ stage1_macro fast_pow =>
     else if n < 0 then pow_call(b, e)
     else if n > 16 then pow_call(b, e)
     else syntax_replace(syntax_replace(syntax_parse("expr", "let __t = __b__ in __body__"), "__b__", b),
-                        "__body__", pow_chain(syntax_parse("expr", "__t"), n))
+                        "__body__", pow_chain("__t", n))
   else pow_call(b, e);
 form_macro power =>
   let f = syntax_form() in
@@ -102,15 +339,16 @@ form_macro power =>
 # has the body's type: an empty range is `0` or `0.0`.
 for_syntax sum_terms => fn(k, hi) =>
   let t = syntax_call(syntax_parse("expr", "__f"), syntax_int64(k)) in
-  if k == hi then t
-  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) + (__b__)"), "__a__", t),
-                      "__b__", sum_terms(k + 1, hi));
+  if k == hi then t else call2("qplus", t, sum_terms(k + 1, hi));
 for_syntax sum_loop => fn(lo, hi, f) =>
   let tmpl = syntax_parse("sloop",
-    "let __f = __F__ in let __hi = __H__ in let __i = __L__ in let __acc = 0 * (__T0__) in let __w = while __i <= __hi do let __s = __acc := __acc + (__T__) in __i := __i + 1 in __acc") in
+    "let __f = __F__ in let __hi = __H__ in let __i = __L__ in let __acc = __ACC0__ in let __w = while __i <= __hi do let __s = __acc := __STEP__ in __i := __INC__ in __acc") in
   let call_f = fn(u) => syntax_call(syntax_parse("expr", "__f"), syntax_parse("expr", "__i")) in
-  syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(tmpl,
-    "__F__", f), "__H__", hi), "__L__", lo), "__T0__", call_f(0)), "__T__", call_f(1));
+  syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(tmpl,
+    "__F__", f), "__H__", hi), "__L__", lo), "__ACC0__", call2("qtimes", p("0"), call_f(0))),
+    "__STEP__", call2("qplus", p("__acc"), call_f(1))), "__INC__", cadd(p("__i"), p("1")));
+# Its type is the witness's (the body at `lo`).
+prim fast_sum transfer => transfer_result_argument(3);
 stage1_macro fast_sum =>
   let c = syntax_form() in
   let lo = syntax_argument(c, 0) in
@@ -144,9 +382,8 @@ form_macro summation =>
     "__L__", syntax_child(f, 4)), "__F__", lam),
     "__call__", syntax_call(syntax_parse("expr", "fast_sum"), args));
 
-# `-a`.
-form_macro negate =>
-  syntax_replace(syntax_parse("expr", "0 - (__a__)"), "__a__", syntax_child(syntax_form(), 1));
+# `-a`: `(0 - 1) a`, so a quantity keeps its unit.
+form_macro negate => call2("qtimes", csub(p("0"), p("1")), syntax_child(syntax_form(), 1));
 
 # ---------------------------------------------------------------------------
 # The grammar. It replaces minilang's `expr` and `stmt` (`:=`); every
@@ -170,14 +407,22 @@ grammar {
         | cmp                                             core(passthrough);
   cmp   : sum cmp_op sum                                  core(binop, lhs=0, op=1, rhs=2)
         | sum                                             core(passthrough);
-  sum   : sum add_op prod                                 core(binop, lhs=0, op=1, rhs=2)
+  sum   : plus                                            core(passthrough)
+        | minus                                           core(passthrough)
         | prod                                            core(passthrough);
-  prod  : prod '*' neg                                    core(binop, lhs=0, op=1, rhs=2)
+  plus  : sum '+' prod;
+  minus : sum '-' prod;
+  prod  : times                                           core(passthrough)
         | divide                                          core(passthrough)
         | neg                                             core(passthrough);
+  times : prod '*' neg;
   divide : prod '/' neg;
-  # Only `divide`'s template parses this (from the start symbol `fdiv`).
+  # The core operators. Only templates parse these (as start symbols), so
+  # Stage 1's output never re-creates a `times` or a `plus`.
+  fmul  : prod '*' neg                                    core(binop, lhs=0, op=1, rhs=2);
   fdiv  : prod '/' neg                                    core(binop, lhs=0, op=1, rhs=2);
+  fadd  : sum '+' prod                                    core(binop, lhs=0, op=1, rhs=2);
+  fsub  : sum '-' prod                                    core(binop, lhs=0, op=1, rhs=2);
   neg   : negate                                          core(passthrough)
         | jux                                             core(passthrough);
   negate : '-' neg;
@@ -193,6 +438,8 @@ grammar {
         | atom                                            core(passthrough);
   power : atom '^' pow;
   atom  : '(' expr ')'                                    core(paren, inner=1)
+        | '{' fields '}'                                  core(record, fields=1)
+        | atom '.' "[a-zA-Z_][a-zA-Z0-9_]*"               core(field, obj=0, field=2)
         | summation
         | tuple
         | "[0-9]+\.[0-9]+([eE][\-+]?[0-9]+)?"             core(datum)
@@ -214,7 +461,6 @@ grammar {
   # A tuple is only a call's arguments (`h(5, 2)`); it has no value.
   tuple : '(' expr (',' expr)+ ')';
   cmp_op : '==' | '!=' | '<' | '<=' | '>' | '>=';
-  add_op : '+' | '-';
   stmt := "[a-zA-Z_][a-zA-Z0-9_]*" fun_rhs                core(define, bind=0, rhs=1)
         | "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr               core(define, bind=0, rhs=2, const)
         | expr                                            core(passthrough, inner=0);
@@ -223,5 +469,5 @@ grammar {
 
 # ---------------------------------------------------------------------------
 # The interface: Calc programs see these names, besides their own.
-provide print, println, true, false, sqrt, pow, sin, cos, exp, ln;
+provide qprint as print, qprintln as println, true, false, sqrt, pow, sin, cos, exp, ln;
 allow declarations import, export;

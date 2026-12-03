@@ -3324,7 +3324,7 @@ fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2
 # The string primitives' argument checks split contours that merge a string
 # and an int64 argument, so the final run takes 13 passes.
 fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
-  '11|form-macro-jit and_e,prim-transfer abs_i,prim-transfer clock_ticks,prim-transfer exit_with,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
+  '11|prim-transfer abs_i,prim-transfer clock_ticks,prim-transfer exit_with,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit and_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
   '13|12|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|9')" \
   s13_rq "$S13/wc.db" "select count(*), group_concat(purpose, ',') from analysis_run;
     select r.passes, count(*), json_extract(f.value, '\$.filename') from analysis_run r,
@@ -4223,7 +4223,7 @@ expect_eval "calc_tuple_call" "$(printf '#lang calc\nh(x, y) = x - y;\nh(5, 2)')
 expect_error "calc_tuple_call_number" "$(printf '#lang calc\nk = 3;\nk(1, 2)')" "illegal call argument type 'k'"
 expect_error "calc_tuple_operand" "$(printf '#lang calc\n2 (3, 4)')" "note: as jmul: a tuple is not a number"
 expect_error "calc_no_reading" "$(printf '#lang calc\nf(x) = x + 1;\na = 2;\nf a f a')" \
-  "rejected: in 'f a': as binop: invalid operand in 'jmul': function 'f'"
+  "rejected: in 'f a': as jmul: invalid operand to '*': function 'f'"
 expect_error "calc_no_reading_param" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2)')" \
   "rejected: illegal call argument type 'h'"
 # Step 16, M2.4: `^` with a small int64 constant exponent is multiplied out
@@ -4249,7 +4249,68 @@ expect_file "calc_poly" "examples/calc/poly.calc"
 got="$("$LANGWB" --dump-expanded examples/calc/poly.calc 2>&1 || true)"
 if [[ "$got" != *'"pow"'* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [calc_poly_unroll]: poly.calc should have no call of pow" >&2; FAIL=$((FAIL + 1)); fi
+# Step 16, M3 (W12): `*` on numbers and quantities by Stage-1 dispatch. A
+# type-only `prim` gives the pending stage1_macro call its Stage-0 type.
+S16_W12="$(cat <<'W12EOF'
+prim qtimes transfer =>
+  if transfer_argument_is_known(0) == 0 then 0
+  else if transfer_argument_is_known(1) == 0 then 0
+  else if transfer_argument_has_field(0, "m") == 1 then transfer_result_argument(0)
+  else transfer_result_argument(1);
+prim qplus transfer => transfer_result_argument(0);
+stage1_macro qtimes =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  let qa = analysis_has_field(a, "m") in
+  let qb = analysis_has_field(b, "m") in
+  let t = if qa then (if qb then "qmul(__a__, __b__)" else "qscale(__b__, __a__)")
+          else (if qb then "qscale(__a__, __b__)" else "(__a__) * (__b__)") in
+  syntax_replace(syntax_replace(syntax_parse("expr", t), "__a__", a), "__b__", b);
+stage1_macro qplus =>
+  let c = syntax_form() in
+  let a = syntax_argument(c, 0) in
+  let b = syntax_argument(c, 1) in
+  let t = if analysis_has_field(a, "m") then "qadd(__a__, __b__)" else "(__a__) + (__b__)" in
+  syntax_replace(syntax_replace(syntax_parse("expr", t), "__a__", a), "__b__", b);
+def dim_ok = fn(a, b) => same_constant(a, b);
+def q = fn(v, m, s) => { v: v, m: m, s: s };
+def qmul = fn(a, b) => q(a.v * b.v, a.m + b.m, a.s + b.s);
+def qscale = fn(k, b) => q(k * b.v, b.m, b.s);
+def qadd = fn(a, b) => q(a.v + b.v, dim_ok(a.m, b.m), dim_ok(a.s, b.s));
+def m = q(1, 1, 0);
+def s = q(1, 0, 1);
+W12EOF
+)
+"
+expect_eval "s16_w12_numbers" "${S16_W12}qtimes(6, 7) + qtimes(2, 3)" "48"
+expect_eval "s16_w12_scale" "${S16_W12}qtimes(9.81, m).v + qtimes(2.0, m).v" "11.81"
+expect_eval "s16_w12_shared_function" \
+  "${S16_W12}def area = fn(w, h) => qtimes(w, h); area(2, 3) + area(qtimes(2, m), qtimes(3, m)).v" "12"
+expect_eval "s16_w12_nested" "${S16_W12}def sq = fn(x) => qtimes(x, x); sq(3) + sq(m).m + sq(sq(s)).s" "15"
+expect_eval "s16_w12_kinematics" \
+  "${S16_W12}def g = qtimes(9.81, q(1, 1, 0 - 2)); def v0 = qtimes(3.0, q(1, 1, 0 - 1)); qplus(qtimes(g, qtimes(2.0, s)), v0).v" "22.62"
+expect_error "s16_w12_mismatch" "${S16_W12}qplus(qtimes(9.81, m), qtimes(2.0, s)).v" \
+  "invalid argument to 'same_constant'"
+expect_error "s16_w12_type_only_left" \
+  "$(printf 'prim pid c_call "getpid" transfer => transfer_result_int64();\nprim never transfer => transfer_result_argument(0);\nnever(pid()) > 0')" \
+  "'never' has no run-time definition"
+
 expect_file "calc_kinematics" "examples/calc/kinematics.calc"
+# Step 16 M3: units are quantity records; Calc's operators are type-only
+# prims whose Stage-1 macros write the arithmetic, and the dimension checks
+# wait for Stage 1's final round (W4), when every unit is exact.
+expect_file_error "calc_kinematics_bad" "examples/calc/kinematics_bad.calc" \
+  "kinematics_bad.calc:19:0: error: cannot add s and m/s"
+CALC_U='#lang calc\nm = { v: 1, m: 1, s: 0, kg: 0 };\ns = { v: 1, m: 0, s: 1, kg: 0 };\nkg = { v: 1, m: 0, s: 0, kg: 1 };\n'
+expect_eval "calc_units_print" "$(printf "${CALC_U}"'println(2 kg (3 m) / s^2);\nprintln((6 m) / (2 m));\nprintln(-(3 m));\nprintln(sqrt(16 m^2 / s^2));\n(s^2).s')" \
+  "$(printf '6.0 kg m/s^2\n3.0\n-3 m\n4.0 m/s\n2')"
+expect_eval "calc_units_sum" "$(printf "${CALC_U}"'d(n) = sum(i, 1, n, i m);\nprintln(d(4));\nf(x) = x x;\nprintln(f(2 m));\nf(3)')" \
+  "$(printf '10 m\n4 m^2\n9')"
+expect_error "calc_units_subtract" "$(printf "${CALC_U}"'t = 2.0 s;\nv = 3.0 m / s;\nprintln(v);\nv - t')" \
+  "8:0: error: cannot subtract m/s and s"
+expect_error "calc_units_odd_root" "$(printf "${CALC_U}"'sqrt(4 m)')" \
+  "error: cannot take the square root of a quantity with an odd power of a unit"
 expect_file "calc_newton" "examples/calc/newton.calc"
 wait_for_tests
 
@@ -4264,7 +4325,7 @@ else
 fi
 # The explorer's Parse page data lists newton.calc's juxtapositions with their probes.
 if "$LANGWB" explore --export "$AOT_TMP_DIR/calc_newton_site" examples/calc/newton.calc >/dev/null 2>&1 \
-   && grep -q '"tier":3,"alt_index":1,"outcome":"invalid","reason":"invalid operand in '"'"'jmul'"'"': function '"'"'sq2'"'"'"' \
+   && grep -q '"tier":3,"alt_index":1,"outcome":"invalid","reason":"invalid operand to '"'"'\*'"'"': function '"'"'sq2'"'"'"' \
         "$AOT_TMP_DIR/calc_newton_site/data/meta.js"; then
   PASS=$((PASS + 1))
 else

@@ -32,8 +32,18 @@ struct NodeAttr {
   double const_f64 = 0.0;
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;  // populated when inferred type is a Type_RECORD
+  // Step 16 M3: a record field whose value is one int64 constant in every
+  // record the node may hold (`analysis_field_constant_int64`); a field that
+  // is not is absent.
+  std::vector<std::pair<std::string, int64_t>> field_const_i64;
   int contour_count = 0;
   std::vector<ContourAttr> contours;
+  const int64_t *field_const(const std::string &name) const {
+    for (const auto &[n, v] : field_const_i64) {
+      if (n == name) return &v;
+    }
+    return nullptr;
+  }
 };
 
 // Per-function contour & call-site metadata captured from IFA's EntrySet call graph.
