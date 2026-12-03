@@ -13,7 +13,8 @@
 > checked by IFA) are done (§4.3), and so are M0, `float64` through the
 > workbench, and M1, Calc's grammar and juxtaposition
 > ([`calc.lang`](../examples/langs/calc.lang); §1.2 measures it; §10 logs
-> both); M2–M5 are not started. §1 records what
+> both); M2–M5 are not started, and §12 revises their plan with what M1
+> found. §1 records what
 > two prototypes established on the current workbench; §4.1 the units
 > spike and §4.2 its decision; §6 lists the workbench work Calc needs; §11
 > is the detailed plan for M0 and M1. M2–M5 are planned in detail when
@@ -212,14 +213,24 @@ release build):
 |---|---|---|---|---|---|
 | `#lang calc` + `1` (baseline) | 0 | 0 | 0 | 0 | 0.18 s |
 | `x = 3; 2x` | 1 | 0 | 0 | 0 | 0.21 s |
-| `newton.calc` | 7 | 4 | 7 | 5 ms | 0.37 s |
-| `kinematics.calc` | 10 | 8 | 16 | 8 ms | 0.74 s |
+| `newton.calc` | 7 | 4 | 7 | 5 ms | 0.37 s → 0.26 s |
+| `kinematics.calc` | 10 | 8 | 16 | 8 ms | 0.74 s → 0.28 s |
 
-- **A probe costs ~35 ms, and IFA is ~0.5 ms of it.** `kinematics.calc`
-  spends 0.56 s over the baseline on 16 probes whose analyses total 8 ms:
-  the cost is around the analysis (lowering the whole program again, and
-  setting up and tearing down IFA for it), not in it. W3's first target is
-  that per-probe overhead, before the probe count.
+(→: after the copy fix below, in the M2–M5 revision.)
+
+- **The time was copying the tree, not analyzing it.** The first version
+  of this section guessed that each probe's ~35 ms went to setting up IFA.
+  Timers and `callgrind` showed otherwise: lowering, IFA and the attribute
+  snapshot take about 1 ms per probe. 64% of all instructions were
+  `replace_ambs_map`, which built each probe's program by deep-cloning a
+  node and then rewriting each child, so a node was copied once per level
+  above it, each copy registering a GC finalizer. Copying each node once
+  (`copy_node` in `contour_clone.cc`, also used by
+  `rewrite_redirected_calls` and Stage 1's rewrites) cut `kinematics.calc`
+  from 5.8 to 2.3 billion instructions. Most of what remains is compiling
+  `calc.lang`'s grammar (1.4 billion), which every run pays.
+- **What grows is the number of analyses** (§12.1): two whole-program
+  probes per `Amb` is quadratic, and 80 `Amb`s take 4–19 s.
 - **Tier 2 removes the easy readings.** `2x` and `2h` are products
   without a probe; 3 of `kinematics.calc`'s 10 ambiguities and 3 of
   `newton.calc`'s 7 never reach IFA.
@@ -479,15 +490,19 @@ avoids it by design (§2.2). If that design fails anywhere, the fix is a
 grammar annotation that keeps two productions' parses for Tier 2/3 instead
 of choosing by greediness.
 
-**W3. Probe cost.** Quadratic today (§1). Budget: `poly.calc` and
-`vectors.calc` (expected 50–100 `Amb`s) under 2 s. Candidates, cheapest
-first:
+**W3. Probe cost.** Quadratic: two whole-program analyses per `Amb`
+(§12.1). Budget: `poly.calc` and `vectors.calc` (expected 50–100 `Amb`s)
+under 2 s. Candidates, with their status:
 1. Prune at Tier 2 the alternatives whose expansion is obviously ill-typed
    (a numeric literal applied as a function: `2x` needs no probe).
-2. Probe all undecided `Amb`s at once with their first alternative, keep
-   those the analysis accepts, and probe only the rest.
-3. Attribute a failed probe's type error to the `Amb` it lies in, so one
-   analysis decides many sites.
+   **Done in M1** (in `calc.lang`).
+2. Copy each node of a probe's program once. **Done** (§1.2); sharing the
+   subtrees a probe doesn't change is the rest of it (M2.2).
+3. Probe all undecided `Amb`s at once with their first alternative, keep
+   those the analysis accepts, and probe only the rest. **M2.1**: the
+   change that makes the cost linear.
+4. Attribute a failed probe's type error to the `Amb` it lies in, so one
+   analysis decides many sites. Part of M2.1.
 
 **W4. Stage-1 output analyzed again** (the ROADMAP's first staging limit).
 Needed for nested operator macros (§1) and for unit erasure (§4).
@@ -526,6 +541,11 @@ syntax is ambiguous needs no internal surface syntax (`call!`, §1.1).
 Overlaps Step 14's list builders (FL-8). And an expansion that re-creates the
 `Amb` it came from should be reported as a loop, not run until killed.
 
+**W12. `*` on quantities** (M3, a spike first, §12.4). §4.1 left open
+how `*` chooses between a number product and `qmul`. In Calc it is
+unavoidable: `9.81 m` is a juxtaposition that lowers to a core `*` on a
+number and a record, which IFA rejects.
+
 **W7. Tier 3's neutral `0`.** A probe replaces the other `Amb`s by the
 datum `0`, an `int64`. In a float program, `0 * x` with `x` a float may
 type differently from the real alternatives (it depends on IFA's
@@ -540,10 +560,10 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 |---|---|---|
 | **M0** | W1, in minilang | float literals, arithmetic, printing, a libm `c_call` (`sqrt`) and the float `analysis_*` / `transfer_*` queries have tests; the goldens are unchanged |
 | **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
-| **M2** | `^` and `sum` (Stage 1, hygiene), `poly.calc`; W3 | `poly.calc` unrolls (checked with `--dump-expanded`) and meets the time budget |
-| **M3** | units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s` |
-| **M4** | `vectors.calc`, `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
-| **M5** | stretch: W4 and unit erasure, W5 | the twins above pass with records erased (checked in the IR) |
+| **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
+| **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s` |
+| **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names |
+| **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR) |
 
 Each milestone ends with its friction-log entries written (§10).
 
@@ -575,12 +595,18 @@ written cleanly without them.
 1. Is a Tier-3 probe sound for unreachable code? An uncalled function's
    parameters have no type, so both readings may "pass". Calc should
    report that as ambiguous rather than pick one; check what IFA does.
+   **Answered in M1:** both readings pass, and Tier 3 now reports it as
+   ambiguous unless resolving another `Amb` makes the code reachable
+   (FC-10). A function that no program calls stays ambiguous: Calc should
+   say so in its terms (M3's messages).
 2. Should `print` show units (`19.81 m/s`) through a guest formatter in
    `std/units.calc`, or should the workbench's printer call a
    language-supplied function for records?
 3. How should a type error inside a probe be shown? Today it is hidden
    (`QuietStderr`) and kept only in the record; when every alternative
-   fails, the user needs the reason each one failed.
+   fails, the user needs the reason each one failed. **Answered in M1:**
+   each reading's note gives its reason (M1.5); FC-11 asks for them in the
+   language's terms.
 
 ---
 
@@ -670,6 +696,10 @@ tests. What it took:
 - **FC-14. `k(1, 2)` with `k` a number** is a call by Tier 2 (the tuple
   rules out the product), so the error is IFA's `illegal call argument
   type 'k' illegal: int64`, not one from Calc. M3's message work covers it.
+- **FC-15. Rewriting a tree copied it once per level** (found while
+  revising M2–M5, fixed with that revision): `replace_ambs_map`,
+  `rewrite_redirected_calls` and two Stage-1 rewrites cloned a node deeply
+  and then rewrote its children, copying them again. §1.2 has the numbers.
 
 ---
 
@@ -774,3 +804,116 @@ and the friction log has M1's entries.
 
 Cut from M1 if needed, in this order: `calc_explore`, the trig signatures
 (M1.6 keeps `sqrt` and `pow`), tuples (single-argument calls only).
+
+---
+
+## 12. Revised Plan: M2–M5 (2026-12-02)
+
+M2–M5 were sketched before M1; this revises them with what M1 found. M2
+is planned in detail (§12.3). M3 starts with a spike (§12.4), as units did
+(§4.1), because its central question is open. M4 and M5 keep §7's scope.
+
+### 12.1 What M1 changed
+
+| Finding | Where | Consequence for M2–M5 |
+|---|---|---|
+| Probes are quadratic in the program: two whole-program analyses per `Amb` | §1.2, and below | W3 is M2's first task, before `poly.calc` |
+| Templates are parsed when the macro runs, with Calc's grammar | FC-8 | Stage-1 `^` and `sum` build their output with `syntax_call`, `syntax_float64` and hidden start symbols, not with surface templates |
+| `syntax_call` reaches a Stage-1 macro, and Stage 1 splits the caller by the constant | checked: `f = fn(n) => mk(n)` with `mk` building `twice(n)`; `f(20) + f(1)` is 42 | `^` can lower to a Stage-1 `fast_pow` directly |
+| `sum(i, 1, 4, i^2)` is a juxtaposition (`sum` applied to a tuple), so no macro sees it as a call | grammar, §2.2 | `sum` becomes syntax: a reserved word with its own production |
+| `9.81 m` lowers to a core `*` on a number and a record | M1's lowering | W12: how `*` chooses, decided by a spike before units (§12.4) |
+| An `Amb` in code that only another `Amb` calls is probed too early | FC-10, fixed | none; M5's W5 builds on the deferral |
+
+**How probes scale** (after the copy fix). Generated programs, `n` lines
+of `y_i = …` after `a = 2; f(x) = x + 1;`:
+
+| Program | `Amb`s | probes | IFA time in probes | wall time |
+|---|---|---|---|---|
+| `y_i = f a + a a`, 10 lines | 20 | 40 | – | 0.29 s |
+| the same, 20 lines | 40 | 80 | 64 ms | 0.43 s |
+| the same, 40 lines | 80 | 160 | 1,040 ms | 4.1 s |
+| `y_i = f(a) + a * a`, 40 lines | 80 | 80 | – | 19.4 s |
+| minilang, `def y_i = f(a) + a * a`, 80 lines | 0 | 0 | 0 | 0.13 s |
+
+At 80 `Amb`s, Tier 3 is 72% of the instructions (`callgrind`). Half of
+that is IFA: every probe analyzes the whole program, so the work is
+probes × program size. The rest is building each probe's program (a full
+copy) and the garbage collections those copies cause. `f(a)` is an `Amb`
+too (a call, or `f` times `(a)`), so every call in a Calc program costs
+two probes today.
+
+### 12.2 Milestones (revised)
+
+§7's table holds the revised scope. In short:
+
+- **M2: probes in linear time, then `^` and `sum`.** Batch probing (W3's
+  third candidate) is the change that matters; shared subtrees remove the
+  copies.
+- **M3: a W12 spike, then units.** The spike picks how `*` reaches `qmul`
+  (§12.4). Units then follow §4.2 with that choice, and `same_constant`
+  gets the language's message.
+- **M4** is unchanged, except that `vectors.calc`'s `2 v` uses M3's W12
+  decision, so it cannot start before M3.
+- **M5** adds W7 (the neutral `0`), which batch probing may remove: a batch
+  probe has no other `Amb` to stand in for.
+
+### 12.3 M2: probes in linear time, `^` and `sum`
+
+| # | Task | Where | Size |
+|---|---|---|---|
+| M2.1 | **Batch probing (W3).** Each round, analyze the program once with every undecided `Amb` at its first surviving alternative. If it type-checks, all of them are decided. If not, attribute each type error to the `Amb` whose alternative contains the blamed node (`ATypeViolation`'s `AVar`s, by their `Var`'s syntax node); flip those `Amb`s to their next alternative and analyze again. Fall back to today's one-`Amb`-at-a-time probes only for an `Amb` the errors don't locate, or one that stays ambiguous. Record each batch as one `analysis_run` (`amb-batch <round>`) with an `amb_resolution` row per `Amb` it decided. | `contour_clone.cc` (`resolve_ambs_tier3_impl`), the recorder | L |
+| M2.2 | **Shared subtrees.** A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; Stage 1 clones before rewriting). | `contour_clone.cc` | S |
+| M2.3 | **Measure.** The §12.1 table again, plus a generated 100-`Amb` program; the numbers go into §12.1. | this document | S |
+| M2.4 | **`^` unrolled.** `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is a Stage-1 macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
+| M2.5 | **`sum` as syntax.** `sum(i, lo, hi, body)` becomes a production `'sum' '(' ident ',' expr ',' expr ',' expr ')'` (`sum` reserved). Its form macro lowers to a `while` loop over a local accumulator, built from hidden start symbols; with both bounds `int64` constants and at most 16 iterations, a Stage-1 macro unrolls it instead (`sum(i, 1, 4, i^2)` becomes `1 + 4 + 9 + 16` and folds to 30). `i` is bound hygienically: a body may use an outer `i` only through another name. | `calc.lang` | M |
+| M2.6 | **`poly.calc`.** Polynomials as functions; Horner's rule for `p(x) = 3x^3 - 2x + 1`; `x^n` unrolling; `sum` with constant bounds; a derivative by a higher-order function (`deriv(f, x) = (f(x + h) - f(x - h)) / 2h`). With `.expected`. | `examples/calc/` | S |
+| M2.7 | **Docs and log.** §2.2's `^` rule and `sum`; the friction log's M2 entries. | docs | S |
+
+**Tests:**
+
+| Test | Checks |
+|---|---|
+| `s16_batch_probe` | a minilang program with 20 `Amb`s, all resolvable, is decided by one `amb-batch` run (`explore --query`) |
+| `s16_batch_probe_flip` | 20 `Amb`s whose first alternatives are all wrong: decided in two batches, not 40 probes |
+| `s16_batch_probe_fallback` | an `Amb` that stays ambiguous is still reported with both readings |
+| `calc_probe_scale` | the generated 100-`Amb` Calc program runs in under 2 s (with a timeout, so a regression fails rather than hangs) |
+| `calc_pow_unroll` | `x^3` has no `pow` call in `--dump-expanded`; `x^n` with `n` a parameter called with 2 and 3 unrolls per contour; `x^0.5` calls `pow` |
+| `calc_pow_types` | `2^10` is `1024` (`int64`); `2^0.5` is `1.4142135623730951` |
+| `calc_sum` | `sum(i, 1, 4, i^2)` is 30 and unrolled; `sum(i, 1, n, i)` with `n` a parameter is a loop; a body using an outer `i` by another name |
+| `calc_poly` | `poly.calc`'s `.expected` |
+
+**Done when** the tests pass, `poly.calc` unrolls, the 100-`Amb` program
+takes under 2 s, the goldens are unchanged, and the friction log has M2's
+entries.
+
+### 12.4 M3's spike: how `*` reaches `qmul` (W12)
+
+Quantities are records (§4.2); a number times a quantity, a quantity times
+a quantity and a number times a number must all be `*`. Candidates, each
+tried on `kinematics.calc` with units and on a helper `area(w, h) = w h`
+called with numbers and with lengths:
+
+| | How | Per contour? | Cost |
+|---|---|---|---|
+| **A. Overloading by IFA dispatch** | `*` lowers to a call of `mul`, defined three times for `(number, number)`, `(number, Q)`, `(Q, Q)`; IFA's dispatch picks per contour (pyc's multimethods; `DISPATCH_AMBIGUITY` exists). The bridge needs a way to declare the overloads, a general workbench feature | yes | a bridge feature (M–L) |
+| B. Stage-1 dispatch | `*` lowers to a Stage-1 macro that reads `analysis_has_type` per contour and emits `*` or `qmul` | yes, through Stage-1 cloning | nested operators need W4 (Stage-1 output analyzed again, §1) |
+| C. Ambiguity as dispatch | `*` lowers to an `Amb` of `(a) * (b)` and `qmul(a, b)`, and Tier 3 picks | no: per site, so `area` fails until W5 | many more probes; needs M2.1 |
+| D. Everything is a quantity | numbers are dimensionless records once units are imported | – | records everywhere; erasure (M5) becomes mandatory |
+
+A is the one that shows the workbench's features working together
+(dispatch, contours, constant splitting) without Calc-specific analysis,
+and it is general: any language with overloaded operators needs it. B is
+the fallback if the bridge cannot express overloads cheaply. **The spike
+decides**, and records its numbers here, as §4.1 did.
+
+### 12.5 Risks and cuts (M2)
+
+| Risk | Sign | Fallback |
+|---|---|---|
+| A type error can't be attributed to an `Amb` (M2.1) | batches that fail but locate nothing | split the batch in halves (bisection: O(k log n) analyses) instead of falling back to one `Amb` at a time |
+| Batches change results: two `Amb`s whose first readings are each fine alone but wrong together, or the reverse | a test's resolution differs from one-at-a-time | keep one-at-a-time for `Amb`s that share a function (by reachability), batch the rest |
+| Something writes into a shared subtree (M2.2) | a probe changes the program | keep M1's one copy per node; the batch alone makes the count linear |
+| `sum`'s hygiene (`i` bound by a macro over a user body) | a body's `i` captured or unbound | bind `i` with the user's own identifier (it is the user's name), as `let` does; log it |
+
+Cut from M2 if needed, in this order: Stage-1 unrolling of `sum` (keep
+the loop), M2.2, `x^n` per-contour unrolling (keep constant exponents).

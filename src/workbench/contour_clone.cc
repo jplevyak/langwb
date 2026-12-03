@@ -127,13 +127,23 @@ struct CloneTarget {
 
 // Rewrites App nodes whose node_id is in `redirects` to call the specialized clone
 // identifier using the clone's fresh ScopeSet (cannot be captured by user bindings).
+// A copy of `node` whose children are still `node`'s own (each caller
+// replaces them). `clone()` copies the whole subtree, so cloning and then
+// rewriting each child copied a node once per level above it: quadratic in
+// the depth, with a GC finalizer per copy (Step 16, W3).
+syntax::SyntaxObj *copy_node(const syntax::SyntaxObj *node) {
+  syntax::SyntaxObj *out = node->clone_shallow();
+  out->children.assign(node->children.begin(), node->children.end());
+  return out;
+}
+
 syntax::SyntaxObj *rewrite_redirected_calls(
     syntax::SyntaxObj *node, const std::unordered_map<uint64_t, CloneTarget> &redirects) {
   if (!node || redirects.empty()) return node;
   if (node->core.kind == parse::CoreFormKind::App && node->core.fn >= 0 &&
       static_cast<size_t>(node->core.fn) < node->children.size()) {
     if (auto it = redirects.find(node->node_id); it != redirects.end()) {
-      syntax::SyntaxObj *out = node->clone();
+      syntax::SyntaxObj *out = copy_node(node);
       size_t fn_idx = static_cast<size_t>(out->core.fn);
       auto *fn_id = new syntax::SyntaxObj();
       fn_id->node_id = syntax::SyntaxObj::next_node_id();
@@ -154,7 +164,7 @@ syntax::SyntaxObj *rewrite_redirected_calls(
       return out;
     }
   }
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_node(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
     out->children[i] = rewrite_redirected_calls(out->children[i], redirects);
   }
@@ -597,9 +607,11 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
       }
     }
 
-    syntax::SyntaxObj *out = node->clone();
+    syntax::SyntaxObj *out = copy_node(node);
     for (size_t i = 0; i < out->children.size(); ++i) {
-      if (out->children[i] && !out->children[i]->is_terminal) {
+      if (out->children[i] && out->children[i]->is_terminal) {
+        out->children[i] = out->children[i]->clone();
+      } else if (out->children[i]) {
         out->children[i] = expand_stage1_contour_aware(
             out->children[i], gram, scopes, attrs, true, out_did_reanalyze_split);
         if (!out->children[i]) return nullptr;
@@ -970,9 +982,11 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
     }
   }
 
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_node(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
-    if (out->children[i] && !out->children[i]->is_terminal) {
+    if (out->children[i] && out->children[i]->is_terminal) {
+      out->children[i] = out->children[i]->clone();
+    } else if (out->children[i]) {
       out->children[i] =
           expand_stage1_contour_aware(out->children[i], gram, scopes, attrs, false, nullptr);
       if (!out->children[i]) return nullptr;
@@ -1051,7 +1065,7 @@ syntax::SyntaxObj *replace_ambs_map(
   if (auto it = replacements.find(node->node_id); it != replacements.end()) {
     return it->second;
   }
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_node(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
     out->children[i] = replace_ambs_map(out->children[i], replacements);
   }
