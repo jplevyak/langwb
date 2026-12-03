@@ -1,0 +1,194 @@
+# Step 14 — Analysis Attributes and Meta-ABI Gaps
+
+> **Goal:** give a language's compile-time code (Stage-1 macros, checks,
+> transfers, `for_syntax` helpers) what IFA knows but does not yet expose,
+> and remove the costs MLite and Calc paid to write that code. Step 14 has
+> no dogfood language of its own: MLite (Step 11) and Calc (Step 16) are
+> its test programs, and each change must make one of them shorter, more
+> precise, or able to do something it could not.
+>
+> **Status: proposal (2026-12-03).** Not started. §1 lists the evidence,
+> §2 what IFA already computes, §3 the work items, §4 the questions a
+> spike answers before code, and §5 the milestones.
+
+---
+
+## 0. Why now
+
+SKETCH.md's goal 5 is *analysis-driven metaprogramming*: "attributes
+produced by IFA (types, constants, call targets, contours, liveness,
+purity, execution frequency) can control compile-time metaprogramming".
+Steps 4–16 delivered types, constants, fields and contours. The other four
+attributes are still missing, and three of them are already computed.
+
+Two languages have now been written against the Meta-ABI, and both
+recorded the same costs: templates assembled with one `syntax_replace` per
+hole, variable-length syntax walked by hand-written recursion, and
+`for_syntax` helpers that cannot call each other. These are small each,
+and they are most of the boilerplate in `mlite.lang` and `calc.lang`.
+
+## 1. Evidence
+
+| # | What | Seen in | Today's workaround | Tag |
+|---|---|---|---|---|
+| E1 | A template with several holes takes one `syntax_replace` per hole | MLite FL-8.4 (`case` arms); Calc `splice2`, `qrec` (4 nested), `bind2` (3 nested) | nested calls, a helper per arity | organic |
+| E2 | No list of syntax handles: the arms of a `('\|' arm)*` repeater are walked by a hand-written fold | MLite F5, FL-8.3 (`case_fold`, right-recursive `pat_vars` added to the grammar only for this) | a recursive helper per shape | organic |
+| E3 | `for_syntax` helpers see only earlier helpers, so two cannot call each other | MLite FL-8.5 (avoided by ordering); Calc FC-39 (`field_value` fused into one function) | fuse the helpers | organic |
+| E4 | No `bool` constant query: `check call assert` cannot see that `assert(2 < 1, …)` fails | MLite F6, §4.4 notes | the check is syntactic (`false` literal only); the program fails at run time | organic |
+| E5 | No `void` C function: `exit` is declared with an `int64` result | MLite F6 (`prim exit_with`); Calc FC-5 (no `bool` in signatures) | declare a false result type | organic |
+| E6 | A check sees contours merged: `safe_div` misses `h(0) + h(5)` | MLite §4.4, test `mlite_m4_safe_div_shared_contour_missed` | none (a miss, recorded as such) | organic |
+| E7 | Call targets: a macro cannot ask which function a call reaches | SKETCH goal 5; Calc W5 worked around it at Tier 3 (FC-40); `syntax_identifier_kind` (W14) answers only "bound or not" | Tier-3 call-site cloning; name lookups | coverage |
+| E8 | Liveness: a macro or check cannot ask whether a value is used | SKETCH goal 5 | none | coverage |
+| E9 | Execution frequency: a macro cannot ask whether code is hot | SKETCH goal 5; Calc unrolls `sum` and `^` by size alone | size thresholds | coverage |
+| E10 | Purity: a macro cannot ask whether a call has effects | SKETCH goal 5 | none | coverage |
+
+*Organic*: a dogfood language hit it. *Coverage*: the design promises it,
+and no language has needed it yet; each such item must come with a use in
+MLite or Calc that is better for it (§5), or it waits.
+
+Checked while writing this plan: Calc's FC-2 (a folded constant passed to
+a function was rejected, `g(isq(3))`) no longer reproduces; `bool`
+predicates (FL-8.1) were done in Step 15 M1.
+
+## 2. What IFA already has
+
+| Attribute | In IFA | Reaches the workbench |
+|---|---|---|
+| Call targets | the call graph; per call site, the `Fun`s it reaches | only a count (`AnalysisAttrs::call_target_count`), used by contour cloning; not in the Meta-ABI |
+| Liveness | `mark_live_code` (`ifa/optimize/dead.cc`), run by `ifa_analyze`: `AVar::live`, `PNode::live` | no |
+| Execution frequency | `frequency_estimation` (`ifa/optimize/inline.cc`), run by `ifa_analyze`: `PNode::execution_frequency`, `Fun::execution_frequency`, from loop nesting | no |
+| Purity | not computed. Ingredients: `PrimitiveHandler::is_functional`, IFA's escape analysis (`ifa/analysis/escape.cc`), and writes (`set` / field stores) on objects that escape | no |
+| Constants | per abstract value | `int64` and `float64` only; a `bool` constant (`2 < 1` folded) cannot be queried |
+| Contours | per function | yes (`analysis_contour_*`), and Stage 1 splits on demand |
+
+So E7–E9 are plumbing plus a design for what to expose; E10 is a new
+analysis.
+
+## 3. Work items
+
+### A. Analysis attributes
+
+**A1. Call targets** (E7). `analysis_call_target_count(call)` and
+`analysis_call_target_is(call, f)` (does the call reach the function the
+identifier `f` names?), per contour like the other `analysis_*` queries.
+Use: a Stage-1 macro that turns a call of a known single function into a
+direct call or inlines it. Candidate use in Calc: `newton(f, df, x0)` with
+`f x` a call of a parameter, specialized per caller once the target is
+known (today contour cloning does this implicitly; the query makes it a
+decision the language can see and explain).
+
+**A2. Liveness** (E8). `analysis_is_live(e)`: whether the value of `e` can
+reach an output (a primitive with effects, the program's result). Use: a
+check that warns when a value that must be consumed is dropped. Candidate
+in MLite: a `Result` computed and ignored (`expr_eval.mlite`'s `Err`
+plumbing), reported in MLite's terms.
+
+**A3. Execution frequency** (E9). `analysis_frequency(e)`: IFA's estimate
+(a `float64`, 1.0 for straight-line code, growing with loop nesting).
+Use: unrolling or specializing only where it pays. Candidate in Calc:
+`sum(i, lo, hi, body)` unrolls when the bounds are constant and close; with
+frequency it could also unroll a larger sum inside a hot loop, and loop a
+small one in cold code. Whether IFA's estimate is meaningful before
+inlining is spike question S2.
+
+**A4. Purity** (E10, stretch). `analysis_is_pure(call)`: the call reaches
+only functions that perform no effectful primitive and write no object
+that escapes them. Use: hoisting or sharing a repeated call (Calc's
+`norm(v)` written twice, `sin x` in a `sum` body that does not use the
+index). Needs a new pass (§4, S3); it is the stretch item.
+
+### B. Building syntax
+
+**B1. One template, several holes** (E1). `syntax_template(production,
+text, a, b, …)` with positional holes `$1`, `$2`, … in the text, parsed
+once (cached per declaration site) and filled in one pass. Replaces
+`splice2`, `qrec`, `bind2` and MLite's `case` splices. The meta language
+has no variadic functions, so this is a family (`syntax_template1` …
+`syntax_template6`) or a workbench macro over the call; spike S4 picks.
+
+**B2. Children as a list** (E2). `syntax_children_named(n, symbol)`: the
+nodes under `n` (through repeaters and pass-through wrappers) whose
+production is `symbol`, as a list of handles, with `list_length` /
+`list_item`. MLite's `case_fold` and right-recursive `pat_vars`, and
+Calc's `field_value`, become a loop or a fold over the list. Whether the
+meta language's lists (minilang's `cons` cells, `int64`) can hold handles
+as they are is spike question S4.
+
+**B3. Mutually recursive `for_syntax` helpers** (E3). Helpers declared in
+one `.lang` are wrapped together, so each sees all the others, not only
+the earlier ones. FL-8 deferred this; two languages have now hit it.
+
+### C. Constants and signatures
+
+**C1. `bool` constants** (E4). `analysis_is_constant_bool(e)` /
+`analysis_constant_bool(e)`, and `transfer_result_constant_bool`. Then
+MLite's `check call assert` rejects `assert(2 < 1, "…")` at compile time,
+through `val`s and folded `if`s as `safe_div` already does for zeros.
+
+**C2. `void` and `bool` in `prim` signatures** (E5). `prim exit_with c_call
+"exit" (int64) -> void`, and `bool` arguments and results. What a `void`
+call's value is (no value, or a unit the language picks) is decided with
+C2, by what MLite's statements need.
+
+**C3. Checks per contour** (E6). A `check` that asks for a constant it
+cannot see (the divisor of `safe_div`, merged to `{0, 5}`) records a
+demand, as a Stage-1 macro's query does; Stage 1 splits the function by
+that argument, and the check runs again on the split program. Then
+`h(0) + h(5)` fails at `h(0)`'s call, and `mlite_m4_safe_div_shared_contour_missed`
+becomes a test that it is caught. Today checks run once, on round 0's
+analysis (`run_static_checks` in `prepare_staged_syntax`).
+
+## 4. Spike questions
+
+Each is answered with a measurement or a prototype before its item is
+built, and recorded here.
+
+- **S1. Do call targets and liveness map back to syntax?** Attributes are
+  keyed by syntax `node_id` through the lowering. A call's targets are on
+  its `PNode`'s send; liveness is on `AVar`s. Check that a call node and
+  an expression node each find theirs in Calc and MLite programs, per
+  contour.
+- **S2. Is execution frequency meaningful at Stage 1?** It is estimated
+  from loop nesting after cloning. Compare it, on `poly.calc` and
+  `expr_eval.mlite`, with the loops the source has; if it only reflects
+  structure the macro could see syntactically, A3 is dropped.
+- **S3. What would purity cost?** Prototype: a function is pure when no
+  reachable send calls a primitive with effects (`is_functional` false,
+  `c_call` without a purity mark) and no store targets an object that
+  escapes it (escape analysis). Measure the pass's time on the test suite
+  and how many Calc / MLite functions it calls pure. If it needs IFA
+  changes beyond a post-pass, A4 waits.
+- **S4. Lists and templates in the meta language.** Can a `for_syntax`
+  helper build and walk a `cons` list of syntax handles today? Which form
+  of B1 reads best in `calc.lang` (a numbered family, or `syntax_template`
+  as a workbench macro taking any number of arguments)?
+- **S5. Where do checks' demands go?** C3 needs checks to run inside the
+  round loop with demand recording, after a split. Check that re-running
+  every check per round is cheap enough (measure on MLite's suite), or run
+  only the checks that demanded.
+
+## 5. Milestones
+
+| M | Scope | Done when |
+|---|---|---|
+| **M0** | Spikes S1–S5, recorded in §4 | each question has an answer and a decision (build, change, or drop the item) |
+| **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded |
+| **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged |
+| **M3** | Checks per contour: C3 | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted |
+| **M4** | Call targets, liveness, frequency: A1–A3, each with its use (§3) or dropped by its spike | each kept attribute has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
+| **M5** | Stretch: purity (A4) | if S3 says build: `analysis_is_pure`, and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
+
+Each milestone keeps `make test` and `tests/golden.sh` passing, adds its
+tests to `tests/run_tests.sh`, and records its surprises in §6.
+
+## 6. Out of scope
+
+- A phase tower (ROADMAP *Deferred*): Step 14 stays within phase 1.
+- Primitives as first-class values (`g(sin, 1.0)`; ROADMAP *Deferred*,
+  Step 11 leftovers).
+- Custom declaration syntax and trusted stdlib modules (Step 15
+  leftovers).
+
+## 7. Friction log
+
+(Empty until M0.)

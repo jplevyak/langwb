@@ -262,6 +262,7 @@ langwb/
 │   ├── EXPLORER.md            # Guide to `langwb explore`, the compilation explorer
 │   ├── EXPLORER_REFERENCE.md  # Its reference manual: options, pages, record schema
 │   ├── STEP13_EXPLORER.md     # Step 13 design: the compilation record and explorer
+│   ├── STEP14_ANALYSIS_ATTRIBUTES.md # Step 14 proposal: call targets, liveness, frequency, purity; Meta-ABI gaps
 │   ├── STEP15_LANGUAGE_INTERFACE.md # Step 15 proposal: what a language's programs can name and declare
 │   └── STEP12_DIAGNOSTICS.md  # Step 12 plan: diagnostics in the language author's terms
 ├── dparser/                   # git subtree (scannerless GLR parser)
