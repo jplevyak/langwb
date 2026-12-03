@@ -17,6 +17,8 @@ struct ContourAttr {
   int64_t const_i64 = 0;
   bool has_const_f64 = false;  // Step 16, M0
   double const_f64 = 0.0;
+  bool live = false;  // Step 14 A2: some value of the node is used
+  std::vector<std::string> call_targets;  // Step 14 A1 (see NodeAttr)
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -38,6 +40,15 @@ struct NodeAttr {
   std::vector<std::pair<std::string, int64_t>> field_const_i64;
   int contour_count = 0;
   std::vector<ContourAttr> contours;
+  // Step 14 A2: `live_known` when the node defines a value IFA tracked
+  // (not a literal or a plain reference); then `live` when some value of
+  // it is used (IFA's `AVar::live`: it reaches an effect or the result).
+  bool live_known = false;
+  bool live = false;
+  // Step 14 A1: for a call, the functions it may reach, by IFA function
+  // name (also the type name of a value that is that function); not
+  // primitives.
+  std::vector<std::string> call_targets;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -116,6 +127,9 @@ class AnalysisAttrs {
       cached.const_f64 = c.const_f64;
       cached.type_names = c.type_names;
       cached.field_names = c.field_names;
+      cached.live_known = raw->live_known;
+      cached.live = c.live;
+      cached.call_targets = c.call_targets;
       cached.contour_count = 1;
       cached.contours.clear();
       return &cached;

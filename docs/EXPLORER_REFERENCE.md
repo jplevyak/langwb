@@ -291,6 +291,7 @@ clone), `meta`, `other`.
 | `comptime` | evaluating a `comptime(…)` |
 | `stage0` | analyzing the Stage-0 program for Stage 1 |
 | `clone-round <n>` | re-analyzing after round *n* of contour cloning |
+| `check-split-round <n>` | re-analyzing after a check asked for a constant it could not see and the functions that can make it one were split (Step 14 C3); the checks run again |
 | `stage1-round <n>` | re-analyzing after Stage-1 round *n* rewrote calls that other Stage-1 calls read (W4: they waited for it) |
 | `stage1-hooks` | analyzing the program after Stage 1's final round, for its `hook stage1_*` hooks (Calc's unit erasure) |
 | `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
@@ -464,11 +465,19 @@ IFA's `delta-v1` encoding: only what changed, unless `keyframe`;
 kept.
 
 **`attr`** (`run_id`, `syntax_id`, `types`, `constant`, `monomorphic`,
-`fields`, `contours`, `binder`): IFA's attributes for each analyzed node,
-for the runs Stage 1 reads (`stage0`, `clone-round <n>`, `stage1-round <n>`) and `inspect`.
-`types` and `fields` are JSON; `constant` is an `int64` constant, a
-`float64` constant (a REAL, `typeof(constant) = 'real'`) or NULL;
-`binder` is the `syntax_id` of the binding a reference resolves to.
+`fields`, `contours`, `binder`, `live`, `targets`): IFA's attributes for
+each analyzed node, for the runs Stage 1 and the checks read (`stage0`,
+`clone-round <n>`, `stage1-round <n>`, `check-split-round <n>`) and
+`inspect`. `types` and `fields` are JSON; `constant` is an `int64`
+constant, a `float64` constant (a REAL, `typeof(constant) = 'real'`) or
+NULL; `binder` is the `syntax_id` of the binding a reference resolves to.
+`live` (Step 14) is 1 when some value of the node is used, 0 when none is
+(`analysis_is_live`), NULL for a node IFA tracks no value for (a literal,
+a plain reference); `targets` (Step 14) is, for a call, the JSON list of
+the functions it may reach, by IFA's function names (the names a function
+value has in `types`; `analysis_call_target_count`,
+`analysis_call_target_is`), else NULL. The page shows them as **used**
+and **calls**.
 
 **`clone_decision`** (`id`, `strategy`, `function`, `call_sites`, `groups`,
 `redirected`, `outcome`, `reason`, `keys`, `clone_names`, `probe_run_id`):

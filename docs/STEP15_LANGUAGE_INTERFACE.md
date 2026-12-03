@@ -597,6 +597,9 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `attr_contour_is_const_i64(e, i)` | `analysis_contour_is_constant_int64(e, i)` (bool) |
 | `attr_contour_const_i64(e, i)` | `analysis_contour_constant_int64(e, i)` |
 | `attr_contour_num_fields(e, i)` | `analysis_contour_field_count(e, i)` |
+| `attr_call_target_count(c)` | `analysis_call_target_count(c)` (Step 14, A1): the functions call `c` may reach, in this contour; primitives are not counted |
+| `attr_call_target_is(c, f)` | `analysis_call_target_is(c, f)` (bool; Step 14, A1): `f`'s value is one function, and `c` may reach it |
+| `attr_is_live(e)` | `analysis_is_live(e)` (bool; Step 14, A2): false only when no value of `e` is used; a constant or function value, a literal or a plain reference counts as live |
 | `attr_is_const_bool(e)` | `analysis_is_constant_bool(e)` (bool; Step 14, C1) |
 | `attr_const_bool(e)` | `analysis_constant_bool(e)` (bool; Step 14, C1) |
 | `attr_is_const_f64(e)` | `analysis_is_constant_float64(e)` (bool; Step 16) |

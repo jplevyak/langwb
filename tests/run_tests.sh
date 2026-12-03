@@ -2419,6 +2419,35 @@ expect_error "s14_prim_sig_void_value_used" \
 expect_error "s14_prim_sig_void_parameter" \
   'prim seed c_call "srand" (void) -> int64; 1' \
   "'void' is only a result type: a parameter has a value"
+# Step 14 M4 (A1): call targets, per contour. `ap`'s two contours (one per
+# function passed) each reach one function; IFA's names are the function
+# values' type names, so `analysis_call_target_is(c, f)` compares them.
+expect_eval "s14_call_target_is_per_contour" \
+  'stage1_macro isf => let c = syntax_argument(syntax_form(), 0) in if analysis_call_target_is(c, syntax_argument(syntax_form(), 1)) then syntax_int64(1) else syntax_int64(0); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def ap = fn(h, v) => isf(h(v), f) * 10 + isf(h(v), g); ap(f, 1) * 100 + ap(g, 2) }' \
+  "1001"
+expect_eval "s14_call_target_count_merged" \
+  'stage1_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def k = fn(b) => if b == 1 then f else g; def ap = fn(h, v) => tc(h(v)); ap(k(runtime_val(1)), 1) }' \
+  "2"
+expect_eval "s14_call_target_count_primitive" \
+  'stage1_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); tc(runtime_val(3))' \
+  "0"
+expect_error "s14_call_target_in_stage0" \
+  'macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); tc(runtime_val(3))' \
+  "reads analysis results"
+# A2: liveness. A dropped value is not live; one used directly, through a
+# `def`, or folded to a constant is.
+expect_error "s14_is_live_dropped" \
+  'check call runtime_val => if analysis_is_live(syntax_form()) then 0 else syntax_error(syntax_form(), "value dropped"); { runtime_val(4); 5 }' \
+  "value dropped"
+expect_error "s14_is_live_dropped_def" \
+  'check call runtime_val => if analysis_is_live(syntax_form()) then 0 else syntax_error(syntax_form(), "value dropped"); { def u = runtime_val(4); 5 }' \
+  "value dropped"
+expect_eval "s14_is_live_used" \
+  'check call runtime_val => if analysis_is_live(syntax_form()) then 0 else syntax_error(syntax_form(), "value dropped"); { def u = runtime_val(4); u * 2 }' \
+  "8"
+expect_eval "s14_is_live_folded_constant" \
+  'stage1_macro lv => if analysis_is_live(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0); { def k = fn(x) => x * 3; lv(k(2)) }' \
+  "1"
 # Step 14 M1: building syntax.
 # B3: helpers see each other (mutual recursion), and a value the functions
 # declared before it.
@@ -2926,6 +2955,12 @@ mlite_m4_error safe_div_shared_contour_note \
 mlite_m4_error safe_div_shared_contour_wrapper \
   "$M4_LIBS fun h(d) = safe_div(10, d); fun g(x) = h(x); (g(5) |> unwrap_ok_or(0)) + (g(0) |> unwrap_ok_or(0))" \
   "2:158: note: in the copy for this call"
+# Step 14 A2: a `safe_div` whose `Result` is never used loses its `Err`.
+mlite_m4_error safe_div_result_dropped "$M4_LIBS do safe_div(10, clock_ticks()); 3 end" \
+  "safe_div: its result is never used, so an Err would be lost"
+mlite_m4_error safe_div_result_dropped_val "$M4_LIBS val r = safe_div(10, clock_ticks()); 3" \
+  "safe_div: its result is never used, so an Err would be lost"
+mlite_m4_case safe_div_result_used_constant "$M4_LIBS val r = safe_div(10, 2); unwrap_ok_or(r, 0)" "5"
 # No zero: the split finds none, and the program runs.
 mlite_m4_case safe_div_shared_contour_nonzero \
   "$M4_LIBS fun h(d) = safe_div(10, d); (h(2) |> unwrap_ok_or(0)) + (h(5) |> unwrap_ok_or(0))" "7"

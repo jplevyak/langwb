@@ -37,7 +37,8 @@ CREATE TABLE analysis_run (id INTEGER PRIMARY KEY, purpose TEXT, outcome TEXT, p
 CREATE TABLE analysis_pass (run_id INTEGER, pass INTEGER, summary_only INTEGER,
                             keyframe INTEGER, summary_json TEXT, delta_json TEXT);
 CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant,
-                   monomorphic INTEGER, fields TEXT, contours INTEGER, binder INTEGER);
+                   monomorphic INTEGER, fields TEXT, contours INTEGER, binder INTEGER,
+                   live INTEGER, targets TEXT);
 CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEXT,
                              call_sites INTEGER, groups INTEGER, redirected INTEGER,
                              outcome TEXT, reason TEXT, keys TEXT, clone_names TEXT,
@@ -143,8 +144,8 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
       "INSERT INTO analysis_pass (run_id, pass, summary_only, keyframe, summary_json, delta_json) "
       "VALUES (?, ?, ?, ?, ?, ?)");
   attr_ = db_.prepare(
-      "INSERT INTO attr (run_id, syntax_id, types, constant, monomorphic, fields, contours, binder) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      "INSERT INTO attr (run_id, syntax_id, types, constant, monomorphic, fields, contours, binder, "
+      "live, targets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   clone_ = db_.prepare(
       "INSERT INTO clone_decision (id, strategy, function, call_sites, groups, redirected, outcome, "
       "reason, keys, clone_names, probe_run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -455,6 +456,9 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
     attr_.bind(7, static_cast<int64_t>(a.contour_count));
     auto b = binders.find(syntax_id);
     if (b != binders.end()) attr_.bind(8, static_cast<int64_t>(b->second)); else attr_.bind_null(8);
+    // Step 14: liveness (NULL: not a value IFA tracked) and call targets.
+    if (a.live_known) attr_.bind(9, int64_t{a.live ? 1 : 0}); else attr_.bind_null(9);
+    if (a.call_targets.empty()) attr_.bind_null(10); else attr_.bind(10, json_list(a.call_targets));
     attr_.run();
   }
   // References IFA has no attributes for (in dead code, or a run that
@@ -463,6 +467,7 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
     if (written.count(ref)) continue;
     attr_.bind_id(1, id).bind(2, static_cast<int64_t>(ref)).bind(3, std::string_view("[]")).bind_null(4);
     attr_.bind(5, int64_t{0}).bind_null(6).bind(7, int64_t{0}).bind(8, static_cast<int64_t>(binder));
+    attr_.bind_null(9).bind_null(10);
     attr_.run();
   }
 }

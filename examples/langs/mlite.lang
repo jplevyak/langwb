@@ -250,7 +250,8 @@ stage1_macro fast_pow =>
   end end end;
 
 # `safe_div(a, b)` (std/result.mlite) is rejected when IFA proves the divisor
-# is zero in any analysis contour of the call.
+# is zero in any analysis contour of the call, or when its result is never
+# used (`analysis_is_live`).
 for_syntax zero_in_some_contour => fn (d, i, n) =>
   if i >= n then false
   else if analysis_contour_is_constant_int64(d, i) and analysis_contour_constant_int64(d, i) == 0 then true
@@ -261,6 +262,9 @@ check call safe_div =>
     if (analysis_is_constant_int64(d) and analysis_constant_int64(d) == 0)
        or zero_in_some_contour(d, 0, analysis_contour_count(d)) then
       syntax_error(d, "safe_div: divisor is always zero")
+    # Its `Result` is the only report of a zero divisor (Step 14 A2).
+    else if not analysis_is_live(syntax_form()) then
+      syntax_error(syntax_form(), "safe_div: its result is never used, so an Err would be lost")
     else 0
   end;
 

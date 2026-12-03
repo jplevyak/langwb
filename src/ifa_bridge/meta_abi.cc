@@ -481,6 +481,59 @@ extern "C" int64_t _CG_attr_const_bool(int64_t h) {
   return val ? 1 : 0;
 }
 
+// Call targets (Step 14 A1). The call's node: the form a `check call`
+// matches, or a call a macro builds or finds. Primitives are not targets.
+static const std::vector<std::string> *call_targets_of(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return nullptr;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  // Through single-child wrappers to the call node; in the contour being
+  // expanded, as the other queries.
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->call_targets.empty()) return &a->call_targets;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+
+extern "C" int64_t _CG_attr_call_target_count(int64_t h) {
+  if (stage0_reads_analysis("analysis_call_target_count")) return 0;
+  const auto *t = call_targets_of(h);
+  return t ? static_cast<int64_t>(t->size()) : 0;
+}
+
+// Whether the call may reach the function `f` names: `f`'s value is one
+// function, and it is among the call's targets.
+extern "C" int64_t _CG_attr_call_target_is(int64_t call_h, int64_t f_h) {
+  if (stage0_reads_analysis("analysis_call_target_is")) return 0;
+  const auto *t = call_targets_of(call_h);
+  if (!t) return 0;
+  const auto *fa = g_meta_session->macro_ctx->attrs()->get(g_meta_session->lookup(f_h));
+  if (!fa || fa->type_names.size() != 1) return 0;
+  for (const auto &name : *t) {
+    if (name == fa->type_names[0]) return 1;
+  }
+  return 0;
+}
+
+// Liveness (Step 14 A2): false only when the expression's value is known
+// to be unused (IFA found no use of it in any contour, or in this one);
+// an expression IFA tracks no value for (a literal, a plain reference)
+// counts as live.
+extern "C" int64_t _CG_attr_is_live(int64_t h) {
+  if (stage0_reads_analysis("analysis_is_live")) return 1;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 1;
+  }
+  const auto *a = g_meta_session->macro_ctx->attrs()->get(g_meta_session->lookup(h));
+  if (!a || !a->live_known) return 1;
+  return a->live ? 1 : 0;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (stage0_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -1156,6 +1209,9 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_contour_is_const_i64", true);
   reg_i64("attr_contour_const_i64", true);
   reg_i64("attr_contour_num_fields", true);
+  reg_i64("attr_call_target_count", true);
+  reg_i64("attr_call_target_is", true);
+  reg_i64("attr_is_live", true);
   reg_i64("attr_is_const_bool", true);
   reg_i64("attr_const_bool", true);
   reg_i64("fa_arg_is_const_bool", true);

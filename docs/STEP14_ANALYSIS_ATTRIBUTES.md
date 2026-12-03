@@ -7,11 +7,12 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: M3 done (2026-12-03).** The spikes are answered (§4.1):
+> **Status: M4 done (2026-12-03).** The spikes are answered (§4.1):
 > call targets, liveness and purity are built; execution frequency is
 > dropped; checks per contour work with a cost to narrow. M1 (building
-> syntax), M2 (bool constants, `bool` and `void` in signatures) and M3
-> (checks per contour) are done (§5.1–§5.3). §1 lists the
+> syntax), M2 (bool constants, `bool` and `void` in signatures), M3
+> (checks per contour) and M4 (call targets, liveness) are done
+> (§5.1–§5.4). §1 lists the
 > evidence, §2 what IFA already computes, §3 the work items, §5 the
 > milestones.
 
@@ -250,7 +251,7 @@ variable), measured and then removed.
 | **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded. **Done** (§5.1) |
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged. **Done** (§5.2) |
 | **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time. **Done** (§5.3) |
-| **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite |
+| **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite. **Done**, except a use of A1 (§5.4) |
 | **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
 
 Each milestone keeps `make test` and `tests/golden.sh` passing, adds its
@@ -346,6 +347,39 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   0.265 s (+3%; the spike's unnarrowed version took 0.52 s); the other
   MLite and Calc examples unchanged within noise. `expr_eval.mlite`'s
   trace records the three functions the check considered and declined.
+
+### 5.4 M4 (2026-12-03)
+
+- **A1.** `analysis_call_target_count(c)` and `analysis_call_target_is(c,
+  f)`. The attribute extraction collects, for a value a (non-primitive)
+  send defines, the functions each contour's outgoing edges reach, by
+  IFA function name, which is also the type name of a value that is that
+  function, so `call_target_is` compares names. Per contour, as the other
+  attributes: in `ap(f, 1) … ap(g, 2)`, each of `ap`'s contours reaches
+  one function. Edges are matched by `Sym`, not `Var`: an IFA clone's
+  edges keep the original function's `PNode`s.
+- **A2.** `analysis_is_live(e)`, from IFA's `AVar::live`. IFA's liveness
+  means "needed at run time", so a used value that folds to a constant,
+  or a function value, reads as dead; those count as live (conservative,
+  FS-6). Literals and plain references have no value of their own and
+  count as live.
+- **Uses.** A2: MLite's `check call safe_div` rejects a `safe_div` whose
+  `Result` is never used ("an Err would be lost"), dropped as a statement
+  or bound and unread. **A1 has no use in Calc or MLite**: their
+  higher-order code (`newton`, `deriv`, `fold_l`, `and_then`) is already
+  specialized by IFA's contours, so a Stage-1 macro that inlines a known
+  target would change nothing observable. Kept as a tested query; the
+  candidate remains a language whose macros explain or restrict
+  higher-order calls.
+- **Explorer.** The `attr` table has `live` and `targets` columns, shown
+  on a node's page as **used** and **calls**; `check-split-round <n>`
+  (M3) is in the run-purpose table.
+- **Cost.** The edge scan runs only for call results: the examples'
+  times are unchanged within noise.
+- **FS-6. IFA's liveness is about run time** (M4). `AVar::live` is false
+  for a constant-folded value even when it is used, so "is this value
+  used" needs the folded cases excluded; an unused constant is then
+  reported as used.
 
 ## 6. Out of scope
 

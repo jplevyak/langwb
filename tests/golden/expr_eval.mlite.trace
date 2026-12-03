@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1780
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17979
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18256
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -23,21 +23,21 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=17979
   form 1 decl 205:0 "form_macro pipe_e => ..."
   form 1 decl 228:0 "for_syntax pow_product => fn (t, n) => ..."
   form 1 decl 233:0 "stage1_macro fast_pow => ..."
-  form 1 decl 254:0 "for_syntax zero_in_some_contour => fn (d..."
-  form 1 decl 259:0 "check call safe_div => ..."
-  form 1 decl 271:0 "check call assert => ..."
+  form 1 decl 255:0 "for_syntax zero_in_some_contour => fn (d..."
+  form 1 decl 260:0 "check call safe_div => ..."
+  form 1 decl 275:0 "check call assert => ..."
 run 0 prim-transfer abs_i ok passes=2
-  form 1 decl 281:0 "prim abs_i c_call "llabs" transfer => ..."
+  form 1 decl 285:0 "prim abs_i c_call "llabs" transfer => ..."
 run 1 prim-transfer clock_ticks ok passes=2
-  form 1 decl 285:0 "prim clock_ticks c_call "clock" transfer..."
-  form 1 decl 286:0 "prim exit_with c_call "exit" (int64) -> ..."
-  form 1 decl 289:0 "hook module_begin => ..."
-  form 1 decl 297:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
-  form 1 decl 299:0 "syntax_ext power { ..."
-  form 1 decl 312:0 grammar=8 "grammar { ..."
-  form 1 decl 324:0 "syntax_rule form unless_e(_, $c:expr, _,..."
-  form 1 decl 331:0 "provide print, println, true, false, ..."
-  form 1 decl 340:0 "allow declarations import, export, type,..."
+  form 1 decl 289:0 "prim clock_ticks c_call "clock" transfer..."
+  form 1 decl 290:0 "prim exit_with c_call "exit" (int64) -> ..."
+  form 1 decl 293:0 "hook module_begin => ..."
+  form 1 decl 301:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
+  form 1 decl 303:0 "syntax_ext power { ..."
+  form 1 decl 316:0 grammar=8 "grammar { ..."
+  form 1 decl 328:0 "syntax_rule form unless_e(_, $c:expr, _,..."
+  form 1 decl 335:0 "provide print, println, true, false, ..."
+  form 1 decl 344:0 "allow declarations import, export, type,..."
 end module 1 ok forms=35
   form 0 lang 1:0 -> module 1 "#lang mlite"
 module 2 examples/mlite/std/result.mlite lang=mlite scope=3 source_bytes=1300
@@ -94,8 +94,8 @@ stage0 program/2637
 run 5 stage0 ok passes=5
 run 6 form-macro-jit and_e ok passes=2
 run 7 form-macro-jit or_e ok passes=2
-run 8 check-jit safe_div ok passes=2
-run 9 form-macro-jit not_e ok passes=2
+run 8 form-macro-jit not_e ok passes=2
+run 9 check-jit safe_div ok passes=2
 run 10 check-jit assert ok passes=2
 clone value-split-def and_then declined call_sites=9 groups=0 redirected=0 run=5 reason=no call site passes a constant (a check's split)
 clone value-split-def eval_expr declined call_sites=27 groups=0 redirected=0 run=5 reason=no call site passes a constant (a check's split)

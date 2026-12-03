@@ -2318,7 +2318,10 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   // Deduplicate repeated Var* / (Fun*, EntrySet*) observations across PNodes.
   std::set<Var *> seen_vars;
   std::unordered_map<EntrySet *, size_t> es_slot;
+  std::set<std::string> targets;  // Step 14 A1
   struct ContourAccum {
+    bool live = false;
+    std::set<std::string> targets;
     bool saw_value = false;
     bool has_const = false;
     bool all_same_const = true;
@@ -2374,6 +2377,30 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       saw_av = true;
       saw_any_value = true;
       auto &ca = contour_accums[slot];
+      // IFA's `live` is "needed at run time": a value folded to a constant,
+      // or a function value (a known closure), is not, even when it is
+      // used. Liveness can't tell those from unused ones, so they count
+      // as live, conservatively (Step 14 A2).
+      attr.live_known = true;
+      CreationSet *only = av->out->n == 1 ? av->out->v[0] : nullptr;
+      bool folded = only && only->sym && (only->sym->is_constant || only->sym->is_fun);
+      if (av->live || folded) {
+        attr.live = true;
+        ca.live = true;
+      }
+      // A call's result: the functions this contour's call reaches. By
+      // Sym: an IFA clone's edges may keep the original's PNode (and Var).
+      // Only for a value a (non-primitive) send defines.
+      const bool is_call = v->def && v->def->code && v->def->code->kind == Code_SEND && !v->def->prim;
+      if (is_call) for (AEdge *e : es->out_edges) {
+        if (!e || !e->pnode || e->pnode->lvals.n == 0 || !e->pnode->lvals[0] ||
+            e->pnode->lvals[0]->sym != v->sym) {
+          continue;
+        }
+        if (!e->to || !e->to->fun || !e->to->fun->sym || !e->to->fun->sym->name) continue;
+        ca.targets.insert(e->to->fun->sym->name);
+        targets.insert(e->to->fun->sym->name);
+      }
       if (!ca.saw_value) {
         ca.saw_value = true;
         attr.contour_count++;
@@ -2470,12 +2497,15 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     }
   }
 
+  attr.call_targets.assign(targets.begin(), targets.end());
   attr.contours.reserve(contour_accums.size());
   for (auto &ca : contour_accums) {
     ContourAttr out_ca;
     out_ca.type_names.assign(ca.types.begin(), ca.types.end());
     out_ca.field_names = std::move(ca.fields);
     out_ca.is_monomorphic = (out_ca.type_names.size() == 1);
+    out_ca.live = ca.live;
+    out_ca.call_targets.assign(ca.targets.begin(), ca.targets.end());
     if (ca.saw_value && ca.has_const && ca.all_same_const) {
       out_ca.has_const_i64 = true;
       out_ca.const_i64 = ca.const_val;
@@ -3684,6 +3714,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   for (const auto &[cid, targets] : call_targets) {
     out_attrs->set_call_target_count(cid, static_cast<int>(targets.size()));
   }
+
 
   // Capture per-function contours and call-site -> contour edges across ALL
   // IFA-cloned Fun instances sharing this lambda's canonical Sym name (in the

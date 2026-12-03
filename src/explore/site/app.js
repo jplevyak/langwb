@@ -246,11 +246,12 @@ async function source(moduleId) {
         `<tr><td>${esc(stage)}</td><td>${step != null ? stepLink(step) + ' ' + esc((m.steps.find(s => s.id === step) || {}).macro || '') : ''}</td><td class="mono">${occ}</td></tr>`).join('')}</table>`
         : '<p class="muted">Only in the parse: Stage 0 rewrote it away.</p>'}
       <h3>What IFA found</h3>
-      ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th></tr>${attrs.map(a =>
+      ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th><th>used</th><th>calls</th></tr>${attrs.map(a =>
         `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td>
           <td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}${a.monomorphic ? '' : (JSON.parse(a.types || '[]').length ? ' <span class="muted">(not monomorphic)</span>' : '')}</td>
           <td class="mono">${a.constant == null ? '' : (Number.isInteger(a.constant) && JSON.parse(a.types || '[]').includes('float64') ? a.constant.toFixed(1) : a.constant)}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
-          <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td></tr>`).join('')}</table>`
+          <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td>
+          <td>${a.live == null ? '' : a.live ? 'yes' : '<b>no</b>'}</td><td class="mono">${esc(JSON.parse(a.targets || '[]').join(' | '))}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}
       ${ifaceHtml}`;
   };

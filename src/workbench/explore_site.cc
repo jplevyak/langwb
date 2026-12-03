@@ -209,7 +209,8 @@ std::string ExploreSite::module_json(int64_t id) {
   // IFA's attributes for them, per run.
   out += ",\"attrs\":" +
          db_.rows_json(
-             "SELECT a.syntax_id, a.run_id, a.types, a.constant, a.monomorphic, a.fields, a.contours, a.binder "
+             "SELECT a.syntax_id, a.run_id, a.types, a.constant, a.monomorphic, a.fields, a.contours, a.binder, "
+             "a.live, a.targets "
              "FROM attr a WHERE a.syntax_id IN (SELECT syntax_id FROM node WHERE stage = 'parsed' AND module_id = ?) "
              "ORDER BY a.syntax_id, a.run_id",
              {id});
