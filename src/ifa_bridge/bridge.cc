@@ -2261,6 +2261,173 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
   return nullptr;
 }
 
+// Purity (Step 14 A4): the IFA functions of the last analysis that are
+// impure, computed after it (`compute_purity`) and read by
+// `extract_sym_attr` for each call.
+std::unordered_set<Fun *> g_impure_funs;
+
+// A function is impure when it
+//  1. sends an effectful primitive (IFA's `is_functional`: `print`; a
+//     guest `prim` not declared `pure`; a match failure),
+//  2. stores into an object (a field or an index) that neither it nor a
+//     function it calls created (a store into a record it is building is
+//     how a record literal is made: S3),
+//  3. assigns a variable of another scope,
+//  4. reads state that changes: a variable assigned more than once, or a
+//     field of an object some function stores into under rule 2, or
+//  5. calls an impure function.
+// So a pure call's value depends only on its arguments, and two calls with
+// the same arguments can be shared.
+// A primitive's call is pure: IFA counts it as functional, and it is not a
+// guest `prim` without `pure`.
+bool prim_call_is_pure(Code *code) {
+  if (!is_functional(if1, code)) return false;
+  if (code->prim && code->prim->index == P_prim_primitive && code->rvals.n > 1 && code->rvals[1]->name) {
+    PrimRegistry *reg = PrimRegistry::active();
+    const PrimitiveHandler *h = reg ? reg->find(code->rvals[1]->name) : nullptr;
+    if (h && h->may_have_effects) return false;
+  }
+  return true;
+}
+
+void compute_purity(FA *fa) {
+  g_impure_funs.clear();
+  if (!fa) return;
+  const bool debug = std::getenv("LANGWB_DEBUG_PURITY") != nullptr;
+  std::unordered_map<Fun *, std::string> reason;
+  auto mark = [&](Fun *f, std::string why) {
+    if (g_impure_funs.insert(f).second) reason[f] = std::move(why);
+  };
+  // What each function reaches through calls (itself included).
+  std::unordered_map<Fun *, std::unordered_set<Fun *>> reach;
+  auto reach_of = [&](Fun *f) -> const std::unordered_set<Fun *> & {
+    auto it = reach.find(f);
+    if (it != reach.end()) return it->second;
+    std::unordered_set<Fun *> out{f};
+    std::vector<Fun *> work{f};
+    while (!work.empty()) {
+      Fun *g = work.back();
+      work.pop_back();
+      Vec<Fun *> callees;
+      g->calls_funs(callees);
+      for (Fun *h : callees) if (h && out.insert(h).second) work.push_back(h);
+    }
+    return reach.emplace(f, std::move(out)).first->second;
+  };
+  auto object_avars = [](Fun *f, Var *obj, auto &&each) {
+    for (EntrySet *es : f->ess) {
+      if (!es) continue;
+      AVar *av = make_AVar(obj, es);
+      if (!av || !av->out) continue;
+      for (CreationSet *cs : *av->out) if (cs) each(cs);
+    }
+  };
+  auto is_store = [](PNode *pn) {
+    return pn->prim && (pn->prim->index == P_prim_setter || pn->prim->index == P_prim_set_index_object);
+  };
+  auto is_read = [](PNode *pn) {
+    return pn->prim && (pn->prim->index == P_prim_period || pn->prim->index == P_prim_index_object);
+  };
+  // Variables assigned more than once.
+  std::unordered_map<Sym *, int> moves;
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (PNode *pn : f->fa_all_PNodes) {
+      if (pn && pn->code && pn->code->kind == Code_MOVE && pn->lvals.n && pn->lvals[0]) {
+        ++moves[pn->lvals[0]->sym];
+      }
+    }
+  }
+  // Rules 1-3, and the objects stored into from outside (rule 4).
+  std::unordered_set<CreationSet *> stored_from_outside;
+  for (Fun *f : fa->funs) {
+    if (!f || !f->sym) continue;
+    for (PNode *pn : f->fa_all_PNodes) {
+      if (!pn || !pn->code) continue;
+      if (pn->code->kind == Code_MOVE) {
+        Sym *target = pn->lvals.n && pn->lvals[0] ? pn->lvals[0]->sym : nullptr;
+        if (target && target->in && target->in != f->sym && target->in->is_fun) {
+          mark(f, std::string("assigns '") + (target->name ? target->name : "?") + "'");
+        }
+        continue;
+      }
+      if (pn->code->kind != Code_SEND) continue;
+      if (is_store(pn)) {
+        if (pn->rvals.n < 2 || !pn->rvals[1]) continue;
+        const auto &mine = reach_of(f);
+        object_avars(f, pn->rvals[1], [&](CreationSet *cs) {
+          bool own = !cs->defs.n ? false : true;
+          for (AVar *d : cs->defs) {
+            auto *es = d ? static_cast<EntrySet *>(d->contour) : nullptr;
+            if (!es || !es->fun || !mine.count(es->fun)) own = false;
+          }
+          if (!own) {
+            stored_from_outside.insert(cs);
+            mark(f, "stores into an object it did not create");
+          }
+        });
+        continue;
+      }
+      // A return (`reply`) is marked non-functional for IFA's own passes.
+      if (pn->prim && pn->prim->index == P_prim_reply) continue;
+      // A call of a function is rule 5's.
+      if (!pn->prim) continue;
+      if (!prim_call_is_pure(pn->code)) {
+        const char *name = pn->prim && pn->prim->index == P_prim_primitive && pn->code->rvals.n > 1 &&
+                                   pn->code->rvals[1]->name
+                               ? pn->code->rvals[1]->name
+                               : (pn->prim && pn->prim->name ? pn->prim->name : "?");
+        mark(f, std::string("calls '") + name + "'");
+      }
+    }
+  }
+  // Rule 4: reads of changing state.
+  for (Fun *f : fa->funs) {
+    if (!f || !f->sym || g_impure_funs.count(f)) continue;
+    for (PNode *pn : f->fa_all_PNodes) {
+      if (!pn || !pn->code || g_impure_funs.count(f)) continue;
+      if (pn->code->kind == Code_SEND && is_read(pn) && pn->rvals.n > 1 && pn->rvals[1] &&
+          !stored_from_outside.empty()) {
+        object_avars(f, pn->rvals[1], [&](CreationSet *cs) {
+          if (stored_from_outside.count(cs)) mark(f, "reads a field that is stored into");
+        });
+      }
+      for (Var *v : pn->rvals) {
+        Sym *s = v ? v->sym : nullptr;
+        if (s && s->in && s->in != f->sym && s->in->is_fun && moves[s] > 1) {
+          mark(f, std::string("reads '") + (s->name ? s->name : "?") + "', which is assigned");
+          break;
+        }
+      }
+    }
+  }
+  // Rule 5: callers of impure functions, to a fixed point.
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (Fun *f : fa->funs) {
+      if (!f || g_impure_funs.count(f)) continue;
+      Vec<Fun *> callees;
+      f->calls_funs(callees);
+      for (Fun *g : callees) {
+        if (g && g_impure_funs.count(g)) {
+          mark(f, g->sym && g->sym->name ? std::string("calls '") + g->sym->name + "'"
+                                         : std::string("calls a function that is not pure"));
+          grew = true;
+          break;
+        }
+      }
+    }
+  }
+  if (debug) {
+    for (Fun *f : fa->funs) {
+      if (!f || !f->sym) continue;
+      auto it = reason.find(f);
+      std::fprintf(stderr, "purity %s: %s\n", f->sym->name ? f->sym->name : "?",
+                   it == reason.end() ? "pure" : it->second.c_str());
+    }
+  }
+}
+
 NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields = nullptr) {
   NodeAttr attr;
   if (!s) return attr;
@@ -2319,7 +2486,9 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   std::set<Var *> seen_vars;
   std::unordered_map<EntrySet *, size_t> es_slot;
   std::set<std::string> targets;  // Step 14 A1
+  bool any_pure_call = false, any_impure_call = false;  // Step 14 A4
   struct ContourAccum {
+    bool impure_call = false;
     bool live = false;
     std::set<std::string> targets;
     bool saw_value = false;
@@ -2392,6 +2561,17 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       // Sym: an IFA clone's edges may keep the original's PNode (and Var).
       // Only for a value a (non-primitive) send defines.
       const bool is_call = v->def && v->def->code && v->def->code->kind == Code_SEND && !v->def->prim;
+      // Purity (Step 14 A4): a call is pure in this contour when every
+      // function it reaches is; a primitive's call when it is functional.
+      const bool is_prim_call = v->def && v->def->code && v->def->code->kind == Code_SEND &&
+                                v->def->prim && v->def->prim->index == P_prim_primitive;
+      if (is_prim_call) {
+        if (prim_call_is_pure(v->def->code)) any_pure_call = true;
+        else {
+          any_impure_call = true;
+          ca.impure_call = true;
+        }
+      }
       if (is_call) for (AEdge *e : es->out_edges) {
         if (!e || !e->pnode || e->pnode->lvals.n == 0 || !e->pnode->lvals[0] ||
             e->pnode->lvals[0]->sym != v->sym) {
@@ -2400,6 +2580,12 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         if (!e->to || !e->to->fun || !e->to->fun->sym || !e->to->fun->sym->name) continue;
         ca.targets.insert(e->to->fun->sym->name);
         targets.insert(e->to->fun->sym->name);
+        if (g_impure_funs.count(e->to->fun)) {
+          ca.impure_call = true;
+          any_impure_call = true;
+        } else {
+          any_pure_call = true;
+        }
       }
       if (!ca.saw_value) {
         ca.saw_value = true;
@@ -2498,6 +2684,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   }
 
   attr.call_targets.assign(targets.begin(), targets.end());
+  attr.pure_known = any_pure_call || any_impure_call;
+  attr.pure = attr.pure_known && !any_impure_call;
   attr.contours.reserve(contour_accums.size());
   for (auto &ca : contour_accums) {
     ContourAttr out_ca;
@@ -2505,6 +2693,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     out_ca.field_names = std::move(ca.fields);
     out_ca.is_monomorphic = (out_ca.type_names.size() == 1);
     out_ca.live = ca.live;
+    out_ca.impure_call = ca.impure_call;
     out_ca.call_targets.assign(ca.targets.begin(), ca.targets.end());
     if (ca.saw_value && ca.has_const && ca.all_same_const) {
       out_ca.has_const_i64 = true;
@@ -3682,6 +3871,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
     end_ifa_run();
     return false;
   }
+  compute_purity(pdb->fa);
 
   for (const auto &[ref_id, binder_node] : resolved.ref_to_binder) {
     if (binder_node) out_attrs->set_ref_binder(ref_id, binder_node->node_id);

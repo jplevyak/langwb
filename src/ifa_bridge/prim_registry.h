@@ -34,6 +34,11 @@ struct PrimitiveHandler {
   bool is_functional = true;
   bool is_visible = false;
   bool reads_fields = false;
+  // Step 14 A4: the purity pass counts a call as effectful even when IFA
+  // counts it as functional: a guest `prim` not declared `pure` (a C
+  // function's effects, or the code a type-only primitive stands for, are
+  // not known).
+  bool may_have_effects = false;
   // The number of arguments a call must pass, checked when it is lowered
   // ("wrong number of arguments"); -1 for any (Step 16: a `c_call` with a
   // signature).

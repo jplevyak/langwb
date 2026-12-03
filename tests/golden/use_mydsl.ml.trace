@@ -1,13 +1,13 @@
 begin
 module 0 examples/minilang/use_mydsl.ml lang=mydsl scope=1 source_bytes=282
-module 1 examples/langs/mydsl.lang lang=- scope=0 source_bytes=1695
+module 1 examples/langs/mydsl.lang lang=- scope=0 source_bytes=1700
   form 1 decl 10:0 grammar=1 "grammar expr += when_expr;"
   form 1 decl 11:0 grammar=1 "grammar when_expr : 'when' expr 'do' exp..."
   form 1 decl 13:0 "form_macro when_expr => ..."
   form 1 decl 20:0 "macro triple => ..."
   form 1 decl 25:0 "stage1_macro pick_const => ..."
 run 0 prim-transfer my_abs ok passes=2
-  form 1 decl 31:0 "prim my_abs c_call "labs" transfer => ..."
+  form 1 decl 31:0 "prim my_abs pure c_call "labs" transfer ..."
   form 1 decl 39:0 "hook module_begin => ..."
 end module 1 ok forms=7
   form 0 lang 1:0 -> module 1 "#lang mydsl"

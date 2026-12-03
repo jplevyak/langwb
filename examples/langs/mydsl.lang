@@ -28,7 +28,7 @@ stage1_macro pick_const =>
   then syntax_argument(c, 1)
   else syntax_argument(c, 2);
 
-prim my_abs c_call "labs" transfer =>
+prim my_abs pure c_call "labs" transfer =>
   if transfer_argument_is_constant_int64(0)
   then
     let v = transfer_argument_constant_int64(0) in

@@ -196,7 +196,8 @@ class Workbench {
   // `(float64) -> float64`). Empty: no signature (arguments as they are,
   // an int64 result).
   bool register_guest_prim_stx(std::string name, std::string c_sym,
-                               syntax::SyntaxObj *transfer_stx, std::string sig = {});
+                               syntax::SyntaxObj *transfer_stx, std::string sig = {},
+                               bool pure = false);
   enum class CheckKind { Any, Core, Call };
   bool register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
                                  CheckKind kind = CheckKind::Any);

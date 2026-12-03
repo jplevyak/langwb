@@ -552,7 +552,7 @@ checks find them by name.
 it returns with a *transfer function*:
 
 ```text
-prim abs_i c_call "llabs" transfer =>
+prim abs_i pure c_call "llabs" transfer =>
   if transfer_argument_is_constant_int64(0) then
     let val v = transfer_argument_constant_int64(0) in transfer_result_constant_int64(if v < 0 then 0 - v else v) end
   else transfer_result_int64();
@@ -579,6 +579,11 @@ queries (`transfer_argument_is_constant_bool`, `transfer_argument_constant_bool`
 `transfer_result_constant_float64`, `transfer_result_float64`) fold such a
 call the same way. A transfer function must be monotonic: if an argument can take more
 values, the result may only take more values too. Debug builds check this.
+
+`pure` after the name (`abs_i` above) says a call's value depends only on
+its arguments and it has no effect, so `analysis_is_pure` may count the
+call as pure (Calc uses this to compute a repeated call once). A primitive
+without it may have effects, as `clock` and `exit` do.
 
 A `prim` with a `transfer` and no `c_call` is a type only: it types the calls
 of a `stage1_macro` of the same name before Stage 1 replaces them (a pending

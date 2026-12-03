@@ -2448,6 +2448,64 @@ expect_eval "s14_is_live_used" \
 expect_eval "s14_is_live_folded_constant" \
   'stage1_macro lv => if analysis_is_live(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0); { def k = fn(x) => x * 3; lv(k(2)) }' \
   "1"
+# Step 14 M5: purity (A4). A call is pure when every function it may
+# reach is, per contour; a primitive's when it is functional and, for a
+# guest `prim`, declared `pure`.
+S14_PU='stage1_macro pu => if analysis_is_pure(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0);'
+expect_eval "s14_is_pure_direct" \
+  "$S14_PU"' { def sq = fn(x) => x * x; def sh = fn(x) => { println(x); x }; pu(sq(runtime_val(2))) * 10 + pu(sh(runtime_val(2))) }' \
+  "10"
+expect_eval "s14_is_pure_per_contour" \
+  "$S14_PU"' { def sq = fn(x) => x * x; def sh = fn(x) => { println(x); x }; def ap = fn(h, v) => pu(h(v)); ap(sq, 3) * 10 + ap(sh, 4) }' \
+  "10"
+expect_eval "s14_is_pure_primitive" "$S14_PU"' pu(runtime_val(3)) * 10 + pu(println(3))' "10"
+expect_eval "s14_is_pure_not_a_call" "$S14_PU"' { def k = 4; pu(k) }' "0"
+expect_eval "s14_is_pure_guest_prim_declared" \
+  "$S14_PU"' prim a1 pure c_call "labs" (int64) -> int64; prim a2 c_call "labs" (int64) -> int64; pu(a1(runtime_val(0 - 3))) * 10 + pu(a2(runtime_val(0 - 3)))' \
+  "10"
+# A record a function builds is its own; storing into one passed in is not
+# pure, and nor is reading a field something stores into.
+expect_eval "s14_is_pure_store" \
+  "$S14_PU"' { def mk = fn(a) => { x: a, y: a }; def setx = fn(r) => { r.x = 7; 0 }; def rd = fn(r) => r.y + 1; def r = mk(runtime_val(2)); pu(mk(3)) * 100 + pu(setx(r)) * 10 + pu(rd(r)) }' \
+  "100"
+expect_eval "s14_is_pure_read_unstored" \
+  "$S14_PU"' { def mk = fn(a) => { x: a, y: a }; def rd = fn(r) => r.y + 1; def r = mk(runtime_val(2)); pu(rd(r)) }' \
+  "1"
+expect_error "s14_is_pure_in_stage0" \
+  'macro pz => syntax_int64(analysis_is_pure(syntax_argument(syntax_form(), 0))); pz(runtime_val(3))' \
+  "reads analysis results"
+# Each rule on an MLite program, by `LANGWB_DEBUG_PURITY`'s verdicts.
+mkdir -p "$AOT_TMP_DIR/s14_purity"
+cat >"$AOT_TMP_DIR/s14_purity/rules.mlite" <<'MLITE'
+#lang mlite
+var c = 0;
+fun sq(x) = x * x;
+fun shout(x) = do println(int_to_str(x)); x end;
+fun via(x) = shout(x) + 1;
+fun inc() = do c := c + 1; 0 end;
+fun get() = c + 0;
+fun mk(a) = { x: a, y: a };
+fun setx(r) = do r.x := 7; 0 end;
+fun usesx(r) = r.y + 1;
+fun loc(n) = do var t = n; t := t + 1; t end;
+fun tick(x) = clock_ticks() + x;
+fun ab(x) = abs_i(x);
+val r = mk(2);
+sq(clock_ticks()) + via(clock_ticks()) + inc() + get() + setx(r) + usesx(r) + mk(3).x + loc(4) + tick(1) + ab(-3)
+MLITE
+fl20_check "s14_purity_rules" "$(printf '%s\n' \
+  "ab: pure" \
+  "get: reads a field that is stored into" \
+  "inc: stores into an object it did not create" \
+  "loc: pure" \
+  "mk: pure" \
+  "setx: stores into an object it did not create" \
+  "shout: calls 'println'" \
+  "sq: pure" \
+  "tick: calls 'clock_ticks'" \
+  "usesx: reads a field that is stored into" \
+  "via: calls '__wb_deffn_shout_2'")" \
+  bash -c "LANGWB_DEBUG_PURITY=1 '$LANGWB_ABS' --dump-attrs '$AOT_TMP_DIR/s14_purity/rules.mlite' 2>&1 | grep '^purity __wb_deffn' | sed 's/^purity __wb_deffn_\([a-z]*\)_[0-9]*/\1/' | sort -u"
 # Step 14 M1: building syntax.
 # B3: helpers see each other (mutual recursion), and a value the functions
 # declared before it.
@@ -4484,6 +4542,14 @@ if [[ "$got" == "7 0 " ]]; then PASS=$((PASS + 1)); else
 # Only Calc's names: the workbench's and the lowering's are hidden.
 fl20_check "calc_interface" "$(printf '%s\n' cos dot exp false ln matrix pow print println sin sqrt true)" \
   bash -c "'$LANGWB_ABS' --print-interface examples/langs/calc | awk 'NR > 1 { print \$1 }'"
+# Step 14 A4: `e * e` with `e` a pure call computes `e` once; an impure
+# one (it prints) twice; and a different call is not shared.
+CALC_SH="$(printf '#lang calc\nimport "%s/examples/calc/std/vec.calc";\nimport "%s/examples/calc/std/units.calc";\nv = vec2(3.0, 4.0);\nprintln(norm(v) * norm(v));\nprintln(norm(v) * norm(vec2(1.0, 0.0)));\nd = 2.0 m;\nprintln(sqrt(d * d) * sqrt(d * d));\n0' "$PWD" "$PWD")"
+expect_eval "calc_shares_pure_call" "$CALC_SH" "$(printf '25.0\n5.0\n4.0 m^2\n0')"
+fl20_check "calc_shares_pure_call_expanded" "2" \
+  bash -c "'$LANGWB_ABS' --dump-expanded -e \"\$1\" 2>&1 | grep -c 'let __qs'" _ "$CALC_SH"
+CALC_IMP="$(printf '#lang calc\nf(x) = if println(x) == 0 then x + 1 else x + 1;\nprintln(f 2 * f 2);\n0')"
+expect_eval "calc_impure_call_not_shared" "$CALC_IMP" "$(printf '2\n2\n9\n0')"
 expect_error "calc_interface_hides_lowering" "$(printf '#lang calc\nqtimes(2, 3)')" "unbound identifier 'qtimes'"
 # Every target program as a standalone binary, with the JIT's output.
 mkdir -p "$AOT_TMP_DIR/calc_aot"

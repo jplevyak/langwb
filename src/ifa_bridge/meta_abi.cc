@@ -534,6 +534,25 @@ extern "C" int64_t _CG_attr_is_live(int64_t h) {
   return a->live ? 1 : 0;
 }
 
+// Purity (Step 14 A4): the call reaches only pure functions (see
+// `compute_purity` in bridge.cc), or is a functional primitive's. Not a
+// call, or not analyzed: false.
+extern "C" int64_t _CG_attr_is_pure(int64_t h) {
+  if (stage0_reads_analysis("analysis_is_pure")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return 0;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && a->pure_known) return a->pure ? 1 : 0;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return 0;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (stage0_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -1212,6 +1231,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_call_target_count", true);
   reg_i64("attr_call_target_is", true);
   reg_i64("attr_is_live", true);
+  reg_i64("attr_is_pure", true);
   reg_i64("attr_is_const_bool", true);
   reg_i64("attr_const_bool", true);
   reg_i64("fa_arg_is_const_bool", true);

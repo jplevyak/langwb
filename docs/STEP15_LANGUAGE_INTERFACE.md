@@ -600,6 +600,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `attr_call_target_count(c)` | `analysis_call_target_count(c)` (Step 14, A1): the functions call `c` may reach, in this contour; primitives are not counted |
 | `attr_call_target_is(c, f)` | `analysis_call_target_is(c, f)` (bool; Step 14, A1): `f`'s value is one function, and `c` may reach it |
 | `attr_is_live(e)` | `analysis_is_live(e)` (bool; Step 14, A2): false only when no value of `e` is used; a constant or function value, a literal or a plain reference counts as live |
+| `attr_is_pure(c)` | `analysis_is_pure(c)` (bool; Step 14, A4): every function call `c` may reach in this contour is pure (no effect, no store into an object it did not create, no assignment of another scope's variable, no read of changing state), or `c` calls a pure primitive (a guest `prim` declared `pure`) |
 | `attr_is_const_bool(e)` | `analysis_is_constant_bool(e)` (bool; Step 14, C1) |
 | `attr_const_bool(e)` | `analysis_constant_bool(e)` (bool; Step 14, C1) |
 | `attr_is_const_f64(e)` | `analysis_is_constant_float64(e)` (bool; Step 16) |

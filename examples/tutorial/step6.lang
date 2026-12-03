@@ -59,7 +59,7 @@ check call assert =>
 
 # C primitives. `abs_i` folds constant arguments at analysis time; `clock_ticks`
 # (processor time, `clock()`) is impure; `exit_with` ends the process.
-prim abs_i c_call "llabs" transfer =>
+prim abs_i pure c_call "llabs" transfer =>
   if transfer_argument_is_constant_int64(0) then
     let val v = transfer_argument_constant_int64(0) in transfer_result_constant_int64(if v < 0 then 0 - v else v) end
   else transfer_result_int64();

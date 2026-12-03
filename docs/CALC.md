@@ -120,7 +120,7 @@ a 3-D vector`, `cannot multiply a 3-by-3 matrix and a 2-D vector`.
 
 ## Part 2: How `calc.lang` works
 
-`calc.lang` is about 600 lines of declarations. These are the techniques
+`calc.lang` is about 630 lines of declarations. These are the techniques
 it uses, in the order a program meets them.
 
 ### 1. A grammar that leaves the choice to the types
@@ -192,6 +192,15 @@ The placeholder must give the right *kind* of value (number, quantity,
 vector, matrix), since the macros choose their lowering by kind. A
 transfer's results only grow across IFA's passes, so it waits
 (`transfer_argument_is_known`) rather than guess.
+
+**A repeated pure call is computed once.** `norm(v) * norm(v)` becomes
+`let __qs = norm(v) in __qs * __qs` when `analysis_is_pure` says the call
+has no effect and reads nothing that changes. The two operands are
+compared by structure and by binding (each `v` must be the same `v`),
+through the wrappers the grammar adds. A primitive counts as pure only
+when its declaration says so (`prim sin pure c_call "sin" …`), and the
+type-only primitives that stand for arithmetic are declared `pure`;
+`println`'s is not.
 
 ### 3. Rounds, and checks that wait
 

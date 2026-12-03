@@ -520,11 +520,14 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("core_ann", "'core' '(' core_body ')'");
   add("core_body", "\"[^)]+\"");
 
-  add("decl_prim_simple", "'prim' ident 'c_call' str prim_sig? ';'");
-  add("decl_prim_transfer_head", "'prim' ident 'c_call' str prim_sig? 'transfer' '=>'");
+  // `pure` (Step 14 A4): a call's value depends only on its arguments and
+  // it has no effect, so `analysis_is_pure` may count it as pure.
+  add("decl_prim_simple", "'prim' ident prim_pure? 'c_call' str prim_sig? ';'");
+  add("decl_prim_transfer_head", "'prim' ident prim_pure? 'c_call' str prim_sig? 'transfer' '=>'");
   // W12: a primitive with only a type, for a stage1_macro of the same name
   // to replace before code generation.
-  add("decl_prim_transfer_head", "'prim' ident 'transfer' '=>'");
+  add("decl_prim_transfer_head", "'prim' ident prim_pure? 'transfer' '=>'");
+  add("prim_pure", "'pure'");
   // `(float64, int64) -> float64`: the C function's parameter and result
   // types; `bool` is C's `bool`, and `void` is a result only (Step 14 C2).
   add("prim_sig", "'(' prim_types? ')' '->' prim_type");
@@ -1350,7 +1353,10 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
                                                 : 'i');
       }
     }
-    if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx, std::move(sig))) return false;
+    const bool pure = find_cst_sym(d, "prim_pure") != nullptr;
+    if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx, std::move(sig), pure)) {
+      return false;
+    }
     claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
@@ -2277,6 +2283,7 @@ constexpr Rename kRenames[] = {
     {"attr_call_target_count", "analysis_call_target_count", RenameKind::Meta},
     {"attr_call_target_is", "analysis_call_target_is", RenameKind::Predicate},
     {"attr_is_live", "analysis_is_live", RenameKind::Predicate},
+    {"attr_is_pure", "analysis_is_pure", RenameKind::Predicate},
     {"attr_is_const_bool", "analysis_is_constant_bool", RenameKind::Predicate},
     {"attr_const_bool", "analysis_constant_bool", RenameKind::Predicate},
     {"fa_arg_is_const_bool", "transfer_argument_is_constant_bool", RenameKind::Predicate},
@@ -4128,7 +4135,8 @@ bool Workbench::register_guest_hook(std::string_view hook_kind, std::string gues
 }
 
 bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
-                                        syntax::SyntaxObj *transfer_stx, std::string sig) {
+                                        syntax::SyntaxObj *transfer_stx, std::string sig,
+                                        bool pure) {
   std::shared_ptr<LLVMJitModule> jit_tfn;
   if (transfer_stx) {
     auto gram = compiled_grammar();
@@ -4148,6 +4156,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
   ifa_bridge::PrimitiveHandler handler;
   handler.is_functional = true;
   handler.is_visible = true;
+  handler.may_have_effects = !pure;
 
   // The signature's types (Step 16, M0): `params` one letter per
   // parameter, `ret` the result's; `has_sig` false keeps the old behaviour.

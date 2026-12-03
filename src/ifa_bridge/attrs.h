@@ -19,6 +19,7 @@ struct ContourAttr {
   double const_f64 = 0.0;
   bool live = false;  // Step 14 A2: some value of the node is used
   std::vector<std::string> call_targets;  // Step 14 A1 (see NodeAttr)
+  bool impure_call = false;               // Step 14 A4 (see NodeAttr)
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -49,6 +50,10 @@ struct NodeAttr {
   // name (also the type name of a value that is that function); not
   // primitives.
   std::vector<std::string> call_targets;
+  // Step 14 A4: for a call, `pure_known`; then `pure` when every function
+  // it may reach (or the primitive) is pure.
+  bool pure_known = false;
+  bool pure = false;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -130,6 +135,8 @@ class AnalysisAttrs {
       cached.live_known = raw->live_known;
       cached.live = c.live;
       cached.call_targets = c.call_targets;
+      cached.pure_known = raw->pure_known;
+      cached.pure = raw->pure_known && !c.impure_call;
       cached.contour_count = 1;
       cached.contours.clear();
       return &cached;

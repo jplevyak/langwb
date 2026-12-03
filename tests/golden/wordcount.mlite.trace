@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/wordcount.mlite lang=mlite scope=1 source_bytes=1629
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18256
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18261
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -27,7 +27,7 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18256
   form 1 decl 260:0 "check call safe_div => ..."
   form 1 decl 275:0 "check call assert => ..."
 run 0 prim-transfer abs_i ok passes=2
-  form 1 decl 285:0 "prim abs_i c_call "llabs" transfer => ..."
+  form 1 decl 285:0 "prim abs_i pure c_call "llabs" transfer ..."
 run 1 prim-transfer clock_ticks ok passes=2
   form 1 decl 289:0 "prim clock_ticks c_call "clock" transfer..."
   form 1 decl 290:0 "prim exit_with c_call "exit" (int64) -> ..."

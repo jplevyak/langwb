@@ -66,7 +66,7 @@ See [SKETCH.md](SKETCH.md) for architectural design decisions, [STEP11_DOGFOOD_L
 
 ## Next Steps
 
-Step 11's dogfood language (MLite) produced the friction log that drives Steps 12–13 (with module semantics split out as Step 12.5), and Step 16's (Calc) adds to Step 14's. Steps 12, 12.5, 13, 15 and 16 are done; **Step 14 is next**. Items under *Deferred* wait for a concrete need or profiling data.
+Step 11's dogfood language (MLite) produced the friction log that drives Steps 12–13 (with module semantics split out as Step 12.5), and Step 16's (Calc) adds to Step 14's. Steps 12 through 16 (with 12.5) are done. Items under *Deferred* wait for a concrete need or profiling data.
 
 ### Step 12 — Diagnostics in the Language Author's Terms
 Plan, baseline, and milestones: [STEP12_DIAGNOSTICS.md](STEP12_DIAGNOSTICS.md). **Done** (M0–M4): structured diagnostics with one rendering path, guest-term type errors and macro provenance notes, `stx_describe`, `const` bindings, `reserve`d keywords, grammar-priority warnings, and an LSP that evaluates each document in a forked worker with a timeout.
@@ -91,8 +91,8 @@ Plan, measurements, and milestones: [STEP13_EXPLORER.md](STEP13_EXPLORER.md); gu
 - **Found and fixed along the way:** the garbage collector was 85–90% of an MLite evaluation (ordered finalization of syntax nodes and a small initial heap); MLite programs now run 2.5–3.9× faster and `make test` takes 37 s instead of 86 s (FL-16's cycle warnings are gone with it). IFA's explorer showed nothing for a failed run, and jumped to the entry file's line for functions in other modules.
 
 ### Step 14 — Analysis Attributes and Meta-ABI Gaps
-Plan: [STEP14_ANALYSIS_ATTRIBUTES.md](STEP14_ANALYSIS_ATTRIBUTES.md). **M0 (spikes), M1 (building syntax: `syntax_template`, `syntax_children_named`, mutually recursive helpers) M2 (`bool` constants; `bool` and `void` in `prim` signatures) M3 (checks per contour: a check's demand splits the functions that can make its value constant, and the checks run again) and M4 (`analysis_call_target_count`/`_is`, `analysis_is_live`; MLite rejects a dropped `safe_div` result) done**; M5 (purity) next.
-- **Remaining analysis attributes (SKETCH.md goal 5):** call targets and liveness (IFA computes them; nothing exposes them yet), and purity (a new post-pass, prototyped in M0), for Stage-1 macros and checks. Execution frequency is dropped: IFA's estimate is not interprocedural.
+Plan: [STEP14_ANALYSIS_ATTRIBUTES.md](STEP14_ANALYSIS_ATTRIBUTES.md). **M0 (spikes), M1 (building syntax: `syntax_template`, `syntax_children_named`, mutually recursive helpers) M2 (`bool` constants; `bool` and `void` in `prim` signatures) M3 (checks per contour: a check's demand splits the functions that can make its value constant, and the checks run again), M4 (`analysis_call_target_count`/`_is`, `analysis_is_live`; MLite rejects a dropped `safe_div` result) and M5 (`analysis_is_pure`, `prim … pure`; Calc computes `norm(v) * norm(v)`'s call once) done**.
+- **Remaining analysis attributes (SKETCH.md goal 5, M4–M5, done):** call targets and liveness (from IFA), and purity (a new post-pass), for Stage-1 macros and checks. Execution frequency is dropped: IFA's estimate is not interprocedural.
 - **Building syntax (MLite FL-8, F5; Calc FC-39):** one call for a template with several holes, the children of a repeated production as a list, and `for_syntax` helpers that call each other.
 - **Constants beyond `int64` / `float64` (F6, FC-5):** `bool` constants for `check call assert`, `void` C functions.
 - **Checks per contour:** `safe_div` misses `h(0) + h(5)`, where the zero is merged with `5` in a shared contour.

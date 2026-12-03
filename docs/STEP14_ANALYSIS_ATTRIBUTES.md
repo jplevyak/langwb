@@ -7,12 +7,12 @@
 > its test programs, and each change must make one of them shorter, more
 > precise, or able to do something it could not.
 >
-> **Status: M4 done (2026-12-03).** The spikes are answered (§4.1):
+> **Status: M5 done (2026-12-03).** The spikes are answered (§4.1):
 > call targets, liveness and purity are built; execution frequency is
 > dropped; checks per contour work with a cost to narrow. M1 (building
 > syntax), M2 (bool constants, `bool` and `void` in signatures), M3
-> (checks per contour) and M4 (call targets, liveness) are done
-> (§5.1–§5.4). §1 lists the
+> (checks per contour), M4 (call targets, liveness) and M5 (purity) are
+> done (§5.1–§5.5). §1 lists the
 > evidence, §2 what IFA already computes, §3 the work items, §5 the
 > milestones.
 
@@ -252,7 +252,7 @@ variable), measured and then removed.
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged. **Done** (§5.2) |
 | **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time. **Done** (§5.3) |
 | **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite. **Done**, except a use of A1 (§5.4) |
-| **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice) |
+| **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice). **Done** (§5.5) |
 
 Each milestone keeps `make test` and `tests/golden.sh` passing, adds its
 tests to `tests/run_tests.sh`, and records its surprises in §6.
@@ -380,6 +380,41 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   for a constant-folded value even when it is used, so "is this value
   used" needs the folded cases excluded; an unused constant is then
   reported as used.
+
+### 5.5 M5 (2026-12-03)
+
+- **The pass** (`compute_purity`, bridge.cc) runs after each analysis
+  Stage 1 reads. A function is impure when it (1) sends an effectful
+  primitive, (2) stores into a field or an index of an object that
+  neither it nor a function it calls created (S3: building a record is
+  not an effect), (3) assigns a variable of another scope, (4) reads
+  changing state (a variable assigned more than once, or a field of an
+  object rule 2 stores into), or (5) calls an impure function, to a fixed
+  point. Objects are IFA's creation sets, and "created by" is the
+  creation set's defining contours. `LANGWB_DEBUG_PURITY` prints each
+  function's verdict and its reason.
+- **`analysis_is_pure(c)`**, per contour: every function `c`'s edges reach
+  in this contour is pure, or `c` calls a pure primitive. In `ap(h, v) =
+  h(v)` called with a pure and a printing function, each copy answers for
+  its own.
+- **Primitives.** IFA marks `reply` (a return) non-functional for its own
+  passes; the pass ignores it. A guest `prim` was registered as
+  functional whatever it calls, so it is now pure only when declared so:
+  `prim sin pure c_call "sin" …`, `prim qtimes pure transfer => …`. Calc
+  declares its math functions and arithmetic placeholders `pure`, MLite
+  its `abs_i`; `println`'s placeholder, `clock` and `exit` are not. The
+  flag affects only purity: IFA's own `is_functional` is unchanged.
+- **Use.** Calc's `qtimes` rewrites `e * e`, `e` a pure call, to `let
+  __qs = e in __qs * __qs`. The operands are compared by structure and
+  by binding, through single-child wrappers (`f(x)` written by the user
+  and by a macro differ in an argument-list node). `norm(v) * norm(v)`
+  and `sqrt(d * d) * sqrt(d * d)` are shared; a function that prints is
+  not; the examples have no such product, so their output and times are
+  unchanged (within noise).
+- **FS-7. Calc drops an unused `let`'s `println`** (found here,
+  pre-existing): `f(x) = let u = println(x) in x + 1` prints nothing. The
+  call is gone before the purity pass sees it, so the pass is consistent;
+  the cause is in Calc's lowering and is not fixed here.
 
 ## 6. Out of scope
 
