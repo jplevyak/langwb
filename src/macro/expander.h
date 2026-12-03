@@ -220,6 +220,18 @@ class MacroExpander {
   // counts), so a false result means expansion would return `root` as is.
   bool may_expand(const syntax::SyntaxObj *root) const;
 
+  // Whether a datum, app, field or record hook is set.
+  bool has_node_hooks() const { return datum_hook_ || app_hook_ || field_hook_ || record_hook_; }
+  // Runs the datum, app, field and record hooks once over `root`, innermost
+  // first, with `attrs` for the hooks to read (Stage 1's hook round).
+  syntax::SyntaxObj *apply_node_hooks(syntax::SyntaxObj *root, const parse::DynamicGrammar &grammar,
+                                      syntax::ScopeAllocator &scopes,
+                                      const ifa_bridge::AnalysisAttrs *attrs,
+                                      parse::GrammarDef *active_gdef) const {
+    return has_node_hooks() ? apply_datum_and_app_hooks(root, grammar, scopes, attrs, active_gdef)
+                            : root;
+  }
+
   // The call macro an application with callee identifier `callee` invokes: a
   // scoped one whose scope the identifier carries, else the ordinary one.
   // The call macro `callee` names, unless it is bound: a lexical binding (a

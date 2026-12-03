@@ -476,6 +476,38 @@ form_macro summation =>
 form_macro negate => call2("qtimes", csub(p("0"), p("1")), syntax_child(syntax_form(), 1));
 
 # ---------------------------------------------------------------------------
+# Unit erasure (Step 16 M5). Once every check has passed, a quantity is
+# just its magnitude: a Stage-1 hook runs after Stage 1's final round and
+# replaces each quantity record by its `v` field, `q.v` by `q`, and an
+# exponent `q.s` by its constant. The exponents' fields are dropped with
+# their records; the checks and `println` read them as constants before.
+# The value of the field `name` among the record fields under `n`, from
+# its `i`th child on, or `none`.
+for_syntax field_value => fn(n, i, name, none) =>
+  if i >= syntax_child_count(n) then none
+  else let c = syntax_child(n, i) in
+    if syntax_production_is(c, "field_init") then
+      (if syntax_text_is(syntax_child(c, 0), name) then syntax_child(c, 2)
+       else field_value(n, i + 1, name, none))
+    else let r = field_value(c, 0, name, none) in
+      if r == none then field_value(n, i + 1, name, none) else r;
+hook stage1_record =>
+  let r = syntax_form() in
+  if has_unit(r) then field_value(syntax_child(r, 1), 0, "v", r) else r;
+# `q.m`, `q.s`, `q.kg` (a program may read an exponent) become constants;
+# one that is not constant (a function called with different units) is
+# inside a record this hook's twin drops.
+hook stage1_field =>
+  let f = syntax_form() in
+  let q = syntax_child(f, 0) in
+  let name = syntax_text(syntax_child(f, 2)) in
+  if has_unit(q) == false then f
+  else if string_equal(name, "v") then q
+  else if analysis_field_is_constant_int64(q, name) == 1
+  then syntax_copy_location(syntax_int64(analysis_field_constant_int64(q, name)), f)
+  else f;
+
+# ---------------------------------------------------------------------------
 # The grammar. It replaces minilang's `expr` and `stmt` (`:=`); every
 # precedence level is its own non-terminal, so juxtaposition sits exactly
 # between `*` / `/` and `^`:

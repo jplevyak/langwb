@@ -17,7 +17,7 @@ See [SKETCH.md](SKETCH.md) for architectural design decisions, [STEP11_DOGFOOD_L
 
 ### Racket-Inspired Zero-C++ Language Construction
 - In-process LLJIT execution (`llvm_jit_execute_in_process`), persistent pre-compiled LLJIT modules (`compile_persistent_i64` / `run_persistent_i64`), and Phase-1 Meta-ABI (`stx_*`, `attr_*`, `grammar_add_rule`).
-- `#lang <module>` protocol with nested `#lang` inheritance and Racket-style core interposition hooks (`hook module_begin`, `hook datum`, `hook app`, `hook field`, `hook record`) with phase separation (`run_hooks = false`).
+- `#lang <module>` protocol with nested `#lang` inheritance and Racket-style core interposition hooks (`hook module_begin`, `hook datum`, `hook app`, `hook field`, `hook record`) with phase separation (`run_hooks = false`); Stage-1 hooks (`hook stage1_record`, …) run after Stage 1's final round (Step 16 M5).
 - `for_syntax` shared Phase-1 bindings, `stx_local_expand` (re-entrant Turnstile-style cooperative expansion), syntax properties (`stx_set_prop` / `stx_get_prop` / `stx_has_prop`), declarative `syntax_rule` pattern macros with DParser syntax classes (`$x:expr`, `$id:ident`, `$n:int`), and foreign C primitives with guest-written IFA transfer functions (`prim ... c_call ... transfer => ...`).
 
 ### Post-Review Hardening & Core Architecture (Steps 1–4)
@@ -108,7 +108,8 @@ Proposal: [STEP16_CALC.md](STEP16_CALC.md). A second dogfood language, written t
 - **M3 (done):** units of measure as ordinary values ([`std/units.calc`](../examples/calc/std/units.calc)): Calc's operators are type-only prims whose Stage-1 macros write number or quantity arithmetic (W12, chosen by a spike over IFA dispatch), Stage 1 runs in rounds with analysis between them (W4, for nesting), and [`kinematics_bad.calc`](../examples/calc/kinematics_bad.calc) fails at compile time with `cannot add s and m/s`.
 - **M4 (done):** vectors and matrices as records ([`vectors.calc`](../examples/calc/vectors.calc), [`std/vec.calc`](../examples/calc/std/vec.calc)), every target program under the JIT, AOT and the LSP, a sealed interface, a [tutorial page](CALC.md) and an [explorer walkthrough](EXPLORER.md); the workbench gained W13 (unreached code in Tier 3) and W14 (`syntax_identifier_kind`).
 - **M5, compile time (done):** syntax nodes own no `malloc` memory (interned strings and scope sets), so they need no finalizers, and DParser's tables are cached on disk: Calc programs compile 2–3× faster, and `make test` takes 14.5 s instead of 47 s (FC-37, FC-38).
-- **Next (M5):** unit erasure, W5 (per-contour disambiguation), W7.
+- **M5, unit erasure (done):** `hook stage1_record` / `stage1_field` run after Stage 1's final round, on an analyzed program; Calc's replace each quantity record by its magnitude, so no unit record reaches the IR (FC-39).
+- **Next (M5):** W5 (per-contour disambiguation), W7.
 - **M1 (done):** [`calc.lang`](../examples/langs/calc.lang), with no C++: a stratified grammar where juxtaposition is a product or a call, `kinematics.calc` and `newton.calc`; the workbench gained W8 (a losing reading is silent; when none expands, one error with a note per reading), W9 (`syntax_call`, and a loop guard), why each Tier-3 reading failed, and Tier 3 re-probing an ambiguity after another resolves.
 - **Prerequisite (M0, done):** `float64` through the workbench (literals, printing, `==`, `c_call` signatures with `-lm` for AOT, float `analysis_*` / `transfer_*` queries, `syntax_float64`).
 - **Driven by Calc:** Tier-3 probe cost (quadratic today), per-contour disambiguation, a `same_constant` primitive whose violations drive IFA's constant splitting, with records made per contour, for units of measure (both done, §4.3), and re-analysis of Stage-1 output (from *Deferred* below).

@@ -1732,6 +1732,28 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       final_stx = expanded;
       break;
     }
+
+    // Stage-1 hooks (`hook stage1_record`, …; Step 16 M5) run once, after
+    // every Stage-1 macro has decided, over the program as analyzed then: a
+    // language erases a representation that its checks needed (Calc's
+    // units) here.
+    if (final_stx && stage1_.has_node_hooks()) {
+      ifa_bridge::AnalysisAttrs attrs;
+      {
+        ifa_bridge::ScopedAnalysisPurpose purpose("stage1-hooks");
+        bool analyzed = ifa_bridge::analyze_syntax(final_stx, &prims_, &attrs);
+        if (compilation_) {
+          compilation_->attrs_run = compilation_->last_run();
+          if (compilation_->recorder) {
+            compilation_->recorder->analysis_attrs(*compilation_, compilation_->attrs_run, attrs);
+          }
+        }
+        if (!analyzed) return false;
+      }
+      r1.final = true;
+      final_stx = stage1_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
+      if (!final_stx) return false;
+    }
   }
 
   if (opts.dump_expanded) {

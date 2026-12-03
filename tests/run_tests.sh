@@ -4294,6 +4294,12 @@ expect_eval "s16_w12_kinematics" \
   "${S16_W12}def g = qtimes(9.81, q(1, 1, 0 - 2)); def v0 = qtimes(3.0, q(1, 1, 0 - 1)); qplus(qtimes(g, qtimes(2.0, s)), v0).v" "22.62"
 expect_error "s16_w12_mismatch" "${S16_W12}qplus(qtimes(9.81, m), qtimes(2.0, s)).v" \
   "invalid argument to 'same_constant'"
+# Step 16 M5: a Stage-1 hook runs after Stage 1's final round and reads
+# that program's analysis; `module_begin` has no Stage-1 hook.
+expect_eval "s16_stage1_hook_field" \
+  "$(printf 'hook stage1_field => let f = syntax_form() in if analysis_is_constant_int64(f) then syntax_int64(analysis_constant_int64(f) + 100) else f;\ndef r = { a: 1, b: 2 };\nr.b')" "102"
+expect_error "s16_stage1_hook_kind" "$(printf 'hook stage1_module_begin => syntax_form();\n1')" \
+  "'stage1_module_begin' is not a kind of hook"
 expect_error "s16_w12_type_only_left" \
   "$(printf 'prim pid c_call "getpid" transfer => transfer_result_int64();\nprim never transfer => transfer_result_argument(0);\nnever(pid()) > 0')" \
   "'never' has no run-time definition"
@@ -4373,6 +4379,22 @@ _calc_aot_check() {
   fi
 }
 for prog in kinematics newton poly vectors; do run_test_async _calc_aot_check "$prog"; done
+# Step 16 M5: units are erased after checking. No quantity record is left
+# in the IR (vectors keep their records, of erased components).
+_calc_units_erased() {
+  local d="$AOT_TMP_DIR/calc_erased"
+  mkdir -p "$d"
+  if "$LANGWB_ABS" build examples/calc/kinematics.calc -o "$d/kin.ll" --emit-llvm >/dev/null 2>&1 \
+     && "$LANGWB_ABS" build examples/calc/vectors.calc -o "$d/vec.ll" --emit-llvm >/dev/null 2>&1 \
+     && ! grep -q 'record { v, m, s, kg }' "$d/kin.ll" "$d/vec.ll" \
+     && ! grep -q 'record' "$d/kin.ll" && grep -q 'record { x, y }' "$d/vec.ll"; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [calc_units_erased]: a quantity record is left in the IR" >&2
+    FAIL=$((FAIL + 1))
+  fi
+}
+run_test_async _calc_units_erased
 # The LSP on Calc: hover through the units and vectors, definition into
 # std/vec.calc, and the bad twins' diagnostics.
 lsp_expect "calc_lsp_vectors" "$PWD/examples/calc/vectors.calc" '[["h",10,0],["d",12,10],["d",13,8],["h",13,8],["h",14,8]]' \

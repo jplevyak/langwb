@@ -216,6 +216,21 @@ the lowering's names (`qtimes`, `c_sqrt`) and the workbench's are hidden.
 `allow declarations import, export` keeps programs from declaring
 primitives or macros. The stdlib modules are Calc programs themselves.
 
+### 5. Erasing the units
+
+Once every check has passed, units have done their job. Two **Stage-1
+hooks** run after Stage 1's final round, over the analyzed program: a
+quantity record becomes its magnitude, and `q.v` becomes `q`.
+
+```text
+hook stage1_record =>
+  let r = syntax_form() in
+  if has_unit(r) then field_value(syntax_child(r, 1), 0, "v", r) else r;
+```
+
+So `9.81 m / s^2` compiles to a `double`, and a quantity costs nothing at
+run time.
+
 ### What it cost
 
 Each workbench change Calc needed is in [STEP16_CALC.md](STEP16_CALC.md)

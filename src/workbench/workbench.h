@@ -442,9 +442,10 @@ class Workbench {
   // head`, `syntax_ext power`, an imported macro): its own, so no longer
   // hidden or mapped by its language's interface (Step 15 Principle 1).
   void claim_program_name(const std::string &name);
-  // Installs `fn` as the Stage-0 hook `kind` (`datum`, `app`, `field`,
-  // `record` or `module_begin`); false for an unknown kind.
-  bool set_stage0_hook(std::string_view kind, macro::MacroFn fn);
+  // Installs `fn` as the hook `kind` (`datum`, `app`, `field`, `record` or
+  // `module_begin`) on Stage 0, or on Stage 1 for a `stage1_` kind; false
+  // for an unknown kind.
+  bool set_hook(std::string_view kind, macro::MacroFn fn);
   // Registers `fn` wrapped with `def_scope` (by default `decl_scope_`).
   void register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
                              macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope = {});

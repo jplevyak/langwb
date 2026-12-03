@@ -363,7 +363,7 @@ void Workbench::init_using_syntax_hook() {
             }
             for (size_t i = first_hook; i < child.lang_hook_regs_.size(); ++i) {
               const LangHookReg &h = child.lang_hook_regs_[i];
-              child.set_stage0_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, ext_scope));
+              child.set_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, ext_scope));
             }
           }
         }
@@ -1347,9 +1347,20 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
   }
 
   // 3. hook <module_begin|datum|app|field|record> => <expr>;
+  //    hook <stage1_datum|stage1_app|stage1_field|stage1_record> => <expr>;
   if (d->symbol == "decl_hook_head") {
     const parse::CstNode *id = find_cst_sym(d, "ident");
     if (!id || !body_stx) return false;
+    static const std::set<std::string> kHookKinds = {
+        "module_begin", "datum", "app", "field", "record",
+        "stage1_datum", "stage1_app", "stage1_field", "stage1_record"};
+    if (!kHookKinds.count(id->text)) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(id),
+                  "'%s' is not a kind of hook (module_begin, datum, app, field, record, "
+                  "stage1_datum, stage1_app, stage1_field, stage1_record)\n",
+                  id->text.c_str());
+      return false;
+    }
     if (!register_guest_hook_stx(id->text, body_stx)) return false;
     ++stats_->decls_applied;
     return true;
@@ -3383,7 +3394,7 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
     register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);
   }
   for (const LangHookReg &h : lang_hook_regs_) {
-    set_stage0_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, lang_scope_));
+    set_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, lang_scope_));
   }
   install_module_view();
 }
@@ -3878,11 +3889,16 @@ bool set_hook_on(macro::MacroExpander &target, std::string_view kind, macro::Mac
 
 bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
+  // `hook stage1_record` / `stage1_field` / `stage1_datum` / `stage1_app`
+  // (Step 16 M5): a Stage-1 hook. It runs once, in a round of its own after
+  // Stage 1's final round, and reads that program's analysis.
+  const bool is_stage1 = hook_kind.starts_with("stage1_");
+  if (is_stage1 && hook_kind == "stage1_module_begin") return false;
   syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
-             purpose = "hook-jit " + std::string(hook_kind), defining = defining_module_](
+             purpose = "hook-jit " + std::string(hook_kind), is_stage1, defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
@@ -3891,7 +3907,8 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
-      ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Stage0);
+      ifa_bridge::ScopedLowerPhase lower_phase(is_stage1 ? ifa_bridge::LowerPhase::Stage1
+                                                         : ifa_bridge::LowerPhase::Stage0);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -3899,7 +3916,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
     session.identifier_kind = identifier_kind_fn();
-    session.stage0 = true;
+    session.stage0 = !is_stage1;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &handle)) return nullptr;
@@ -3907,17 +3924,21 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
     return session.lookup(handle);
   };
 
-  if (recording_ext_stage0_) {
+  if (recording_ext_stage0_ && !is_stage1) {
     set_hook_on(*recording_ext_stage0_, hook_kind, fn);
   }
-  if (!set_stage0_hook(hook_kind, fn)) return false;
+  if (!set_hook(hook_kind, fn)) return false;
   if (loading_lang_depth_ > 0) {
     lang_hook_regs_.push_back(LangHookReg{.kind = std::string(hook_kind), .fn = std::move(fn)});
   }
   return true;
 }
 
-bool Workbench::set_stage0_hook(std::string_view kind, macro::MacroFn fn) {
+bool Workbench::set_hook(std::string_view kind, macro::MacroFn fn) {
+  if (kind.starts_with("stage1_")) {
+    kind.remove_prefix(7);
+    return kind != "module_begin" && set_hook_on(stage1_, kind, std::move(fn));
+  }
   return set_hook_on(stage0_, kind, std::move(fn));
 }
 

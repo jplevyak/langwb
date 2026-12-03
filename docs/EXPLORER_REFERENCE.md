@@ -269,7 +269,7 @@ one; modules in the same language share an interface.
 
 | Column | Values |
 |---|---|
-| `kind` | `macro` (a call macro), `form` (a form macro), `hook` (`datum`, `app`, `field`, `record`, `module_begin`), `region` (a `using syntax … in { }` body; `macro` is the extension) |
+| `kind` | `macro` (a call macro), `form` (a form macro), `hook` (`datum`, `app`, `field`, `record`, `module_begin`; Stage 1's run after its final round), `region` (a `using syntax … in { }` body; `macro` is the extension) |
 | `outcome` | `rewrote`, `declined` (returned its input; expansion continues in the children), `failed` |
 | `phase` | 0 (Stage 0) or 1 (Stage 1) |
 
@@ -292,6 +292,7 @@ clone), `meta`, `other`.
 | `stage0` | analyzing the Stage-0 program for Stage 1 |
 | `clone-round <n>` | re-analyzing after round *n* of contour cloning |
 | `stage1-round <n>` | re-analyzing after Stage-1 round *n* rewrote calls that other Stage-1 calls read (W4: they waited for it) |
+| `stage1-hooks` | analyzing the program after Stage 1's final round, for its `hook stage1_*` hooks (Calc's unit erasure) |
 | `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
 | `amb-batch <round>:<n>` | a Tier-3 analysis deciding many `exclusive` `Amb` nodes at once; its `amb_resolution` rows name the readings it ruled out and those it chose |
 | `inspect` | the attributes `--dump-attrs` and the LSP ask for |

@@ -459,6 +459,18 @@ Stage-1 macro that waits for the final round like `+`).
 rewrite replaces each quantity record by its `v` field, so units cost
 nothing at run time. This needs W4 as well.
 
+**Done in M5:** Stage-1 hooks (`hook stage1_record`, `hook stage1_field`,
+also `stage1_datum` and `stage1_app`) run once, in a round of their own
+after Stage 1's final round, over the program as analyzed then (run
+`stage1-hooks`). Every check has decided and every node has its
+attributes, so a hook can change the representation the checks read.
+Calc's hooks replace a record with a `kg` field by its `v` field's
+expression, `q.v` by `q`, and an exponent read (`(s^2).s`) by its
+constant. A field read that is not constant is left alone; it is inside
+a record the record hook drops. `kinematics.calc`'s IR has no record
+left (172 lines → 90), and `vectors.calc` keeps only its vectors and
+matrices, of `double`s (`calc_units_erased`).
+
 ---
 
 ## 5. Feature Matrix
@@ -524,7 +536,7 @@ has not seen (another macro just wrote them) waits for the next round; a
 macro that needs every operand settled returns its call while
 `analysis_is_final_round()` is `0`, and decides in the last round, which
 runs when a round rewrites nothing more. Constant-demand splits come
-first in each round. At most 16 rounds. Erasure is still M5.
+first in each round. At most 16 rounds. Erasure is M5's (§4).
 
 **W5. Per-contour disambiguation** (stretch). `g(h, y) = h y` called with
 a function and with a number fails today (§1). Clone `g` per contour (as
@@ -608,7 +620,7 @@ hole, or fold into W3's second candidate, which needs no neutral value.
 | **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
 | **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s`. **Done** (FC-22–FC-29) |
 | **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names. **Done** (W13, W14; FC-30–FC-36; [CALC.md](CALC.md)) |
-| **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR) |
+| **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR). Erasure and compile time **done** (FC-37–FC-39) |
 
 Each milestone ends with its friction-log entries written (§10).
 
@@ -800,6 +812,18 @@ tests. What it took:
   modification time, written atomically. An empty Calc program 0.34 s →
   0.16 s; `make test` 47 s → 14.5 s (the tests use a private cache
   directory).
+- **FC-39. Erasure needed a pass after the last decision, not a
+  macro.** The plan (§4) had a Stage-1 rewrite erase records. A Stage-1
+  macro cannot: in the final round the checks are still deciding, and
+  the code they write (`{ v: …, m: __qa.m + __qb.m, … }`) has no
+  attributes yet, so erasing then would drop `even_exp`'s check with
+  its record, or misread a new node. The hooks run after the final
+  round, over an analyzed program. Two smaller surprises: a `.lang`'s
+  declaration bodies after its `grammar` block are parsed with the
+  language's grammar (Calc has no `f()`), so the hooks sit before it;
+  and `for_syntax` helpers cannot call each other in a cycle, so the
+  record search is one recursive helper. The extra analysis costs about
+  0.15 s on `vectors.calc`.
 
 ### M4: vectors, the stdlib, the tools (2026-12-03)
 
