@@ -4217,7 +4217,7 @@ expect_eval "calc_juxt" \
   "$(printf '6\n9\n4\n17\n70')"
 expect_eval "calc_precedence" \
   "$(printf '#lang calc\ng = 10;\nt = 3;\nx = 4;\ny = 3;\nprintln(g t^2 / 2);\nprintln(1/2x);\nprintln(-y^2);\nprintln(1/2);\nsin y^2 == sin(9.0)')" \
-  "$(printf '45.0\n0.125\n-9.0\n0.5\ntrue')"
+  "$(printf '45.0\n0.125\n-9\n0.5\ntrue')"
 expect_eval "calc_float_literals" "$(printf '#lang calc\n1e3 + 2.5e-1')" "1000.25"
 expect_eval "calc_tuple_call" "$(printf '#lang calc\nh(x, y) = x - y;\nh(5, 2)')" "3"
 expect_error "calc_tuple_call_number" "$(printf '#lang calc\nk = 3;\nk(1, 2)')" "illegal call argument type 'k'"
@@ -4226,6 +4226,29 @@ expect_error "calc_no_reading" "$(printf '#lang calc\nf(x) = x + 1;\na = 2;\nf a
   "rejected: in 'f a': as binop: invalid operand in 'jmul': function 'f'"
 expect_error "calc_no_reading_param" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2)')" \
   "rejected: illegal call argument type 'h'"
+# Step 16, M2.4: `^` with a small int64 constant exponent is multiplied out
+# by Stage 1, per contour; otherwise it calls libm's `pow`.
+expect_eval "calc_pow_unrolled" "$(printf '#lang calc\nx = 1.5;\nprintln(2^10);\nprintln(x^3);\nprintln(x^0);\n2^0.5')" \
+  "$(printf '1024\n3.375\n1\n1.4142135623730951')"
+expect_eval "calc_pow_per_contour" "$(printf '#lang calc\np(x, n) = x^n;\np(2, 3) + p(3, 2)')" "17"
+expect_eval "calc_pow_large" "$(printf '#lang calc\nx = 2;\nx^20')" "1048576.0"
+got="$("$LANGWB" --dump-expanded -e "$(printf '#lang calc\nx = 1.5;\nx^3')" 2>&1 || true)"
+if [[ "$got" != *'"pow"'* && "$got" == *'"__t"'* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_pow_no_call]: x^3 should be multiplied out, with no call of pow" >&2; FAIL=$((FAIL + 1)); fi
+# Step 16, M2.5: `sum(i, lo, hi, body)`: written out with constant bounds
+# (at most 16 terms), a loop otherwise; `i` is hygienic.
+expect_eval "calc_sum" "$(printf '#lang calc\ns(n) = sum(i, 1, n, i);\nprintln(sum(i, 1, 4, i^2));\nprintln(s(10) + s(100));\nprintln(sum(k, 1, 3, 1/k));\nsum(i, 5, 1, i)')" \
+  "$(printf '30\n5105\n1.8333333333333333\n0')"
+expect_eval "calc_sum_hygiene" "$(printf '#lang calc\ni = 100;\nj = i;\nsum(i, 1, 3, i + j)')" "306"
+expect_eval "calc_sum_juxtaposition" "$(printf '#lang calc\nf(x) = x + 1;\nsum(k, 1, 3, f k)')" "9"
+got="$("$LANGWB" --dump-expanded -e "$(printf '#lang calc\nsum(i, 1, 4, i^2)')" 2>&1 || true)"
+got2="$("$LANGWB" --dump-expanded -e "$(printf '#lang calc\ns(n) = sum(i, 1, n, i);\ns(100)')" 2>&1 || true)"
+if [[ "$got" != *'"while"'* && "$got" != *'"pow"'* && "$got2" == *'"while"'* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_sum_unroll]: sum(i, 1, 4, i^2) should be written out; s(100) should loop" >&2; FAIL=$((FAIL + 1)); fi
+expect_file "calc_poly" "examples/calc/poly.calc"
+got="$("$LANGWB" --dump-expanded examples/calc/poly.calc 2>&1 || true)"
+if [[ "$got" != *'"pow"'* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [calc_poly_unroll]: poly.calc should have no call of pow" >&2; FAIL=$((FAIL + 1)); fi
 expect_file "calc_kinematics" "examples/calc/kinematics.calc"
 expect_file "calc_newton" "examples/calc/newton.calc"
 wait_for_tests

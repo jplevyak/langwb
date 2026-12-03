@@ -290,7 +290,17 @@ Calc replaces the minilang grammar (`expr := …`), as MLite does, so the
   `sin x^2` is `sin(x^2)`, and so is `f(x)^2`: write `(f x)^2` for the
   square of a call.
 - **`^` is a power**, lowered by a macro: as a `binop` it would reach IFA as
-  `^`, bitwise exclusive or (§1.1).
+  `^`, bitwise exclusive or (§1.1). With an `int64` constant exponent from
+  0 to 16 (per contour, so `p(x, n) = x^n` called with 2 and 3 unrolls
+  both), Stage 1 multiplies it out and an `int64` base stays `int64`
+  (`2^10` is `1024`); otherwise it is libm's `pow` and a `float64`.
+- **`sum(i, lo, hi, body)`** is syntax (`sum` is reserved): `i` is bound
+  in `body` only. With both bounds `int64` constants and at most 16 terms
+  it is written out term by term; otherwise it is a loop. An empty range
+  is `0` (or `0.0`, by the body's type).
+- **Juxtaposition is left-associative**: `a b c` is `(a b) c`, so
+  `k fact(k - 1)` and `2 sin x` are `(k fact)(k - 1)` and `(2 sin) x`,
+  which no reading accepts; write `k * fact(k - 1)` (FC-20).
 - **`/` is always division of reals**: `1/2` is `0.5`. Integer literals stay
   `int64` (loop bounds, exponents, units' exponents fold as integers, §1);
   `/` lowers to a product with `1.0` first, and IFA's coercion does the rest.
@@ -701,7 +711,7 @@ tests. What it took:
   `rewrite_redirected_calls` and two Stage-1 rewrites cloned a node deeply
   and then rewrote its children, copying them again. §1.2 has the numbers.
 
-### M2: probes in linear time, `^` and `sum` (in progress)
+### M2: probes in linear time, `^` and `sum`
 
 - **FC-16. Batching needs the language's promise** (M2.1). Proving that
   an ambiguity's other readings fail cannot be batched soundly under IFA's
@@ -718,6 +728,20 @@ tests. What it took:
   ambiguity in a function its program never calls (`u(t) = g t` with no
   call of `u`): both readings type-check. Only readings IFA gave a type
   are decided; the rest are probed singly and reported (§9, question 1).
+- **FC-19. A Stage-1 macro hides its arguments' bodies from Tier 3.**
+  Tier 3 runs before Stage 1, when `fast_sum(lo, hi, fn(i) => f i)` does
+  not call its lambda, so `f i` type-checked either way. The form now
+  passes `__f(lo)` too, a witness `fast_sum` drops. A workbench fix would
+  let a Stage-1 macro declare that it calls an argument.
+- **FC-20. Juxtaposition is left-associative, and paper is not.**
+  `k fact(k - 1)` is `(k fact)(k - 1)`, and `2 sin x` is `(2 sin) x`.
+  Making it right-associative breaks `a b c` = `(a b) c` only for calls of
+  calls; open for M5's notation review.
+- **FC-21. `syntax_call`'s arguments were found by node name.** The
+  collectors look for `expr` nodes, and expansion unwraps a one-argument
+  list, so `fast_pow((b, e))` lost both arguments ("expected 2, got 0").
+  The list is now a `__call_args` node whose non-terminal children are
+  the arguments, read by the bridge and by `syntax_argument`.
 
 ---
 
@@ -899,11 +923,11 @@ two probes today.
 | # | Task | Where | Size |
 |---|---|---|---|
 | M2.1 | **Batch probing (W3). Done.** Tier 3 must also show that an `Amb`'s other readings fail, and batching that proof is unsound: flipping one `Amb` changes the types that reach another through shared functions. So a language declares the promise instead: `core(…, exclusive)` on every reading's rule says at most one reading type-checks (Calc's `jmul` / `jcall`: no value is both a number and a function). For exclusive `Amb`s with no `Amb` nested in them, each round analyzes the program once with each at its first reading; an error whose node lies in a reading rules that reading out, and the next analysis tries the next. A reading that runs out drops out of the batch (a wrong reading upstream can make a right one fail), and is decided in a later round. Only readings IFA reached (gave a type) are decided; the others go to the single probes, which report them as ambiguous. Recorded as `amb-batch <round>:<n>` runs. | `parse.{h,cc}` (`exclusive`), `expander.cc` (marks the `Amb`), `contour_clone.cc` | L |
-| M2.2 | **Shared subtrees.** A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; Stage 1 clones before rewriting). | `contour_clone.cc` | S |
+| M2.2 | **Shared subtrees. Deferred:** batching made the probe count linear (§12.1), so this is no longer needed for the budget. A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; Stage 1 clones before rewriting). | `contour_clone.cc` | S |
 | M2.3 | **Measure.** The §12.1 table again, plus a generated 100-`Amb` program; the numbers go into §12.1. | this document | S |
-| M2.4 | **`^` unrolled.** `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is a Stage-1 macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
-| M2.5 | **`sum` as syntax.** `sum(i, lo, hi, body)` becomes a production `'sum' '(' ident ',' expr ',' expr ',' expr ')'` (`sum` reserved). Its form macro lowers to a `while` loop over a local accumulator, built from hidden start symbols; with both bounds `int64` constants and at most 16 iterations, a Stage-1 macro unrolls it instead (`sum(i, 1, 4, i^2)` becomes `1 + 4 + 9 + 16` and folds to 30). `i` is bound hygienically: a body may use an outer `i` only through another name. | `calc.lang` | M |
-| M2.6 | **`poly.calc`.** Polynomials as functions; Horner's rule for `p(x) = 3x^3 - 2x + 1`; `x^n` unrolling; `sum` with constant bounds; a derivative by a higher-order function (`deriv(f, x) = (f(x + h) - f(x - h)) / 2h`). With `.expected`. | `examples/calc/` | S |
+| M2.4 | **`^` unrolled. Done.** As planned, except that no `pmul` start symbol is needed (parenthesized operands parse as products), and `syntax_call` needed a fix (FC-21). `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is a Stage-1 macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
+| M2.5 | **`sum` as syntax. Done.** The form becomes `fast_sum(lo, hi, fn(i) => body, __f(lo))`, the last argument a witness for Tier 3 (FC-19); unrolled, it is `__f(lo) + … + __f(hi)`, and per-constant cloning unrolls each term's `^`. The loop's start symbol is `sloop`. `sum(i, lo, hi, body)` becomes a production `'sum' '(' ident ',' expr ',' expr ',' expr ')'` (`sum` reserved). Its form macro lowers to a `while` loop over a local accumulator, built from hidden start symbols; with both bounds `int64` constants and at most 16 iterations, a Stage-1 macro unrolls it instead (`sum(i, 1, 4, i^2)` becomes `1 + 4 + 9 + 16` and folds to 30). `i` is bound hygienically: a body may use an outer `i` only through another name. | `calc.lang` | M |
+| M2.6 | **`poly.calc`. Done** (0.94 s; every `^` unrolled). Polynomials as functions; Horner's rule for `p(x) = 3x^3 - 2x + 1`; `x^n` unrolling; `sum` with constant bounds; a derivative by a higher-order function (`deriv(f, x) = (f(x + h) - f(x - h)) / 2h`). With `.expected`. | `examples/calc/` | S |
 | M2.7 | **Docs and log.** §2.2's `^` rule and `sum`; the friction log's M2 entries. | docs | S |
 
 **Tests:**

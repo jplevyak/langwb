@@ -128,17 +128,18 @@ extern "C" int64_t _CG_stx_make_call(int64_t callee_h, int64_t args_h) {
     n->end_col = loc->end_col;
     return n;
   };
-  // An argument is read where its node is an `expr` (`collect_call_args`).
-  auto as_expr = [&](SyntaxObj *e) -> SyntaxObj * {
-    if (e->symbol == "expr") return e;
-    SyntaxObj *w = make("expr", e);
-    w->text = e->text;
-    w->core.kind = langwb::parse::CoreFormKind::PassThrough;
-    w->core.inner = 0;
-    w->children.push_back(e);
-    return w;
+  // The argument list is a `__call_args` node, whose non-terminal children
+  // are the arguments to every collector (`collect_call_args`), however
+  // expansion rewrites them; `(` and `)` keep it from being a single-child
+  // wrapper that expansion would unwrap.
+  auto paren = [&](const char *text, const SyntaxObj *loc) {
+    SyntaxObj *p = make(text, loc);
+    p->text = text;
+    p->is_terminal = true;
+    return p;
   };
-  SyntaxObj *arg_list = make("args", args ? args : callee);
+  SyntaxObj *arg_list = make("__call_args", args ? args : callee);
+  arg_list->children.push_back(paren("(", args ? args : callee));
   if (args) {
     // A tuple: some node on its chain of single children has a `,` child.
     SyntaxObj *t = args;
@@ -152,31 +153,24 @@ extern "C" int64_t _CG_stx_make_call(int64_t callee_h, int64_t args_h) {
     };
     bool tuple = t && !t->is_terminal && has_comma(t);
     if (tuple) {
-      for (SyntaxObj *c : t->children) {
-        if (c->is_terminal) continue;  // `(`, `,`, `)`
-        if (c->symbol == "expr") {
-          arg_list->children.push_back(c);
-        } else {
-          // `(',' expr)*` groups: their non-terminal children
-          std::vector<SyntaxObj *> stack{c};
-          while (!stack.empty()) {
-            SyntaxObj *g = stack.back();
-            stack.pop_back();
-            if (g->symbol == "expr") {
-              arg_list->children.push_back(g);
-              continue;
-            }
-            for (auto it = g->children.rbegin(); it != g->children.rend(); ++it) {
-              if (!(*it)->is_terminal) stack.push_back(*it);
-            }
-          }
+      // The tuple's `expr` children, also those in `(',' expr)*` groups.
+      std::vector<SyntaxObj *> stack(t->children.rbegin(), t->children.rend());
+      while (!stack.empty()) {
+        SyntaxObj *g = stack.back();
+        stack.pop_back();
+        if (g->is_terminal) continue;
+        if (g->symbol == "expr") {
+          arg_list->children.push_back(g);
+          continue;
         }
+        for (auto it = g->children.rbegin(); it != g->children.rend(); ++it) stack.push_back(*it);
       }
     } else {
-      arg_list->children.push_back(as_expr(args));
+      arg_list->children.push_back(args);
     }
     arg_list->text = args->text;
   }
+  arg_list->children.push_back(paren(")", args ? args : callee));
   SyntaxObj *app = make("expr", callee);
   if (args) {
     app->end_line = args->end_line;

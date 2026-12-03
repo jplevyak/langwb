@@ -1,0 +1,25 @@
+#lang calc
+# Polynomials as functions (Step 16, M2). `x^3` is multiplied out by
+# Stage 1, `sum` with constant bounds is written out term by term, and a
+# derivative is a higher-order function.
+
+# p(x) = 3x^3 - 2x + 1, as written and by Horner's rule.
+p(x) = 3x^3 - 2x + 1;
+horner(x) = ((3x) x - 2) x + 1;
+
+# The first n squares, and the partial sum of the series for e.
+squares(n) = sum(k, 1, n, k^2);
+e_approx = sum(k, 0, 6, 1 / fact(k));
+fact(k) = if k == 0 then 1 else k * fact(k - 1);
+
+# A central difference: the derivative of f at x.
+h = 0.0001;
+deriv(f, x) = (f(x + h) - f(x - h)) / 2h;
+
+println(p 2);
+println(horner 2);
+println(squares 4);
+println(squares 20);
+println(e_approx);
+println(deriv(p, 1.0));
+deriv(horner, 2.0)

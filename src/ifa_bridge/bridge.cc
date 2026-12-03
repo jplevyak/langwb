@@ -286,6 +286,13 @@ bool datum_is_float(std::string_view text) {
 void collect_call_args(const syntax::SyntaxObj *node,
                        std::vector<const syntax::SyntaxObj *> &out) {
   if (!node) return;
+  // `syntax_call`'s argument list (meta_abi.cc): its non-terminal children.
+  if (node->symbol == "__call_args") {
+    for (const syntax::SyntaxObj *c : node->children) {
+      if (!c->is_terminal) out.push_back(c);
+    }
+    return;
+  }
   if (node->symbol == "expr") {
     out.push_back(node);
     return;

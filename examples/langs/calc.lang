@@ -6,8 +6,8 @@
 # reading that cannot expand (`2 x` is never a call), and IFA decides the
 # rest (Tier 3): a reading is valid when it type-checks.
 #
-# M1: the grammar and its lowering. Stage-1 unrolling of `^` is M2, units of
-# measure M3.
+# M1: the grammar and its lowering. M2: `^` and `sum` unrolled by Stage 1.
+# Units of measure are M3.
 
 # ---------------------------------------------------------------------------
 # C functions (Step 16 M0 signatures). `pow` is what `^` lowers to.
@@ -62,12 +62,87 @@ form_macro divide =>
   syntax_replace(syntax_replace(syntax_parse("fdiv", "(1.0 * (__a__)) / (__b__)"),
                                 "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 2));
 
-# `a ^ b`: libm's `pow`.
+# `a ^ b`. With an `int64` constant exponent from 0 to 16, Stage 1 (which
+# knows the exponent per contour) multiplies it out, binding the base once:
+# `x^3` is `let t = x in t * t * t`, and an `int64` base stays an `int64`
+# (`2^10` is 1024). Otherwise it is libm's `pow`, a `float64`.
+for_syntax pow_chain => fn(t, n) =>
+  if n == 1 then t
+  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) * (__b__)"), "__a__", t),
+                      "__b__", pow_chain(t, n - 1));
+for_syntax pow_call => fn(b, e) =>
+  syntax_call(syntax_parse("expr", "pow"),
+              syntax_replace(syntax_replace(syntax_parse("expr", "(__a__, __b__)"), "__a__", b),
+                             "__b__", e));
+stage1_macro fast_pow =>
+  let c = syntax_form() in
+  let b = syntax_argument(c, 0) in
+  let e = syntax_argument(c, 1) in
+  if analysis_is_constant_int64(e) then
+    let n = analysis_constant_int64(e) in
+    if n == 0 then syntax_int64(1)
+    else if n < 0 then pow_call(b, e)
+    else if n > 16 then pow_call(b, e)
+    else syntax_replace(syntax_replace(syntax_parse("expr", "let __t = __b__ in __body__"), "__b__", b),
+                        "__body__", pow_chain(syntax_parse("expr", "__t"), n))
+  else pow_call(b, e);
 form_macro power =>
   let f = syntax_form() in
-  syntax_call(syntax_parse("expr", "pow"),
+  syntax_call(syntax_parse("expr", "fast_pow"),
               syntax_replace(syntax_replace(syntax_parse("expr", "(__a__, __b__)"),
                                             "__a__", syntax_child(f, 0)), "__b__", syntax_child(f, 2)));
+
+# `sum(i, lo, hi, body)`: the sum of `body` for `i` from `lo` to `hi`. The
+# form becomes `fast_sum(lo, hi, fn(i) => body)`; `i` is the program's own
+# name, so only the body sees it, and the lowering's names (`__f`, `__acc`)
+# are hygienic. With both bounds `int64` constants and at most 16 terms,
+# Stage 1 writes out `__f(lo) + ... + __f(hi)` (and per-constant cloning
+# then unrolls `i^2` in each); otherwise a `while` loop, parsed from the
+# hidden start symbol `sloop`. The accumulator starts at `0 * __f(lo)` so it
+# has the body's type: an empty range is `0` or `0.0`.
+for_syntax sum_terms => fn(k, hi) =>
+  let t = syntax_call(syntax_parse("expr", "__f"), syntax_int64(k)) in
+  if k == hi then t
+  else syntax_replace(syntax_replace(syntax_parse("expr", "(__a__) + (__b__)"), "__a__", t),
+                      "__b__", sum_terms(k + 1, hi));
+for_syntax sum_loop => fn(lo, hi, f) =>
+  let tmpl = syntax_parse("sloop",
+    "let __f = __F__ in let __hi = __H__ in let __i = __L__ in let __acc = 0 * (__T0__) in let __w = while __i <= __hi do let __s = __acc := __acc + (__T__) in __i := __i + 1 in __acc") in
+  let call_f = fn(u) => syntax_call(syntax_parse("expr", "__f"), syntax_parse("expr", "__i")) in
+  syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(tmpl,
+    "__F__", f), "__H__", hi), "__L__", lo), "__T0__", call_f(0)), "__T__", call_f(1));
+stage1_macro fast_sum =>
+  let c = syntax_form() in
+  let lo = syntax_argument(c, 0) in
+  let hi = syntax_argument(c, 1) in
+  let f = syntax_argument(c, 2) in
+  if analysis_is_constant_int64(lo) then
+    if analysis_is_constant_int64(hi) then
+      let a = analysis_constant_int64(lo) in
+      let b = analysis_constant_int64(hi) in
+      if b < a then syntax_int64(0)
+      else if b - a > 15 then sum_loop(lo, hi, f)
+      else syntax_replace(syntax_replace(syntax_parse("expr", "let __f = __F__ in __body__"), "__F__", f),
+                          "__body__", sum_terms(a, b))
+    else sum_loop(lo, hi, f)
+  else sum_loop(lo, hi, f);
+# The fourth argument, `__f(__lo)`, is a witness that `fast_sum` drops: it
+# makes the analyses before Stage 1 (Tier 3's) call the body, which
+# `fast_sum` alone does not, so a juxtaposition in the body is decided by
+# its types rather than passing either way (FC-19).
+form_macro summation =>
+  let f = syntax_form() in
+  let lam = syntax_replace(syntax_replace(syntax_parse("expr", "fn(__i__) => __b__"),
+                                          "__i__", syntax_child(f, 2)), "__b__", syntax_child(f, 8)) in
+  let args = syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+               syntax_parse("expr", "(__a__, __b__, __c__, __d__)"),
+               "__a__", syntax_parse("expr", "__lo")), "__b__", syntax_child(f, 6)),
+               "__c__", syntax_parse("expr", "__f")),
+               "__d__", syntax_call(syntax_parse("expr", "__f"), syntax_parse("expr", "__lo"))) in
+  syntax_replace(syntax_replace(syntax_replace(
+    syntax_parse("expr", "let __lo = __L__ in let __f = __F__ in __call__"),
+    "__L__", syntax_child(f, 4)), "__F__", lam),
+    "__call__", syntax_call(syntax_parse("expr", "fast_sum"), args));
 
 # `-a`.
 form_macro negate =>
@@ -87,7 +162,7 @@ form_macro negate =>
 #   pow    ^                    (right associative)
 #   atom   literals, names, ( e ), tuples
 grammar {
-  reserve 'fn', 'if', 'then', 'else', 'let', 'in';
+  reserve 'fn', 'if', 'then', 'else', 'let', 'in', 'sum', 'while', 'do';
   expr := 'fn' '(' params? ')' '=>' expr                  right(0) core(lambda, bind=2, body=5)
         | 'if' expr 'then' expr 'else' expr               right(0) core(if, test=1, then=3, else=5)
         | 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' expr
@@ -118,12 +193,24 @@ grammar {
         | atom                                            core(passthrough);
   power : atom '^' pow;
   atom  : '(' expr ')'                                    core(paren, inner=1)
+        | summation
         | tuple
         | "[0-9]+\.[0-9]+([eE][\-+]?[0-9]+)?"             core(datum)
         | "[0-9]+[eE][\-+]?[0-9]+"                         core(datum)
         | "[0-9]+"                                        core(datum)
         | "\"([^\"\\]|\\[^])*\""                          core(string)
         | "[a-zA-Z_][a-zA-Z0-9_]*"                        core(ident);
+  summation : 'sum' '(' "[a-zA-Z_][a-zA-Z0-9_]*" ',' expr ',' expr ',' expr ')';
+  # Only `sum_loop`'s template parses these (from the start symbol `sloop`):
+  # a loop over assignable locals, which Calc's own `let` (const) is not.
+  sloop : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr 'in' sloop
+                                                          right(0) core(let, bind=1, rhs=3, body=5)
+        | 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' swhile 'in' expr
+                                                          right(0) core(let, bind=1, rhs=3, body=5);
+  swhile : 'while' expr 'do' sstep                        core(while, test=1, body=3);
+  sstep : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' sset 'in' sset
+                                                          core(let, bind=1, rhs=3, body=5);
+  sset  : "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr              core(assign, lhs=0, rhs=2);
   # A tuple is only a call's arguments (`h(5, 2)`); it has no value.
   tuple : '(' expr (',' expr)+ ')';
   cmp_op : '==' | '!=' | '<' | '<=' | '>' | '>=';

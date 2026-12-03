@@ -40,6 +40,14 @@ syntax::SyntaxObj *apply_splices(
 
 void collect_args_rec(syntax::SyntaxObj *node, std::vector<syntax::SyntaxObj *> &out) {
   if (!node) return;
+  // `syntax_call`'s argument list: each non-terminal child is an argument,
+  // whatever expansion has made of it.
+  if (node->symbol == "__call_args") {
+    for (syntax::SyntaxObj *c : node->children) {
+      if (!c->is_terminal) out.push_back(c);
+    }
+    return;
+  }
   if (node->symbol == "expr") {
     out.push_back(node);
     return;

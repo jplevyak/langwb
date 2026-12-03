@@ -219,7 +219,7 @@ sq2(x) = x^2 - 2;
 dsq2(x) = 2x;
 println(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
 ```
-Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`) and `^` is libm's `pow`. `./langwb explore examples/calc/newton.calc` shows each juxtaposition and the probe that settled it.
+Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`); `^` with a small constant exponent is multiplied out by Stage 1, and is libm's `pow` otherwise; `sum(i, 1, n, body)` is written out when its bounds are known ([`poly.calc`](examples/calc/poly.calc)). `./langwb explore examples/calc/newton.calc` shows each juxtaposition and the probe that settled it.
 ---
 
 ## Status & Limitations
