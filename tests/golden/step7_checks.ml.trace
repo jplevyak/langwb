@@ -2,9 +2,9 @@ begin
 module 0 examples/minilang/step7_checks.ml lang=- scope=1 source_bytes=1426
   form 0 decl 9:0 "check binop => ..."
   form 0 decl 21:0 "check norm2 => ..."
-  form 0 expr 29:0 parser-choices=50 cst=expr/236 stage0=expr/227 "{ ..."
-stage0 expr/227
-run 0 stage0 ok passes=3
+  form 0 expr 29:0 parser-choices=50 cst=expr/236 syntax_stage=expr/227 "{ ..."
+syntax_stage expr/227
+run 0 syntax_stage ok passes=3
 run 1 check-jit binop ok passes=2
 run 2 check-jit norm2 ok passes=2
 clone contour-record total cloned call_sites=2 groups=2 redirected=2 run=0

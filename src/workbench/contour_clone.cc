@@ -322,7 +322,7 @@ std::vector<std::string> clone_names_of(const std::vector<CloneTarget> &clones) 
 
 }  // namespace
 
-syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *node,
+syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::SyntaxObj *node,
                                                           const parse::DynamicGrammar &gram,
                                                           syntax::ScopeAllocator &scopes,
                                                           const ifa_bridge::AnalysisAttrs &attrs,
@@ -419,7 +419,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
             syntax::SyntaxObj *body_rewritten =
                 rewrite_redirected_calls(node->children[bodyi], redirects);
             bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
-            syntax::SyntaxObj *exp_body = expand_stage1_contour_aware(
+            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
                 body_rewritten, gram, scopes, attrs, true, out_did_reanalyze_split);
             if (!exp_body) return nullptr;
 
@@ -515,7 +515,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
             syntax::SyntaxObj *body_rw = rewrite_redirected_calls(node->children[bodyi], redirects);
             bool need_default =
                 has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
-            syntax::SyntaxObj *exp_body = expand_stage1_contour_aware(
+            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
                 body_rw, gram, scopes, attrs, true, out_did_reanalyze_split);
             if (!exp_body) return nullptr;
             syntax::SyntaxObj *cur =
@@ -640,7 +640,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
         flat->core = parse::CoreRuleMeta{.kind = CoreFormKind::Seq, .inner = -1};
         for (syntax::SyntaxObj *s : new_stmts) {
           syntax::SyntaxObj *rw = rewrite_redirected_calls(s, all_redirects);
-          rw = expand_stage1_contour_aware(rw, gram, scopes, attrs, true, out_did_reanalyze_split);
+          rw = expand_analysis_stage_contour_aware(rw, gram, scopes, attrs, true, out_did_reanalyze_split);
           if (!rw) return nullptr;
           flat->children.push_back(rw);
         }
@@ -654,7 +654,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
       if (out->children[i] && out->children[i]->is_terminal) {
         out->children[i] = out->children[i]->clone();
       } else if (out->children[i]) {
-        out->children[i] = expand_stage1_contour_aware(
+        out->children[i] = expand_analysis_stage_contour_aware(
             out->children[i], gram, scopes, attrs, true, out_did_reanalyze_split);
         if (!out->children[i]) return nullptr;
       }
@@ -662,13 +662,13 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
     return out;
   }
 
-  // Normal Stage-1 pass: head-first macro expansion (so discarded branches like
+  // Normal analysis-stage pass: head-first macro expansion (so discarded branches like
   // `if_const(1, 42, sum_fields(0))` are never expanded).
   syntax::SyntaxObj *head =
-      stage1_.expand_head(node, gram, scopes, &attrs, 0, 64, &grammar_def_);
+      analysis_stage_.expand_head(node, gram, scopes, &attrs, 0, 64, &grammar_def_);
   if (!head) return nullptr;
   if (head != node) {
-    return expand_stage1_contour_aware(head, gram, scopes, attrs, false, nullptr);
+    return expand_analysis_stage_contour_aware(head, gram, scopes, attrs, false, nullptr);
   }
 
   // Check for `let f = fn(params) => body in rest` where IFA split `f` into
@@ -696,7 +696,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
             ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
             syntax::SyntaxObj *exp_lam =
-                expand_stage1_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
+                expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {
               all_ok = false;
               break;
@@ -764,10 +764,10 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
               syntax::SyntaxObj *default_lam = nullptr;
               if (need_default) {
                 default_lam =
-                    expand_stage1_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
+                    expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
               }
               if (!need_default || default_lam) {
-                syntax::SyntaxObj *exp_body = expand_stage1_contour_aware(
+                syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
                     body_rewritten, gram, scopes, attrs, false, nullptr);
                 if (!exp_body) return nullptr;
 
@@ -804,7 +804,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
             ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
             syntax::SyntaxObj *exp_lam =
-                expand_stage1_contour_aware(rlam->clone(), gram, scopes, attrs, false, nullptr);
+                expand_analysis_stage_contour_aware(rlam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {
               all_ok = false;
               break;
@@ -871,12 +871,12 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
               has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
           syntax::SyntaxObj *exp_rhs = nullptr;
           if (need_default) {
-            exp_rhs = expand_stage1_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
+            exp_rhs = expand_analysis_stage_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
                                                   false, nullptr);
             if (!exp_rhs) return nullptr;
           }
           syntax::SyntaxObj *exp_body =
-              expand_stage1_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
+              expand_analysis_stage_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
           if (!exp_body) return nullptr;
 
           syntax::SyntaxObj *cur =
@@ -923,7 +923,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
             ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
             syntax::SyntaxObj *exp_lam =
-                expand_stage1_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
+                expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {
               all_ok = false;
               break;
@@ -1016,7 +1016,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
       flat->core = parse::CoreRuleMeta{.kind = CoreFormKind::Seq, .inner = -1};
       for (syntax::SyntaxObj *s : new_stmts) {
         syntax::SyntaxObj *rw = rewrite_redirected_calls(s, all_redirects);
-        rw = expand_stage1_contour_aware(rw, gram, scopes, attrs, false, nullptr);
+        rw = expand_analysis_stage_contour_aware(rw, gram, scopes, attrs, false, nullptr);
         if (!rw) return nullptr;
         flat->children.push_back(rw);
       }
@@ -1030,7 +1030,7 @@ syntax::SyntaxObj *Workbench::expand_stage1_contour_aware(syntax::SyntaxObj *nod
       out->children[i] = out->children[i]->clone();
     } else if (out->children[i]) {
       out->children[i] =
-          expand_stage1_contour_aware(out->children[i], gram, scopes, attrs, false, nullptr);
+          expand_analysis_stage_contour_aware(out->children[i], gram, scopes, attrs, false, nullptr);
       if (!out->children[i]) return nullptr;
     }
   }
@@ -1756,7 +1756,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
   auto run_for_key = [&](const std::string &key, bool is_core_match) -> bool {
     auto it = static_checks_.find(key);
     if (it == static_checks_.end()) return true;
-    macro::MacroContext ctx(gram, scopes, node->scopes, &attrs, &stage1_, 0, 64, &grammar_def_);
+    macro::MacroContext ctx(gram, scopes, node->scopes, &attrs, &analysis_stage_, 0, 64, &grammar_def_);
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
@@ -1854,11 +1854,11 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
   }
 
   syntax::SyntaxObj *final_stx = stx0;
-  // Stage 1 reads the analysis of Stage 0's output. A program that uses no
-  // Stage-1 macro and reaches no check would analyze it only to leave the
-  // tree unchanged (contour clones group by how Stage 1 expands each
+  // The analysis stage reads the analysis of the syntax stage's output. A program that uses no
+  // analysis macro and reaches no check would analyze it only to leave the
+  // tree unchanged (contour clones group by how the analysis stage expands each
   // contour), so it skips straight to the final analysis. `--dump-attrs` and
-  // the explorer's record still want the Stage-0 analysis, and so does a
+  // the explorer's record still want the syntax-stage analysis, and so does a
   // program's own `check` (its "did not match" warning needs round 0).
   auto may_run_checks = [&](const syntax::SyntaxObj *root) -> bool {
     if (static_checks_.empty()) return false;
@@ -1908,23 +1908,23 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     return false;
   };
   bool recording = compilation_ && compilation_->recorder;
-  bool needs_stage1 = opts.dump_attrs || recording || stage1_.may_expand(stx0) ||
+  bool needs_analysis_stage = opts.dump_attrs || recording || analysis_stage_.may_expand(stx0) ||
                       may_run_checks(stx0);
-  if (opts.staged && needs_stage1) {
+  if (opts.staged && needs_analysis_stage) {
     // Demand splits take a round each (at most 3, as before); W4's rounds
-    // take one per level of Stage-1 output that another Stage-1 call reads.
+    // take one per level of analysis-stage output that another analysis-stage call reads.
     static constexpr int kMaxFixpointRounds = 16;
     static constexpr int kMaxSplitRounds = 4;
     int split_rounds = 0;
     // Why this round's analysis runs: after a split (cloning), or after a
-    // W4 round whose output other Stage-1 calls read.
+    // W4 round whose output other analysis-stage calls read.
     std::string round_kind = "clone-round";
-    macro::Stage1Round &r1 = macro::stage1_round();
-    r1 = macro::Stage1Round{};
+    macro::AnalysisRound &r1 = macro::analysis_round();
+    r1 = macro::AnalysisRound{};
     r1.active = true;
     struct RoundGuard {
-      macro::Stage1Round &r;
-      ~RoundGuard() { r = macro::Stage1Round{}; }
+      macro::AnalysisRound &r;
+      ~RoundGuard() { r = macro::AnalysisRound{}; }
     } round_guard{r1};
     syntax::SyntaxObj *cur = stx0;
     clone_call_sites_.clear();
@@ -1934,9 +1934,9 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     for (int round = 0; round < kMaxFixpointRounds; ++round) {
       ifa_bridge::AnalysisAttrs attrs;
       {
-        // Round 0 analyzes Stage 0's output; later rounds the program with
+        // Round 0 analyzes the syntax stage's output; later rounds the program with
         // the clones the previous round made (Step 13 R5).
-        ifa_bridge::ScopedAnalysisPurpose purpose(round == 0 ? std::string("stage0")
+        ifa_bridge::ScopedAnalysisPurpose purpose(round == 0 ? std::string("syntax_stage")
                                                              : round_kind + " " + std::to_string(round));
         bool analyzed = ifa_bridge::analyze_syntax(cur, &prims_, &attrs);
         if (compilation_) {
@@ -1951,7 +1951,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         std::fprintf(opts.diag_fp, "=== IFA AnalysisAttrs ===\n");
         dump_attrs_tree_local(cur, attrs, opts.diag_fp);
       }
-      // Checks run on Stage 0's analysis, and again after a split their
+      // Checks run on the syntax stage's analysis, and again after a split their
       // demands asked for (Step 14 C3).
       if ((round == 0 || recheck) && !static_checks_.empty()) {
         std::unordered_set<std::string> seen_ids;
@@ -2016,7 +2016,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           if (!only.empty()) {
             bool did_split = false;
             split_only_lambdas_ = &only;
-            syntax::SyntaxObj *split_tree = expand_stage1_contour_aware(
+            syntax::SyntaxObj *split_tree = expand_analysis_stage_contour_aware(
                 cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
             split_only_lambdas_ = nullptr;
             if (!split_tree) return false;
@@ -2035,18 +2035,18 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       r1.asked_final = false;
       attrs.begin_demand_recording();
       syntax::SyntaxObj *expanded =
-          expand_stage1_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
+          expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
       auto demands = attrs.end_demand_recording();
       if (!expanded) return false;
 
-      // A Stage-1 macro demanded a compile-time constant that was not yet
+      // An analysis macro demanded a compile-time constant that was not yet
       // known. Clone functions called with distinct constant argument tuples
       // and re-run IFA so constants propagate through expressions (`n + 1`)
       // and nested calls (`g(n)`). This comes first: the round's expansion
       // was made without the constants, so it is dropped.
       if (!demands.empty() && split_rounds < kMaxSplitRounds && round + 1 < kMaxFixpointRounds) {
         bool did_split = false;
-        syntax::SyntaxObj *split_tree = expand_stage1_contour_aware(
+        syntax::SyntaxObj *split_tree = expand_analysis_stage_contour_aware(
             cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
         if (split_tree && did_split) {
           ++split_rounds;
@@ -2056,7 +2056,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         }
       }
 
-      // W4: Stage-1 output that another Stage-1 call reads is analyzed
+      // W4: analysis-stage output that another analysis-stage call reads is analyzed
       // before that call expands (it waited: `deferred`), and a macro that
       // waits for its operands to settle (`analysis_is_final_round`) sees
       // the program again after the others have rewritten theirs. When a
@@ -2064,13 +2064,13 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       if (!r1.final && round + 1 < kMaxFixpointRounds) {
         if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
           cur = expanded;
-          round_kind = "stage1-round";
+          round_kind = "analysis-round";
           continue;
         }
         if (r1.asked_final) {
           r1.final = true;
           r1.deferred = r1.rewrites = 0;
-          expanded = expand_stage1_contour_aware(cur, gram, scopes, attrs, false);
+          expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
           if (!expanded) return false;
         }
       }
@@ -2078,14 +2078,14 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       break;
     }
 
-    // Stage-1 hooks (`hook stage1_record`, …; Step 16 M5) run once, after
-    // every Stage-1 macro has decided, over the program as analyzed then: a
+    // Analysis hooks (`hook analysis_record`, …; Step 16 M5) run once, after
+    // every analysis macro has decided, over the program as analyzed then: a
     // language erases a representation that its checks needed (Calc's
     // units) here.
-    if (final_stx && stage1_.has_node_hooks()) {
+    if (final_stx && analysis_stage_.has_node_hooks()) {
       ifa_bridge::AnalysisAttrs attrs;
       {
-        ifa_bridge::ScopedAnalysisPurpose purpose("stage1-hooks");
+        ifa_bridge::ScopedAnalysisPurpose purpose("analysis-hooks");
         bool analyzed = ifa_bridge::analyze_syntax(final_stx, &prims_, &attrs);
         if (compilation_) {
           compilation_->attrs_run = compilation_->last_run();
@@ -2096,7 +2096,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         if (!analyzed) return false;
       }
       r1.final = true;
-      final_stx = stage1_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
+      final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
       if (!final_stx) return false;
     }
   }

@@ -34,8 +34,8 @@ entries written, not deferred to the end.
 | Candidate | Strengths | Weaknesses as a `langwb` stress test |
 |---|---|---|
 | **Small Scheme (`mscheme`)** | Great test of hygienic `syntax-rules` macros, closures, tail/mutual recursion, and list processing. | Uniform S-expression grammar barely exercises DParser's GLR/precedence/associativity engine, `field_lhs` extension, or surface-syntax disambiguation. |
-| **Narrow Domain DSL** (e.g. SQL or regex) | Exercises custom grammar and Stage-1 specialization. | Too small to stress multi-file `import`/`export`, ADTs, general-purpose control flow, closures, and AOT standalone binaries. |
-| **MLite (Small ML-family language)** | Rich, non-trivial surface syntax *plus* ADTs, pattern matching, pipelines, imperative escape hatches, hygienic macros, Stage-1 specialization, C FFI, and a multi-file stdlib. | Slightly larger grammar than Scheme, which is *the point*: it tests whether a real surface language can be written cleanly in `.lang` alone. |
+| **Narrow Domain DSL** (e.g. SQL or regex) | Exercises custom grammar and analysis-stage specialization. | Too small to stress multi-file `import`/`export`, ADTs, general-purpose control flow, closures, and AOT standalone binaries. |
+| **MLite (Small ML-family language)** | Rich, non-trivial surface syntax *plus* ADTs, pattern matching, pipelines, imperative escape hatches, hygienic macros, analysis-stage specialization, C FFI, and a multi-file stdlib. | Slightly larger grammar than Scheme, which is *the point*: it tests whether a real surface language can be written cleanly in `.lang` alone. |
 
 **MLite** is a compact, expression-oriented ML-family language (inspired by
 OCaml / Standard ML / Elixir pipelines) implemented **entirely in
@@ -58,7 +58,7 @@ This is the decision everything else depends on.
 - `GrammarDef::clear_production` (`src/parse/grammar_def.cc`) clears a
   production's alternatives in place without reordering `productions_`, so
   `expr := ...` preserves `expr` as DParser's start non-terminal.
-- Declaration bodies (`macro`, `form_macro`, `stage1_macro`, `check`, `hook`,
+- Declaration bodies (`macro`, `form_macro`, `analysis_macro`, `check`, `hook`,
   `prim ... transfer`, `for_syntax`) and unquoted `syntax_rule` templates are
   parsed eagerly with the **active guest grammar at the point of declaration**
   (`Workbench::parse_and_apply_decl_prefix`).
@@ -108,7 +108,7 @@ set. Each has a golden expected stdout checked by the test suite.
 
 | Program | What it forces | Expected-output style |
 |---|---|---|
-| `expr_eval.mlite` | ADTs, nested `case`, `Result`/`Option` plumbing, recursion, `\|>`, multi-file imports, Stage-1 `fast_pow` on constant exponents. | Prints each evaluated expression and its `Ok`/`Err` result. |
+| `expr_eval.mlite` | ADTs, nested `case`, `Result`/`Option` plumbing, recursion, `\|>`, multi-file imports, analysis-stage `fast_pow` on constant exponents. | Prints each evaluated expression and its `Ok`/`Err` result. |
 | `wordcount.mlite` | Strings (`str_len`, `str_slice`, `str_concat`, `int_to_str`), `MList`, `while`/`for` loops, `var`/`:=`, records, anonymous `fn (...) =>`, `and`/`or`, stdlib `list` folds. | Prints word → count pairs for an embedded text. |
 | `graph_cycle.mlite` | Mutable ADT/record fields, closures capturing `var`s (auto-boxing), cycle printing (`<cycle>`), heterogeneous split-clone unions (`Cons(1, Nil)` vs `Cons("a", Nil)`, both as separate values and joined in one runtime union, `if flag then ints else strs`). | Prints a cyclic graph and a closure counter's history. |
 | `aot_cli.mlite` | Standalone AOT build (`langwb build`), `prim`/`c_call` (`llabs` and standard C `clock()`). | Deterministic portion printed; timing value only checked for non-negative `int64`. |
@@ -153,7 +153,7 @@ fun eval_expr(e) =
   | Cube(b)      =>
       case eval_expr(b) of
         Err(m) => Err(m)
-      | Ok(bv) => Ok(fast_pow(bv, 3))   # constant exponent -> Stage-1 unroll
+      | Ok(bv) => Ok(fast_pow(bv, 3))   # constant exponent -> analysis-stage unroll
       end
   end;
 
@@ -295,7 +295,7 @@ open-ended form:
 
 ### 4.3 Hygienic Macros, `#lang` Hooks, & Scoped Syntax
 
-- **(O) Stage-0 `syntax_rule` / `form_macro` macros:** `and`, `or`, `not`,
+- **(O) syntax-stage `syntax_rule` / `form_macro` macros:** `and`, `or`, `not`,
   `for`, `|>`, `unless`. Verifies set-of-scopes hygiene, single evaluation, and
   transitive private helper macros across modules.
 - **(C) `#lang` hook — pick exactly one: `hook module_begin`** that injects a
@@ -318,16 +318,16 @@ open-ended form:
   (`|x|` absolute value is rejected: it collides with `|` case arms.) Exercises
   `SyntaxExtDelta` replay and lexical non-leakage.
 
-### 4.4 IFA-Driven Stage-1 Macros & Static Checks
+### 4.4 IFA-Driven analysis-stage Macros & Static Checks
 
-- **(O) `stage1_macro fast_pow(base, exp)`** — a zero-C++ `.lang` port of the
+- **(O) `analysis_macro fast_pow(base, exp)`** — a zero-C++ `.lang` port of the
   built-in C++ `pow_opt` (`workbench.cc`). Uses `attr_is_const_i64(exp)` /
   `attr_const_i64(exp)` to unroll constant exponents `0..8` into
   `let val t = base in t * t * ... end` (single evaluation of `base`), else
   falls back to a runtime loop. Building an N-ary product uses a recursive
   `for_syntax` helper over `stx_parse` / `stx_splice` (see F5 and FL-1). Called
   through wrappers (`fun cube(x) = fast_pow(x, 3)`) to exercise contour-aware
-  Stage-1 cloning.
+  analysis-stage cloning.
 - **(C) `check call safe_div`** — rejects a divisor with
   `attr_is_const_i64(rhs) && attr_const_i64(rhs) == 0`.
   Scope of the claim: direct constants, constants through `val` bindings and
@@ -337,7 +337,7 @@ open-ended form:
   it uses `attr_contour_is_const_i64` / `attr_contour_const_i64`. The test
   suite records the actual behavior for both cases rather than asserting it.
 - **`assert` and `safe_div` are runtime functions, not macros.** `check` runs
-  on the Stage-0 *expanded* tree, so `check call assert` / `check call safe_div`
+  on the syntax-stage *expanded* tree, so `check call assert` / `check call safe_div`
   would never see a `syntax_rule`. Because `.lang` files cannot contain runtime
   `fun` statements directly (`load_lang` only parses `.lang` declarations; see
   F8), `safe_div` and `assert` are provided either via `hook module_begin`
@@ -425,7 +425,7 @@ examples/mlite/
 5. **H5 Import paths** consistent across `langwb <file>`, `langwb build`, and
    `langwb --lsp`.
 6. **H6 LSP on macro-expanded forms:** hover/definition on `fun`, `val`,
-   `case`, `|>` after Stage-0 expansion.
+   `case`, `|>` after syntax-stage expansion.
 
 ---
 
@@ -440,7 +440,7 @@ add their tests, and write friction-log entries before moving on.
 | **M1** ✅ | `type` + `case` (`form_macro case_expr` route). | `expr_eval.mlite` minus `fast_pow` and imports. **Done:** `case` grammar + guest `form_macro case_expr` in `mlite.lang`; `examples/mlite/expr_eval.mlite` (+ `.expected`, `\|>` / imports / `fast_pow` pending); tests `mlite_m1_*`; F3 and F5 confirmed; FL-6..FL-8. |
 | **M2** ✅ | `var`/`:=`/`while`/`for`/`do`/`\|>`/`and`/`or`/`not`, records, strings. | `wordcount.mlite`, `graph_cycle.mlite`. **Done:** both programs (+ `.expected`); `expr_eval.mlite` now uses `\|>` / unary `-`; tests `mlite_m2_*`; FL-2 corrected (all binary operators as operator-priority productions), FL-9..FL-11. |
 | **M3** ✅ | Multi-file stdlib, exports, private helpers. | `expr_eval.mlite` with imports; negative unexported-helper test. **Done:** `examples/mlite/std/{option,result,list}.mlite` (`result` imports `option`; private `show_tagged` / `pick_ok` / `range_acc`; exported `syntax_rule ok_or` with a private helper); `expr_eval.mlite` imports `result` + `option` (diamond), `wordcount.mlite` imports `list`; tests `mlite_m3_*`; FL-12..FL-16 (FL-12..FL-14 fixed in C++, each with a minilang-only test). |
-| **M4** ✅ | `fast_pow`, `safe_div`, `assert`, `prim`s (`llabs`, `clock`), `hook module_begin`, `syntax_ext power`. | All target programs; negative static-check tests. **Done:** M4 section of `mlite.lang` (`stage1_macro fast_pow`, `check call safe_div` / `assert`, `prim abs_i` / `clock_ticks` / `exit_with`, `hook module_begin` binding `mlite_version`, `syntax_ext power` + `using syntax`); `safe_div` in `std/result.mlite`, new `std/assert.mlite`; `expr_eval.mlite` uses `fast_pow` (via `cube`), `safe_div`, `assert`; new `examples/mlite/aot_cli.mlite` (JIT; AOT in M5); tests `mlite_m4_*`; FL-17..FL-19 (FL-17 and FL-19 fixed in C++). |
+| **M4** ✅ | `fast_pow`, `safe_div`, `assert`, `prim`s (`llabs`, `clock`), `hook module_begin`, `syntax_ext power`. | All target programs; negative static-check tests. **Done:** M4 section of `mlite.lang` (`analysis_macro fast_pow`, `check call safe_div` / `assert`, `prim abs_i` / `clock_ticks` / `exit_with`, `hook module_begin` binding `mlite_version`, `syntax_ext power` + `using syntax`); `safe_div` in `std/result.mlite`, new `std/assert.mlite`; `expr_eval.mlite` uses `fast_pow` (via `cube`), `safe_div`, `assert`; new `examples/mlite/aot_cli.mlite` (JIT; AOT in M5); tests `mlite_m4_*`; FL-17..FL-19 (FL-17 and FL-19 fixed in C++). |
 | **M5** ✅ | AOT + LSP. | `aot_cli.mlite` standalone binary; LSP diagnostics/hover/definition test. **Done:** all four target programs build with `langwb build` and match their `.expected` output (built from another working directory); build-time static checks and run-time `assert` exit status tested; LSP diagnostics / hover / definition on an MLite document importing the stdlib (`mlite_m5_*`); cleanup of the remaining §4 rows (multi-binding `let`, `unless`); FL-20..FL-23, all fixed in C++ with minilang-only tests. |
 
 ### 6.1 Timebox & Cut List
@@ -505,7 +505,7 @@ issue:
 
 ### FL-1: `for_syntax` hardcoded minilang `let` surface syntax and lacked direct recursion
 - Milestone: M0 (pre-flight audit)            Tag: organic
-- Symptom: `Workbench::wrap_for_syntax_stx` (`src/workbench/workbench.cc`) wrapped every `macro`, `form_macro`, `stage1_macro`, `check`, `hook`, and `prim ... transfer` body by calling `gram.parse("let " + name + " = 0 in 0", "expr")` against the active guest grammar. Once `expr := ...` replaced minilang's `let x = e1 in e2` with MLite's `let val x = e1 in e2 end`, `gram.parse(...)` returned `nullptr` and caused every subsequent macro/check/hook/transfer declaration to fail whenever any `for_syntax` helper existed. Additionally, `wrap_for_syntax_stx` always emitted `CoreFormKind::Let`, preventing `for_syntax` lambda helpers (needed for recursive `case` arm lowering and `fast_pow` unrolling) from calling themselves **directly** by their `for_syntax` name (`for_syntax f => fn(n) => ... f(n - 1)`).
+- Symptom: `Workbench::wrap_for_syntax_stx` (`src/workbench/workbench.cc`) wrapped every `macro`, `form_macro`, `analysis_macro`, `check`, `hook`, and `prim ... transfer` body by calling `gram.parse("let " + name + " = 0 in 0", "expr")` against the active guest grammar. Once `expr := ...` replaced minilang's `let x = e1 in e2` with MLite's `let val x = e1 in e2 end`, `gram.parse(...)` returned `nullptr` and caused every subsequent macro/check/hook/transfer declaration to fail whenever any `for_syntax` helper existed. Additionally, `wrap_for_syntax_stx` always emitted `CoreFormKind::Let`, preventing `for_syntax` lambda helpers (needed for recursive `case` arm lowering and `fast_pow` unrolling) from calling themselves **directly** by their `for_syntax` name (`for_syntax f => fn(n) => ... f(n - 1)`).
 - Workaround: Keep minilang's `'let' ident '=' expr 'in' expr` rule (with `core(let, ...)`) alive in the replaced `expr` grammar (leaking minilang surface syntax into MLite), and for recursive helpers wrap an inner `core(letrec)` form inside the helper's RHS (`for_syntax f => rec go = fn(n) => ... go(n - 1) in go;`) if the guest `expr` grammar exposes one.
 - Proposed fix: Construct synthetic `CoreFormKind::Let` / `CoreFormKind::LetRec` `SyntaxObj` nodes directly in `Workbench::wrap_for_syntax_stx` without reparsing surface text through `DynamicGrammar`, choosing `LetRec` when the helper's RHS is a lambda (through `paren` / `passthrough`) and `Let` otherwise.
 - Behavior change: a lambda helper that reuses an earlier helper's name now refers to itself rather than to the earlier binding (e.g. `for_syntax f => fn(x) => f(x) + 1` after a prior `f` recurses forever). Non-lambda helpers keep `Let` shadowing (`for_syntax k => k + 41` sees the previous `k`). Give lambda helpers distinct names.
@@ -662,7 +662,7 @@ issue:
 - Target: fixed-in-Step-11 (`src/ifa_bridge/prim_registry.cc`); test `prim_transfer_const_then_widened_is_monotone` in `tests/run_tests.sh`
 
 ### M4 notes on hypotheses and §5.1
-- **`fast_pow` (§4.4):** constant exponents 0..8 unroll to `let val t = b in t * t * ... end` (verified with `--dump-expanded`: no `while` left), others become an inline `while` loop (no runtime helper needed, so F8 does not bite here). Stage-1 is contour-aware: `fun p(b, e) = fast_pow(b, e); p(2, 3) + p(3, 3)` unrolls inside `p`, while `p(2, 3) + p(3, 10)` loops. The N-ary product is a recursive `for_syntax` helper (F5); template-introduced `t`, `b`, `e`, `r`, `i` are hygienic against user names.
+- **`fast_pow` (§4.4):** constant exponents 0..8 unroll to `let val t = b in t * t * ... end` (verified with `--dump-expanded`: no `while` left), others become an inline `while` loop (no runtime helper needed, so F8 does not bite here). Analysis-stage is contour-aware: `fun p(b, e) = fast_pow(b, e); p(2, 3) + p(3, 3)` unrolls inside `p`, while `p(2, 3) + p(3, 10)` loops. The N-ary product is a recursive `for_syntax` helper (F5); template-introduced `t`, `b`, `e`, `r`, `i` are hygienic against user names.
 - **`check call safe_div` (§4.4):** catches a zero divisor written directly, through a `val`, through an `if` that folds, through `|>` (checks see expanded code, F4), through a helper called only with `0` (`h(0)`), and `x - x`. It **misses** `h(0) + h(5)`: the calls share a contour and the divisor merges to non-constant in every contour, so `attr_contour_is_const_i64` does not help (recorded by `mlite_m4_safe_div_shared_contour_missed`). Diagnostics point at the divisor, with `(expanded from 'pipe_e' at L:C)` when the call came from `|>`.
 - **`check call assert`:** a purely syntactic check (`stx_is_ident` + `stx_text_eq(c, "false")`); `assert(2 < 1, ...)` passes the check and fails at run time instead: the Meta-ABI's constant queries (`attr_is_const_i64` / `attr_const_i64`) are int64-only, so a check cannot ask whether a `bool` is a known constant (F6). The run-time failure prints to stdout (there is no stderr print primitive) and calls C `exit(1)` through `prim exit_with c_call "exit"`, a `void` function declared with an `int64` transfer (F6); the JIT child exits and `langwb` then reports `evaluation failed` with status 1, like a non-exhaustive `case`.
 - **F8 confirmed:** `safe_div` and `assert` are runtime `fun`s, so they live in `std/result.mlite` and `std/assert.mlite` rather than in `mlite.lang`; the language's checks target them by name (which required FL-17).
@@ -701,9 +701,9 @@ issue:
 - Follow-up (review 2026-11-26 §2.3): the module URI was built from the raw path, so a directory containing a space, `#`, `?`, or `%` gave an invalid URI; it is now percent-encoded (`path_to_uri`). Test `lsp_definition_uri_percent_encoded`.
 
 ### M5 notes on hypotheses
-- **AOT:** `langwb build` needed no MLite-specific work: the four target programs (including `std` imports, Stage-1 `fast_pow`, the C prims, `module_begin`, and `using syntax`) build into standalone binaries whose output matches the JIT's golden files. Static checks run at build time (`safe_div(1, 0)` fails the build); a failed `assert` exits the binary with status 1.
+- **AOT:** `langwb build` needed no MLite-specific work: the four target programs (including `std` imports, analysis-stage `fast_pow`, the C prims, `module_begin`, and `using syntax`) build into standalone binaries whose output matches the JIT's golden files. Static checks run at build time (`safe_div(1, 0)` fails the build); a failed `assert` exits the binary with status 1.
 - **H5 (import paths):** imports were already file-relative; `#lang` lookup was not (FL-20). After the fix, `langwb <file>`, `langwb build`, and `langwb --lsp` resolve `#lang mlite` and `import "std/..."` identically from any working directory (tested from a temporary directory).
-- **H6 (LSP on macro-expanded forms):** hover and definition work on `fun` / `val` / `var` / `fn` parameter uses, on `case` arm variables (`side : int64 = 3`, definition to the pattern), through `|>` and `for`, inside `using syntax` bodies, and across files for imported functions; hover shows IFA constants after Stage-1 (`3 * fast_pow(r, 2) : int64 = 12`). It needed FL-21 (imported nodes, over-wide relocated macro nodes), FL-22 (`using syntax` positions), and FL-23 (imports). Remaining: hovering a binder itself (`val scale`) returns nothing (only uses are annotated); constructors (`MCons`) have no definition target; hover on an imported function shows its internal name (`fold_l : __wb_deffn_fold_l_1`, cf. H2); hovering a `case` pattern (`Circle(r)`) shows the generated test `__wb_is_variant(__m__, "Circle", 1, "Circle(r)") : bool` that carries the pattern's location (FL-7).
+- **H6 (LSP on macro-expanded forms):** hover and definition work on `fun` / `val` / `var` / `fn` parameter uses, on `case` arm variables (`side : int64 = 3`, definition to the pattern), through `|>` and `for`, inside `using syntax` bodies, and across files for imported functions; hover shows IFA constants after analysis-stage (`3 * fast_pow(r, 2) : int64 = 12`). It needed FL-21 (imported nodes, over-wide relocated macro nodes), FL-22 (`using syntax` positions), and FL-23 (imports). Remaining: hovering a binder itself (`val scale`) returns nothing (only uses are annotated); constructors (`MCons`) have no definition target; hover on an imported function shows its internal name (`fold_l : __wb_deffn_fold_l_1`, cf. H2); hovering a `case` pattern (`Circle(r)`) shows the generated test `__wb_is_variant(__m__, "Circle", 1, "Circle(r)") : bool` that carries the pattern's location (FL-7).
 - **H2 (errors in MLite's terms), final baseline:** besides FL-11 and the `__wb_fn_10` / `__wb_deffn_*` leaks, a `case` on an unknown constructor says `unknown variant 'Some' in match pattern` (minilang's `match`), type errors are reported twice (`expression has no type` plus the specific error), and the main program's diagnostics are labeled `<input>` even when it is a file (imported modules use their file names).
 
 ### Step 11 status against §8

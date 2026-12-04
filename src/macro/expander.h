@@ -26,21 +26,21 @@ namespace langwb::macro {
 
 class MacroExpander;
 
-// Stage-1 rounds (W4, Step 16 M3). Stage 1 expands, analyzes the result and
-// expands again while that makes progress. Within a round, a Stage-1 call
+// Analysis-stage rounds (W4, Step 16 M3). The analysis stage expands, analyzes the result and
+// expands again while that makes progress. Within a round, an analysis-stage call
 // whose arguments the round's analysis has not seen (syntax another
-// Stage-1 macro just wrote) waits for the next round (`deferred`), and
+// analysis macro just wrote) waits for the next round (`deferred`), and
 // `rewrites` counts the calls that were rewritten. In the `final` round
 // nothing waits, and `analysis_is_final_round()` tells a macro that it must
 // decide now.
-struct Stage1Round {
+struct AnalysisRound {
   bool active = false;
   bool final = false;
   int deferred = 0;
   int rewrites = 0;
   bool asked_final = false;  // a macro waited for the final round
 };
-Stage1Round &stage1_round();
+AnalysisRound &analysis_round();
 
 class MacroContext {
  public:
@@ -82,7 +82,7 @@ class MacroContext {
 
   const parse::DynamicGrammar &grammar() const { return grammar_; }
   syntax::ScopeAllocator &scopes() const { return scopes_; }
-  // IFA analysis attributes (non-null during Stage-1 attribute-driven expansion).
+  // IFA analysis attributes (non-null during analysis-stage attribute-driven expansion).
   const ifa_bridge::AnalysisAttrs *attrs() const { return attrs_; }
   parse::GrammarDef *active_grammar_def() const { return active_gdef_; }
   const MacroExpander *expander() const { return expander_; }
@@ -139,7 +139,7 @@ class MacroExpander {
   void set_field_hook(MacroFn fn) { field_hook_ = std::move(fn); }
   void set_record_hook(MacroFn fn) { record_hook_ = std::move(fn); }
   void set_using_syntax_handler(UsingSyntaxFn fn) { using_syntax_handler_ = std::move(fn); }
-  // The phase its steps are recorded in: 0 for Stage 0, 1 for Stage 1 (R3).
+  // The phase its steps are recorded in: 0 for the syntax stage, 1 for the analysis stage (R3).
   void set_phase(int phase) { phase_ = phase; }
   int phase() const { return phase_; }
 
@@ -223,7 +223,7 @@ class MacroExpander {
   // Whether a datum, app, field or record hook is set.
   bool has_node_hooks() const { return datum_hook_ || app_hook_ || field_hook_ || record_hook_; }
   // Runs the datum, app, field and record hooks once over `root`, innermost
-  // first, with `attrs` for the hooks to read (Stage 1's hook round).
+  // first, with `attrs` for the hooks to read (the analysis stage's hook round).
   syntax::SyntaxObj *apply_node_hooks(syntax::SyntaxObj *root, const parse::DynamicGrammar &grammar,
                                       syntax::ScopeAllocator &scopes,
                                       const ifa_bridge::AnalysisAttrs *attrs,
@@ -236,7 +236,7 @@ class MacroExpander {
   // scoped one whose scope the identifier carries, else the ordinary one.
   // The call macro `callee` names, unless it is bound: a lexical binding (a
   // parameter, a `let`, a definition) shadows a macro of the same name. In
-  // Stage 0 `env` holds the bindings in scope; Stage 1 has no environment but
+  // The syntax stage `env` holds the bindings in scope; the analysis stage has no environment but
   // the analysis's resolution of every reference (`attrs`).
   const MacroFn *find_call_macro(const syntax::SyntaxObj *callee,
                                  const syntax::BindingEnv<uint64_t> *env,
@@ -278,7 +278,7 @@ class MacroExpander {
       return id->file && std::string_view(id->file).ends_with(".lang");
     }
   };
-  // Each module's interface, by module scope (its language's: Stage 1 runs
+  // Each module's interface, by module scope (its language's: the analysis stage runs
   // once over every module's code), and the interface of syntax with no
   // module scope.
   void set_module_interface(syntax::ScopeId module_scope, std::shared_ptr<const Interface> iface) {
@@ -340,7 +340,7 @@ class MacroExpander {
                                         parse::GrammarDef *active_gdef = nullptr) const;
 
   // Expands only head macros on `node` until a non-macro head is reached (does not
-  // recurse into children). Used by Seq partial expansion and head-first Stage-1.
+  // recurse into children). Used by Seq partial expansion and head-first analysis-stage.
   syntax::SyntaxObj *expand_head(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
                                  syntax::ScopeAllocator &scopes,
                                  const ifa_bridge::AnalysisAttrs *attrs, int depth, int max_depth,

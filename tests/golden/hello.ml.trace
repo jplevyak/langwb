@@ -1,8 +1,8 @@
 begin
 module 0 examples/minilang/hello.ml lang=- scope=0 source_bytes=139
-  form 0 expr 2:0 parser-choices=5 cst=expr/47 stage0=expr/47 "let x = 7 in ..."
-stage0 expr/47
-run 0 stage0 ok passes=2
+  form 0 expr 2:0 parser-choices=5 cst=expr/47 syntax_stage=expr/47 "let x = 7 in ..."
+syntax_stage expr/47
+run 0 syntax_stage ok passes=2
 final expr/47
 run 1 final ok passes=2
 end module 0 ok forms=1

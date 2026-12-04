@@ -138,17 +138,17 @@ bool compile_and_jit_i64(const langwb::parse::CstNode *root, int64_t *out_result
 void emit_llvm_wb_value(Sym *ty, llvm::Value *v, bool quote_strings, int depth = 0);
 
 // Full staged analysis-driven metaprogramming pipeline:
-//   Stage-0 Macros -> IFA Analyze (extract AnalysisAttrs) ->
-//   Stage-1 Attribute-Driven Macros -> Final IFA + LLVM LLJIT.
+//   Syntax Macros -> IFA Analyze (extract AnalysisAttrs) ->
+//   Analysis (Attribute-Driven) Macros -> Final IFA + LLVM LLJIT.
 bool compile_staged_i64(langwb::syntax::SyntaxObj *root, const langwb::parse::DynamicGrammar &gram,
                         langwb::syntax::ScopeAllocator &scopes,
-                        const langwb::macro::MacroExpander &stage0_macros,
-                        const langwb::macro::MacroExpander &stage1_macros, PrimRegistry *prims,
+                        const langwb::macro::MacroExpander &syntax_macros,
+                        const langwb::macro::MacroExpander &analysis_macros, PrimRegistry *prims,
                         int64_t *out_result, CompileInfo *out_info = nullptr);
 
 // ---- Analysis runs (Step 13 R5) ---------------------------------------------
 // Every ifa_analyze langwb makes is one run. Its purpose says who asked for
-// it ("stage0", "clone-round 1", "macro-jit pick", "comptime", "final", ...):
+// it ("syntax_stage", "clone-round 1", "macro-jit pick", "comptime", "final", ...):
 // the innermost ScopedAnalysisPurpose, or one derived from the entry point.
 struct AnalysisPass {
   int pass = 0;
@@ -194,9 +194,9 @@ class ScopedAnalysisRunObserver {
   bool prev_capture_;
 };
 // What is being lowered (Step 15 M0), which decides the compile-time API it
-// may call (`PrimPhase`): program code (and `comptime(...)`), a Stage-0
-// macro or hook body, a Stage-1 macro or check body, or a transfer body.
-enum class LowerPhase : uint8_t { Program, Stage0, Stage1, Transfer };
+// may call (`PrimPhase`): program code (and `comptime(...)`), a syntax-stage
+// macro or hook body, an analysis macro or check body, or a transfer body.
+enum class LowerPhase : uint8_t { Program, SyntaxStage, AnalysisStage, Transfer };
 class ScopedLowerPhase {
  public:
   explicit ScopedLowerPhase(LowerPhase phase);

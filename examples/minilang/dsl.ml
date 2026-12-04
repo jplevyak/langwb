@@ -18,8 +18,8 @@ macro triple =>
   let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
   syntax_replace(t, "__x__", a);
 
-# 4. Define an IFA-attribute-driven Stage-1 macro purely in minilang.
-stage1_macro pick_const =>
+# 4. Define an IFA-attribute-driven analysis macro purely in minilang.
+analysis_macro pick_const =>
   let c = syntax_form() in
   if analysis_is_constant_int64(syntax_argument(c, 0))
   then syntax_argument(c, 1)

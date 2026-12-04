@@ -156,8 +156,8 @@ void MacroExpander::register_call_macro(std::string callee_name, MacroFn fn) {
   call_macros_[std::move(callee_name)] = std::move(fn);
 }
 
-Stage1Round &stage1_round() {
-  static thread_local Stage1Round r;
+AnalysisRound &analysis_round() {
+  static thread_local AnalysisRound r;
   return r;
 }
 
@@ -929,7 +929,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
         unwrap_ident(node->children[static_cast<size_t>(node->core.fn)]);
     if (callee) {
       if (const MacroFn *macro_fn = find_call_macro(callee, lexical_env, attrs)) {
-        Stage1Round &r1 = stage1_round();
+        AnalysisRound &r1 = analysis_round();
         if (phase_ == 1 && attrs && r1.active && !r1.final && node->core.args >= 0 &&
             static_cast<size_t>(node->core.args) < node->children.size()) {
           for (syntax::SyntaxObj *a :
@@ -956,7 +956,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
           return nullptr;
         }
         if (expanded != flipped_in) {
-          if (phase_ == 1) ++stage1_round().rewrites;
+          if (phase_ == 1) ++analysis_round().rewrites;
           syntax::SyntaxObj *res =
               step.rewrote(expanded->flip_scope(intro)->with_origin(callee->text, node));
           return expand_head(res, grammar, scopes, attrs, depth + 1, max_depth, active_gdef,

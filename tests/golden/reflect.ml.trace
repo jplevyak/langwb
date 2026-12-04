@@ -1,8 +1,8 @@
 begin
-module 0 examples/minilang/reflect.ml lang=- scope=0 source_bytes=170
-  form 0 expr 2:0 parser-choices=2 cst=expr/60 stage0=expr/60 "let id = fn(v) => v in ..."
-stage0 expr/60
-run 0 stage0 ok passes=2
+module 0 examples/minilang/reflect.ml lang=- scope=0 source_bytes=177
+  form 0 expr 2:0 parser-choices=2 cst=expr/60 syntax_stage=expr/60 "let id = fn(v) => v in ..."
+syntax_stage expr/60
+run 0 syntax_stage ok passes=2
 final expr/77
 run 1 final ok passes=2
 end module 0 ok forms=1

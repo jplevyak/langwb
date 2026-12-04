@@ -31,10 +31,10 @@ struct MetaSession {
   std::unordered_map<std::string, std::string> hygienic_nterms;
   // Set by `stx_error(node, msg)` to abort expansion or static checking cleanly.
   bool had_error = false;
-  // Running a Stage-0 macro or hook, which has no analysis results: an
+  // Running a syntax macro or hook, which has no analysis results: an
   // `attr_*` call (through a `for_syntax` helper, which may use them) is an
   // error rather than a silent 0.
-  bool stage0 = false;
+  bool syntax_stage = false;
   IdentifierKindFn identifier_kind;
 
   MetaSession(syntax::SyntaxObj *call, macro::MacroContext *ctx, parse::GrammarDef *gdef = nullptr);

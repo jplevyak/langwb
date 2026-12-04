@@ -11,7 +11,7 @@ prim my_abs c_call "labs" transfer =>
     transfer_result_int64();
 
 # IFA folds `my_abs(0 - 4)` -> constant 4 via our guest transfer function,
-# triggering Stage-1 `pow_opt(2, e)` unrolling to `2*2*2*2 = 16`,
+# triggering analysis-stage `pow_opt(2, e)` unrolling to `2*2*2*2 = 16`,
 # while `my_abs(runtime_val(0 - 7))` calls libc `labs(-7)` -> 7 at runtime!
 let e = my_abs(0 - 4) in
 pow_opt(2, e) + my_abs(runtime_val(0 - 7))

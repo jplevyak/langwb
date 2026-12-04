@@ -14,9 +14,9 @@ end module 1 ok forms=8
 run 0 macro-jit require_tagged ok passes=2
 run 1 macro-jit tagged ok passes=2
 run 2 macro-jit bump ok passes=2
-  form 0 expr 9:0 parser-choices=1 cst=expr/69 stage0=expr/48 "let tmp = 12 in ..."
-stage0 expr/48
-run 3 stage0 ok passes=2
+  form 0 expr 9:0 parser-choices=1 cst=expr/69 syntax_stage=expr/48 "let tmp = 12 in ..."
+syntax_stage expr/48
+run 3 syntax_stage ok passes=2
 final expr/47
 run 4 final ok passes=2
 end module 0 ok forms=2

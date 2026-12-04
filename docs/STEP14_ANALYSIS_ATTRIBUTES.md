@@ -1,6 +1,6 @@
 # Step 14 — Analysis Attributes and Meta-ABI Gaps
 
-> **Goal:** give a language's compile-time code (Stage-1 macros, checks,
+> **Goal:** give a language's compile-time code (analysis macros, checks,
 > transfers, `for_syntax` helpers) what IFA knows but does not yet expose,
 > and remove the costs MLite and Calc paid to write that code. Step 14 has
 > no dogfood language of its own: MLite (Step 11) and Calc (Step 16) are
@@ -64,7 +64,7 @@ predicates (FL-8.1) were done in Step 15 M1.
 | Execution frequency | `frequency_estimation` (`ifa/optimize/inline.cc`), run by `ifa_analyze`: `PNode::execution_frequency`, `Fun::execution_frequency`, from loop nesting | no |
 | Purity | not computed. Ingredients: `PrimitiveHandler::is_functional`, IFA's escape analysis (`ifa/analysis/escape.cc`), and writes (`set` / field stores) on objects that escape | no |
 | Constants | per abstract value | `int64` and `float64` only; a `bool` constant (`2 < 1` folded) cannot be queried |
-| Contours | per function | yes (`analysis_contour_*`), and Stage 1 splits on demand |
+| Contours | per function | yes (`analysis_contour_*`), and the analysis stage splits on demand |
 
 So E7–E9 are plumbing plus a design for what to expose; E10 is a new
 analysis.
@@ -76,7 +76,7 @@ analysis.
 **A1. Call targets** (E7). `analysis_call_target_count(call)` and
 `analysis_call_target_is(call, f)` (does the call reach the function the
 identifier `f` names?), per contour like the other `analysis_*` queries.
-Use: a Stage-1 macro that turns a call of a known single function into a
+Use: an analysis macro that turns a call of a known single function into a
 direct call or inlines it. Candidate use in Calc: `newton(f, df, x0)` with
 `f x` a call of a parameter, specialized per caller once the target is
 known (today contour cloning does this implicitly; the query makes it a
@@ -137,7 +137,7 @@ C2, by what MLite's statements need.
 
 **C3. Checks per contour** (E6). A `check` that asks for a constant it
 cannot see (the divisor of `safe_div`, merged to `{0, 5}`) records a
-demand, as a Stage-1 macro's query does; Stage 1 splits the function by
+demand, as an analysis macro's query does; the analysis stage splits the function by
 that argument, and the check runs again on the split program. Then
 `h(0) + h(5)` fails at `h(0)`'s call, and `mlite_m4_safe_div_shared_contour_missed`
 becomes a test that it is caught. Today checks run once, on round 0's
@@ -153,7 +153,7 @@ built, and recorded here.
   its `PNode`'s send; liveness is on `AVar`s. Check that a call node and
   an expression node each find theirs in Calc and MLite programs, per
   contour.
-- **S2. Is execution frequency meaningful at Stage 1?** It is estimated
+- **S2. Is execution frequency meaningful at the analysis stage?** It is estimated
   from loop nesting after cloning. Compare it, on `poly.calc` and
   `expr_eval.mlite`, with the loops the source has; if it only reflects
   structure the macro could see syntactically, A3 is dropped.
@@ -223,14 +223,14 @@ variable), measured and then removed.
   `for_syntax` helper builds and walks a `cons` list of syntax handles
   in minilang and in a `.lang` (handles are `int64`, as list cells are),
   so B2 needs one workbench function that returns such a list, not a new
-  list type. B1: compile-time bodies are expanded by the Stage-0
+  list type. B1: compile-time bodies are expanded by the syntax-stage
   expander, which already has workbench C++ call macros (`comptime`), so
   `syntax_template(production, text, a, b, …)` can be one more: it takes
   any number of arguments and expands to the nested `syntax_replace`s,
   with holes `$1` … `$9` in the text. **Decision: B1 as a workbench call
   macro, B2 as a function returning a `cons` list.**
 - **S5: it works; its cost must be narrowed.** Prototype: record demands
-  while checks run (as Stage-1 expansion does), and when there are any,
+  while checks run (as analysis-stage expansion does), and when there are any,
   run the existing demand-driven split and re-run the checks on the
   split program. `fun h(d) = safe_div(10, d); h(0) + h(5)` then fails at
   compile time ("safe_div: divisor is always zero"), and every other
@@ -265,7 +265,7 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   what comes before it. A helper that redefines a name starts a new
   block (a value that redefines one is a `let`, whose right-hand side
   sees the old one), as before.
-- **B1.** `syntax_template(production, "text", a, …)` is a Stage-0
+- **B1.** `syntax_template(production, "text", a, …)` is a syntax-stage
   workbench call macro: it renames `$1` … `$9` in the text and expands
   to `syntax_replace(… syntax_parse(production, text') …)`, built as
   core `app` nodes so it works under any grammar. A hole with no value,
@@ -322,7 +322,7 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
 
 ### 5.3 M3 (2026-12-03)
 
-- **C3.** The checks record demands as Stage-1 macros do. When a check
+- **C3.** The checks record demands as analysis macros do. When a check
   passes but asked for a constant it could not see, the demand-driven
   split runs, narrowed three ways (FS-3):
   1. only the functions whose body holds a demanded node and,
@@ -367,7 +367,7 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   `Result` is never used ("an Err would be lost"), dropped as a statement
   or bound and unread. **A1 has no use in Calc or MLite**: their
   higher-order code (`newton`, `deriv`, `fold_l`, `and_then`) is already
-  specialized by IFA's contours, so a Stage-1 macro that inlines a known
+  specialized by IFA's contours, so an analysis macro that inlines a known
   target would change nothing observable. Kept as a tested query; the
   candidate remains a language whose macros explain or restrict
   higher-order calls.
@@ -384,7 +384,7 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
 ### 5.5 M5 (2026-12-03)
 
 - **The pass** (`compute_purity`, bridge.cc) runs after each analysis
-  Stage 1 reads. A function is impure when it (1) sends an effectful
+  The analysis stage reads. A function is impure when it (1) sends an effectful
   primitive, (2) stores into a field or an index of an object that
   neither it nor a function it calls created (S3: building a record is
   not an effect), (3) assigns a variable of another scope, (4) reads

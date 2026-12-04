@@ -211,16 +211,16 @@ _expect_flag_contains() {
   PASS=$((PASS + 1))
 }
 
-# 1. Stage-1 fallbacks (§2.3)
+# 1. Analysis-stage fallbacks (§2.3)
 expect_eval "pow_opt_runtime_fallback" \
   "pow_opt(2, runtime_val(5))" "32"
 
 expect_eval "pow_opt_merged_contours_fallback" \
   "let f = fn(n) => pow_opt(2, n) in f(3) + f(4)" "24"
 
-expect_eval "guest_stage1_decline_fallback" '
+expect_eval "guest_analysis_stage_decline_fallback" '
   prim my_abs c_call "labs";
-  stage1_macro my_abs =>
+  analysis_macro my_abs =>
     let c = syntax_form() in
     if analysis_is_constant_int64(syntax_argument(c, 0))
     then syntax_parse("expr", "999")
@@ -255,7 +255,7 @@ expect_flag_contains "golden_dump_attrs_reflect" \
 
 # 4. Negative diagnostic tests (§2.9)
 expect_error "neg_sum_fields_non_record" \
-  "sum_fields(42)" "stage1 macro 'sum_fields' declined"
+  "sum_fields(42)" "analysis macro 'sum_fields' declined"
 
 expect_error "neg_unbound_ident" \
   "let x = 1 in y + 1" "unbound identifier 'y'"
@@ -375,7 +375,7 @@ else
   PASS=$((PASS + 1))
 fi
 
-# 7. Contour-aware Stage-1 & demand-driven constant splitting (§2.2)
+# 7. Contour-aware analysis-stage & demand-driven constant splitting (§2.2)
 expect_eval "contour_polymorphic_sum_fields" \
   "let f = fn(p) => sum_fields(p) in f({ x: 10, y: 20 }) + f({ a: 5, b: 7 })" "42"
 
@@ -385,8 +385,8 @@ expect_flag_contains "contour_demand_split_pow_opt_unrolls" \
 expect_eval "contour_mixed_const_and_runtime_fallback" \
   "let f = fn(n) => pow_opt(2, n) in f(3) + f(runtime_val(4))" "24"
 
-expect_eval "contour_guest_stage1_macro_demand_split" '
-  stage1_macro bonus_if_const =>
+expect_eval "contour_guest_analysis_macro_demand_split" '
+  analysis_macro bonus_if_const =>
     let c = syntax_form() in
     if analysis_is_constant_int64(syntax_argument(c, 0))
     then syntax_parse("expr", "20")
@@ -395,7 +395,7 @@ expect_eval "contour_guest_stage1_macro_demand_split" '
 ' "42"
 
 expect_eval "contour_attr_meta_abi_queries" '
-  stage1_macro count_ctrs =>
+  analysis_macro count_ctrs =>
     syntax_int64(analysis_contour_count(syntax_argument(syntax_form(), 0)));
   let f = fn(x) => count_ctrs(x) in f(1) + f({ a: 2 })
 ' "4"
@@ -410,7 +410,7 @@ expect_error "copilot_invalid_field_role" \
   "invalid core(field)"
 
 expect_eval "copilot_const_contour_attr" '
-  stage1_macro check_const_ctr =>
+  analysis_macro check_const_ctr =>
     let a = syntax_argument(syntax_form(), 0) in
     if analysis_contour_count(a) == 1 then syntax_int64(analysis_contour_constant_int64(a, 0)) else syntax_parse("expr", "0");
   check_const_ctr(42)
@@ -472,7 +472,7 @@ expect_eval "copilot_hygienic_clone_names" \
   "let f = fn(n) => pow_opt(2, n) in let __c_f_0 = fn(n) => 1000 in f(3) + f(4)" \
   "24"
 
-expect_eval "copilot_head_first_stage1_discarded_branch" \
+expect_eval "copilot_head_first_analysis_stage_discarded_branch" \
   "if_const(1, 42, sum_fields(0))" "42"
 
 # 9. Hardening Step 4.5 — Real closure capture (§2.1)
@@ -502,7 +502,7 @@ expect_eval "closure_capture_guest_macro_recursive" '
   sum_all_cap(10, 20, 7, 5)
 ' "42"
 
-# 10. Hardening Step 4.5 — Bounded analyze->Stage-1->analyze re-analysis loop (§2.2c)
+# 10. Hardening Step 4.5 — Bounded analyze->Analysis-stage->analyze re-analysis loop (§2.2c)
 expect_eval "reanalyze_expr_const_prop" \
   "let f = fn(n) => pow_opt(2, n + 1) in f(3) + f(4)" "48"
 
@@ -684,7 +684,7 @@ expect_eval "quasiquote_hygienic_macro" '
 ' "42"
 
 expect_eval "quasiquote_guest_sum_fields" '
-  stage1_macro qq_sum_fields =>
+  analysis_macro qq_sum_fields =>
     let arg = syntax_argument(syntax_form(), 0) in
     let n = analysis_field_count(arg) in
     if n == 0 then syntax_form()
@@ -1073,8 +1073,8 @@ expect_eval "review2_syntax_ext_replace_preserved" '
   using syntax e in { zz }
 ' "42"
 
-expect_error "review2_syntax_ext_rejects_stage1" '
-  syntax_ext e { stage1_macro m => syntax_int64(1); };
+expect_error "review2_syntax_ext_rejects_analysis_stage" '
+  syntax_ext e { analysis_macro m => syntax_int64(1); };
   1
 ' "not supported inside syntax_ext"
 
@@ -2108,7 +2108,7 @@ expect_eval "review5_export_grammar_exports_form_macros" \
   "42"
 
 # Readable non-bool condition, bare-constructor hint, private-constructor
-# explanation, constructor-only printing, and Stage-1 macro def hygiene.
+# explanation, constructor-only printing, and analysis macro def hygiene.
 expect_error "review6_while_literal_condition_named" 'while 0 do 1' \
   "condition of 'while' must be bool, got int64"
 expect_error "review6_if_literal_condition_named" 'let y = 1 in if "a" then 1 else 2' \
@@ -2125,11 +2125,11 @@ printf 'type Option = Nada | Algo(v);\ndef mk2 = fn(x) => Algo(x);\nexport mk2;\
 expect_eval "review6_qualified_adt_prints_ctor_name" \
   "import \"$AOT_TMP_DIR/rev3/opt_a.ml\"; import \"$AOT_TMP_DIR/rev3/opt_b.ml\"; {a: mk(1), b: mk2(2)}" \
   "{ a: Some(1), b: Algo(2) }"
-expect_eval "review6_stage1_macro_refs_def" \
-  'def secret = 41; stage1_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); addsec1(1)' \
+expect_eval "review6_analysis_macro_refs_def" \
+  'def secret = 41; analysis_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); addsec1(1)' \
   "42"
-expect_eval "review6_stage1_macro_def_not_captured_by_let" \
-  'def secret = 41; stage1_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); let secret = 999 in addsec1(1)' \
+expect_eval "review6_analysis_macro_def_not_captured_by_let" \
+  'def secret = 41; analysis_macro addsec1 => syntax_replace(syntax_parse("expr", "(__a__ + secret)"), "__a__", syntax_argument(syntax_form(), 0)); let secret = 999 in addsec1(1)' \
   "42"
 
 # A closure called from two sites with different constants: the closure-call
@@ -2291,7 +2291,7 @@ expect_error "review5_transitive_unexported_macro_stays_hidden" \
   "unbound identifier 'b_pub'"
 
 # `for_syntax` helpers (including recursive functions) work in `macro`,
-# `form_macro`, `stage1_macro`, `check`, `hook`, and `prim ... transfer` bodies
+# `form_macro`, `analysis_macro`, `check`, `hook`, and `prim ... transfer` bodies
 # after `expr := ...` replaces the guest grammar without any
 # `let ... = ... in ...` rule.
 cat > "$AOT_TMP_DIR/rev3/replaced_for_syntax.lang" <<'LANGEOF'
@@ -2327,7 +2327,7 @@ macro add_bias => mk_plus_bias(syntax_argument(syntax_form(), 0));
 
 form_macro biased_form => mk_plus_bias(syntax_child(syntax_form(), 2));
 
-stage1_macro pow_const =>
+analysis_macro pow_const =>
   bind c := syntax_form() within
     bind b := syntax_argument(c, 0) within
       bind e := syntax_argument(c, 1) within
@@ -2423,15 +2423,15 @@ expect_error "s14_prim_sig_void_parameter" \
 # function passed) each reach one function; IFA's names are the function
 # values' type names, so `analysis_call_target_is(c, f)` compares them.
 expect_eval "s14_call_target_is_per_contour" \
-  'stage1_macro isf => let c = syntax_argument(syntax_form(), 0) in if analysis_call_target_is(c, syntax_argument(syntax_form(), 1)) then syntax_int64(1) else syntax_int64(0); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def ap = fn(h, v) => isf(h(v), f) * 10 + isf(h(v), g); ap(f, 1) * 100 + ap(g, 2) }' \
+  'analysis_macro isf => let c = syntax_argument(syntax_form(), 0) in if analysis_call_target_is(c, syntax_argument(syntax_form(), 1)) then syntax_int64(1) else syntax_int64(0); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def ap = fn(h, v) => isf(h(v), f) * 10 + isf(h(v), g); ap(f, 1) * 100 + ap(g, 2) }' \
   "1001"
 expect_eval "s14_call_target_count_merged" \
-  'stage1_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def k = fn(b) => if b == 1 then f else g; def ap = fn(h, v) => tc(h(v)); ap(k(runtime_val(1)), 1) }' \
+  'analysis_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); { def f = fn(x) => x + 1; def g = fn(x) => x * 2; def k = fn(b) => if b == 1 then f else g; def ap = fn(h, v) => tc(h(v)); ap(k(runtime_val(1)), 1) }' \
   "2"
 expect_eval "s14_call_target_count_primitive" \
-  'stage1_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); tc(runtime_val(3))' \
+  'analysis_macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); tc(runtime_val(3))' \
   "0"
-expect_error "s14_call_target_in_stage0" \
+expect_error "s14_call_target_in_syntax_stage" \
   'macro tc => syntax_int64(analysis_call_target_count(syntax_argument(syntax_form(), 0))); tc(runtime_val(3))' \
   "reads analysis results"
 # A2: liveness. A dropped value is not live; one used directly, through a
@@ -2446,12 +2446,12 @@ expect_eval "s14_is_live_used" \
   'check call runtime_val => if analysis_is_live(syntax_form()) then 0 else syntax_error(syntax_form(), "value dropped"); { def u = runtime_val(4); u * 2 }' \
   "8"
 expect_eval "s14_is_live_folded_constant" \
-  'stage1_macro lv => if analysis_is_live(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0); { def k = fn(x) => x * 3; lv(k(2)) }' \
+  'analysis_macro lv => if analysis_is_live(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0); { def k = fn(x) => x * 3; lv(k(2)) }' \
   "1"
 # Step 14 M5: purity (A4). A call is pure when every function it may
 # reach is, per contour; a primitive's when it is functional and, for a
 # guest `prim`, declared `pure`.
-S14_PU='stage1_macro pu => if analysis_is_pure(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0);'
+S14_PU='analysis_macro pu => if analysis_is_pure(syntax_argument(syntax_form(), 0)) then syntax_int64(1) else syntax_int64(0);'
 expect_eval "s14_is_pure_direct" \
   "$S14_PU"' { def sq = fn(x) => x * x; def sh = fn(x) => { println(x); x }; pu(sq(runtime_val(2))) * 10 + pu(sh(runtime_val(2))) }' \
   "10"
@@ -2471,7 +2471,7 @@ expect_eval "s14_is_pure_store" \
 expect_eval "s14_is_pure_read_unstored" \
   "$S14_PU"' { def mk = fn(a) => { x: a, y: a }; def rd = fn(r) => r.y + 1; def r = mk(runtime_val(2)); pu(rd(r)) }' \
   "1"
-expect_error "s14_is_pure_in_stage0" \
+expect_error "s14_is_pure_in_syntax_stage" \
   'macro pz => syntax_int64(analysis_is_pure(syntax_argument(syntax_form(), 0))); pz(runtime_val(3))' \
   "reads analysis results"
 # FS-7: a call whose result is a constant still runs its effects (the
@@ -2962,7 +2962,7 @@ mlite_m3_error private_ctor_pattern_hidden \
 expect_file "mlite_m3_expr_eval" "examples/mlite/expr_eval.mlite"
 expect_file "mlite_m3_wordcount" "examples/mlite/wordcount.mlite"
 
-# Step 11 M4: Stage-1 `fast_pow`, `check call safe_div` / `assert`, C prims,
+# Step 11 M4: analysis-stage `fast_pow`, `check call safe_div` / `assert`, C prims,
 # `hook module_begin`, and `syntax_ext power`.
 mlite_m4_case() {
   expect_eval "mlite_m4_$1" "$(printf '#lang mlite\n%s' "$2")" "$3"
@@ -3067,7 +3067,7 @@ mlite_m4_error module_begin_entry_only_fl18 "import \"$AOT_TMP_DIR/mlite3/mv.mli
 # `syntax_ext power`.
 mlite_m4_case power_right_assoc 'using syntax power in { 2 ** 3 ** 2 }' "512"
 # Step 12 M2 (B6): an error in a nested expansion (`**` -> `pow_e` ->
-# Stage-1 `fast_pow`) is at the user's `**`, with one note per step.
+# Analysis-stage `fast_pow`) is at the user's `**`, with one note per step.
 expect_diag "mlite_m2_diag_nested_expansion_b6" "$(printf '#lang mlite\nusing syntax power in { 2 ** "a" }')" \
   "$(printf "<input>:2:24: error: invalid operand in '**': string\n<input>:2:24: note: in expansion of 'fast_pow'\n<input>:2:24: note: in expansion of '**'")"
 # Step 12 M2 (B2): swapped list-function arguments give one error, in MLite's
@@ -3128,7 +3128,7 @@ fl20_check "mlite_m5_aot_assert_exits" "$(printf 'before\nassertion failed: boom
 
 # LSP on an MLite document importing the stdlib: hover / definition on
 # `fun`, `val`, `var`, `case` arm variables, `fn` parameters, `|>` operands,
-# Stage-1 `fast_pow` (folded), and an imported function; diagnostics for
+# Analysis-stage `fast_pow` (folded), and an imported function; diagnostics for
 # syntax, type, and static-check errors.
 cat > "$AOT_TMP_DIR/m5/doc.mlite" <<MLEOF
 #lang mlite
@@ -3418,11 +3418,11 @@ S13="$AOT_TMP_DIR/s13"
 mkdir -p "$S13"
 fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
   'module 0 <input> lang=- scope=1 source_bytes=42' \
-  '  form 0 stmt 1:0 parser-choices=1 cst=stmt/18 stage0=stmt/18 "def f = fn(x) => x + 1"' \
-  '  form 0 stmt 1:24 parser-choices=1 cst=stmt/29 stage0=stmt/29 "f(2) + f({ a: 1 })"' \
-  'stage0 module/48' \
+  '  form 0 stmt 1:0 parser-choices=1 cst=stmt/18 syntax_stage=stmt/18 "def f = fn(x) => x + 1"' \
+  '  form 0 stmt 1:24 parser-choices=1 cst=stmt/29 syntax_stage=stmt/29 "f(2) + f({ a: 1 })"' \
+  'syntax_stage module/48' \
   "diagnostic error type -:1:19 invalid operand to '+': record { a }" \
-  'run 0 stage0 failed passes=3' \
+  'run 0 syntax_stage failed passes=3' \
   'end module 0 failed forms=2' \
   'end failed modules=1')" \
   bash -c "LANGWB_RECORD_TRACE='$S13/fail.trace' '$LANGWB_ABS' -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })' >/dev/null 2>&1; cat '$S13/fail.trace'"
@@ -3506,7 +3506,7 @@ fl20_check "s13_record_using_syntax_region" "$(printf '%s\n' '1|region|ext||' '2
 # The string primitives' argument checks split contours that merge a string
 # and an int64 argument, so the final run takes 13 passes.
 fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
-  '10|prim-transfer abs_i,prim-transfer clock_ticks,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit and_e,form-macro-jit not_e,hook-jit module_begin,stage0,final' \
+  '10|prim-transfer abs_i,prim-transfer clock_ticks,form-macro-jit case_expr,form-macro-jit pipe_e,form-macro-jit or_e,form-macro-jit and_e,form-macro-jit not_e,hook-jit module_begin,syntax_stage,final' \
   '13|12|list.mlite' 'contour-def|fold_l|declined|its contours expand alike|8')" \
   s13_rq "$S13/wc.db" "select count(*), group_concat(purpose, ',') from analysis_run;
     select r.passes, count(*), json_extract(f.value, '\$.filename') from analysis_run r,
@@ -3515,25 +3515,25 @@ fl20_check "s13_record_runs_labelled" "$(printf '%s\n' \
     select strategy, function, outcome, reason, probe_run_id from clone_decision where function = 'fold_l'" \
   "$PWD/examples/mlite/wordcount.mlite"
 # Every run has its passes stored one per row, and the JIT runs their IR.
-fl20_check "s13_record_passes_and_ir" "$(printf '%s\n' '3|comptime,stage0,final' '0' '2')" \
+fl20_check "s13_record_passes_and_ir" "$(printf '%s\n' '3|comptime,syntax_stage,final' '0' '2')" \
   s13_rq "$S13/ct.db" "select count(*), group_concat(purpose, ',') from analysis_run;
     select count(*) from analysis_run r where passes != (select count(*) from analysis_pass p where p.run_id = r.id);
     select count(*) from analysis_run where codegen like '%define %'" \
   "$PWD/examples/minilang/comptime.ml"
 # A type error: the failed run still has its functions, AVars and passes.
-fl20_check "s13_record_failed_run_not_empty" "$(printf '%s\n' 'stage0|failed|0|2|1|3')" \
+fl20_check "s13_record_failed_run_not_empty" "$(printf '%s\n' 'syntax_stage|failed|0|2|1|3')" \
   s13_rq "$S13/frun.db" "select purpose, outcome, liveness_computed,
       json_array_length(json_extract(summary_json, '\$.phase2_cfg.functions')),
       json_array_length(json_extract(summary_json, '\$.phase3_ifa.avar_info')) > 0,
       (select count(*) from analysis_pass where run_id = id) from analysis_run" \
   -e 'def f = fn(x) => x + 1; f(2) + f({ a: 1 })'
-# Stage 1: clone decisions with their tuples and clones, the round they led
+# Analysis stage: clone decisions with their tuples and clones, the round they led
 # to, and the attributes of the run they used.
 fl20_check "s13_record_clone_decisions" "$(printf '%s\n' \
   'contour-let|sum_rec|cloned|2|["__c_sum_rec_0","__c_sum_rec_1"]|0' \
   'value-split-let|sum_rec|cloned|2|["__c_sum_rec_0","__c_sum_rec_1"]|0' \
   'value-split-let|pow2|cloned|3|["__c_pow2_0","__c_pow2_1","__c_pow2_2"]|0' \
-  '0|stage0' '1|clone-round 1' '2|final' '1')" \
+  '0|syntax_stage' '1|clone-round 1' '2|final' '1')" \
   s13_rq "$S13/clone.db" "select strategy, function, outcome, redirected, clone_names, probe_run_id from clone_decision order by id;
     select id, purpose from analysis_run;
     select count(*) > 0 from attr where run_id = 0 and constant = 3" \
@@ -3566,7 +3566,7 @@ for m in meta["modules"]:
     print("module", m["id"], os.path.basename(m["path"] or "<input>"), "forms", len(mod["forms"]), "trees", len(mod["trees"]))
 for s in meta["steps"]:
     data("step-%d" % s["id"])
-data("stage-stage0"); data("stage-final")
+data("stage-syntax_stage"); data("stage-final")
 for r in meta["runs"]:
     page = open(os.path.join(d, "ifa", "run-%d.html" % r["id"])).read()
     doc = json.loads(re.search(r'<script id="pyc-compiler-data" type="application/json">\n(.*?)\n</script>', page, re.S).group(1))
@@ -3575,14 +3575,14 @@ for r in meta["runs"]:
 PYEOF
 fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
   'modules 1 steps 8 True' 'module 0 contour_spec.ml forms 1 trees 1' \
-  'run 0 stage0 ok passes True files contour_spec.ml' 'run 1 clone-round 1 ok passes True files contour_spec.ml' \
+  'run 0 syntax_stage ok passes True files contour_spec.ml' 'run 1 clone-round 1 ok passes True files contour_spec.ml' \
   'run 2 final ok passes True files contour_spec.ml')" \
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
   'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 35 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
-  'run 8 stage0 ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
+  'run 8 syntax_stage ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 9 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_wc' '$PWD/examples/mlite/wordcount.mlite' </dev/null >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_wc' | grep -v '^run [0-7] '"
@@ -3790,15 +3790,15 @@ expect_error "lang_template_match_fail_not_captured" \
 expect_error "lang_template_user_fn_unbound" \
   "$(hyg "$AOT_TMP_DIR/hyg/helper" 'fun double(x) = x * 100; twice(2)')" "unbound identifier 'double'"
 expect_eval "program_defs_shadow_prims" "$(hyg "$TUT/step1" 'fun println(s) = 7; println("hi")')" "7"
-expect_eval "param_shadows_stage1_macro" \
+expect_eval "param_shadows_analysis_macro" \
   "$(hyg "$TUT/step6" 'fun g(fast_pow) = fast_pow(2, 3); g(fn (a, b) => 0)')" "0"
-expect_eval "top_level_def_shadows_stage1_macro" \
+expect_eval "top_level_def_shadows_analysis_macro" \
   "$(hyg "$TUT/step6" 'fun fast_pow(a, b) = 0; fast_pow(2, 3)')" "0"
-expect_eval "top_level_def_shadows_stage0_macro" \
+expect_eval "top_level_def_shadows_syntax_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun shout(s) = 5; shout("x")')" "5"
-expect_eval "block_def_shadows_stage0_macro" \
+expect_eval "block_def_shadows_syntax_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun f() = do fun shout(s) = 5; shout("x") end; f()')" "5"
-expect_eval "top_level_recursive_def_shadows_stage0_macro" \
+expect_eval "top_level_recursive_def_shadows_syntax_macro" \
   "$(hyg "$AOT_TMP_DIR/hyg/shout" 'fun shout(n) = if n == 0 then 0 else 1 + shout(n - 1); shout(3)')" "3"
 # `check call f` skips a call through a parameter named `f` (its value comes
 # from the caller); a `let`-bound or top-level `f` is still checked.
@@ -3859,30 +3859,30 @@ expect_file_error "using_syntax_foreign_lang_explained" "$AOT_TMP_DIR/hyg/use_fo
   "cannot use syntax 'foreign4' here: foreign4.lang builds on '$(pwd)/examples/langs/mlite', which is not part of this module's language 'step7'"
 # Step 15 M0: the compile-time API is an error where it can't run, instead
 # of evaluating to 0. `stx_*` belongs in macro, check, hook and for_syntax
-# bodies; `attr_*` in Stage-1 macros and checks (and helpers they call);
+# bodies; `attr_*` in analysis macros and checks (and helpers they call);
 # `fa_*` in transfer bodies.
 expect_error "m0_stx_in_program" 'syntax_form()' \
   "1:0: error: 'syntax_form' is a compile-time function: call it in a macro, check, hook or for_syntax body"
 expect_error "m0_attr_in_program" 'analysis_constant_int64(3)' \
-  "1:0: error: 'analysis_constant_int64' is a compile-time function: call it in a stage1_macro, stage1_form_macro or check body"
+  "1:0: error: 'analysis_constant_int64' is a compile-time function: call it in an analysis_macro, analysis_form_macro or check body"
 expect_error "m0_fa_in_program" 'transfer_result_int64()' \
   "'transfer_result_int64' is a transfer function: call it in a 'prim ... transfer' body"
 expect_error "m0_stx_in_program_function" 'def f = fn(x) => syntax_argument(x, 0); 1' \
   "1:17: error: 'syntax_argument' is a compile-time function"
 expect_error "m0_stx_in_comptime" 'comptime(syntax_form())' "'syntax_form' is a compile-time function"
-expect_error "m0_attr_in_stage0_macro" \
+expect_error "m0_attr_in_syntax_macro" \
   'macro m => syntax_int64(analysis_constant_int64(syntax_argument(syntax_form(), 0))); m(3)' \
-  "'analysis_constant_int64' reads analysis results: call it in a stage1_macro, stage1_form_macro or check body"
+  "'analysis_constant_int64' reads analysis results: call it in an analysis_macro, analysis_form_macro or check body"
 expect_error "m0_attr_in_hook" 'hook datum => syntax_int64(analysis_constant_int64(syntax_form())); 5' \
   "'analysis_constant_int64' reads analysis results"
-expect_error "m0_attr_through_helper_in_stage0_macro" \
+expect_error "m0_attr_through_helper_in_syntax_macro" \
   'for_syntax k => fn(e) => analysis_constant_int64(e); macro z => syntax_int64(k(syntax_argument(syntax_form(), 0))); z(3)' \
-  "'analysis_constant_int64' reads analysis results, which a Stage-0 macro or hook doesn't have"
+  "'analysis_constant_int64' reads analysis results, which a syntax macro or hook doesn't have"
 expect_error "m0_stx_in_transfer" 'prim getpid_ c_call "getpid" transfer => syntax_form(); getpid_() > 0' \
   "'syntax_form' is a compile-time function"
-expect_eval "m0_attr_in_stage1_macro" 'stage1_macro m => syntax_int64(analysis_constant_int64(syntax_argument(syntax_form(), 0))); m(3)' "3"
-expect_eval "m0_attr_helper_with_stage0_macro" \
-  'for_syntax k => fn(e) => analysis_constant_int64(e); macro z => syntax_int64(7); stage1_macro m => syntax_int64(k(syntax_argument(syntax_form(), 0)) + 1); z() + m(3)' \
+expect_eval "m0_attr_in_analysis_macro" 'analysis_macro m => syntax_int64(analysis_constant_int64(syntax_argument(syntax_form(), 0))); m(3)' "3"
+expect_eval "m0_attr_helper_with_syntax_macro" \
+  'for_syntax k => fn(e) => analysis_constant_int64(e); macro z => syntax_int64(7); analysis_macro m => syntax_int64(k(syntax_argument(syntax_form(), 0)) + 1); z() + m(3)' \
   "11"
 expect_eval "m0_str_concat_in_helper" \
   'for_syntax cat => fn(a, b) => string_concat(a, b); macro q => syntax_parse("expr", cat("4", "2")); q()' "42"
@@ -4092,7 +4092,7 @@ mkdir -p "$R30"
 r30() { printf '#lang %s/%s\n%s\n' "$R30" "$1" "$2"; }
 # §2.1: a program's own compile-time bodies see the compile-time API under
 # `provide`; `grammar_add_rule` needs `grammar` among the allowed declarations.
-printf '#lang %s/step7\nprovide println;\nallow declarations macro, stage1_macro, check, prim, for_syntax;\n' "$TUT" \
+printf '#lang %s/step7\nprovide println;\nallow declarations macro, analysis_macro, check, prim, for_syntax;\n' "$TUT" \
   > "$R30/macrolang.lang"
 expect_eval "r30_program_macro_sees_syntax_api" \
   "$(r30 macrolang 'macro id_m => syntax_argument(syntax_form(), 0);
@@ -4129,18 +4129,18 @@ else
   echo "FAIL [r30_repl_language_interface]: got '$repl_iface'" >&2
   FAIL=$((FAIL + 1))
 fi
-# §2.3: a Stage-1 macro visible to an imported module (not to the entry) is
+# §2.3: an analysis macro visible to an imported module (not to the entry) is
 # expanded in the imported module's code, under its own name for it.
 printf '#lang mlite\nprovide println;\nallow declarations import;\n' > "$R30/minimal.lang"
 printf '#lang mlite\nfun cube(x) = fast_pow(x, 3);\nexport cube;\n' > "$R30/lib_mlite.mlite"
-expect_eval "r30_stage1_macro_in_import_hidden_from_entry" \
+expect_eval "r30_analysis_macro_in_import_hidden_from_entry" \
   "$(r30 minimal "import \"$R30/lib_mlite.mlite\";
 cube(4)")" "64"
 printf '#lang mlite\nprovide println, fast_pow as fp;\nallow declarations import, export;\n' > "$R30/fplang.lang"
 printf '#lang %s/fplang\nfun cube(x) = fp(x, 3);\nexport cube;\n' "$R30" > "$R30/fplib.mlite"
-expect_eval "r30_stage1_macro_renamed_in_import" \
+expect_eval "r30_analysis_macro_renamed_in_import" \
   "$(printf '#lang mlite\nimport "%s/fplib.mlite";\ncube(4)' "$R30")" "64"
-expect_error "r30_stage1_macro_hidden_in_entry" "$(r30 minimal 'fast_pow(2, 3)')" \
+expect_error "r30_analysis_macro_hidden_in_entry" "$(r30 minimal 'fast_pow(2, 3)')" \
   "unbound identifier 'fast_pow'"
 # §2.4.1: the reserved-word note is for a language's own code, and names no
 # minilang library name.
@@ -4233,15 +4233,15 @@ else
   echo "FAIL [r01_repl_declaration_named_like_hidden]: got '$repl_own'" >&2
   FAIL=$((FAIL + 1))
 fi
-# §2.2: a language template's unprovided Stage-1 macro expands in an
+# §2.2: a language template's unprovided analysis macro expands in an
 # imported module's code (the template carries the language's scope only).
 printf '#lang mlite\nsyntax_rule cube_m($x:expr) => fast_pow($x, 3);\nprovide println, cube_m;\nallow declarations import, export;\n' \
   > "$R01/cubelang.lang"
 printf '#lang %s/cubelang\nfun f(x) = cube_m(x);\nexport f;\n' "$R01" > "$R01/cubelib.mlite"
-expect_eval "r01_imported_template_stage1_macro" \
+expect_eval "r01_imported_template_analysis_macro" \
   "$(r01 cubelang "import \"$R01/cubelib.mlite\";
 f(4)")" "64"
-expect_error "r01_imported_template_stage1_macro_still_hidden" "$(r01 cubelang 'fast_pow(2, 3)')" \
+expect_error "r01_imported_template_analysis_macro_still_hidden" "$(r01 cubelang 'fast_pow(2, 3)')" \
   "unbound identifier 'fast_pow'"
 # §2.3: a compile-time body applied in --repl compiles under the language's
 # view, as in a file.
@@ -4253,26 +4253,26 @@ else
   echo "FAIL [r01_repl_compile_time_bodies_follow_view]: got '$repl_view'" >&2
   FAIL=$((FAIL + 1))
 fi
-# The Stage-0 analysis runs only when Stage 1 has something to do: a Stage-1
+# The syntax-stage analysis runs only when the analysis stage has something to do: an analysis-stage
 # macro use, a check whose target the program reaches, or a program's own
-# `check` (LANGWB_IFA_RUNS labels that run `<langwb-stage0>`).
-STG=$(mktemp -d "${TMPDIR:-/tmp}/langwb_stage0.XXXXXX")
+# `check` (LANGWB_IFA_RUNS labels that run `<langwb-syntax-stage>`).
+STG=$(mktemp -d "${TMPDIR:-/tmp}/langwb_syntax_stage.XXXXXX")
 printf '#lang mlite\nfun div(a, b) = a / b;\nprintln(div(8, 2))\n' > "$STG/no_check.mlite"
 printf '#lang mlite\nfun safe_div(a, b) = a / b;\nprintln(safe_div(8, 0))\n' > "$STG/check.mlite"
-stage0_runs() { LANGWB_IFA_RUNS=1 "$LANGWB" "$@" 2>&1 </dev/null | grep -c '<langwb-stage0>' || true; }
+syntax_stage_runs() { LANGWB_IFA_RUNS=1 "$LANGWB" "$@" 2>&1 </dev/null | grep -c '<langwb-syntax-stage>' || true; }
 for c in "skip_plain:0:-e:1 + 2" "skip_hello:0:examples/minilang/hello.ml" \
-         "stage1_macro:1:-e:pow_opt(2, 3)" "program_check:1:-e:check call f => 0; 1" \
+         "analysis_macro:1:-e:pow_opt(2, 3)" "program_check:1:-e:check call f => 0; 1" \
          "mlite_no_check_target:0:$STG/no_check.mlite" "mlite_check_target:1:$STG/check.mlite"; do
   IFS=: read -r cname want a1 a2 <<<"$c"
-  if [[ -n "$a2" ]]; then got=$(stage0_runs "$a1" "$a2"); else got=$(stage0_runs "$a1"); fi
+  if [[ -n "$a2" ]]; then got=$(syntax_stage_runs "$a1" "$a2"); else got=$(syntax_stage_runs "$a1"); fi
   if [[ "$got" == "$want" ]]; then
     PASS=$((PASS + 1))
   else
-    echo "FAIL [stage0_$cname]: $got Stage-0 analyses, expected $want" >&2
+    echo "FAIL [syntax_stage_$cname]: $got syntax-stage analyses, expected $want" >&2
     FAIL=$((FAIL + 1))
   fi
 done
-expect_file_error "stage0_mlite_check_still_fires" "$STG/check.mlite" "safe_div: divisor is always zero"
+expect_file_error "syntax_stage_mlite_check_still_fires" "$STG/check.mlite" "safe_div: divisor is always zero"
 
 # Step 16 W10/W11: `same_constant(a, b)` is `a`, and an IFA type violation
 # unless both are one constant in a contour. The violation drives IFA's
@@ -4341,7 +4341,7 @@ expect_error "s16_analysis_f64" '
     else 0;
   let k = 0.5 - 0.5 in 1.0 / k' "float division by zero"
 expect_eval "s16_analysis_f64_split" '
-  stage1_macro halve =>
+  analysis_macro halve =>
     let a = syntax_argument(syntax_form(), 0) in
     if analysis_is_constant_float64(a)
     then syntax_float64(analysis_constant_float64(a) / 2.0)
@@ -4415,7 +4415,7 @@ expect_eval "calc_w5_through_caller" "$(printf '#lang calc\ng(h, y) = h y;\nk(h,
 expect_error "calc_w5_no_reading" "$(printf '#lang calc\ng(h, y) = h y;\ninc(x) = x + 1;\ng(inc, 2) + g(3, 2) + g(inc, inc)')" \
   "<input>:2:10: error: unresolved syntax ambiguity for 'h y' (0 of 2 alternatives valid)"
 # Step 16, M2.4: `^` with a small int64 constant exponent is multiplied out
-# by Stage 1, per contour; otherwise it calls libm's `pow`.
+# by the analysis stage, per contour; otherwise it calls libm's `pow`.
 expect_eval "calc_pow_unrolled" "$(printf '#lang calc\nx = 1.5;\nprintln(2^10);\nprintln(x^3);\nprintln(x^0);\n2^0.5')" \
   "$(printf '1024\n3.375\n1\n1.4142135623730951')"
 expect_eval "calc_pow_per_contour" "$(printf '#lang calc\np(x, n) = x^n;\np(2, 3) + p(3, 2)')" "17"
@@ -4437,8 +4437,8 @@ expect_file "calc_poly" "examples/calc/poly.calc"
 got="$("$LANGWB" --dump-expanded examples/calc/poly.calc 2>&1 || true)"
 if [[ "$got" != *'"pow"'* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [calc_poly_unroll]: poly.calc should have no call of pow" >&2; FAIL=$((FAIL + 1)); fi
-# Step 16, M3 (W12): `*` on numbers and quantities by Stage-1 dispatch. A
-# type-only `prim` gives the pending stage1_macro call its Stage-0 type.
+# Step 16, M3 (W12): `*` on numbers and quantities by analysis-stage dispatch. A
+# type-only `prim` gives the pending analysis_macro call its syntax-stage type.
 S16_W12="$(cat <<'W12EOF'
 prim qtimes transfer =>
   if transfer_argument_is_known(0) == 0 then 0
@@ -4446,7 +4446,7 @@ prim qtimes transfer =>
   else if transfer_argument_has_field(0, "m") == 1 then transfer_result_argument(0)
   else transfer_result_argument(1);
 prim qplus transfer => transfer_result_argument(0);
-stage1_macro qtimes =>
+analysis_macro qtimes =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
@@ -4455,7 +4455,7 @@ stage1_macro qtimes =>
   let t = if qa then (if qb then "qmul(__a__, __b__)" else "qscale(__b__, __a__)")
           else (if qb then "qscale(__a__, __b__)" else "(__a__) * (__b__)") in
   syntax_replace(syntax_replace(syntax_parse("expr", t), "__a__", a), "__b__", b);
-stage1_macro qplus =>
+analysis_macro qplus =>
   let c = syntax_form() in
   let a = syntax_argument(c, 0) in
   let b = syntax_argument(c, 1) in
@@ -4480,20 +4480,20 @@ expect_eval "s16_w12_kinematics" \
   "${S16_W12}def g = qtimes(9.81, q(1, 1, 0 - 2)); def v0 = qtimes(3.0, q(1, 1, 0 - 1)); qplus(qtimes(g, qtimes(2.0, s)), v0).v" "22.62"
 expect_error "s16_w12_mismatch" "${S16_W12}qplus(qtimes(9.81, m), qtimes(2.0, s)).v" \
   "invalid argument to 'same_constant'"
-# Step 16 M5: a Stage-1 hook runs after Stage 1's final round and reads
-# that program's analysis; `module_begin` has no Stage-1 hook.
-expect_eval "s16_stage1_hook_field" \
-  "$(printf 'hook stage1_field => let f = syntax_form() in if analysis_is_constant_int64(f) then syntax_int64(analysis_constant_int64(f) + 100) else f;\ndef r = { a: 1, b: 2 };\nr.b')" "102"
-expect_error "s16_stage1_hook_kind" "$(printf 'hook stage1_module_begin => syntax_form();\n1')" \
-  "'stage1_module_begin' is not a kind of hook"
+# Step 16 M5: an analysis hook runs after the analysis stage's final round and reads
+# that program's analysis; `module_begin` has no analysis hook.
+expect_eval "s16_analysis_stage_hook_field" \
+  "$(printf 'hook analysis_field => let f = syntax_form() in if analysis_is_constant_int64(f) then syntax_int64(analysis_constant_int64(f) + 100) else f;\ndef r = { a: 1, b: 2 };\nr.b')" "102"
+expect_error "s16_analysis_stage_hook_kind" "$(printf 'hook analysis_module_begin => syntax_form();\n1')" \
+  "'analysis_module_begin' is not a kind of hook"
 expect_error "s16_w12_type_only_left" \
   "$(printf 'prim pid c_call "getpid" transfer => transfer_result_int64();\nprim never transfer => transfer_result_argument(0);\nnever(pid()) > 0')" \
   "'never' has no run-time definition"
 
 expect_file "calc_kinematics" "examples/calc/kinematics.calc"
 # Step 16 M3: units are quantity records; Calc's operators are type-only
-# prims whose Stage-1 macros write the arithmetic, and the dimension checks
-# wait for Stage 1's final round (W4), when every unit is exact.
+# prims whose analysis macros write the arithmetic, and the dimension checks
+# wait for the analysis stage's final round (W4), when every unit is exact.
 expect_file_error "calc_kinematics_bad" "examples/calc/kinematics_bad.calc" \
   "kinematics_bad.calc:19:0: error: cannot add s and m/s"
 CALC_U='#lang calc\nm = { v: 1, m: 1, s: 0, kg: 0 };\ns = { v: 1, m: 0, s: 1, kg: 0 };\nkg = { v: 1, m: 0, s: 0, kg: 1 };\n'

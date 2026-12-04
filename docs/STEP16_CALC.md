@@ -6,7 +6,7 @@
 > capability, as Step 11 did with MLite. MLite showed that the workbench can
 > host a conventional language. Calc is chosen so that its central problem
 > needs several features at once: GLR ambiguity, IFA-directed
-> disambiguation, Stage-1 specialization, static checks, hygiene and the
+> disambiguation, analysis-stage specialization, static checks, hygiene and the
 > language interface.
 >
 > **Status: done (2026-12-03).** M0–M5 are complete: Calc
@@ -39,7 +39,7 @@ can do better, and Calc exists to show it:
 |---|---|
 | GLR, `Amb` nodes (Step 5) | `f x` stays ambiguous after parsing: an `Amb` of a call and a product. |
 | Tier-3 disambiguation (IFA) | Whole-program types pick the reading, across functions and modules. |
-| Stage-1 macros | `x^n` unrolls for a constant `n`; `sum(i, 1, n, e)` unrolls for constant bounds. |
+| Analysis macros | `x^n` unrolls for a constant `n`; `sum(i, 1, n, e)` unrolls for constant bounds. |
 | Contour cloning | Shared helpers are specialized per call (per exponent, per dimension). |
 | IFA's demand-driven splitting | Units of measure: `t + v` with `t` in seconds and `v` in m/s is a compile-time error, found by IFA splitting contours per dimension (§4). |
 | Hygiene | `sum(i, …)` binds the program's `i`; its own loop variable can't capture it. |
@@ -81,7 +81,7 @@ f[4] + a[2 + 5]          # 26: one call, one product
 ```
 
 The record shows four `amb-probe` runs (two alternatives × two `Amb`s), then
-`stage0` and `final`. **Consequence for Calc's grammar:** calls and
+`syntax_stage` and `final`. **Consequence for Calc's grammar:** calls and
 products are one rule with two same-shaped alternatives (§2.2), and Calc
 has no separate call rule.
 
@@ -128,14 +128,14 @@ fast_pow(2, x.m) + fast_pow(2, y.m)    # 20, but both stay loops
 The answer is right, but `--dump-expanded` shows both `fast_pow` calls as
 loops: IFA has no constant for `x.m` or `y.m`. The record made in
 `qmul`'s body is one creation set for both calls, so its `m` field holds 2
-and 4 at once. Stage 1 declined to clone `qmul`: its value-split key is
+and 4 at once. The analysis stage declined to clone `qmul`: its value-split key is
 the argument's record type (`t:record { v, m }`), the same at both calls.
 
-**Nested Stage-1 calls do not compose.** `fast_pow(2, fast_pow(1, 3))`
-unrolls the inner call but leaves the outer one a loop: the Stage-0
-analysis has no constant for the inner call's result, and Stage 1's output
+**Nested analysis-stage calls do not compose.** `fast_pow(2, fast_pow(1, 3))`
+unrolls the inner call but leaves the outer one a loop: the syntax-stage
+analysis has no constant for the inner call's result, and the analysis stage's output
 is not analyzed again (a staging limit already listed in the
-[ROADMAP](ROADMAP.md)). Any design where every operator is a Stage-1 macro
+[ROADMAP](ROADMAP.md)). Any design where every operator is an analysis macro
 hits this on `a * b * c`.
 
 ### 1.1 Second prototype: floats and the grammar (2026-12-02)
@@ -224,7 +224,7 @@ release build):
   node and then rewriting each child, so a node was copied once per level
   above it, each copy registering a GC finalizer. Copying each node once
   (`copy_node` in `contour_clone.cc`, also used by
-  `rewrite_redirected_calls` and Stage 1's rewrites) cut `kinematics.calc`
+  `rewrite_redirected_calls` and the analysis stage's rewrites) cut `kinematics.calc`
   from 5.8 to 2.3 billion instructions. Most of what remains is compiling
   `calc.lang`'s grammar (1.4 billion), which every run pays.
 - **What grows is the number of analyses** (§12.1): two whole-program
@@ -290,7 +290,7 @@ Calc replaces the minilang grammar (`expr := …`), as MLite does, so the
 - **`^` is a power**, lowered by a macro: as a `binop` it would reach IFA as
   `^`, bitwise exclusive or (§1.1). With an `int64` constant exponent from
   0 to 16 (per contour, so `p(x, n) = x^n` called with 2 and 3 unrolls
-  both), Stage 1 multiplies it out and an `int64` base stays `int64`
+  both), the analysis stage multiplies it out and an `int64` base stays `int64`
   (`2^10` is `1024`); otherwise it is libm's `pow` and a `float64`.
 - **`sum(i, lo, hi, body)`** is syntax (`sum` is reserved): `i` is bound
   in `body` only. With both bounds `int64` constants and at most 16 terms
@@ -348,10 +348,10 @@ The design question of Step 16. Three options:
 
 | | **A. Exponents as constant fields** | B. Dimension in the record shape | C. A phase-1 unit checker |
 |---|---|---|---|
-| Representation | `{ v: 9.81, m: 1, s: -2, kg: 0 }` | `{ m1s_2: 9.81 }` (field name = dimension) | floats; units erased in Stage 0 |
-| `*`, `/`, `+` | ordinary library functions `qmul`, `qdiv`, `qadd` in `std/units.calc` | Stage-1 macros that build the result's shape | ordinary float arithmetic |
+| Representation | `{ v: 9.81, m: 1, s: -2, kg: 0 }` | `{ m1s_2: 9.81 }` (field name = dimension) | floats; units erased in the syntax stage |
+| `*`, `/`, `+` | ordinary library functions `qmul`, `qdiv`, `qadd` in `std/units.calc` | analysis macros that build the result's shape | ordinary float arithmetic |
 | Checking | IFA proves the exponents equal in every contour | shapes must match | phase-1 code infers dimensions itself |
-| Works today? | no: needs W10 and W11 (§4.1) | no: every operator is a Stage-1 macro, and nested Stage-1 calls don't compose (§1) | yes, but phase-1 code can't see across function calls |
+| Works today? | no: needs W10 and W11 (§4.1) | no: every operator is an analysis macro, and nested analysis-stage calls don't compose (§1) | yes, but phase-1 code can't see across function calls |
 | Uses IFA | yes, per contour | yes | no, which defeats the purpose |
 | Run-time cost | records for every number with a unit | same | none |
 
@@ -371,7 +371,7 @@ programs:
 | Checking with | Correct programs | Mismatches |
 |---|---|---|
 | `check call` on `dim_ok(a.m, b.m)` inside `qadd` (per-contour constants, as `safe_div` does) | pass | `qadd(m, s)` and the helper's `(m, s)` caught; the mismatch after two `qmul`s **missed** |
-| the same as a `stage1_macro` | pass | the same misses: Stage 1's value-split keys are record types (§1), so it never clones `qmul` |
+| the same as an `analysis_macro` | pass | the same misses: the analysis stage's value-split keys are record types (§1), so it never clones `qmul` |
 | a primitive `same_constant(a, b)` that raises an IFA type violation unless both are one constant, exponents passed as **scalars** | pass, through helpers, arithmetic and three contours of one function | all caught |
 | `same_constant` with exponents in **records** | **false errors** | all caught |
 
@@ -442,25 +442,25 @@ disabled, every program above gives the same result, so it was dropped.
 and 50.1 s), and every golden is unchanged. Tests: `s16_same_constant_*`
 and `s16_units_*` (minilang).
 
-**Done in M3:** the message comes from the language. Calc's `+` is a
-Stage-1 macro that, in Stage 1's final round (W4), reads both operands'
+**Done in M3:** the message comes from the language. Calc's `+` is an
+analysis macro that, in the analysis stage's final round (W4), reads both operands'
 exponents as field constants and reports `cannot add s and m/s` with
 `syntax_error`; it falls back to `same_constant` only when an exponent is
 not a constant.
 
 `sqrt` of a quantity halves its exponents: Calc's `sqrt` wraps libm's
 (`c_sqrt`), and an odd exponent is an error (`cannot take the square
-root of a quantity with an odd power of a unit`, from `even_exp`, a
-Stage-1 macro that waits for the final round like `+`).
+root of a quantity with an odd power of a unit`, from `even_exp`, an
+analysis macro that waits for the final round like `+`).
 
-**Erasure** is the stretch goal. Once checking has passed, a Stage-1
+**Erasure** is the stretch goal. Once checking has passed, an analysis-stage
 rewrite replaces each quantity record by its `v` field, so units cost
 nothing at run time. This needs W4 as well.
 
-**Done in M5:** Stage-1 hooks (`hook stage1_record`, `hook stage1_field`,
-also `stage1_datum` and `stage1_app`) run once, in a round of their own
-after Stage 1's final round, over the program as analyzed then (run
-`stage1-hooks`). Every check has decided and every node has its
+**Done in M5:** analysis hooks (`hook analysis_record`, `hook analysis_field`,
+also `analysis_datum` and `analysis_app`) run once, in a round of their own
+after the analysis stage's final round, over the program as analyzed then (run
+`analysis-hooks`). Every check has decided and every node has its
 attributes, so a hook can change the representation the checks read.
 Calc's hooks replace a record with a `kg` field by its `v` field's
 expression, `q.v` by `q`, and an exponent read (`(s^2).s`) by its
@@ -483,7 +483,7 @@ on purpose).
 | Tier 2 (expansion-tier) pruning | tuples only as arguments | O |
 | `syntax_rule`, `form_macro` | definitions, `sum(i, a, b, e)` | O |
 | Hygiene | `sum`'s loop variable vs the program's `i` | O |
-| `stage1_macro` + contour cloning | `x^n`, `sum` with constant bounds | O |
+| `analysis_macro` + contour cloning | `x^n`, `sum` with constant bounds | O |
 | a primitive's IFA check, constant-demand splitting | units (§4.2) | O |
 | `prim … c_call` with a transfer | `sqrt`, `sin`, `exp` from libm (W1) | O |
 | `using syntax` | `matrix { … }` | C |
@@ -526,10 +526,10 @@ under 2 s. Candidates, with their status:
 4. Attribute a failed probe's type error to the `Amb` it lies in, so one
    analysis decides many sites. Part of M2.1.
 
-**W4. Stage-1 output analyzed again** (the ROADMAP's first staging limit).
+**W4. Analysis-stage output analyzed again** (the ROADMAP's first staging limit).
 Needed for nested operator macros (§1) and for unit erasure (§4).
-**Done for nesting (M3):** Stage 1 runs in rounds, analyzing the program
-between them. A `stage1_macro` call whose arguments the round's analysis
+**Done for nesting (M3):** the analysis stage runs in rounds, analyzing the program
+between them. An `analysis_macro` call whose arguments the round's analysis
 has not seen (another macro just wrote them) waits for the next round; a
 macro that needs every operand settled returns its call while
 `analysis_is_final_round()` is `0`, and decides in the last round, which
@@ -538,7 +538,7 @@ first in each round. At most 16 rounds. Erasure is M5's (§4).
 
 **W5. Per-contour disambiguation** (stretch). `g(h, y) = h y` called with
 a function and with a number fails today (§1). Clone `g` per contour (as
-Stage 1 already does for constants and record shapes), then resolve each
+The analysis stage already does for constants and record shapes), then resolve each
 clone's `Amb`. Until then, Calc reports it in its own terms: `h is a
 function in one call of g and a number in another`, not `0 of 2
 alternatives valid`.
@@ -566,7 +566,7 @@ one and the same constant, blaming whichever argument isn't constant. The
 violation is what starts IFA's constant-demand splitting. Its message can
 come from the language (`cannot add s and m/s`), by a third argument or a
 Step 12 description. It is general: array lengths, matrix shapes, protocol
-states. **Done** (§4.3); Calc's message comes from a Stage-1 check (M3).
+states. **Done** (§4.3); Calc's message comes from an analysis check (M3).
 
 **W11. Constants in record fields.** **Done** (§4.3): records are
 `clone_methods_per_cs`, so each contour makes its own creation set. No IFA
@@ -585,11 +585,11 @@ Overlaps Step 14's list builders (FL-8). And an expansion that re-creates the
 **W12. `*` on quantities** (M3, a spike first, §12.4). §4.1 left open
 how `*` chooses between a number product and `qmul`. In Calc it is
 unavoidable: `9.81 m` is a juxtaposition that lowers to a core `*` on a
-number and a record, which IFA rejects. **Done (M3):** Stage-1 dispatch
+number and a record, which IFA rejects. **Done (M3):** analysis-stage dispatch
 (§12.4). A `prim` with a `transfer` and no `c_call` types a
-`stage1_macro`'s pending calls; `transfer_result_argument`,
+`analysis_macro`'s pending calls; `transfer_result_argument`,
 `transfer_argument_is_known` and `transfer_argument_has_field` write
-such a transfer; a call Stage 1 leaves in place fails in code generation.
+such a transfer; a call the analysis stage leaves in place fails in code generation.
 Calc's operators added `transfer_argument_is_number`,
 `transfer_argument_is_int64`, `transfer_result_operator` and
 `transfer_argument_error`, and its checks
@@ -635,7 +635,7 @@ hole fails outright: IFA reports `expression has no type`.
 |---|---|---|
 | **M0** | W1, in minilang | float literals, arithmetic, printing, a libm `c_call` (`sqrt`) and the float `analysis_*` / `transfer_*` queries have tests; the goldens are unchanged |
 | **M1** | W8, W9; `calc.lang` grammar, juxtaposition, definitions; `kinematics.calc` without units, `newton.calc` (§11.2) | both run; Tier 2 prunes silently; the explorer's **Parse** page shows each juxtaposition's probes; an `Amb` with no valid reading says why each one failed |
-| **M2** | W3 (batch probing, shared subtrees); `^` unrolled by Stage 1; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
+| **M2** | W3 (batch probing, shared subtrees); `^` unrolled by the analysis stage; `sum` as syntax; `poly.calc` (§12.3) | `poly.calc` unrolls (checked with `--dump-expanded`); a generated 100-`Amb` program runs in under 2 s |
 | **M3** | a spike on W12 (`*` on quantities, §12.4), then units (§4.2; W10 and W11 are done), the language's message for a dimension mismatch, `kinematics.calc` with units, `_bad` twins | `kinematics_bad.calc` fails at compile time with `cannot add s and m/s`. **Done** (FC-22–FC-29) |
 | **M4** | `vectors.calc` (its `2 v` uses M3's W12 decision), `matrix { … }`, the interface, stdlib, AOT, LSP; a Calc walkthrough in [EXPLORER.md](EXPLORER.md) and a tutorial page | all target programs pass under the JIT, AOT and the LSP; `--print-interface examples/langs/calc` lists only Calc's names. **Done** (W13, W14; FC-30–FC-36; [CALC.md](CALC.md)) |
 | **M5** | stretch: W4 and unit erasure, W5, W7 | the twins above pass with records erased (checked in the IR). **Done**: compile time, erasure, W5; W7 dropped (FC-37–FC-41) |
@@ -707,7 +707,7 @@ uncovered:
   behave the same. Calc will hit it once `sqrt(4.0)` folds inside a
   function call, so it is a W-item candidate for M2.
 - **FC-3. Macros had no way to build a float literal.** `syntax_int64`
-  exists; a Stage-1 macro that folds a float constant needs the float
+  exists; an analysis macro that folds a float constant needs the float
   form, so M0 adds `syntax_float64(v)` (negative values become
   `(0.0 - v)`, since minilang has no unary minus).
 - **FC-4. The record lost float digits twice.** `attr.constant` was
@@ -773,7 +773,7 @@ tests. What it took:
   type 'k' illegal: int64`, not one from Calc. M3's message work covers it.
 - **FC-15. Rewriting a tree copied it once per level** (found while
   revising M2–M5, fixed with that revision): `replace_ambs_map`,
-  `rewrite_redirected_calls` and two Stage-1 rewrites cloned a node deeply
+  `rewrite_redirected_calls` and two analysis-stage rewrites cloned a node deeply
   and then rewrote its children, copying them again. §1.2 has the numbers.
 
 ### M2: probes in linear time, `^` and `sum`
@@ -793,11 +793,11 @@ tests. What it took:
   ambiguity in a function its program never calls (`u(t) = g t` with no
   call of `u`): both readings type-check. Only readings IFA gave a type
   are decided; the rest are probed singly and reported (§9, question 1).
-- **FC-19. A Stage-1 macro hides its arguments' bodies from Tier 3.**
-  Tier 3 runs before Stage 1, when `fast_sum(lo, hi, fn(i) => f i)` does
+- **FC-19. An analysis macro hides its arguments' bodies from Tier 3.**
+  Tier 3 runs before the analysis stage, when `fast_sum(lo, hi, fn(i) => f i)` does
   not call its lambda, so `f i` type-checked either way. The form now
   passes `__f(lo)` too, a witness `fast_sum` drops. A workbench fix would
-  let a Stage-1 macro declare that it calls an argument.
+  let an analysis macro declare that it calls an argument.
 - **FC-20. Juxtaposition is left-associative, and paper is not.**
   `k fact(k - 1)` is `(k fact)(k - 1)`, and `2 sin x` is `(2 sin) x`.
   Making it right-associative breaks `a b c` = `(a b) c` only for calls of
@@ -810,7 +810,7 @@ tests. What it took:
 
 ### M5: compile time (2026-12-03)
 
-- **FC-37. Finalizers, not copying, made Stage 1 slow.** FC-34 blamed
+- **FC-37. Finalizers, not copying, made the analysis stage slow.** FC-34 blamed
   the copies each macro step makes. A profile showed garbage collection
   instead: every `SyntaxObj` had a finalizer (to free its `std::string`s,
   scope vector and property map), so each dead node and everything it
@@ -831,7 +831,7 @@ tests. What it took:
   0.16 s; `make test` 47 s → 14.5 s (the tests use a private cache
   directory).
 - **FC-39. Erasure needed a pass after the last decision, not a
-  macro.** The plan (§4) had a Stage-1 rewrite erase records. A Stage-1
+  macro.** The plan (§4) had an analysis-stage rewrite erase records. An analysis-stage
   macro cannot: in the final round the checks are still deciding, and
   the code they write (`{ v: …, m: __qa.m + __qb.m, … }`) has no
   attributes yet, so erasing then would drop `even_exp`'s check with
@@ -843,11 +843,11 @@ tests. What it took:
   record search is one recursive helper. The extra analysis costs about
   0.15 s on `vectors.calc`.
 - **FC-40. W5 is per call site, not per contour.** The plan said "clone
-  `g` per contour". Tier 3 runs on Stage 0's output, before the analysis
+  `g` per contour". Tier 3 runs on the syntax stage's output, before the analysis
   that makes contours, and its probes fail as a whole (the reading that
   suits one call is a type error in the other), so there is no contour to
   read. A call site is a syntactic stand-in that is good enough: each
-  clone is probed (or batched) on its own. Contour cloning in Stage 1
+  clone is probed (or batched) on its own. Contour cloning in the analysis stage
   merges nothing back, so two calls that want the same reading keep two
   copies of the function.
 - **FC-41. W7 had no case left.** See W7: batch probing removed the
@@ -867,16 +867,16 @@ tests. What it took:
   reading: 78 single probes, 18.8 s for `vectors.calc`. Tier 2 now drops
   the product reading of a macro or primitive name (W14): 2 batch runs,
   2.8 s.
-- **FC-32. A placeholder must be exact in kind.** The Stage-1 macros
+- **FC-32. A placeholder must be exact in kind.** The analysis macros
   choose number, quantity or vector arithmetic by the operand's kind, so
   `dot`'s placeholder is a component (`transfer_result_field`), not a
   guess. Within a kind it need not be exact: units are read in the final
   round only.
 - **FC-33. Vectors of quantities came free.** The vector lowering writes
   `qtimes` and `qplus` calls on the components rather than core
-  operators, and Stage 1's rounds (W4) lower those: `(6.0 m, 4.5 m)`
+  operators, and the analysis stage's rounds (W4) lower those: `(6.0 m, 4.5 m)`
   needed no code of its own.
-- **FC-34. Compile time is Stage 1's copying.** Every macro step flips
+- **FC-34. Compile time is the analysis stage's copying.** Every macro step flips
   its intro scope over its whole input, and each round copies the
   program: `add_scope` and `clone` dominate a profile of the imports
   alone (1.4 s, against 0.4 s for an empty program). Lazy scope
@@ -885,8 +885,8 @@ tests. What it took:
 - **FC-35. A syntax extension is a name.** `matrix` was "unknown syntax
   extension" in programs until `provide` listed it, as MLite does with
   `power`: the interface seals extensions too.
-- **FC-36. Stage-1 rounds were labelled `clone-round`.** A round run for
-  W4 now records `stage1-round <n>`.
+- **FC-36. Analysis-stage rounds were labelled `clone-round`.** A round run for
+  W4 now records `analysis-round <n>`.
 
 ### M3: units (2026-12-02)
 
@@ -895,7 +895,7 @@ tests. What it took:
   type hierarchy, so a recursive Calc function passed one and failed with
   `illegal call argument type 'f'`. The bridge now calls
   `build_type_hierarchy()` after making one, as IFA's `make_constant` does.
-- **FC-23. A Stage-1 macro read another's placeholder.** `qplus` read the
+- **FC-23. An analysis macro read another's placeholder.** `qplus` read the
   exponents of `3.0 m / s` while `qdiv` was still pending, and its
   placeholder (the quantity argument) said `m`: "cannot add s and m".
   This is W4, done for nesting: calls whose arguments the round's
@@ -965,7 +965,7 @@ unaffected unless it opts in.
 | `s16_float_record` | `{ v: 9.81, m: 1 }` prints as written |
 | `s16_c_call_signature` | `prim sqrt c_call "sqrt" (float64) -> float64;` then `sqrt(2)` (an int, coerced) prints `1.4142135623730951`; `sqrt("a")` is a type error naming the parameter |
 | `s16_c_call_unchanged` | MLite's `abs_i` / `clock_ticks` behave as before (`abs_i` with no signature) |
-| `s16_analysis_f64` | a `stage1_macro` reads `analysis_constant_float64` of `2.5 * 2` as `5.0`, and per contour |
+| `s16_analysis_f64` | an `analysis_macro` reads `analysis_constant_float64` of `2.5 * 2` as `5.0`, and per contour |
 | `s16_transfer_f64` | a `sqrt` with a transfer folding constants: `--dump-attrs` shows `sqrt(4.0)` as the constant `2.0` |
 | `s16_aot_float` | the `s16_c_call_signature` program built with `--aot` prints the same |
 | `s16_record_float` | `explore --query "select constant from attr …"` returns `2.5` |
@@ -980,7 +980,7 @@ log has M0's entries.
 | M1.1 | **W8, quiet losers.** In the expander's Tier-2 block, collect the diagnostics of each alternative's `expand_node` (as Tier 3 does with `QuietStderr`). Discard them when some alternative survives. When none does, report each alternative's diagnostics as notes under one `no reading of '…' is valid` error. Record them on the `amb` rows. | `src/macro/expander.cc` (§2.6), the recorder's `amb_alternative` | S |
 | M1.2 | **W9, building a call.** `syntax_call(callee, args)` returns a core `app` node whose arguments are the `expr` children of `args` (as `collect_call_args` reads them), or `args` itself when it is one expression. Scopes and location come from the callee. Also a guard: when expanding an alternative re-creates an `Amb` with the same span and the same alternatives, report `expanding 'jcall' re-creates the ambiguity it came from` instead of recursing. | `meta_abi.cc`, `expander.cc` | M |
 | M1.3 | **`calc.lang`: grammar.** Starts from the §1.1 prototype: `expr`, `cmp` (`==`, `!=`, `<`, `<=`, `>`, `>=`, not associative), `sum`, `prod`, `jux` (`jmul`, `jcall`), `neg`, `pow`, `atom`; integer and float literals; tuples `'(' expr (',' expr)+ ')'`; `if … then … else`, `let x = e in e`, `fn(params) => e`; statements `name = e;` and `name(params) = e;`. Keywords are `reserve`d. | `examples/langs/calc.lang` | M |
-| M1.4 | **`calc.lang`: lowering macros**, declared before the grammar block where their templates are minilang. `jmul` rejects a tuple operand. `jcall` rejects a numeric-literal callee (Tier 2, quiet by M1.1) and builds the call with `syntax_call`. `^` becomes `pow(a, b)`, a libm `c_call` with a signature (M0.4); Stage-1 unrolling is M2. `/` becomes `(1.0 * a) / b`. `neg` becomes `0 - a`. | `calc.lang` | S |
+| M1.4 | **`calc.lang`: lowering macros**, declared before the grammar block where their templates are minilang. `jmul` rejects a tuple operand. `jcall` rejects a numeric-literal callee (Tier 2, quiet by M1.1) and builds the call with `syntax_call`. `^` becomes `pow(a, b)`, a libm `c_call` with a signature (M0.4); analysis-stage unrolling is M2. `/` becomes `(1.0 * a) / b`. `neg` becomes `0 - a`. | `calc.lang` | S |
 | M1.5 | **Why no reading is valid.** When Tier 3 finds no valid alternative, each alternative's note gives its probe's first type error (`as a call: 3 is not a function`; `as a product: f is a function`). The reasons are already in `amb_probe` rows; this shows them (§9, question 3). | `contour_clone.cc` (`resolve_ambs_tier3_impl`) | S |
 | M1.6 | **Interface.** `provide print, println, sqrt, pow, true, false` (plus `sin`, `cos`, `exp`, `ln` as signatures), `allow declarations import, export`. | `calc.lang` | S |
 | M1.7 | **Target programs.** `examples/calc/kinematics.calc` without units (M3 adds them) and `newton.calc` (below), with `.expected` files. | `examples/calc/` | S |
@@ -1045,8 +1045,8 @@ is planned in detail (§12.3). M3 starts with a spike (§12.4), as units did
 | Finding | Where | Consequence for M2–M5 |
 |---|---|---|
 | Probes are quadratic in the program: two whole-program analyses per `Amb` | §1.2, and below | W3 is M2's first task, before `poly.calc` |
-| Templates are parsed when the macro runs, with Calc's grammar | FC-8 | Stage-1 `^` and `sum` build their output with `syntax_call`, `syntax_float64` and hidden start symbols, not with surface templates |
-| `syntax_call` reaches a Stage-1 macro, and Stage 1 splits the caller by the constant | checked: `f = fn(n) => mk(n)` with `mk` building `twice(n)`; `f(20) + f(1)` is 42 | `^` can lower to a Stage-1 `fast_pow` directly |
+| Templates are parsed when the macro runs, with Calc's grammar | FC-8 | analysis-stage `^` and `sum` build their output with `syntax_call`, `syntax_float64` and hidden start symbols, not with surface templates |
+| `syntax_call` reaches an analysis macro, and the analysis stage splits the caller by the constant | checked: `f = fn(n) => mk(n)` with `mk` building `twice(n)`; `f(20) + f(1)` is 42 | `^` can lower to an analysis-stage `fast_pow` directly |
 | `sum(i, 1, 4, i^2)` is a juxtaposition (`sum` applied to a tuple), so no macro sees it as a call | grammar, §2.2 | `sum` becomes syntax: a reserved word with its own production |
 | `9.81 m` lowers to a core `*` on a number and a record | M1's lowering | W12: how `*` chooses, decided by a spike before units (§12.4) |
 | An `Amb` in code that only another `Amb` calls is probed too early | FC-10, fixed | none; M5's W5 builds on the deferral |
@@ -1108,10 +1108,10 @@ two probes today.
 | # | Task | Where | Size |
 |---|---|---|---|
 | M2.1 | **Batch probing (W3). Done.** Tier 3 must also show that an `Amb`'s other readings fail, and batching that proof is unsound: flipping one `Amb` changes the types that reach another through shared functions. So a language declares the promise instead: `core(…, exclusive)` on every reading's rule says at most one reading type-checks (Calc's `jmul` / `jcall`: no value is both a number and a function). For exclusive `Amb`s with no `Amb` nested in them, each round analyzes the program once with each at its first reading; an error whose node lies in a reading rules that reading out, and the next analysis tries the next. A reading that runs out drops out of the batch (a wrong reading upstream can make a right one fail), and is decided in a later round. Only readings IFA reached (gave a type) are decided; the others go to the single probes, which report them as ambiguous. Recorded as `amb-batch <round>:<n>` runs. | `parse.{h,cc}` (`exclusive`), `expander.cc` (marks the `Amb`), `contour_clone.cc` | L |
-| M2.2 | **Shared subtrees. Deferred:** batching made the probe count linear (§12.1), so this is no longer needed for the budget. A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; Stage 1 clones before rewriting). | `contour_clone.cc` | S |
+| M2.2 | **Shared subtrees. Deferred:** batching made the probe count linear (§12.1), so this is no longer needed for the budget. A probe's program shares every subtree that contains no replaced `Amb` with `cur`: `replace_ambs_map` copies only the path from the root to each replacement. Check first that nothing writes into a probe's tree (`analyze_syntax` takes it `const`; the analysis stage clones before rewriting). | `contour_clone.cc` | S |
 | M2.3 | **Measure.** The §12.1 table again, plus a generated 100-`Amb` program; the numbers go into §12.1. | this document | S |
-| M2.4 | **`^` unrolled. Done.** As planned, except that no `pmul` start symbol is needed (parenthesized operands parse as products), and `syntax_call` needed a fix (FC-21). `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is a Stage-1 macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
-| M2.5 | **`sum` as syntax. Done.** The form becomes `fast_sum(lo, hi, fn(i) => body, __f(lo))`, the last argument a witness for Tier 3 (FC-19); unrolled, it is `__f(lo) + … + __f(hi)`, and per-constant cloning unrolls each term's `^`. The loop's start symbol is `sloop`. `sum(i, lo, hi, body)` becomes a production `'sum' '(' ident ',' expr ',' expr ',' expr ')'` (`sum` reserved). Its form macro lowers to a `while` loop over a local accumulator, built from hidden start symbols; with both bounds `int64` constants and at most 16 iterations, a Stage-1 macro unrolls it instead (`sum(i, 1, 4, i^2)` becomes `1 + 4 + 9 + 16` and folds to 30). `i` is bound hygienically: a body may use an outer `i` only through another name. | `calc.lang` | M |
+| M2.4 | **`^` unrolled. Done.** As planned, except that no `pmul` start symbol is needed (parenthesized operands parse as products), and `syntax_call` needed a fix (FC-21). `power` lowers to `syntax_call(fast_pow, (a, b))`. `fast_pow` is an analysis macro: with an `int64` constant exponent `n` (0 ≤ n ≤ 16) it binds the base once and builds `n − 1` products with core forms (`syntax_parse` from a hidden `pmul` start symbol, as `fdiv`, so no product is read back as a juxtaposition); otherwise it calls libm `pow`. `x^2` of an `int64` is then an `int64`; `x^0.5` and `x^n` with `n` unknown are `float64` (§2.2 gains this rule). | `calc.lang` | M |
+| M2.5 | **`sum` as syntax. Done.** The form becomes `fast_sum(lo, hi, fn(i) => body, __f(lo))`, the last argument a witness for Tier 3 (FC-19); unrolled, it is `__f(lo) + … + __f(hi)`, and per-constant cloning unrolls each term's `^`. The loop's start symbol is `sloop`. `sum(i, lo, hi, body)` becomes a production `'sum' '(' ident ',' expr ',' expr ',' expr ')'` (`sum` reserved). Its form macro lowers to a `while` loop over a local accumulator, built from hidden start symbols; with both bounds `int64` constants and at most 16 iterations, an analysis macro unrolls it instead (`sum(i, 1, 4, i^2)` becomes `1 + 4 + 9 + 16` and folds to 30). `i` is bound hygienically: a body may use an outer `i` only through another name. | `calc.lang` | M |
 | M2.6 | **`poly.calc`. Done** (0.94 s; every `^` unrolled). Polynomials as functions; Horner's rule for `p(x) = 3x^3 - 2x + 1`; `x^n` unrolling; `sum` with constant bounds; a derivative by a higher-order function (`deriv(f, x) = (f(x + h) - f(x - h)) / 2h`). With `.expected`. | `examples/calc/` | S |
 | M2.7 | **Docs and log.** §2.2's `^` rule and `sum`; the friction log's M2 entries. | docs | S |
 
@@ -1142,7 +1142,7 @@ called with numbers and with lengths:
 | | How | Per contour? | Cost |
 |---|---|---|---|
 | **A. Overloading by IFA dispatch** | `*` lowers to a call of `mul`, defined three times for `(number, number)`, `(number, Q)`, `(Q, Q)`; IFA's dispatch picks per contour (pyc's multimethods; `DISPATCH_AMBIGUITY` exists). The bridge needs a way to declare the overloads, a general workbench feature | yes | a bridge feature (M–L) |
-| B. Stage-1 dispatch | `*` lowers to a Stage-1 macro that reads `analysis_has_type` per contour and emits `*` or `qmul` | yes, through Stage-1 cloning | nested operators need W4 (Stage-1 output analyzed again, §1) |
+| B. Analysis-stage dispatch | `*` lowers to an analysis macro that reads `analysis_has_type` per contour and emits `*` or `qmul` | yes, through analysis-stage cloning | nested operators need W4 (analysis-stage output analyzed again, §1) |
 | C. Ambiguity as dispatch | `*` lowers to an `Amb` of `(a) * (b)` and `qmul(a, b)`, and Tier 3 picks | no: per site, so `area` fails until W5 | many more probes; needs M2.1 |
 | D. Everything is a quantity | numbers are dimensionless records once units are imported | – | records everywhere; erasure (M5) becomes mandatory |
 
@@ -1159,26 +1159,26 @@ these programs: `mul(6, 7)`, `mul(3, m)`, `mul(m, s)`, a shared
 `sq(x) = mul(x, x)` applied twice, `g t + v0` with `g` in m/s², and the
 mismatches `9.81 m + 2.0 s` and `g t + t`. The code is not kept.
 
-| | A. IFA dispatch | B. Stage-1 dispatch |
+| | A. IFA dispatch | B. Analysis-stage dispatch |
 |---|---|---|
-| Prototype | functions named `mul__ov_nq` became overloads: first formal `must_implement_and_specialize(#mul)` as in V's prelude, parameters constrained to `anynum` or `object`; a call of `mul` sends `#mul` | `qtimes(a, b)` is a `stage1_macro` emitting `a * b`, `qscale(k, q)` or `qmul(a, b)` by `analysis_has_field(x, "m")`; its Stage-0 type comes from a `prim … transfer` of the same name |
+| Prototype | functions named `mul__ov_nq` became overloads: first formal `must_implement_and_specialize(#mul)` as in V's prelude, parameters constrained to `anynum` or `object`; a call of `mul` sends `#mul` | `qtimes(a, b)` is an `analysis_macro` emitting `a * b`, `qscale(k, q)` or `qmul(a, b)` by `analysis_has_field(x, "m")`; its syntax-stage type comes from a `prim … transfer` of the same name |
 | Numbers only, one quantity | pass | pass |
-| One overload or macro reached from two sites | **fails in codegen** ("the attribute read is not a field of the receiver's type") or with "mixed basic types": a function reached by dispatch gets one contour, because langwb's cloning (Stage 1) rewrites calls by name and never sees a dispatched call | pass |
-| `area`, `sq` shared across numbers and quantities | fails, the same way | pass (12, 15): Stage 1 clones per contour |
-| `g t + v0` | – | pass (22.62), in 0.16 s: Stage 0, two transfer runs, the final analysis |
+| One overload or macro reached from two sites | **fails in codegen** ("the attribute read is not a field of the receiver's type") or with "mixed basic types": a function reached by dispatch gets one contour, because langwb's cloning (the analysis stage) rewrites calls by name and never sees a dispatched call | pass |
+| `area`, `sq` shared across numbers and quantities | fails, the same way | pass (12, 15): the analysis stage clones per contour |
+| `g t + v0` | – | pass (22.62), in 0.16 s: the syntax stage, two transfer runs, the final analysis |
 | Mismatches | caught | caught (`same_constant`), at compile time |
 | Also needed | an overload that calls another top-level function loses its captures (a call through the dispatch symbol passes none); attributes for dispatched functions (`--dump-attrs` shows none); a declaration syntax | two transfer functions: `transfer_result_argument(k)` (the result is argument `k`'s value) and a query whether argument `k` is known yet and is a record |
 
-**Decision: B.** A needs Stage 1 to clone what dispatch reaches, which is
+**Decision: B.** A needs the analysis stage to clone what dispatch reaches, which is
 the cloning B already gets for free; its other gaps (captures, attributes)
-come on top. B's one trap was the Stage-0 placeholder: a pending
-`stage1_macro` call is typed `int64`, so `.v` on `qtimes(3, m)` failed
-before Stage 1 ran, and a transfer that answered before both arguments
+come on top. B's one trap was the syntax-stage placeholder: a pending
+`analysis_macro` call is typed `int64`, so `.v` on `qtimes(3, m)` failed
+before the analysis stage ran, and a transfer that answered before both arguments
 had types committed to the number (IFA's result only grows), giving
 "holds both a number and an object". The transfer must wait for both
 arguments. **W12 is then:** `transfer_result_argument(k)`, a
 `transfer_argument_is_known(k)` / `transfer_argument_has_field(k, name)`
-pair, and a `stage1_macro` that a `prim … transfer` of the same name can
+pair, and an `analysis_macro` that a `prim … transfer` of the same name can
 type (today the prim needs a `c_call`; it should not). M3 continues with
 units on top of it.
 
@@ -1190,5 +1190,5 @@ units on top of it.
 | Something writes into a shared subtree (M2.2) | a probe changes the program | keep M1's one copy per node; the batch alone made the count linear, so M2.2 is now optional |
 | `sum`'s hygiene (`i` bound by a macro over a user body) | a body's `i` captured or unbound | bind `i` with the user's own identifier (it is the user's name), as `let` does; log it |
 
-Cut from M2 if needed, in this order: Stage-1 unrolling of `sum` (keep
+Cut from M2 if needed, in this order: analysis-stage unrolling of `sum` (keep
 the loop), M2.2, `x^n` per-contour unrolling (keep constant exponents).

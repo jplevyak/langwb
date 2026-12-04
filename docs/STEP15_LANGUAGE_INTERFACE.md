@@ -23,7 +23,7 @@ the [tutorial](TUTORIAL.md)):
 
 | Layer | What every program can use | Evidence |
 |---|---|---|
-| **Declarations** | All 14 declaration forms: `grammar`, `prim … c_call`, `hook`, `for_syntax`, `macro` / `form_macro` / `stage1_macro` / `stage1_form_macro`, `syntax_rule`, `syntax_ext`, `check`, `import`, `export`, `type` | `prim getpid_ c_call "getpid" transfer => fa_emit_i64(); getpid_() > 0` is `true`: any program can call any C function |
+| **Declarations** | All 14 declaration forms: `grammar`, `prim … c_call`, `hook`, `for_syntax`, `macro` / `form_macro` / `analysis_macro` / `analysis_form_macro`, `syntax_rule`, `syntax_ext`, `check`, `import`, `export`, `type` | `prim getpid_ c_call "getpid" transfer => fa_emit_i64(); getpid_() > 0` is `true`: any program can call any C function |
 | **The compile-time API** | 41 functions (`stx_*` ×25, `attr_*` ×11, `fa_*` ×5) registered alongside the run-time primitives | `stx_call()` and `attr_const_i64(3)` evaluated to `0` at run time, without an error (an error since M0, §4) |
 | **Run-time names** | About 20 workbench primitives, and every name minilang defines: its demo primitives (`head`, `tail`, `nil`, `cons`, `list_len`, `clamp`, `if_const`, `sum_fields`, …) and its C++ macros (`with_tmp`, `pow_opt`, `comptime`, …), plus internals (`__wb_is_variant`, `__wb_variant_field`, `wb_match_fail`) | `head(cons(1, nil()))` is `1` in MLite; `with_tmp(7, tmp + 1)` tries to expand and fails on a minilang template |
 
@@ -282,7 +282,7 @@ The rule is that **a declaration's body sees the API its declaration kind
 needs**:
 - `macro` / `form_macro` / `hook` / `for_syntax`: `syntax_*` (and
   `grammar_add_rule` only when `grammar` is in `allow declarations`);
-- `stage1_macro` / `stage1_form_macro` / `check` (and `for_syntax` helpers):
+- `analysis_macro` / `analysis_form_macro` / `check` (and `for_syntax` helpers):
   `syntax_*` and `analysis_*`;
 - `prim … transfer`: `transfer_*` (and pure run-time primitives).
 
@@ -311,7 +311,7 @@ Multiple `allow declarations` lines in one `.lang` accumulate.
 | `import`, `export` | modules |
 | `type` | algebraic data types |
 | `syntax_rule` | hygienic template macros (both call and `syntax_rule form`) |
-| `macro`, `form_macro`, `stage1_macro`, `stage1_form_macro` | procedural macros, selectable individually (grants the compile-time API, §2.5) |
+| `macro`, `form_macro`, `analysis_macro`, `analysis_form_macro` | procedural macros, selectable individually (grants the compile-time API, §2.5) |
 | `for_syntax` | compile-time helpers |
 | `check` | static checks |
 | `grammar`, `syntax_ext` | changing the language's syntax (allowing `grammar` also permits `grammar_add_rule` in program macros) |
@@ -386,7 +386,7 @@ primitive with the context it may be called in:
 
 - **compile-time macro / check / hook / `for_syntax` only:** `syntax_*` (24
   names after dropping `stx_binding_eq`), `analysis_*` (11 names; calling
-  `analysis_*` in a Stage-0 macro, where no `AnalysisAttrs` exist, is also
+  `analysis_*` in a syntax macro, where no `AnalysisAttrs` exist, is also
   diagnosed rather than silently returning `0`), and `grammar_add_rule`
   (`src/ifa_bridge/meta_abi.cc`, which needs `g_meta_session`);
 - **transfer body only (`prim … transfer`):** `transfer_*` (5 names);
@@ -395,7 +395,7 @@ primitive with the context it may be called in:
   provided run-time primitive).
 
 The lowering context records what it is lowering: `Phase0` for program code
-and `comptime(...)` expressions, `MetaStage0` / `MetaStage1` for macro, check,
+and `comptime(...)` expressions, `MetaSyntaxStage` / `MetaAnalysisStage` for macro, check,
 hook and `for_syntax` bodies, and `Transfer` for `prim … transfer` bodies. A
 phase-0 use of a compile-time function (or a `transfer_*` call outside a
 transfer body) is then an error, not a silent `0`:
@@ -414,16 +414,16 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 - `PrimitiveHandler::phase` (`PrimPhase`: `Any`, `Syntax` for `stx_*` and
   `grammar_add_rule`, `Analysis` for `attr_*`, `Transfer` for `fa_*`), set
   in `register_meta_abi_prims`.
-- `ScopedLowerPhase` (`LowerPhase`: `Program`, `Stage0`, `Stage1`,
-  `Transfer`) around each body's compilation: Stage-0 macros and hooks,
-  Stage-1 macros and checks, and transfer bodies. Everything else, including
+- `ScopedLowerPhase` (`LowerPhase`: `Program`, `SyntaxStage`, `AnalysisStage`,
+  `Transfer`) around each body's compilation: syntax macros and hooks,
+  analysis macros and checks, and transfer bodies. Everything else, including
   `comptime(...)`, is `Program`. `resolve_node` rejects a primitive called
   outside its phase.
 - A `for_syntax` helper is inlined into every body (`wrap_for_syntax_stx`),
   so its right-hand side may use the syntax and analysis API whichever body
-  it lands in. A Stage-0 macro or hook that reaches `attr_*` through such a
-  helper is caught when it runs instead (`MetaSession::stage0`):
-  `'attr_const_i64' reads analysis results, which a Stage-0 macro or hook
+  it lands in. A syntax macro or hook that reaches `attr_*` through such a
+  helper is caught when it runs instead (`MetaSession::syntax_stage`):
+  `'attr_const_i64' reads analysis results, which a syntax macro or hook
   doesn't have`.
 - A helper may not call `fa_*` (§2.5).
 - `stx_binding_eq` was dropped in M5 (it duplicated `stx_free_id_eq`).
@@ -532,7 +532,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 ### 5.3 Rules for the names
 
 1. **One area word per compile-time / lowering family:** `syntax_` (syntax
-   objects), `analysis_` (what IFA concluded, for Stage-1 macros and checks),
+   objects), `analysis_` (what IFA concluded, for analysis macros and checks),
    `transfer_` (inside a `prim … transfer` body), `grammar_`, `string_`,
    `variant_` (ADT matching/projection).
 2. **Whole words.** `count`, not `num`; `argument`, not `arg`; `constant`,
@@ -582,7 +582,7 @@ them: `stx_*` is `syntax_*`, `attr_*` is `analysis_*`, `fa_*` is
 | `stx_free_id_eq(a, b)` | `syntax_free_identifiers_equal(a, b)` | bool; Racket's `free-identifier=?` |
 | `stx_binding_eq(a, b)` | (removed) | duplicate of the above |
 
-**Analysis results** (Stage-1 macros and checks):
+**Analysis results** (analysis macros and checks):
 
 | Today | Proposed |
 |---|---|
@@ -918,7 +918,7 @@ follow M1, so that interfaces are written with the final names.
   other one as program text, which reports it. Names the REPL or an
   embedder declares are the program's (`program_names_`), not hidden as the
   language's.
-- **Per-module macro interfaces (review §2.3).** Stage 1 expands every
+- **Per-module macro interfaces (review §2.3).** the analysis stage expands every
   module's code in the entry's session, so `MacroExpander` keeps an
   interface per module scope, merged from imports in `apply_exports`, as
   `PrimRegistry` keeps views. A module whose language hides nothing records
@@ -949,7 +949,7 @@ The follow-up review ([2026-12-01](../reviews/2026-12-01-review-5326efc7..1547ab
 found three more, fixed as follows:
 
 - **A program's own names win (review §2.1).** Principle 1 for names the
-  language also has: a program's `syntax_rule`, `macro`, `stage1_macro`,
+  language also has: a program's `syntax_rule`, `macro`, `analysis_macro`,
   `prim`, `syntax_ext` or `type` constructor, and a call macro, syntax
   extension or constructor it imports, is claimed as the program's
   (`Workbench::claim_program_name`): the name leaves the module's view and
@@ -957,7 +957,7 @@ found three more, fixed as follows:
   head(…)` under `#lang mlite` is the program's `head` and `syntax_rule
   str_concat(…)` isn't redirected to MLite's `string_concat`. The same
   holds for a declaration applied in `--repl`.
-- **A language template's Stage-1 macros in an imported module (review
+- **A language template's analysis macros in an imported module (review
   §2.2).** A template introduces identifiers with its language's scope but
   no module scope, so the macro expander knows every module's language
   scope (merged from imports) and treats such an identifier as language

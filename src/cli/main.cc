@@ -165,13 +165,13 @@ int run_smoke_test() {
 
   // Step 1 (Zero-C++ roadmap): register procedural macros written purely in
   // minilang and executed in-process via IFA + LLVM LLJIT + Phase-1 Meta-ABI!
-  wb.register_guest_stage0_macro("guest_twice", R"(
+  wb.register_guest_syntax_macro("guest_twice", R"(
     let arg = syntax_argument(syntax_form(), 0) in
     let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp") in
     syntax_replace(t, "__x__", arg)
   )");
 
-  wb.register_guest_stage1_macro("guest_if_const", R"(
+  wb.register_guest_analysis_macro("guest_if_const", R"(
     let c = syntax_form() in
     if analysis_is_constant_int64(syntax_argument(c, 0))
     then syntax_argument(c, 1)
@@ -198,7 +198,7 @@ int run_smoke_test() {
       {"let id = fn(x) => x in id(10) + id(32)", 42, false, false},
       {"let p = { x: 15, y: 27 } in p.x + p.y", 42, false, false},
       {"let id = fn(v) => v in let p = id({ a: 11, b: 31 }) in p.a + p.b", 42, false, false},
-      // F3: IFA-driven Stage-1 metaprogramming & record reflection
+      // F3: IFA-driven analysis-stage metaprogramming & record reflection
       {"let e = clamp(3, 0, 5) in let x = 4 in pow_opt(x, e)", 64, true, true},
       {"let k = 2 + 3 in if_const(k, 100, 200)", 100, true, true},
       {"let r = runtime_val(5) in if_const(r, 100, 200)", 200, true, true},
@@ -206,14 +206,14 @@ int run_smoke_test() {
        false},
       // F4: in-language compile-time execution via IFA + LLVM LLJIT
       {"comptime(let sq = fn(x) => x * x in sq(6) + 6)", 42, false, true},
-      // Comptime LLJIT feeding into IFA constant propagation -> Stage-1 pow_opt unroll!
+      // Comptime LLJIT feeding into IFA constant propagation -> analysis-stage pow_opt unroll!
       {"let n = comptime(let sq = fn(x) => x * x in sq(3) - 6) in pow_opt(2, n)", 8, true, true},
-      // Step 1 (Zero-C++): hygienic Stage-0 macro written in minilang (runs in-process via LLJIT)
+      // Step 1 (Zero-C++): hygienic syntax macro written in minilang (runs in-process via LLJIT)
       {"let tmp = 100 in guest_twice(tmp + 1)", 202, false, true},
-      // Step 1 (Zero-C++): IFA-attribute-driven Stage-1 macro written in minilang!
+      // Step 1 (Zero-C++): IFA-attribute-driven analysis macro written in minilang!
       {"let k = 2 + 3 in guest_if_const(k, 111, 222)", 111, true, true},
       {"let r = runtime_val(5) in guest_if_const(r, 111, 222)", 222, true, true},
-      // Step 2 (Zero-C++): inline grammar extension + form_macro + macro + stage1_macro in one program!
+      // Step 2 (Zero-C++): inline grammar extension + form_macro + macro + analysis_macro in one program!
       {R"(
         grammar expr += when_expr;
         grammar when_expr : 'when' expr 'do' expr 'otherwise' expr right(0);
@@ -227,7 +227,7 @@ int run_smoke_test() {
           let a = syntax_argument(syntax_form(), 0) in
           let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
           syntax_replace(t, "__x__", a);
-        stage1_macro pick_const =>
+        analysis_macro pick_const =>
           let c = syntax_form() in
           if analysis_is_constant_int64(syntax_argument(c, 0))
           then syntax_argument(c, 1)
@@ -238,7 +238,7 @@ int run_smoke_test() {
        42, true, false},
       // Step 3 (Zero-C++): direct c_call FFI to libc `labs`
       {"c_call(\"labs\", 0 - 42)", 42, false, false},
-      // Step 3 (Zero-C++): in-language `prim` + custom minilang IFA transfer function + Stage-1 unroll!
+      // Step 3 (Zero-C++): in-language `prim` + custom minilang IFA transfer function + analysis-stage unroll!
       {R"(
         prim my_abs c_call "labs" transfer =>
           if transfer_argument_is_constant_int64(0)
@@ -307,12 +307,12 @@ int run_smoke_test() {
   }
 
   const auto &st = wb.stats();
-  if (st.comptime_evals != 2 || st.stage1_unrolls != 3 || st.stage1_reflections != 1 ||
+  if (st.comptime_evals != 2 || st.analysis_unrolls != 3 || st.analysis_reflections != 1 ||
       st.decls_applied != 23) {
     std::fprintf(stderr,
                  "smoke: unexpected stats comptime=%d (exp 2) unrolls=%d (exp 3) reflections=%d "
                  "(exp 1) decls=%d (exp 23)\n",
-                 st.comptime_evals, st.stage1_unrolls, st.stage1_reflections, st.decls_applied);
+                 st.comptime_evals, st.analysis_unrolls, st.analysis_reflections, st.decls_applied);
     return 1;
   }
 

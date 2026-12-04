@@ -11,7 +11,7 @@
 #     `not` / unary `-` / `%`, records and field mutation.
 # M3: no new syntax; `import "x.mlite";` / `export a, b;` are workbench
 #     declarations. The stdlib is examples/mlite/std/{option,result,list}.mlite.
-# M4: Stage-1 `fast_pow`, `check call safe_div` / `assert` (their runtime
+# M4: analysis-stage `fast_pow`, `check call safe_div` / `assert` (their runtime
 #     halves are in std/result.mlite and std/assert.mlite), C prims, a
 #     `module_begin` hook, and `using syntax power in { a ** b }`.
 # M5: multi-binding `let val x = 1; fun f(y) = ... in ... end` and
@@ -219,7 +219,7 @@ form_macro pipe_e =>
   end end end;
 
 # ---------------------------------------------------------------------------
-# M4: IFA-driven Stage-1 macros, static checks, C primitives, a #lang hook,
+# M4: IFA-driven analysis macros, static checks, C primitives, a #lang hook,
 # and a scoped syntax extension.
 
 # `fast_pow(b, e)`: a constant exponent 0..8 (as IFA sees it at this call's
@@ -230,7 +230,7 @@ for_syntax pow_product => fn (t, n) =>
   else syntax_replace(syntax_replace(syntax_parse("expr", "__a__ * __b__"), "__a__", t),
                   "__b__", pow_product(t, n - 1));
 
-stage1_macro fast_pow =>
+analysis_macro fast_pow =>
   let val c = syntax_form() in
   let val b = syntax_argument(c, 0) in
   let val e = syntax_argument(c, 1) in

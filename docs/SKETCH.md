@@ -147,9 +147,9 @@ IFA computes whole-program facts that `langwb` surfaces as **queryable attribute
    - Use `IFACallbacks` hooks (`instantiate_generic`, `promote`, `coerce`, `signature_wrapper`, `reanalyze`, `retract_derived_state`) so the frontend synthesizes new `Fun`s / `Sym`s on demand as IFA discovers types, and retracts speculative decisions if converged types no longer support them.
 2. **Staged / iterative macro re-expansion (around IFA passes):**
    ```text
-   Parse → Stage-0 Macros (syntax-only) → Lower to IF1 → IFA Analyze
-                                                              │
-        ┌─── Re-lower & ifa_reset() ◀─── Stage-1 Macros ◀─────┘
+   Parse → Syntax Macros (syntax-only) → Lower to IF1 → IFA Analyze
+                                                             │
+        ┌─── Re-lower & ifa_reset() ◀─── Analysis Macros ◀───┘
         │                                (type/attr-driven rewrites)
         ▼
    IFA Analyze (final) → Clone → Optimize → C / LLVM / JIT
@@ -160,24 +160,24 @@ IFA computes whole-program facts that `langwb` surfaces as **queryable attribute
 #### Phases, stages, rounds, and re-expansion
 
 Four words name four different things. They are independent: stages are both
-phase-1 code, rounds repeat Stage 1, and re-expansion happens inside any stage.
+phase-1 code, rounds repeat the analysis stage, and re-expansion happens inside any stage.
 
 | Term | What it is | Where |
 |---|---|---|
-| **Phase** (binding level, as in Racket) | *Which code compiles which.* Phase 0 is the program (and `comptime(...)` expressions). Phase 1 is compile-time code: the bodies of `macro`, `form_macro`, `stage1_macro`, `check`, `hook`, `for_syntax` and `prim … transfer`. There is no phase 2 (see ROADMAP *Deferred*, "No phase tower"). | `PrimPhase`, `LowerPhase`; [STEP15](STEP15_LANGUAGE_INTERFACE.md) §2.5, §4 |
-| **Stage** | *When, relative to IFA, a phase-1 macro runs.* Stage 0 (`macro`, `form_macro`, `syntax_rule`, hooks) runs before any analysis and sees syntax only. Stage 1 (`stage1_macro`, `stage1_form_macro`, `check`) runs after IFA has analyzed Stage 0's output and can read its results (`analysis_*`). | `stage0_` / `stage1_` expanders; `MetaStage0` / `MetaStage1` |
-| **Round** | *A repeat of analyze → Stage 1.* A further round runs only when a Stage-1 macro demanded a constant that IFA did not know, and cloning functions per constant argument split something; at most `kMaxFixpointRounds` (4). Each round analyzes Stage 1's input plus the previous round's clones, not Stage 1's output. | `Workbench::prepare_staged_syntax` |
+| **Phase** (binding level, as in Racket) | *Which code compiles which.* Phase 0 is the program (and `comptime(...)` expressions). Phase 1 is compile-time code: the bodies of `macro`, `form_macro`, `analysis_macro`, `check`, `hook`, `for_syntax` and `prim … transfer`. There is no phase 2 (see ROADMAP *Deferred*, "No phase tower"). | `PrimPhase`, `LowerPhase`; [STEP15](STEP15_LANGUAGE_INTERFACE.md) §2.5, §4 |
+| **Stage** | *When, relative to IFA, a phase-1 macro runs.* The syntax stage (`macro`, `form_macro`, `syntax_rule`, hooks) runs before any analysis and sees syntax only. The analysis stage (`analysis_macro`, `analysis_form_macro`, `check`) runs after IFA has analyzed the syntax stage's output and can read its results (`analysis_*`). | `syntax_stage_` / `analysis_stage_` expanders; `MetaSyntaxStage` / `MetaAnalysisStage` |
+| **Round** | *A repeat of analyze → the analysis stage.* A further round runs only when an analysis macro demanded a constant that IFA did not know, and cloning functions per constant argument split something; at most `kMaxFixpointRounds` (4). Each round analyzes the analysis stage's input plus the previous round's clones, not the analysis stage's output. | `Workbench::prepare_staged_syntax` |
 | **Re-expansion** | *A macro's output is expanded again* until no macro applies at its head, within one stage; at most 64 deep (`macro expansion exceeded max depth`). | `MacroExpander::expand_head` / `expand_node` |
 
 The milestones F0–F8 (§6) are project history, not phases.
 
 **Cost when unused.** A program pays for a stage only if it uses it: when
-nothing in the Stage-0 output can be expanded by a Stage-1 macro or reached
-by a `check` (and the program declares no `check` of its own), the Stage-0
+nothing in the syntax-stage output can be expanded by an analysis macro or reached
+by a `check` (and the program declares no `check` of its own), the syntax-stage
 analysis is skipped and the program is analyzed once, for code generation
-(`LANGWB_IFA_RUNS=1` labels the skipped run `<langwb-stage0>`). Rounds after
+(`LANGWB_IFA_RUNS=1` labels the skipped run `<langwb-syntax-stage>`). Rounds after
 the first run only on demand. `--dump-attrs` and `langwb explore` always run
-the Stage-0 analysis, since they show it.
+the syntax-stage analysis, since they show it.
 
 ---
 
@@ -246,7 +246,7 @@ The foundation milestones are numbered F0–F8, so they are not confused with bi
 
 ## 8. Roadmap to Zero-C++ Language Construction (Lessons from Racket)
 
-The long-term goal of `langwb` is to allow **arbitrary programming languages to be constructed entirely inside the workbench without falling back to C++**, while preserving `langwb`'s unique strengths over Racket (arbitrary scannerless GLR surface syntax via DParser, whole-program IFA flow analysis feeding Stage-1 macros, extensible transfer functions, and monomorphised native LLVM codegen).
+The long-term goal of `langwb` is to allow **arbitrary programming languages to be constructed entirely inside the workbench without falling back to C++**, while preserving `langwb`'s unique strengths over Racket (arbitrary scannerless GLR surface syntax via DParser, whole-program IFA flow analysis feeding analysis macros, extensible transfer functions, and monomorphised native LLVM codegen).
 
 ### Key Ideas Adopted from Racket
 1. **The `#lang` protocol & core interposition points** (`#%module-begin`, `#%app`, `#%datum`, `#%field`, `#%record`) so languages can redefine call semantics, literal handling, or whole-module rewriting purely in user space.

@@ -4,7 +4,7 @@
 # `` `[expr| ... ] `` + `analysis_field_name`, combined with immutable lists,
 # structural `match`, and top-level record value evaluation.
 
-stage1_macro qq_sum_fields =>
+analysis_macro qq_sum_fields =>
   let arg = syntax_argument(syntax_form(), 0) in
   let n = analysis_field_count(arg) in
   if n == 0 then syntax_form()

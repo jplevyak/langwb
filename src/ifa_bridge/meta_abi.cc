@@ -425,16 +425,16 @@ extern "C" int64_t _CG_stx_free_id_eq(int64_t a, int64_t b) {
 }
 
 
-// True (after reporting it once) when a Stage-0 macro or hook reads analysis
-// results, which exist only for Stage-1 macros and checks.
-static bool stage0_reads_analysis(const char *name) {
-  if (!g_meta_session || !g_meta_session->stage0) return false;
+// True (after reporting it once) when a syntax macro or hook reads analysis
+// results, which exist only for analysis macros and checks.
+static bool syntax_stage_reads_analysis(const char *name) {
+  if (!g_meta_session || !g_meta_session->syntax_stage) return false;
   if (!g_meta_session->had_error) {
     langwb::syntax::SyntaxObj *at = g_meta_session->call_site;
     langwb::diag::emitf(langwb::diag::Severity::Error, "phase",
                         at ? langwb::syntax::range_of(at) : langwb::diag::SourceRange{},
-                        "'%s' reads analysis results, which a Stage-0 macro or hook doesn't "
-                        "have: use a stage1_macro, stage1_form_macro or check\n",
+                        "'%s' reads analysis results, which a syntax macro or hook doesn't "
+                        "have: use an analysis_macro, analysis_form_macro or check\n",
                         name);
     g_meta_session->had_error = true;
   }
@@ -442,7 +442,7 @@ static bool stage0_reads_analysis(const char *name) {
 }
 
 extern "C" int64_t _CG_attr_is_const_i64(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_is_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -451,7 +451,7 @@ extern "C" int64_t _CG_attr_is_const_i64(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_const_i64(int64_t h) {
-  if (stage0_reads_analysis("analysis_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -464,7 +464,7 @@ extern "C" int64_t _CG_attr_const_i64(int64_t h) {
 // bool constants (Step 14 C1): `analysis_is_constant_bool`,
 // `analysis_constant_bool` (false when not a constant).
 extern "C" int64_t _CG_attr_is_const_bool(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_constant_bool")) return 0;
+  if (syntax_stage_reads_analysis("analysis_is_constant_bool")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -472,7 +472,7 @@ extern "C" int64_t _CG_attr_is_const_bool(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_const_bool(int64_t h) {
-  if (stage0_reads_analysis("analysis_constant_bool")) return 0;
+  if (syntax_stage_reads_analysis("analysis_constant_bool")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -501,7 +501,7 @@ static const std::vector<std::string> *call_targets_of(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_call_target_count(int64_t h) {
-  if (stage0_reads_analysis("analysis_call_target_count")) return 0;
+  if (syntax_stage_reads_analysis("analysis_call_target_count")) return 0;
   const auto *t = call_targets_of(h);
   return t ? static_cast<int64_t>(t->size()) : 0;
 }
@@ -509,7 +509,7 @@ extern "C" int64_t _CG_attr_call_target_count(int64_t h) {
 // Whether the call may reach the function `f` names: `f`'s value is one
 // function, and it is among the call's targets.
 extern "C" int64_t _CG_attr_call_target_is(int64_t call_h, int64_t f_h) {
-  if (stage0_reads_analysis("analysis_call_target_is")) return 0;
+  if (syntax_stage_reads_analysis("analysis_call_target_is")) return 0;
   const auto *t = call_targets_of(call_h);
   if (!t) return 0;
   const auto *fa = g_meta_session->macro_ctx->attrs()->get(g_meta_session->lookup(f_h));
@@ -525,7 +525,7 @@ extern "C" int64_t _CG_attr_call_target_is(int64_t call_h, int64_t f_h) {
 // an expression IFA tracks no value for (a literal, a plain reference)
 // counts as live.
 extern "C" int64_t _CG_attr_is_live(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_live")) return 1;
+  if (syntax_stage_reads_analysis("analysis_is_live")) return 1;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 1;
   }
@@ -538,7 +538,7 @@ extern "C" int64_t _CG_attr_is_live(int64_t h) {
 // `compute_purity` in bridge.cc), or is a functional primitive's. Not a
 // call, or not analyzed: false.
 extern "C" int64_t _CG_attr_is_pure(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_pure")) return 0;
+  if (syntax_stage_reads_analysis("analysis_is_pure")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -555,7 +555,7 @@ extern "C" int64_t _CG_attr_is_pure(int64_t h) {
 
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_constant_float64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_is_constant_float64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -564,7 +564,7 @@ extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
 }
 
 extern "C" double _CG_attr_const_f64(int64_t h) {
-  if (stage0_reads_analysis("analysis_constant_float64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_constant_float64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -592,7 +592,7 @@ extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
 }
 
 extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
-  if (stage0_reads_analysis("analysis_has_type")) return 0;
+  if (syntax_stage_reads_analysis("analysis_has_type")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       !tname) {
     return 0;
@@ -614,26 +614,26 @@ static const int64_t *attr_field_const(int64_t h, const char *fname) {
   return a ? a->field_const(fname) : nullptr;
 }
 extern "C" int64_t _CG_attr_field_is_const_i64(int64_t h, const char *fname) {
-  if (stage0_reads_analysis("analysis_field_is_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_field_is_constant_int64")) return 0;
   return attr_field_const(h, fname) ? 1 : 0;
 }
 extern "C" int64_t _CG_attr_field_const_i64(int64_t h, const char *fname) {
-  if (stage0_reads_analysis("analysis_field_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_field_constant_int64")) return 0;
   const int64_t *v = attr_field_const(h, fname);
   return v ? *v : 0;
 }
 
-// W4: is this Stage 1's final round (a macro that waits for its operands to
-// settle must decide now)? Outside Stage 1's rounds, always.
+// W4: is this the analysis stage's final round (a macro that waits for its operands to
+// settle must decide now)? Outside the analysis stage's rounds, always.
 extern "C" int64_t _CG_attr_is_final_round() {
-  auto &r = langwb::macro::stage1_round();
+  auto &r = langwb::macro::analysis_round();
   if (!r.active || r.final) return 1;
   r.asked_final = true;
   return 0;
 }
 
 extern "C" int64_t _CG_attr_has_field(int64_t h, const char *fname) {
-  if (stage0_reads_analysis("analysis_has_field")) return 0;
+  if (syntax_stage_reads_analysis("analysis_has_field")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       !fname) {
     return 0;
@@ -648,7 +648,7 @@ extern "C" int64_t _CG_attr_has_field(int64_t h, const char *fname) {
 }
 
 extern "C" int64_t _CG_attr_is_monomorphic(int64_t h) {
-  if (stage0_reads_analysis("analysis_is_monomorphic")) return 0;
+  if (syntax_stage_reads_analysis("analysis_is_monomorphic")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -658,7 +658,7 @@ extern "C" int64_t _CG_attr_is_monomorphic(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_num_fields(int64_t h) {
-  if (stage0_reads_analysis("analysis_field_count")) return 0;
+  if (syntax_stage_reads_analysis("analysis_field_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -668,7 +668,7 @@ extern "C" int64_t _CG_attr_num_fields(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_field_name(int64_t h, int64_t idx) {
-  if (stage0_reads_analysis("analysis_field_name")) return 0;
+  if (syntax_stage_reads_analysis("analysis_field_name")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
       idx < 0) {
     return 0;
@@ -685,7 +685,7 @@ extern "C" int64_t _CG_attr_field_name(int64_t h, int64_t idx) {
 }
 
 extern "C" int64_t _CG_attr_contour_count(int64_t h) {
-  if (stage0_reads_analysis("analysis_contour_count")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
     return 0;
   }
@@ -695,7 +695,7 @@ extern "C" int64_t _CG_attr_contour_count(int64_t h) {
 }
 
 extern "C" int64_t _CG_attr_contour_is_const_i64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("analysis_contour_is_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_is_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -706,7 +706,7 @@ extern "C" int64_t _CG_attr_contour_is_const_i64(int64_t h, int64_t c) {
 }
 
 extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("analysis_contour_constant_int64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_constant_int64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -717,7 +717,7 @@ extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
 }
 
 extern "C" int64_t _CG_attr_contour_is_const_f64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("analysis_contour_is_constant_float64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_is_constant_float64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -728,7 +728,7 @@ extern "C" int64_t _CG_attr_contour_is_const_f64(int64_t h, int64_t c) {
 }
 
 extern "C" double _CG_attr_contour_const_f64(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("analysis_contour_constant_float64")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_constant_float64")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }
@@ -739,7 +739,7 @@ extern "C" double _CG_attr_contour_const_f64(int64_t h, int64_t c) {
 }
 
 extern "C" int64_t _CG_attr_contour_num_fields(int64_t h, int64_t c) {
-  if (stage0_reads_analysis("analysis_contour_field_count")) return 0;
+  if (syntax_stage_reads_analysis("analysis_contour_field_count")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() || c < 0) {
     return 0;
   }

@@ -22,7 +22,7 @@ namespace langwb::ifa_bridge {
 enum class PrimPhase : uint8_t {
   Any,       // run-time primitives
   Syntax,    // syntax_*, grammar_add_rule: macro, check, hook and for_syntax bodies
-  Analysis,  // analysis_*: Stage-1 macro and check bodies (and for_syntax helpers)
+  Analysis,  // analysis_*: analysis macro and check bodies (and for_syntax helpers)
   Transfer,  // transfer_*: prim … transfer bodies
 };
 

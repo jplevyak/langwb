@@ -161,12 +161,12 @@ call site and decides each copy's `h y` on its own.
 ### 2. Operators chosen by type, after analysis
 
 `a * b` multiplies numbers, scales a quantity or a vector, or multiplies a
-matrix by a vector. Calc lowers it to a call `qtimes(a, b)` of a **Stage-1
+matrix by a vector. Calc lowers it to a call `qtimes(a, b)` of an **Analysis-stage
 macro**, which runs after IFA and reads each operand's type in its
 context (per contour, cloning functions called with different types):
 
 ```text
-stage1_macro qtimes =>
+analysis_macro qtimes =>
   let a = syntax_argument(syntax_form(), 0) in
   ...
   if is_vec(b) then ... { x: qtimes(a, b.x), y: qtimes(a, b.y) } ...
@@ -174,7 +174,7 @@ stage1_macro qtimes =>
   else cmul(a, b);     # a core `*`
 ```
 
-Until Stage 1 rewrites it, the call needs a type, so a **type-only
+Until the analysis stage rewrites it, the call needs a type, so a **type-only
 primitive** of the same name gives one: a `prim` with a `transfer` and no
 `c_call`. Its transfer function says what the call returns, and reports a
 type error for operands that are neither numbers, quantities nor vectors,
@@ -205,15 +205,15 @@ type-only primitives that stand for arithmetic are declared `pure`;
 ### 3. Rounds, and checks that wait
 
 A vector sum writes `qplus` calls on the components, and those need
-another look. Stage 1 runs in **rounds**, with an analysis between them.
-A Stage-1 call whose arguments were just written by another macro waits
+another look. The analysis stage runs in **rounds**, with an analysis between them.
+An analysis-stage call whose arguments were just written by another macro waits
 for the next round. A macro that needs every operand final, such as the
 unit check in `+`, asks `analysis_is_final_round()`. It returns its call
 unchanged until the final round, the one after which nothing else
 rewrites:
 
 ```text
-stage1_macro qplus =>
+analysis_macro qplus =>
   ...
   if has_unit(a) then
     (if analysis_is_final_round() == 1 then q_addsub(c, a, b, cadd, "cannot add") else c)
@@ -232,12 +232,12 @@ primitives or macros. The stdlib modules are Calc programs themselves.
 
 ### 5. Erasing the units
 
-Once every check has passed, units have done their job. Two **Stage-1
-hooks** run after Stage 1's final round, over the analyzed program: a
+Once every check has passed, units have done their job. Two **Analysis-stage
+hooks** run after the analysis stage's final round, over the analyzed program: a
 quantity record becomes its magnitude, and `q.v` becomes `q`.
 
 ```text
-hook stage1_record =>
+hook analysis_record =>
   let r = syntax_form() in
   if has_unit(r) then field_value(syntax_children_named(r, "field_init"), "v", r) else r;
 ```
@@ -250,4 +250,4 @@ run time.
 Each workbench change Calc needed is in [STEP16_CALC.md](STEP16_CALC.md)
 §6, and each surprise along the way is in its friction log (§10).
 `kinematics.calc` compiles and runs in about 0.5 s and `vectors.calc` in
-about 1.3 s, most of it Stage 1 and the analyses between its rounds.
+about 1.3 s, most of it the analysis stage and the analyses between its rounds.

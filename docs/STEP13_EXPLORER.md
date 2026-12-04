@@ -3,9 +3,9 @@
 > **Goal (from [ROADMAP.md](ROADMAP.md)):** `langwb explore <file>` shows
 > each stage of a program in one place:
 > - parsing, including `Amb` alternatives;
-> - Stage-0 expansion with its hygiene scopes;
+> - syntax-stage expansion with its hygiene scopes;
 > - IFA's types, constants and contours;
-> - Stage-1 rewrites and contour clones.
+> - analysis-stage rewrites and contour clones.
 >
 > It is the workbench's counterpart to Racket's macro stepper, and the tool
 > for questions like issue 214's "why does this edge oscillate".
@@ -32,14 +32,14 @@ three reasons:
   | `expr_eval.mlite` | 13 |
   | `comptime.ml` | 3 |
 
-  The runs come from each macro's first JIT, the Stage-0 analysis, each
+  The runs come from each macro's first JIT, the syntax-stage analysis, each
   contour-clone probe, the final analysis, and code generation. Each run
   calls `ifa_reset()`, and the explorer's recorder (`ifa/common/html.cc`)
   is a single global that holds one run.
 - **langwb's stages have no record at all.** Today only the final expanded
   tree and its attributes survive an evaluation, in `InspectResult`. The CST,
   the `Amb` alternatives, each macro step and the scopes it added, the
-  Stage-1 rewrites and the clone decisions are all thrown away.
+  analysis-stage rewrites and the clone decisions are all thrown away.
 - **Size.** The page embeds every recorded pass, under a 100 MB cap. When
   this plan was written `wordcount.mlite` reached IFA's pass cap (101
   passes, issue 214) in a single run; with issue 214 fixed it now takes 10
@@ -101,7 +101,7 @@ reasons:
 | Piece | Where | What it gives |
 |---|---|---|
 | IFA explorer | `ifa/common/html.cc` (2.6k lines) and `ifa/common/explorer/` (`explorer.js`, 3.7k lines) | Six panels: source, CFG, IFA passes (entry-set and creation-set splits, constant demands, violations), cloning, optimizations, codegen. It records each FA pass through `html_record_*` hooks in `fa.cc`, using global state. `dump_html()` reads the source and codegen files from disk and writes `<fn>.html`, and `<fn>.json` when `IFA_DUMP_JSON` is set. |
-| langwb's IFA entry points | `ifa_bridge/bridge.cc` | `analyze_syntax` (Stage-0 attributes), the JIT, persistent macro modules and AOT. Each one runs `ifa_analyze` and then `ifa_reset`. |
+| langwb's IFA entry points | `ifa_bridge/bridge.cc` | `analyze_syntax` (syntax-stage attributes), the JIT, persistent macro modules and AOT. Each one runs `ifa_analyze` and then `ifa_reset`. |
 | Contour cloning | `workbench/contour_clone.cc` | Probes candidate clones with `analyze_syntax` and records demands (`begin_demand_recording`). The decisions are not kept. |
 | Syntax provenance | `syntax/syntax.h` | `node_id` is a per-process counter, but it names a *syntax object*, not a tree position: `clone`, `add_scope`, `flip_scope` and `with_origin` all keep it, so a macro that splices an argument twice puts two nodes with the same `node_id` (and possibly different scopes) in one tree. `contour_clone.cc` relies on this, since `AnalysisAttrs` are keyed by `node_id` and must match cloned probe trees. `origin_macro` and `with_origin` record which macro a node came from (innermost only), but not which node it was expanded from. |
 | LSP index | `workbench/lsp.cc` | Builds hovers and definitions from `InspectResult` in a worker process, then serializes them. That is a small record of its own (§5). |
@@ -118,7 +118,7 @@ Each item is a separate commit. Items R1 and R2 change no output.
     and clone decisions are temporaries.
   - **Change:** a `Compilation` object owns them for the length of one
     evaluation: modules with their CSTs and expanded trees, analysis runs
-    with their purpose and attributes, the Stage-1 output, and the clone
+    with their purpose and attributes, the analysis-stage output, and the clone
     decisions. `InspectResult` becomes a view of it.
   - **Acceptance:** all tests pass byte for byte, as with Step 12's M0.
 - **R2. Add a recorder interface.**
@@ -129,7 +129,7 @@ Each item is a separate commit. Items R1 and R2 change no output.
     - each macro step (macro, call node, result, scopes added);
     - diagnostics;
     - analysis runs (purpose, module, IFA data);
-    - Stage-1 rewrites;
+    - Analysis-stage rewrites;
     - clone decisions.
   - **When recording is off:** the only cost is a pointer check.
   - **When recording is on:** results must not change. A differential test
@@ -198,15 +198,15 @@ Each item is a separate commit. Items R1 and R2 change no output.
       `prim-transfer <name>` (Phase-1 code compiled for the expander;
       `register_guest_macro_stx` must keep the macro's name for this, as it
       currently passes `<langwb-persistent>`);
-    - `stage0`, `clone-probe <candidate>`, `amb-probe <amb>:<alt>` (Tier-3
+    - `syntax_stage`, `clone-probe <candidate>`, `amb-probe <amb>:<alt>` (Tier-3
       `resolve_ambs_tier3`), `comptime`;
     - `final`, `aot`.
   - **Size limit:** every run records its passes while it runs; the record
-    keeps them for `stage0`, `final`, and any run that fails or reaches the
-    pass cap (issue 214 reaches it in `stage0`, and a failing program never
+    keeps them for `syntax_stage`, `final`, and any run that fails or reaches the
+    pass cap (issue 214 reaches it in `syntax_stage`, and a failing program never
     gets to `final`). Other runs keep only their final state.
     `--ifa-passes all` keeps every pass of every run. M0 measures what
-    recording every run costs; if it is too slow, only `stage0` and `final`
+    recording every run costs; if it is too slow, only `syntax_stage` and `final`
     record passes.
   - **Run counts are per process.** `.lang` snapshots and compiled guest
     macros are cached per process, so the counts in §0 are for a fresh
@@ -230,15 +230,15 @@ syntax object in one recorded tree (`occ_id`); `syntax_id` is its
 | `source` | `module_id`, `text` |
 | `form` | `module_id`, `form_index`, `kind` (lang / import / decl / stmt / expr), `line`, `col`, `text`, `parsed_occ` (the form's `parsed` tree), `amb_count`, `imported_id` (for `lang` and `import`: that module). The parsed tree is built node for node from the CST, so the CST itself is not stored. |
 | `grammar_rule` | `module_id`, `form_index`, `op` (add / clear / reserve), `production`, `rhs` (the rule, or the reserved word): what each declaration did to the grammar |
-| `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `stage0` trees), `tier` (2 Stage-0 pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it: see `parse_choice`. |
+| `amb_resolution` | `amb_syntax_id` (the `Amb` node's `syntax_id`: the node is in the `parsed`, `step` and `syntax_stage` trees), `tier` (2 syntax-stage pruning and alpha-dedup, 3 IFA probe), `alt_index`, `outcome`, `reason`, `probe_run_id`. Tier 1 (precedence and associativity) is decided inside DParser before a `CstNode` exists, so no `Amb` node records it: see `parse_choice`. |
 | `parse_choice` | `module_id`, `form_index`, `kind` (rule-priority, operator-priority, deep-priority, greediness, height, stack-priority), `dropped` / `dropped_rule` (the derivation not made, or that lost), `kept` / `kept_rule` (what won; for rule-priority, the child that could not appear there), `child` (left / right), `kept_priority`, `dropped_priority`, `line`, `col`, `end_line`, `end_col`, `text`: Tier-1 decisions, from DParser's `disambiguation_fn` |
-| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `stage0` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro`. `kind` is the core form (or `terminal`); `text` is kept for terminals only. |
+| `node` | `occ_id`, `syntax_id`, `stage` (`parsed` / `step` / `syntax_stage` / `final`), `step_id` (for `step`: the expansion step whose before or after tree it is in; those intermediate trees appear in no other stage), `module_id`, `kind`, `symbol`, `text`, `file`, `line`, `col`, `end_line`, `end_col`, `parent_occ`, `child_index`, `derived_from_occ`, `origin_macro`. `kind` is the core form (or `terminal`); `text` is kept for terminals only. |
 | `node_scope` | `occ_id`, `scope_id` |
 | `scope` | `id`, `kind` (R3's `ScopeKind`), `step_id` |
 | `expansion_step` | `id` (in order), `phase` (0 or 1), `kind` (macro / form / hook / region: a `using syntax ... in { }` body), `macro` (for a region: the extension), `outcome` (rewrote / declined / failed), `before_occ` (the call subtree), `after_occ` (its replacement), `intro_scope`, `def_scope`, `parent_step` (nullable: the step whose macro ran `stx_local_expand`), `module_id` |
 | `analysis_run` | `id` (in order), `purpose` (R5), `outcome` (ok / failed / pass-cap), `passes`, `ms`, `module_id` (the module that defined what it compiled: a `.lang`'s macros, hooks, checks and transfer functions belong to the `.lang` even when first used elsewhere; NULL for whole-program runs), `liveness_computed` (0: the run failed before liveness, and its data counts everything as live), `summary_json` (IFA's explorer document without its passes), `codegen` (the LLVM IR generated from it) |
 | `analysis_pass` | `run_id`, `pass`, `summary_only`, `keyframe`, `summary_json`, `delta_json` (one row per pass, so a run is not one blob). IFA's `delta-v1` passes are incremental unless `keyframe`, and the server returns passes 1..*N* as one range to show pass *N* (M3 decision, below). |
-| `attr` | `run_id`, `syntax_id`, `types` (JSON), `constant`, `monomorphic`, `fields` (JSON), `contours`, `binder` (the reference's binder's `syntax_id`), for the runs Stage 1 uses (`stage0`, `clone-round`) and `inspect` |
+| `attr` | `run_id`, `syntax_id`, `types` (JSON), `constant`, `monomorphic`, `fields` (JSON), `contours`, `binder` (the reference's binder's `syntax_id`), for the runs the analysis stage uses (`syntax_stage`, `clone-round`) and `inspect` |
 | `clone_decision` | `id`, `strategy` (value-split-{let,record,def}, contour-{let,record,def}), `function`, `call_sites`, `groups`, `redirected`, `outcome` (cloned / declined), `reason`, `keys` (the value-split tuples, JSON), `clone_names` (JSON), `probe_run_id` (the run whose attributes it used) |
 | `diagnostic` | `severity`, `code`, `file`, `line`, `col`, `end_line`, `end_col`, `message`, `notes` (JSON) |
 | `interface`, `interface_name`, `module_interface` | A program module's language interface (Step 15 §11): `language`, `explicit_names` (`provide`), `explicit_decls` and `allowed_decls` (`allow declarations`); one `interface_name` row per name the language and the workbench define: `name` (the language's), `visible` (what programs write; NULL when hidden), `canonical`, `kind`, `phase`, `origin` (the `.lang`'s path, `minilang`, or NULL for the workbench). Modules in one language share an interface. |
@@ -267,14 +267,14 @@ Each milestone is in the style of Step 12:
 |---|---|---|
 | **M0** ✅ | Baselines and measurements: IFA runs per evaluation for every example (the numbers in §0), the size of IFA's explorer JSON per run, and recording overhead. Write the goldens for R1. | A §7 table of the measurements. |
 | **M1** ✅ | R1 + R2 (`Compilation`, `CompileRecorder`, null by default). | All tests byte for byte; no measurable slowdown on the suite. |
-| **M2** ✅ | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, Stage-0 nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
-| **M3** ✅ | IFA and Stage 1: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, Stage-1 nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
+| **M2** ✅ | SQLite recorder for langwb's own stages: modules, sources, parses with `Amb`, syntax-stage nodes, scopes and expansion steps (R3), diagnostics. `langwb explore --record <db>` and `--query`. | The differential test (output with and without recording) passes on every example. Query tests pin a minilang macro's steps and scopes, and MLite `case` expansion. |
+| **M3** ✅ | IFA and the analysis stage: R4 (`ifa/` commits), R5, per-run `analysis_run` and `analysis_pass`, `attr`, analysis-stage nodes and rewrites, `clone_decision`, `amb_resolution`. | `wordcount.mlite` records 11 labelled runs in a fresh process. A query lists the clone decisions for `fold_l` and shows the edge from issue 214. A program with a type error records a non-empty failed run. |
 | **M4** ✅ | The viewer: `langwb explore <file>` (record and serve) and `--export <dir>`. Pages: |  |
 |  | • **Source.** Modules as tabs; a node at the cursor shows its stage history. |  |
 |  | • **Macro stepper.** Step forward and back through `expansion_step`. Before and after trees, scopes as coloured sets, `derived_from_occ` links. |  |
 |  | • **Parse.** CST and `Amb` alternatives. |  |
 |  | • **Analysis runs.** A list of runs; each opens IFA's `explorer.js` on that run, which fetches passes on demand. |  |
-|  | • **Stage 1 and clones.** Rewrites and decisions, each linked to its probe run. |  |
+|  | • **The analysis stage and clones.** Rewrites and decisions, each linked to its probe run. |  |
 |  |  | Export snapshots of a minilang program and an MLite one are checked for structure (pages and JSON files present, a few pinned queries). The pages are checked by hand and in a browser. |
 | **M5** ✅ | Close: update ROADMAP and record what is deferred. | Final suite. |
 
@@ -380,24 +380,24 @@ times are from one run):
 
 | Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |
 |---|---|---|---|---|---|---|---|---|---|
-| `comptime.ml` | 0.07 | 3 (stage0 1, jit 2) | 1 | 2 | 26 / 28 / 12 | 0.07 | 0.07 | 27 / 10 | 1 |
-| `contour_spec.ml` | 0.07 | 3 (stage0 2, jit 1) | 2 | 3 | 27 / 30 / 16 | 0.07 | 0.08 | 125 / 56 | 1 |
-| `dsl.ml` | 0.12 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 36 / 51 / 22 | 0.12 | 0.12 | 91 / 21 | 1 |
-| `hello.ml` | 0.07 | 2 (stage0 1, jit 1) | 0 | 2 | 26 / 28 / 12 | 0.06 | 0.07 | 25 / 13 | 0 |
-| `prim_ffi.ml` | 0.11 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 34 / 45 / 22 | 0.11 | 0.11 | 61 / 25 | 1 |
-| `reflect.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 25 / 28 / 16 | 0.07 | 0.07 | 42 / 21 | 1 |
-| `scoped_glr.ml` | 0.31 | 2 (stage0 1, jit 1) | 1 | 2 | 70 / 162 / 29 | 0.33 | 0.35 | 43 / 22 | 0 |
-| `step6_demo.ml` | 0.13 | 3 (persistent 1, stage0 1, jit 1) | 2 | 2 | 36 / 53 / 22 | 0.13 | 0.13 | 170 / 61 | 2 |
-| `step7_checks.ml` | 0.12 | 4 (persistent 2, stage0 1, jit 1) | 2 | 3 | 35 / 48 / 22 | 0.12 | 0.12 | 177 / 79 | 2 |
-| `use_mydsl.ml` | 0.14 | 7 (persistent 5, stage0 1, jit 1) | 2 | 2 | 40 / 61 / 19 | 0.13 | 0.15 | 138 / 25 | 2 |
-| `use_racket_demo.ml` | 0.13 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 34 / 51 / 26 | 0.12 | 0.13 | 97 / 29 | 1 |
-| `use_scaled.ml` | 0.11 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 34 / 45 / 21 | 0.10 | 0.10 | 32 / 12 | 1 |
-| `aot_cli.mlite` | 2.66 | 11 (persistent 9, stage0 1, jit 1) | 114 | 3 | 112 / 2407 / 166 | 0.72 | 2.96 | 1020 / 262 | 10 |
-| `expr_eval.mlite` | 4.72 | 13 (persistent 11, stage0 1, jit 1) | 259 | 5 | 136 / 4303 / 182 | 1.08 | 4.86 | 3775 / 1583 | 148 |
-| `graph_cycle.mlite` | 1.70 | 8 (persistent 6, stage0 1, jit 1) | 84 | 6 | 106 / 1496 / 128 | 0.62 | 1.72 | 1094 / 377 | 10 |
-| `wordcount.mlite` | 3.64 | 11 (persistent 9, stage0 1, jit 1) | 436 | 10 | 122 / 3144 / 158 | 0.80 | 4.16 | 2507 / 1032 | 28 |
+| `comptime.ml` | 0.07 | 3 (syntax_stage 1, jit 2) | 1 | 2 | 26 / 28 / 12 | 0.07 | 0.07 | 27 / 10 | 1 |
+| `contour_spec.ml` | 0.07 | 3 (syntax_stage 2, jit 1) | 2 | 3 | 27 / 30 / 16 | 0.07 | 0.08 | 125 / 56 | 1 |
+| `dsl.ml` | 0.12 | 5 (persistent 3, syntax_stage 1, jit 1) | 1 | 2 | 36 / 51 / 22 | 0.12 | 0.12 | 91 / 21 | 1 |
+| `hello.ml` | 0.07 | 2 (syntax_stage 1, jit 1) | 0 | 2 | 26 / 28 / 12 | 0.06 | 0.07 | 25 / 13 | 0 |
+| `prim_ffi.ml` | 0.11 | 3 (persistent 1, syntax_stage 1, jit 1) | 1 | 2 | 34 / 45 / 22 | 0.11 | 0.11 | 61 / 25 | 1 |
+| `reflect.ml` | 0.07 | 2 (syntax_stage 1, jit 1) | 1 | 2 | 25 / 28 / 16 | 0.07 | 0.07 | 42 / 21 | 1 |
+| `scoped_glr.ml` | 0.31 | 2 (syntax_stage 1, jit 1) | 1 | 2 | 70 / 162 / 29 | 0.33 | 0.35 | 43 / 22 | 0 |
+| `step6_demo.ml` | 0.13 | 3 (persistent 1, syntax_stage 1, jit 1) | 2 | 2 | 36 / 53 / 22 | 0.13 | 0.13 | 170 / 61 | 2 |
+| `step7_checks.ml` | 0.12 | 4 (persistent 2, syntax_stage 1, jit 1) | 2 | 3 | 35 / 48 / 22 | 0.12 | 0.12 | 177 / 79 | 2 |
+| `use_mydsl.ml` | 0.14 | 7 (persistent 5, syntax_stage 1, jit 1) | 2 | 2 | 40 / 61 / 19 | 0.13 | 0.15 | 138 / 25 | 2 |
+| `use_racket_demo.ml` | 0.13 | 5 (persistent 3, syntax_stage 1, jit 1) | 1 | 2 | 34 / 51 / 26 | 0.12 | 0.13 | 97 / 29 | 1 |
+| `use_scaled.ml` | 0.11 | 3 (persistent 1, syntax_stage 1, jit 1) | 1 | 2 | 34 / 45 / 21 | 0.10 | 0.10 | 32 / 12 | 1 |
+| `aot_cli.mlite` | 2.66 | 11 (persistent 9, syntax_stage 1, jit 1) | 114 | 3 | 112 / 2407 / 166 | 0.72 | 2.96 | 1020 / 262 | 10 |
+| `expr_eval.mlite` | 4.72 | 13 (persistent 11, syntax_stage 1, jit 1) | 259 | 5 | 136 / 4303 / 182 | 1.08 | 4.86 | 3775 / 1583 | 148 |
+| `graph_cycle.mlite` | 1.70 | 8 (persistent 6, syntax_stage 1, jit 1) | 84 | 6 | 106 / 1496 / 128 | 0.62 | 1.72 | 1094 / 377 | 10 |
+| `wordcount.mlite` | 3.64 | 11 (persistent 9, syntax_stage 1, jit 1) | 436 | 10 | 122 / 3144 / 158 | 0.80 | 4.16 | 2507 / 1032 | 28 |
 
-`persistent` is a macro's first JIT (`compile_persistent_i64`), `stage0`
+`persistent` is a macro's first JIT (`compile_persistent_i64`), `syntax_stage`
 is `analyze_syntax` (including clone probes), `jit` is the final
 evaluation's run (including `comptime`). IFA times vary by 2–3× from run
 to run, because a collection can land inside one.
@@ -417,7 +417,7 @@ to run, because a collection can land inside one.
    "GC fix" below.
 2. **Run counts match §0**: 11, 13 and 3 for `wordcount`, `expr_eval` and
    `comptime`. Most are macros' first JITs. Today's labels cannot tell a
-   clone probe from the Stage-0 analysis (`contour_spec.ml`: `stage0 2`) or
+   clone probe from the syntax-stage analysis (`contour_spec.ml`: `syntax_stage 2`) or
    a `comptime` from the final run (`comptime.ml`: `jit 2`); R5 fixes that.
 3. **Issue 214 no longer reaches the pass cap**: at most 10 passes
    (`wordcount`).
@@ -457,22 +457,22 @@ a collection freed about 0.2 MB of a heap 85–99% in use. Two changes:
 
 | Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB / allocated MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |
 |---|---|---|---|---|---|---|---|---|---|
-| `comptime.ml` | 0.08 | 3 (stage0 1, jit 2) | 1 | 2 | 1 / 0 / 128 / 57 | 0.08 | 0.08 | 27 / 10 | 1 |
-| `contour_spec.ml` | 0.07 | 3 (stage0 2, jit 1) | 2 | 3 | 3 / 6 / 128 / 60 | 0.08 | 0.08 | 125 / 56 | 1 |
-| `dsl.ml` | 0.11 | 5 (persistent 3, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 107 | 0.13 | 0.12 | 91 / 21 | 1 |
-| `hello.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 54 | 0.07 | 0.07 | 25 / 13 | 0 |
-| `prim_ffi.ml` | 0.10 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 97 | 0.10 | 0.10 | 61 / 25 | 1 |
-| `reflect.ml` | 0.07 | 2 (stage0 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 55 | 0.07 | 0.06 | 42 / 21 | 1 |
-| `scoped_glr.ml` | 0.23 | 2 (stage0 1, jit 1) | 0 | 2 | 6 / 26 / 128 / 315 | 0.33 | 0.23 | 43 / 22 | 0 |
-| `step6_demo.ml` | 0.12 | 3 (persistent 1, stage0 1, jit 1) | 2 | 2 | 5 / 13 / 128 / 104 | 0.13 | 0.12 | 170 / 61 | 2 |
-| `step7_checks.ml` | 0.11 | 4 (persistent 2, stage0 1, jit 1) | 2 | 3 | 4 / 14 / 128 / 104 | 0.12 | 0.11 | 177 / 79 | 2 |
-| `use_mydsl.ml` | 0.12 | 7 (persistent 5, stage0 1, jit 1) | 2 | 2 | 3 / 8 / 128 / 114 | 0.14 | 0.13 | 138 / 25 | 2 |
-| `use_racket_demo.ml` | 0.11 | 5 (persistent 3, stage0 1, jit 1) | 2 | 2 | 3 / 9 / 128 / 108 | 0.13 | 0.12 | 97 / 29 | 2 |
-| `use_scaled.ml` | 0.10 | 3 (persistent 1, stage0 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 95 | 0.10 | 0.10 | 32 / 12 | 1 |
-| `aot_cli.mlite` | 0.98 | 11 (persistent 9, stage0 1, jit 1) | 15 | 3 | 18 / 378 / 128 / 603 | 0.92 | 0.98 | 1020 / 262 | 10 |
-| `expr_eval.mlite` | 1.37 | 13 (persistent 11, stage0 1, jit 1) | 125 | 5 | 21 / 625 / 136 / 694 | 1.22 | 1.38 | 3775 / 1583 | 216 |
-| `graph_cycle.mlite` | 0.66 | 8 (persistent 6, stage0 1, jit 1) | 15 | 6 | 15 / 249 / 128 / 458 | 0.64 | 0.66 | 1094 / 377 | 9 |
-| `wordcount.mlite` | 0.94 | 11 (persistent 9, stage0 1, jit 1) | 37 | 10 | 17 / 338 / 128 / 579 | 0.92 | 0.99 | 2507 / 1032 | 23 |
+| `comptime.ml` | 0.08 | 3 (syntax_stage 1, jit 2) | 1 | 2 | 1 / 0 / 128 / 57 | 0.08 | 0.08 | 27 / 10 | 1 |
+| `contour_spec.ml` | 0.07 | 3 (syntax_stage 2, jit 1) | 2 | 3 | 3 / 6 / 128 / 60 | 0.08 | 0.08 | 125 / 56 | 1 |
+| `dsl.ml` | 0.11 | 5 (persistent 3, syntax_stage 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 107 | 0.13 | 0.12 | 91 / 21 | 1 |
+| `hello.ml` | 0.07 | 2 (syntax_stage 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 54 | 0.07 | 0.07 | 25 / 13 | 0 |
+| `prim_ffi.ml` | 0.10 | 3 (persistent 1, syntax_stage 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 97 | 0.10 | 0.10 | 61 / 25 | 1 |
+| `reflect.ml` | 0.07 | 2 (syntax_stage 1, jit 1) | 1 | 2 | 1 / 0 / 128 / 55 | 0.07 | 0.06 | 42 / 21 | 1 |
+| `scoped_glr.ml` | 0.23 | 2 (syntax_stage 1, jit 1) | 0 | 2 | 6 / 26 / 128 / 315 | 0.33 | 0.23 | 43 / 22 | 0 |
+| `step6_demo.ml` | 0.12 | 3 (persistent 1, syntax_stage 1, jit 1) | 2 | 2 | 5 / 13 / 128 / 104 | 0.13 | 0.12 | 170 / 61 | 2 |
+| `step7_checks.ml` | 0.11 | 4 (persistent 2, syntax_stage 1, jit 1) | 2 | 3 | 4 / 14 / 128 / 104 | 0.12 | 0.11 | 177 / 79 | 2 |
+| `use_mydsl.ml` | 0.12 | 7 (persistent 5, syntax_stage 1, jit 1) | 2 | 2 | 3 / 8 / 128 / 114 | 0.14 | 0.13 | 138 / 25 | 2 |
+| `use_racket_demo.ml` | 0.11 | 5 (persistent 3, syntax_stage 1, jit 1) | 2 | 2 | 3 / 9 / 128 / 108 | 0.13 | 0.12 | 97 / 29 | 2 |
+| `use_scaled.ml` | 0.10 | 3 (persistent 1, syntax_stage 1, jit 1) | 1 | 2 | 2 / 4 / 128 / 95 | 0.10 | 0.10 | 32 / 12 | 1 |
+| `aot_cli.mlite` | 0.98 | 11 (persistent 9, syntax_stage 1, jit 1) | 15 | 3 | 18 / 378 / 128 / 603 | 0.92 | 0.98 | 1020 / 262 | 10 |
+| `expr_eval.mlite` | 1.37 | 13 (persistent 11, syntax_stage 1, jit 1) | 125 | 5 | 21 / 625 / 136 / 694 | 1.22 | 1.38 | 3775 / 1583 | 216 |
+| `graph_cycle.mlite` | 0.66 | 8 (persistent 6, syntax_stage 1, jit 1) | 15 | 6 | 15 / 249 / 128 / 458 | 0.64 | 0.66 | 1094 / 377 | 9 |
+| `wordcount.mlite` | 0.94 | 11 (persistent 9, syntax_stage 1, jit 1) | 37 | 10 | 17 / 338 / 128 / 579 | 0.92 | 0.99 | 2507 / 1032 | 23 |
 
 What is left of the collector's time (about 40% of an MLite evaluation) is
 marking a live heap of about 100 MB 15–20 times. Reducing it means a
@@ -486,8 +486,8 @@ that is not needed for Step 13.
   modules (the entry, then imports in the order they are first read, each
   with its path, `#lang` and scope), each module's top-level forms in order
   (import with the imported module's id, declaration, statement or
-  expression; each statement's tree after Stage 0), the program after
-  Stage 0 and the program after Stage 1. The session's and each imported
+  expression; each statement's tree after the syntax stage), the program after
+  The syntax stage and the program after the analysis stage. The session's and each imported
   module's `Workbench` reach it through `compilation_`. `InspectResult`'s
   `expanded` and `entry_scope` now come from it. Forms' text and CSTs, and
   modules' source, are kept only while recording, so the heap does not
@@ -495,7 +495,7 @@ that is not needed for Step 13.
 - **`CompileRecorder`**: `EvalOptions::recorder`, null by default. Hooks:
   `compilation_begin`, `module_begin`, `form`, `module_end`, `diagnostic`
   (through a `RecordingSink` in front of the current sink, so a module's
-  diagnostics already carry its file), `stage0_program`, `final_program`,
+  diagnostics already carry its file), `syntax_stage_program`, `final_program`,
   `compilation_end`. A module's end is recorded on every return path,
   failed or not.
 - **`TraceRecorder`** writes one line per hook; `LANGWB_RECORD_TRACE=<file>`
@@ -510,7 +510,7 @@ that is not needed for Step 13.
   previous build and this one, `wordcount.mlite` 0.95 / 0.91 s,
   `expr_eval.mlite` 1.36 / 1.39 s (best of 7), `run_tests.sh` 27.0–27.2 s
   for both.
-- **Left for later.** Analysis runs, Stage-1 rewrites and clone decisions
+- **Left for later.** Analysis runs, analysis-stage rewrites and clone decisions
   join `Compilation` in M3, with R5's labels. A `.lang` the evaluation loads
   is not a module of it yet: snapshots are cached per process, so only a
   fresh process reads one, and M2 decides how to record it. Macro steps are
@@ -532,7 +532,7 @@ that is not needed for Step 13.
   - The observer is attached only to the evaluation's own allocator, so
     compiling a macro's body (its own allocator) is not reported, while
     `stx_local_expand` inside a macro is, as a nested step.
-  - `MacroExpander::phase` is 1 on `stage1_`, so Stage-1 steps are
+  - `MacroExpander::phase` is 1 on `analysis_stage_`, so analysis-stage steps are
     recorded too, as phase 1 (pow_opt, sum_fields, fast_pow, ...). M3 will
     tell which analysis run (a clone probe or the final one) each belongs
     to.
@@ -547,8 +547,8 @@ that is not needed for Step 13.
   - `src/workbench/sqlite_recorder.{h,cc}`: langwb's tables `form`,
     `node`, `node_scope`, `scope`, `expansion_step` and `amb_resolution`
     (§3 as built). It writes the `parsed` tree of each statement or
-    expression, each step's before and after trees (`step`), the Stage-0
-    program (`stage0`) and the program as analyzed (`final`).
+    expression, each step's before and after trees (`step`), the syntax-stage
+    program (`syntax_stage`) and the program as analyzed (`final`).
   - SQLite links through `pkg-config sqlite3`, falling back to `-lsqlite3`.
 - **CLI.** `langwb explore --record <db> [eval options] <file | -e expr>`
   evaluates as usual and writes the record. `langwb explore --query '<SQL>'
@@ -605,7 +605,7 @@ that is not needed for Step 13.
 - **Not recorded yet.** Analysis runs, attributes, clone decisions and
   Tier-3 `Amb` resolution are M3.
 
-### M3 — IFA runs and Stage 1 (2026-11-28)
+### M3 — IFA runs and Analysis stage (2026-11-28)
 
 - **R4, in `ifa/`** (two commits, for `git subtree push`):
   `ifa_explorer_data(fa, sources, cg_lang, cg_lines)` returns the
@@ -624,14 +624,14 @@ that is not needed for Step 13.
   runs print to a memory stream instead of `/dev/null`, and AOT reads its
   `.ll` back. Purposes come from `ScopedAnalysisPurpose`:
   `form-macro-jit` / `macro-jit` / `hook-jit` / `check-jit <name>`,
-  `prim-transfer <name>`, `comptime`, `stage0`, `clone-round <n>`,
+  `prim-transfer <name>`, `comptime`, `syntax_stage`, `clone-round <n>`,
   `amb-probe <amb>:<alt>`, `inspect`, and `final` / `aot` by default.
-- **Stage 1.** All six cloning sites in `contour_clone.cc` record their
+- **The analysis stage.** All six cloning sites in `contour_clone.cc` record their
   decision, cloned or declined with a reason (no constant tuple, one
   tuple for every call site, contours that expand alike, a contour that
-  failed to expand, no call site reaching a single group). Stage-1
+  failed to expand, no call site reaching a single group). Analysis-stage
   rewrites were already phase-1 steps (M2), and the `final` tree is the
-  program after Stage 1.
+  program after the analysis stage.
 - **Tier 3.** Each probe of an `Amb` alternative is a run, with an
   `amb_resolution` row: valid, or invalid with the type error that
   rejected it (probes collect their diagnostics instead of discarding
@@ -652,7 +652,7 @@ that is not needed for Step 13.
 - **Acceptance.**
   - `wordcount.mlite` records 11 labelled runs in a fresh process, 9 of
     them `mlite.lang`'s macros and transfer functions. The final run
-    holds 13 IFA clones of `fold_l` (from `list.mlite`), and Stage 1's
+    holds 13 IFA clones of `fold_l` (from `list.mlite`), and the analysis stage's
     decision for it is `contour-def`, declined: its contours expand
     alike. Issue 214 is fixed (10 passes, not 101), so the oscillating
     edge it was about no longer exists; its passes are rows of
@@ -701,7 +701,7 @@ that is not needed for Step 13.
   - **Overview:** the command, result, modules with their languages and
     imports, diagnostics.
   - **Source:** a module's text. Clicking a node shows its scopes, where
-    its syntax went (each step's before or after tree, the Stage-0 and
+    its syntax went (each step's before or after tree, the syntax-stage and
     final programs) and what IFA found for it in each run (types,
     constant, contours). Also the module's forms and the grammar rules its
     declarations added.
@@ -715,7 +715,7 @@ that is not needed for Step 13.
   - **Analysis runs:** every run with its purpose and outcome. Each opens
     IFA's own explorer (`ifa/run-<n>.html`) with the run's passes put back
     and every module's source as its source files.
-  - **Stage 1:** the clone decisions, the phase-1 steps, and the program
+  - **The analysis stage:** the clone decisions, the phase-1 steps, and the program
     as analyzed.
 - **In `ifa/`** (one commit, for `git subtree push`):
   - The explorer's source pane handles several files: with
@@ -728,9 +728,9 @@ that is not needed for Step 13.
 - **Checked in a browser** (headless Chromium driven over the DevTools
   protocol, from `file://`): every view of `wordcount.mlite`'s and
   `scoped_glr.ml`'s exports renders without console errors; clicking `xs`
-  in `list.mlite` shows its two step occurrences, its Stage-0 and final
+  in `list.mlite` shows its two step occurrences, its syntax-stage and final
   occurrences and IFA's `MList::MCons | MList::MNil` over 13 contours;
-  IFA's pages load for a macro JIT, `stage0` and `final`.
+  IFA's pages load for a macro JIT, `syntax_stage` and `final`.
 - **Tests:** `s13_export_minilang` (`contour_spec.ml`) and
   `s13_export_mlite` (`wordcount.mlite`) check an export's files, that
   every data script is valid, and that each IFA page has all its passes

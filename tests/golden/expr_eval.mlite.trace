@@ -1,6 +1,6 @@
 begin
-module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1780
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18261
+module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1787
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18271
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -22,7 +22,7 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18261
   form 1 decl 199:0 "syntax_rule form for_e(_, $i:ident, _, $..."
   form 1 decl 205:0 "form_macro pipe_e => ..."
   form 1 decl 228:0 "for_syntax pow_product => fn (t, n) => ..."
-  form 1 decl 233:0 "stage1_macro fast_pow => ..."
+  form 1 decl 233:0 "analysis_macro fast_pow => ..."
   form 1 decl 255:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 260:0 "check call safe_div => ..."
   form 1 decl 275:0 "check call assert => ..."
@@ -46,21 +46,21 @@ module 3 examples/mlite/std/option.mlite lang=mlite scope=5 source_bytes=372
   form 3 lang 1:0 -> module 1 "#lang mlite"
   form 3 decl 4:0 "type Option = None | Some(value);"
 run 2 form-macro-jit case_expr ok passes=2
-  form 3 stmt 6:0 cst=stmt/59 stage0=stmt/117 "fun map_opt(o, f) = ..."
-  form 3 stmt 12:0 cst=stmt/45 stage0=stmt/103 "fun unwrap_or(o, d) = ..."
-  form 3 stmt 18:0 cst=stmt/42 stage0=stmt/76 "fun is_some(o) = ..."
+  form 3 stmt 6:0 cst=stmt/59 syntax_stage=stmt/117 "fun map_opt(o, f) = ..."
+  form 3 stmt 12:0 cst=stmt/45 syntax_stage=stmt/103 "fun unwrap_or(o, d) = ..."
+  form 3 stmt 18:0 cst=stmt/42 syntax_stage=stmt/76 "fun is_some(o) = ..."
   form 3 decl 24:0 "export Option, map_opt, unwrap_or, is_so..."
 end module 3 ok forms=6
   form 2 import 3:0 -> module 3 "import "option.mlite";"
   form 2 decl 5:0 "type Result = Ok(value) | Err(msg);"
-  form 2 stmt 7:0 cst=stmt/72 stage0=stmt/152 "fun map_ok(r, f) = ..."
-  form 2 stmt 13:0 cst=stmt/65 stage0=stmt/145 "fun and_then(r, f) = ..."
-  form 2 stmt 19:0 cst=stmt/51 stage0=stmt/107 "fun unwrap_ok_or(r, d) = ..."
-  form 2 stmt 25:0 cst=stmt/55 stage0=stmt/111 "fun ok_opt(r) = ..."
-  form 2 stmt 32:0 cst=stmt/38 stage0=stmt/38 "fun show_tagged(tag, s) = str_concat(str..."
-  form 2 stmt 34:0 cst=stmt/80 stage0=stmt/160 "fun show_result(r, show) = ..."
-  form 2 stmt 42:0 parser-choices=1 cst=stmt/48 stage0=stmt/48 "fun safe_div(a, b) = if b == 0 then Err(..."
-  form 2 stmt 45:0 cst=stmt/54 stage0=stmt/110 "fun pick_ok(r, default_thunk) = ..."
+  form 2 stmt 7:0 cst=stmt/72 syntax_stage=stmt/152 "fun map_ok(r, f) = ..."
+  form 2 stmt 13:0 cst=stmt/65 syntax_stage=stmt/145 "fun and_then(r, f) = ..."
+  form 2 stmt 19:0 cst=stmt/51 syntax_stage=stmt/107 "fun unwrap_ok_or(r, d) = ..."
+  form 2 stmt 25:0 cst=stmt/55 syntax_stage=stmt/111 "fun ok_opt(r) = ..."
+  form 2 stmt 32:0 cst=stmt/38 syntax_stage=stmt/38 "fun show_tagged(tag, s) = str_concat(str..."
+  form 2 stmt 34:0 cst=stmt/80 syntax_stage=stmt/160 "fun show_result(r, show) = ..."
+  form 2 stmt 42:0 parser-choices=1 cst=stmt/48 syntax_stage=stmt/48 "fun safe_div(a, b) = if b == 0 then Err(..."
+  form 2 stmt 45:0 cst=stmt/54 syntax_stage=stmt/110 "fun pick_ok(r, default_thunk) = ..."
   form 2 decl 53:0 "syntax_rule ok_or($r:expr, $d:expr) => p..."
   form 2 decl 55:0 "export Result, map_ok, and_then, unwrap_..."
 end module 2 ok forms=13
@@ -68,30 +68,30 @@ end module 2 ok forms=13
   form 0 import 7:0 -> module 3 "import "std/option.mlite";"
 module 4 examples/mlite/std/assert.mlite lang=mlite scope=47 source_bytes=340
   form 4 lang 1:0 -> module 1 "#lang mlite"
-  form 4 stmt 6:0 cst=stmt/65 stage0=stmt/54 "fun assert(c, msg) = ..."
+  form 4 stmt 6:0 cst=stmt/65 syntax_stage=stmt/54 "fun assert(c, msg) = ..."
   form 4 decl 14:0 "export assert;"
 end module 4 ok forms=3
   form 0 import 8:0 -> module 4 "import "std/assert.mlite";"
-  form 0 stmt 10:0 cst=stmt/24 stage0=stmt/24 "fun cube(x) = fast_pow(x, 3)"
+  form 0 stmt 10:0 cst=stmt/24 syntax_stage=stmt/24 "fun cube(x) = fast_pow(x, 3)"
   form 0 decl 12:0 "type Expr = ..."
 run 3 form-macro-jit pipe_e ok passes=2
-  form 0 stmt 19:0 parser-choices=15 cst=stmt/374 stage0=stmt/787 "fun eval_expr(e) = ..."
-  form 0 stmt 40:0 cst=stmt/20 stage0=stmt/20 "fun show_int(v) = int_to_str(v)"
-  form 0 stmt 42:0 parser-choices=3 cst=stmt/64 stage0=stmt/67 "fun report(name, e) = ..."
-  form 0 stmt 45:0 cst=stmt/67 stage0=stmt/67 "val prog = Add(Mul(Lit(3), Lit(10)), Div..."
-  form 0 stmt 46:0 cst=stmt/14 stage0=stmt/14 "report("3 * 10 + 24 / 2", prog)"
-  form 0 stmt 47:0 cst=stmt/46 stage0=stmt/46 "report("cube(2 + 1)", Cube(Add(Lit(2), L..."
-  form 0 stmt 48:0 cst=stmt/79 stage0=stmt/84 "report("7 / (1 - 1)", Div(Lit(7), Add(Li..."
-  form 0 stmt 49:0 cst=stmt/57 stage0=stmt/57 "report("1 + 5 / 0", Add(Lit(1), Div(Lit(..."
-  form 0 stmt 51:0 cst=stmt/6 stage0=stmt/6 "var fallbacks = 0"
-  form 0 stmt 52:0 parser-choices=1 cst=stmt/29 stage0=stmt/21 "fun fallback() = do fallbacks := fallbac..."
-  form 0 stmt 53:0 parser-choices=8 cst=stmt/109 stage0=stmt/130 "val total = ..."
-  form 0 stmt 57:0 cst=stmt/28 stage0=stmt/28 "println(str_concat("fallbacks: ", int_to..."
-  form 0 stmt 58:0 cst=stmt/19 stage0=stmt/19 "assert(total == 84, "total is 84")"
-  form 0 stmt 59:0 cst=stmt/3 stage0=stmt/3 "total"
+  form 0 stmt 19:0 parser-choices=15 cst=stmt/374 syntax_stage=stmt/787 "fun eval_expr(e) = ..."
+  form 0 stmt 40:0 cst=stmt/20 syntax_stage=stmt/20 "fun show_int(v) = int_to_str(v)"
+  form 0 stmt 42:0 parser-choices=3 cst=stmt/64 syntax_stage=stmt/67 "fun report(name, e) = ..."
+  form 0 stmt 45:0 cst=stmt/67 syntax_stage=stmt/67 "val prog = Add(Mul(Lit(3), Lit(10)), Div..."
+  form 0 stmt 46:0 cst=stmt/14 syntax_stage=stmt/14 "report("3 * 10 + 24 / 2", prog)"
+  form 0 stmt 47:0 cst=stmt/46 syntax_stage=stmt/46 "report("cube(2 + 1)", Cube(Add(Lit(2), L..."
+  form 0 stmt 48:0 cst=stmt/79 syntax_stage=stmt/84 "report("7 / (1 - 1)", Div(Lit(7), Add(Li..."
+  form 0 stmt 49:0 cst=stmt/57 syntax_stage=stmt/57 "report("1 + 5 / 0", Add(Lit(1), Div(Lit(..."
+  form 0 stmt 51:0 cst=stmt/6 syntax_stage=stmt/6 "var fallbacks = 0"
+  form 0 stmt 52:0 parser-choices=1 cst=stmt/29 syntax_stage=stmt/21 "fun fallback() = do fallbacks := fallbac..."
+  form 0 stmt 53:0 parser-choices=8 cst=stmt/109 syntax_stage=stmt/130 "val total = ..."
+  form 0 stmt 57:0 cst=stmt/28 syntax_stage=stmt/28 "println(str_concat("fallbacks: ", int_to..."
+  form 0 stmt 58:0 cst=stmt/19 syntax_stage=stmt/19 "assert(total == 84, "total is 84")"
+  form 0 stmt 59:0 cst=stmt/3 syntax_stage=stmt/3 "total"
 run 4 hook-jit module_begin ok passes=2
-stage0 program/2637
-run 5 stage0 ok passes=5
+syntax_stage program/2637
+run 5 syntax_stage ok passes=5
 run 6 form-macro-jit and_e ok passes=2
 run 7 form-macro-jit or_e ok passes=2
 run 8 form-macro-jit not_e ok passes=2
@@ -105,7 +105,7 @@ clone contour-def and_then declined call_sites=9 groups=1 redirected=0 run=5 rea
 clone contour-def pick_ok declined call_sites=2 groups=1 redirected=0 run=5 reason=its contours expand alike
 clone contour-def eval_expr declined call_sites=27 groups=1 redirected=0 run=5 reason=its contours expand alike
 clone contour-def report declined call_sites=4 groups=1 redirected=0 run=5 reason=its contours expand alike
-run 11 stage1-macro-jit fast_pow ok passes=2
+run 11 analysis-macro-jit fast_pow ok passes=2
 final program/2556
 run 12 final ok passes=5
 end module 0 ok forms=20

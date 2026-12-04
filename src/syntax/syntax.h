@@ -39,7 +39,7 @@ class ExpansionObserver {
   virtual ~ExpansionObserver() = default;
   virtual void scope_allocated(ScopeId id, ScopeKind kind) = 0;
   // A macro or hook (`kind`: "macro", "form" or "hook") is about to rewrite
-  // `call`, with `intro` as its introduction scope, in phase 0 (Stage 0) or 1.
+  // `call`, with `intro` as its introduction scope, in phase 0 (the syntax stage) or 1.
   // Returns the step's id (> 0).
   virtual uint32_t step_begin(int phase, const char *kind, std::string_view name,
                               const SyntaxObj *call, ScopeId intro) = 0;
@@ -73,7 +73,7 @@ class ScopeAllocator {
 // An interned, immutable string (Step 16 M5, FC-37). A syntax node's names
 // and text are interned so that the node owns no `malloc` memory and needs
 // no finalizer: finalizers kept every dead node alive for one more
-// collection and cost half of Stage 1's time. Interned strings live for
+// collection and cost half of the analysis stage's time. Interned strings live for
 // the process. Reads convert to `const std::string &`; equality of two
 // `Str`s is a pointer comparison.
 class Str {

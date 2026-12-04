@@ -1,8 +1,8 @@
 begin
-module 0 examples/minilang/contour_spec.ml lang=- scope=0 source_bytes=633
-  form 0 expr 8:0 parser-choices=50 cst=expr/131 stage0=expr/131 "let sum_rec = fn(p) => sum_fields(p) in ..."
-stage0 expr/131
-run 0 stage0 ok passes=3
+module 0 examples/minilang/contour_spec.ml lang=- scope=0 source_bytes=647
+  form 0 expr 8:0 parser-choices=50 cst=expr/131 syntax_stage=expr/131 "let sum_rec = fn(p) => sum_fields(p) in ..."
+syntax_stage expr/131
+run 0 syntax_stage ok passes=3
 clone contour-let sum_rec cloned call_sites=2 groups=2 redirected=2 run=0
 clone value-split-let sum_rec cloned call_sites=2 groups=2 redirected=2 run=0
 clone value-split-let pow2 cloned call_sites=3 groups=3 redirected=3 run=0

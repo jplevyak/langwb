@@ -142,9 +142,9 @@ When `imported_stmts` is non-empty, the program is
 `Seq(imported_stmts..., module_begin(Seq(own_stmts...)))` (when
 `imported_stmts` is empty, `module_begin(Seq(own_stmts...))` directly, as
 today). If `apply_module_begin` rewrites `Seq(own_stmts...)`, only that
-wrapped subtree is Stage-0-expanded (`imported_stmts` were already expanded in
+wrapped subtree is syntax-stage-expanded (`imported_stmts` were already expanded in
 their own modules and must not be re-expanded under the entry module's
-`stage0_`). The empty-program check (`top_stmts.empty()` today) becomes
+`syntax_stage_`). The empty-program check (`top_stmts.empty()` today) becomes
 `own_stmts.empty()` (`"expected expression after declarations"`), so
 `Seq(own_stmts...)` is never empty. This rejects an import-only program
 (A7), which today evaluates to its last alias's value; it now behaves like a
@@ -152,7 +152,7 @@ file of declarations alone.
 
 Expanding only the wrapped subtree also fixes a leak: today, when the hook
 rewrites the program, the whole `Seq` is expanded again by the entry's
-`stage0_`, so the entry's macros reach imported modules' already-expanded
+`syntax_stage_`, so the entry's macros reach imported modules' already-expanded
 code (A8).
 
 The hook's binding (`mlite_version`, `magic`) then scopes over the entry's
@@ -393,7 +393,7 @@ separated out here.
   identifier` or a syntax error, located in the module); the same module
   with the macro declared inside it works.
 - A header-less module imported from a `#lang mlite` entry is parsed and
-  Stage-0-expanded as minilang (a pure minilang helper `def inc = fn(x) =>
+  syntax-stage-expanded as minilang (a pure minilang helper `def inc = fn(x) =>
   x + 1; export inc;` works when imported into `#lang mlite`, while an
   MLite-only form in a header-less module is a syntax error located in that
   module).
@@ -409,16 +409,16 @@ recorded in [ROADMAP.md](ROADMAP.md) *Deferred* ("Step 12.5 leftovers").
 
 - **Per-module `module_begin`** (§2.2). This needs definitions that escape
   the hook's wrapper.
-- **Module-local and cross-`#lang` `prim`, `stage1_macro`, and `check`
-  declarations.** Stage-1 expansion, static checks, and `PrimRegistry`
+- **Module-local and cross-`#lang` `prim`, `analysis_macro`, and `check`
+  declarations.** analysis-stage expansion, static checks, and `PrimRegistry`
   handlers run once on the entry `session` and are not forwarded by
-  `apply_exports` (`import_module_file` forwards Stage-0 macros, `syntax_ext`,
+  `apply_exports` (`import_module_file` forwards syntax macros, `syntax_ext`,
   grammar ops, ADTs, and `def` aliases). Consequently, a `prim`,
-  `stage1_macro`, or `check` declared inside an imported module — or by an
+  `analysis_macro`, or `check` declared inside an imported module — or by an
   imported module's `#lang` when that `#lang` differs from the entry's (e.g.
   importing a `#lang mlite` module that calls `abs_i` or `fast_pow` from a
   minilang entry) — is not present in `session`. Supporting this means
-  merging/scoping Stage-1 macros, checks, and foreign primitives across
+  merging/scoping analysis macros, checks, and foreign primitives across
   modules; no current program needs it.
 - **Same-named private constructors in two modules** (C5). Variants are
   looked up by name (`PrimRegistry::find_variant`, a dozen call sites), so two
@@ -649,6 +649,6 @@ found two more:
 | Finding | Origin | Fix |
 |---|---|---|
 | §1.1: LSP definition on a constructor from a module that declares only types was null when the entry was one expression | the 2026-11-27 §2.3 fix | `eval_single_expr` sets `InspectResult::entry_scope` too |
-| §1.2: a procedural `macro` in a `syntax_ext` could not use the outer macros (quasiquote, `match`, a language's forms) in its body | pre-existing | The extension's workbench keeps the outer Stage-0 macros; its own macros and hooks are recorded into `stage0_delta` as they are declared |
+| §1.2: a procedural `macro` in a `syntax_ext` could not use the outer macros (quasiquote, `match`, a language's forms) in its body | pre-existing | The extension's workbench keeps the outer syntax macros; its own macros and hooks are recorded into `syntax_stage_delta` as they are declared |
 
 Suite: 581 passed.

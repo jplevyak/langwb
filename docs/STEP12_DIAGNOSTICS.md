@@ -165,7 +165,7 @@ struct Diagnostic {
   `Code` → `WbAST::node` to find the guest node, and the `send` / `pnode`
   chain for `called from` notes. langwb sets `fa->show_violation_output = false`.
 - **Multi-pass & speculative analyses.** `ifa_analyze` runs multiple times in a
-  staged compilation (`analyze_syntax` before Stage-1, bounded `contour_clone`
+  staged compilation (`analyze_syntax` before analysis-stage, bounded `contour_clone`
   re-analysis passes, Tier-3 `Amb` candidate trials, the non-staged
   `out_top_fields` probe, and the final pass, which is `run_staged_and_jit`'s
   `ifa_analyze` for JIT/AOT and `inspect_document`'s `analyze_syntax` of the
@@ -173,7 +173,7 @@ struct Diagnostic {
   - Tier-3 `Amb` candidate trials (today under `QuietStderr`) and the
     `out_top_fields` probe run against a discarded local sink, so rejected
     alternatives and probes never leak violations.
-  - Pre-Stage-1 `analyze_syntax` passes buffer their IFA diagnostics and commit
+  - `analyze_syntax` passes buffer their IFA diagnostics and commit
     them to the main sink *only* if compilation aborts before the final pass
     (preventing duplicate reports while still reporting final `analyze_syntax`
     errors in `inspect_document` / `--lsp`).
@@ -204,7 +204,7 @@ struct Diagnostic {
    replaced by a small provenance chain. Today `with_origin` keeps the
    *first* origin a node gets. A node made by an inner expansion therefore
    records only the innermost macro and its call position. In B6
-   (`2 ** "a"` → `pow_e` → Stage-1 `fast_pow`) that position is itself
+   (`2 ** "a"` → `pow_e` → analysis-stage `fast_pow`) that position is itself
    template-relative (`fast_pow@1:0`), and the `pow_e` step at the user's line
    is lost. With a chain, each expansion step adds its macro and call site.
    When a `syntax_rule` or guest macro expands:
@@ -505,4 +505,4 @@ Done alongside M0 (outside the plan, prompted by test run time):
 
 - `tests/run_tests.sh` runs its checks in parallel (`LANGWB_TEST_JOBS`, default `nproc`; `LANGWB_TEST_TIMING=1` lists the slowest), 293 s → 54 s wall on 32 cores.
 - Each `#lang` is loaded once per process and shared by the main program and every `#lang` module (`lang_snapshots_`), with the language's macros re-scoped per module as before; `make test` ~295 s → ~42 s overall.
-- Findings for later: a 500-term `1 + 1 + ...` chain takes ~50 s in DParser (priority disambiguation in `check_path_priorities_internal`; the large-diagnostics LSP test was rewritten to avoid it); loading `mlite.lang` still costs ~0.9 s per process, almost all in Stage-0 expansion of each Phase-1 body wrapped with every `for_syntax` helper (IFA analysis and JIT of those bodies total ~0.05 s).
+- Findings for later: a 500-term `1 + 1 + ...` chain takes ~50 s in DParser (priority disambiguation in `check_path_priorities_internal`; the large-diagnostics LSP test was rewritten to avoid it); loading `mlite.lang` still costs ~0.9 s per process, almost all in syntax-stage expansion of each Phase-1 body wrapped with every `for_syntax` helper (IFA analysis and JIT of those bodies total ~0.05 s).

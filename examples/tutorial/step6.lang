@@ -1,6 +1,6 @@
 #lang step4
 # Step 6 of docs/TUTORIAL.md: macros and checks that read IFA's results
-# (stage1_macro, check call), C primitives, and a module_begin hook.
+# (analysis_macro, check call), C primitives, and a module_begin hook.
 
 
 # `fast_pow(b, e)`: a constant exponent 0..8 (as IFA sees it at this call's
@@ -11,7 +11,7 @@ for_syntax pow_product => fn (t, n) =>
   else syntax_replace(syntax_replace(syntax_parse("expr", "__a__ * __b__"), "__a__", t),
                   "__b__", pow_product(t, n - 1));
 
-stage1_macro fast_pow =>
+analysis_macro fast_pow =>
   let val c = syntax_form() in
   let val b = syntax_argument(c, 0) in
   let val e = syntax_argument(c, 1) in

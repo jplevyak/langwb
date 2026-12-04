@@ -25,16 +25,16 @@ To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](doc
   - Debug-mode monotonicity checker for custom abstract-interpretation transfer functions.
   - Inline LLVM IR emission via `RegisteredPrim::llvm_cgfn` + `llvm_emit_get_var` / `llvm_emit_put_result`.
 - **Analysis-Driven Metaprogramming (`src/ifa_bridge/attrs.h`, `src/workbench/`)**
-  - Staged pipeline: `Parse → Stage-0 Macros → IFA Analyze → AnalysisAttrs → Stage-1 Attribute-Driven Macros → Final IFA + LLVM LLJIT`.
-  - Stage-1 macros can query IFA's inferred types, compile-time constants, and record field layouts (even through unannotated polymorphic functions) to specialize, unroll, or reflect over code.
+  - Staged pipeline: `Parse → Syntax Macros → IFA Analyze → AnalysisAttrs → Analysis (Attribute-Driven) Macros → Final IFA + LLVM LLJIT`.
+  - Analysis macros can query IFA's inferred types, compile-time constants, and record field layouts (even through unannotated polymorphic functions) to specialize, unroll, or reflect over code.
 - **In-Language Compile-Time Execution (`comptime(...)`) & Zero-C++ `#lang` Modules**
   - Evaluates guest-language expressions at compile time in-process via IFA + LLVM LLJIT.
-  - Complete languages can be defined purely inside `.lang` modules (`#lang <name>`) with zero C++ using `grammar`, `for_syntax`, `syntax_rule` (declarative pattern macros with DParser syntax classes `$x:expr`/`$id:ident`/`$n:int`), `macro`/`form_macro`/`stage1_macro`, syntax properties (`syntax_set_property`/`syntax_property`/`syntax_has_property`), `syntax_expand`, `prim ... c_call ... transfer => ...`, and Racket-style core interposition hooks (`hook module_begin`, `hook datum`, `hook app`, `hook field`, `hook record`, and Stage-1 hooks `hook stage1_record`, … that run after analysis).
+  - Complete languages can be defined purely inside `.lang` modules (`#lang <name>`) with zero C++ using `grammar`, `for_syntax`, `syntax_rule` (declarative pattern macros with DParser syntax classes `$x:expr`/`$id:ident`/`$n:int`), `macro`/`form_macro`/`analysis_macro`, syntax properties (`syntax_set_property`/`syntax_property`/`syntax_has_property`), `syntax_expand`, `prim ... c_call ... transfer => ...`, and Racket-style core interposition hooks (`hook module_begin`, `hook datum`, `hook app`, `hook field`, `hook record`, and analysis hooks `hook analysis_record`, … that run after analysis).
 - **A Language's Interface** ([docs/STEP15_LANGUAGE_INTERFACE.md](docs/STEP15_LANGUAGE_INTERFACE.md))
   - A `.lang` decides what its programs can name (`provide println, string_concat as concat, inherited;`) and declare (`allow declarations import, export, type;`), while its own macros, checks and templates keep the whole workbench. A hidden name is an ordinary unbound identifier; a disallowed declaration's words go back to the language's grammar.
   - Primitives have full-word names (`syntax_form`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), predicates return `bool`, and the compile-time API is an error outside the bodies it can run in. The older `stx_*` / `attr_*` / `fa_*` / `str_*` names and DParser's `$left N` modifiers in `grammar` rules are no longer accepted (an old name's error says what it became); `tools/rename_primitives.sh` rewrites them.
 - **The Compilation Explorer** ([docs/EXPLORER.md](docs/EXPLORER.md): a guide and its reference)
-  - `langwb explore <file>` records one evaluation in a SQLite file and serves pages over it: a macro stepper with hygiene scopes, parse trees with the parser's precedence decisions and `Amb` resolution, every IFA run (each opening IFA's own explorer), Stage-1 rewrites and clone decisions, and the language's interface. `--export` writes static pages; `--query` runs read-only SQL.
+  - `langwb explore <file>` records one evaluation in a SQLite file and serves pages over it: a macro stepper with hygiene scopes, parse trees with the parser's precedence decisions and `Amb` resolution, every IFA run (each opening IFA's own explorer), analysis-stage rewrites and clone decisions, and the language's interface. `--export` writes static pages; `--query` runs read-only SQL.
 
 ---
 
@@ -84,7 +84,7 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 # Start the Language Server (JSON-RPC 2.0 over stdio: diagnostics, hover, go-to-definition)
 ./langwb --lsp
 
-# Record a compilation and browse it: parses, macro steps, IFA runs, Stage 1, interface
+# Record a compilation and browse it: parses, macro steps, IFA runs, the analysis stage, interface
 # (guide and reference: docs/EXPLORER.md)
 ./langwb explore examples/minilang/contour_spec.ml
 
@@ -103,7 +103,7 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 ### REPL Commands
 - `<expr>` — evaluate expression through the staged pipeline and print `=> <value>`
 - `:cst <expr>` — dump the DParser CST before evaluation
-- `:expand <expr>` — dump the Stage-1 expanded `SyntaxObj` with scope sets
+- `:expand <expr>` — dump the analysis-stage expanded `SyntaxObj` with scope sets
 - `:attrs <expr>` — dump IFA's inferred `AnalysisAttrs` (types, constants, record fields)
 - `:quit` / `:q` — exit
 
@@ -122,7 +122,7 @@ disables it.
 
 ## Examples (`minilang`)
 
-`langwb` ships with an expression-oriented experimental core language (`minilang`) featuring `let` bindings, `if/then/else`, lambdas/closures (`fn(a, b) => ...`), records (`{ x: 1, y: 2 }`) and field access (`p.x`), dynamic syntax extensions (`unless`, anaphoric `aif`), custom primitives (`clamp`, `runtime_val`), `comptime(...)`, and Stage-1 attribute-driven macros (`pow_opt`, `if_const`, `sum_fields`).
+`langwb` ships with an expression-oriented experimental core language (`minilang`) featuring `let` bindings, `if/then/else`, lambdas/closures (`fn(a, b) => ...`), records (`{ x: 1, y: 2 }`) and field access (`p.x`), dynamic syntax extensions (`unless`, anaphoric `aif`), custom primitives (`clamp`, `runtime_val`), `comptime(...)`, and analysis-stage attribute-driven macros (`pow_opt`, `if_const`, `sum_fields`).
 
 ### 1. Custom Primitive with Transfer Function & Inline LLVM Emitter ([`examples/minilang/hello.ml`](examples/minilang/hello.ml))
 ```text
@@ -145,9 +145,9 @@ sum_fields(p)
 $ ./langwb examples/minilang/reflect.ml
 42
 ```
-IFA infers `p`'s concrete `Type_RECORD` fields `{x, y, z}` through the unannotated polymorphic function `id`. Stage-1 `sum_fields(p)` queries `AnalysisAttrs` and hygienically synthesizes `let r = p in r.x + r.y + r.z`.
+IFA infers `p`'s concrete `Type_RECORD` fields `{x, y, z}` through the unannotated polymorphic function `id`. Analysis-stage `sum_fields(p)` queries `AnalysisAttrs` and hygienically synthesizes `let r = p in r.x + r.y + r.z`.
 
-### 3. In-Language `comptime(...)` Feeding Stage-1 Specialization ([`examples/minilang/comptime.ml`](examples/minilang/comptime.ml))
+### 3. In-Language `comptime(...)` Feeding Analysis-Stage Specialization ([`examples/minilang/comptime.ml`](examples/minilang/comptime.ml))
 ```text
 let n = comptime(let sq = fn(x) => x * x in sq(3) - 6) in
 pow_opt(2, n)
@@ -156,7 +156,7 @@ pow_opt(2, n)
 $ ./langwb examples/minilang/comptime.ml
 8
 ```
-`comptime(...)` compiles and runs `sq(3) - 6` at compile time via IFA + LLVM LLJIT (`3`), IFA propagates `n == 3`, and Stage-1 `pow_opt` unrolls `pow_opt(2, n)` into `let b = 2 in b * b * b`.
+`comptime(...)` compiles and runs `sq(3) - 6` at compile time via IFA + LLVM LLJIT (`3`), IFA propagates `n == 3`, and analysis-stage `pow_opt` unrolls `pow_opt(2, n)` into `let b = 2 in b * b * b`.
 
 ### 4. Hygienic & Anaphoric Macros
 ```bash
@@ -191,7 +191,7 @@ $ ./langwb examples/minilang/use_scaled.ml   # `#lang scaled` interposes on `#%d
 $ ./langwb examples/minilang/use_racket_demo.ml  # `for_syntax`, `syntax_rule`, `syntax_expand`, syntax properties
 42
 ```
-`mydsl.lang` defines its own grammar rule (`when..do..otherwise`), hygienic form/call macros (`when_expr`, `triple`), IFA-driven Stage-1 macro (`pick_const`), foreign C primitive + custom IFA transfer function (`my_abs` → libc `labs`), and `#%module-begin` prelude hook (`magic = 10`) — all in `langwb` with zero C++. `racket_demo.lang` demonstrates `for_syntax` shared Phase-1 helpers, declarative `syntax_rule` pattern macros with DParser syntax classes (`$x:expr`), and Turnstile-style cooperative macros using `syntax_expand` + `syntax_set_property`/`syntax_property`/`syntax_has_property`.
+`mydsl.lang` defines its own grammar rule (`when..do..otherwise`), hygienic form/call macros (`when_expr`, `triple`), IFA-driven analysis macro (`pick_const`), foreign C primitive + custom IFA transfer function (`my_abs` → libc `labs`), and `#%module-begin` prelude hook (`magic = 10`) — all in `langwb` with zero C++. `racket_demo.lang` demonstrates `for_syntax` shared Phase-1 helpers, declarative `syntax_rule` pattern macros with DParser syntax classes (`$x:expr`), and Turnstile-style cooperative macros using `syntax_expand` + `syntax_set_property`/`syntax_property`/`syntax_has_property`.
 
 `#lang <name>` is looked up as `<name>.lang` in the source file's directory (and its `langs/`), the working directory (`.`, `langs/`, `examples/langs/`), each `LANGWB_LANG_PATH` entry (`:`-separated), and `langs/` / `examples/langs/` next to the `langwb` executable. A `.lang` file's own `#lang` line is looked up next to that file first, so a language can build on another in the same directory. `import "path";` resolves relative to the importing file first.
 
@@ -215,7 +215,7 @@ Add(Lit(40), Div(Lit(6), Lit(3))) |> eval_expr |> unwrap_ok_or(0)
 $ ./langwb examples/mlite/expr_eval.mlite                         # JIT
 $ ./langwb build examples/mlite/aot_cli.mlite -o aot_cli && ./aot_cli   # standalone binary
 ```
-MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. Its programs see only what it provides and declare only `import`, `export`, `type` and `syntax_rule`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
+MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, an analysis-stage `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. Its programs see only what it provides and declare only `import`, `export`, `type` and `syntax_rule`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
 
 ### 7. Calc: math notation, where juxtaposition is a product or a call ([`examples/langs/calc.lang`](examples/langs/calc.lang), [`examples/calc/`](examples/calc/))
 ```text
@@ -225,7 +225,7 @@ sq2(x) = x^2 - 2;
 dsq2(x) = 2x;
 println(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
 ```
-Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`); `^` with a small constant exponent is multiplied out by Stage 1, and is libm's `pow` otherwise; `sum(i, 1, n, body)` is written out when its bounds are known ([`poly.calc`](examples/calc/poly.calc)). Units are ordinary values from [`std/units.calc`](examples/calc/std/units.calc): `9.81 m / s^2` is a quantity, `println(t)` prints `2.019275109384609 s`, and adding seconds to metres per second fails at compile time with `cannot add s and m/s` ([`kinematics.calc`](examples/calc/kinematics.calc)). Vectors and matrices are records from [`std/vec.calc`](examples/calc/std/vec.calc): `2 v` scales, `R v` rotates, and adding a 2-D vector to a 3-D one fails at compile time ([`vectors.calc`](examples/calc/vectors.calc)). `./langwb explore examples/calc/kinematics.calc` shows each juxtaposition and the probe that settled it. **[docs/CALC.md](docs/CALC.md)** is the guide: writing Calc, and how its `.lang` works.
+Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`); `^` with a small constant exponent is multiplied out by the analysis stage, and is libm's `pow` otherwise; `sum(i, 1, n, body)` is written out when its bounds are known ([`poly.calc`](examples/calc/poly.calc)). Units are ordinary values from [`std/units.calc`](examples/calc/std/units.calc): `9.81 m / s^2` is a quantity, `println(t)` prints `2.019275109384609 s`, and adding seconds to metres per second fails at compile time with `cannot add s and m/s` ([`kinematics.calc`](examples/calc/kinematics.calc)). Vectors and matrices are records from [`std/vec.calc`](examples/calc/std/vec.calc): `2 v` scales, `R v` rotates, and adding a 2-D vector to a 3-D one fails at compile time ([`vectors.calc`](examples/calc/vectors.calc)). `./langwb explore examples/calc/kinematics.calc` shows each juxtaposition and the probe that settled it. **[docs/CALC.md](docs/CALC.md)** is the guide: writing Calc, and how its `.lang` works.
 
 ---
 
@@ -234,11 +234,11 @@ Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way ma
 `langwb` is an active research prototype. Current limitations being addressed on the roadmap (see [docs/ROADMAP.md](docs/ROADMAP.md) and [reviews/2026-11-22-review.md](reviews/2026-11-22-review.md)):
 - **Guest language:** Top-level evaluation (`eval_value`) and AOT binaries (sharing the unified `src/runtime/langwb_rt.c` runtime) print `int64`, `float64` (the shortest text that reads back as the same value, always with a `.` or an exponent: `0.30000000000000004`, `2.0`, `1e+20`), `bool` (`true`/`false`), `string` (with `\n`/`\r`/`\t`/`\"`/`\\` escaping), runtime-tagged heterogeneous/nested `list` (`[1, "two", true, [3, 4]]`), `record`, ADT variant, and `<fn>` values. Supported features include `true`/`false` literals, `rec` recursion, `{ def ...; ... }` blocks with mutual recursion, lexical closure capture (including nested/curried closures, record-stored closures, and per-`def` call-graph capture fixpoints), local assignment (`x = e`), mutable record fields (`p.x = e`), `while cond do body` loops, `print`/`println` I/O, GC-allocated strings (`string_concat`, `string_length`, `string_equal`, `string_slice`, `int64_to_string`, `string_to_int64`), runtime-tagged lists (`head`, `head_str`, `head_bool`, `head_list`, `head_tag`), algebraic data types (`type Option = None | Some(val);` with per-variant IFA `CreationSet`s and branch-narrowing `match`), multi-file `import`/`export` modules (per-module hygiene scopes, explicit exports, single instantiation), grammar-checked quasiquote (`` `[expr| ... ,(x) ... ] ``), `analysis_field_name`, `syntax_core_form_is`, `syntax_free_identifiers_equal`, and per-contour `analysis_contour_*` queries. Float literals need a digit on both sides of the `.` (`1.5`, `2.5e-1`, `1e3`; `1.` is a syntax error); `int64` and `float64` mix in arithmetic and `==`, and a list cannot hold a `float64` yet. Known limits: `match` does not yet support nested patterns, negative/string literals, or dynamic record-shape testing (record patterns must match statically), and `head([])` returns `0`.
 - **Declaration parsing & scoped syntax:** `grammar` declarations use native DParser `.g` syntax (`+=` extend, `:` define new, `:=` replace, `|` alternatives, and `grammar { ... }` blocks — legacy outer-quoted `"..."` RHS strings are rejected). Declaration bodies (`macro`, `hook`, `for_syntax`, `check [core|call]`, `prim ... transfer`, and unquoted `syntax_rule` templates) are parsed eagerly at declaration time with the active guest grammar (locking syntax/precedence and reporting syntax errors at source `L:C`), while expansion and LLJIT compilation remain lazy. Mid-file declarations, hygienic helper non-terminals (`grammar_add_rule`), eagerly compiled lexically scoped syntax regions (`syntax_ext` / `using syntax <ext> in { ... }`), and GLR `Amb` nodes (including nested ambiguities) with linear 3-tier disambiguation are implemented.
-- **Higher-order contour cloning & static checks:** Decision-keyed syntactic cloning specializes `let`, `def`-block, and record-stored functions across mixed-arity record contours, ADT variants, and bounded re-analyzing constant splits; `.lang` modules can declare custom Stage-1 static checks (`check [core|call] <target> => ...;` + `syntax_error`), which run on the Stage-0 expanded tree under `opts.staged`.
+- **Higher-order contour cloning & static checks:** Decision-keyed syntactic cloning specializes `let`, `def`-block, and record-stored functions across mixed-arity record contours, ADT variants, and bounded re-analyzing constant splits; `.lang` modules can declare custom analysis-stage static checks (`check [core|call] <target> => ...;` + `syntax_error`), which run on the syntax-stage expanded tree under `opts.staged`.
 - **Rules to know:**
   - **Constructor patterns list every field.** A `match` arm on a variant must have one sub-pattern per field. `Some => 1` is rejected with `pattern 'Some' has 0 field(s); variant 'Some' has 1`. Write `Some(_) => 1` to ignore the payload. Nullary variants are written bare (`None => 0`).
   - **Constructors are module-private unless exported.** An importer sees a module's constructors only if the module exports the type name (`export Option;`, which exports all its variants) or the constructor names (`export Some, None;`). Otherwise the importer cannot call them or match on them (`constructor 'Some' of type 'Option' is not exported by module 'lib.ml'`). The module's own code and its exported functions still use them, and their values still print. When two modules define types with the same name, the later one is renamed `<module>::<Type>` inside IFA, so the variants of both stay distinct; values still print by constructor name (`Algo(2)`).
-  - **`export grammar` exports the module's syntax.** It merges the module's `grammar` rules into the importer, together with the form macros (`syntax_rule form`, `macro form`) that expand those productions. Diagnostics from an imported module are prefixed with its path (`lib.ml:3:2: unbound identifier 'nope'`); the LSP shows them at the top of the importing document. Macros declared in guest code (`syntax_rule`, `macro`, `stage1_macro`, and those inside a `syntax_ext`) are hygienic: identifiers in their templates refer to the top-level `def`s of the file that declares them, whether the macro is used in that file or exported, even when the use site shadows the same names.
+  - **`export grammar` exports the module's syntax.** It merges the module's `grammar` rules into the importer, together with the form macros (`syntax_rule form`, `macro form`) that expand those productions. Diagnostics from an imported module are prefixed with its path (`lib.ml:3:2: unbound identifier 'nope'`); the LSP shows them at the top of the importing document. Macros declared in guest code (`syntax_rule`, `macro`, `analysis_macro`, and those inside a `syntax_ext`) are hygienic: identifiers in their templates refer to the top-level `def`s of the file that declares them, whether the macro is used in that file or exported, even when the use site shadows the same names.
   - **Patterns.** In a pattern, a name starting with an uppercase letter is always a constructor (an unknown one is an error, never a new binding); lowercase names bind. Patterns are one level deep: `Some(v)` and `Some(_)` work, nested patterns such as `Some(Some(v))` are a syntax error (match the inner value in the arm body).
   - **`==` on constructors.** Two values of the same ADT can be compared when at least one side can only be a nullary constructor: `x == None`, `c == Red`, `None == None`. That compares variants. Comparing two values that may both carry fields (`Some(1) == Some(1)`) is rejected; use `match`. `==` on other types requires both sides to be numbers (`int64` or `float64`; `1 == 1.0` is `true`), both `bool`, or both `string`.
   - **ADT values are mutable records.** Variant fields can be assigned (`o.val = 5` turns `Some(1)` into `Some(5)`). The synthesized `_tag` field cannot (`cannot assign to '_tag'`).

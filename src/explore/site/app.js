@@ -244,7 +244,7 @@ async function source(moduleId) {
       <h3>Where it went</h3>
       ${hist.length ? `<table><tr><th>stage</th><th>in</th><th>occurrence</th></tr>${hist.map(([stage, step, occ]) =>
         `<tr><td>${esc(stage)}</td><td>${step != null ? stepLink(step) + ' ' + esc((m.steps.find(s => s.id === step) || {}).macro || '') : ''}</td><td class="mono">${occ}</td></tr>`).join('')}</table>`
-        : '<p class="muted">Only in the parse: Stage 0 rewrote it away.</p>'}
+        : '<p class="muted">Only in the parse: the syntax stage rewrote it away.</p>'}
       <h3>What IFA found</h3>
       ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th><th>used</th><th>calls</th></tr>${attrs.map(a =>
         `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td>
@@ -390,7 +390,7 @@ function runs(runId) {
   if (row) row.scrollIntoView({ block: 'center' });
 }
 
-function stage1() {
+function analysisStage() {
   const m = DATA.meta;
   const p1 = m.steps.filter(s => s.phase === 1);
   view().innerHTML = `<h2>Contour-cloning decisions</h2>
@@ -398,17 +398,17 @@ function stage1() {
     ${m.clones.map(c => `<tr><td class="mono">${esc(c.function)}</td><td>${esc(c.strategy)}</td><td>${badge(c.outcome)} ${esc(c.reason || '')}</td>
       <td class="num">${c.call_sites}</td><td class="num">${c.groups}</td><td class="num">${c.redirected}</td>
       <td class="mono">${esc(JSON.parse(c.keys || '[]').join(' '))} ${esc(JSON.parse(c.clone_names || '[]').join(', '))}</td><td>${runLink(c.probe_run_id)}</td></tr>`).join('')}</table>`
-      : '<p class="muted">Stage 1 considered no function for cloning.</p>'}
-    <h2>Stage-1 rewrites</h2>
+      : '<p class="muted">The analysis stage considered no function for cloning.</p>'}
+    <h2>Analysis-stage rewrites</h2>
     ${p1.length ? `<table><tr><th>step</th><th>macro</th><th>outcome</th><th>at</th></tr>${p1.map(s =>
       `<tr><td>${stepLink(s.id)}</td><td class="mono">${esc(s.macro)}</td><td>${badge(s.outcome)}</td><td class="mono">${esc(moduleName(s.module_id))} ${s.line}:${s.col}</td></tr>`).join('')}</table>`
-      : '<p class="muted">No Stage-1 macro ran.</p>'}
+      : '<p class="muted">No analysis macro ran.</p>'}
     <h2>The program as analyzed</h2><div id="final" class="panel"><p class="muted">Loading…</p></div>`;
   load('stage-final').then(d => {
     const box = document.getElementById('final');
     if (!box) return;
     box.innerHTML = '';
-    box.appendChild(d.tree ? renderTree(d.tree, { open: 2 }) : el('p', { class: 'muted' }, 'The evaluation stopped before Stage 1.'));
+    box.appendChild(d.tree ? renderTree(d.tree, { open: 2 }) : el('p', { class: 'muted' }, 'The evaluation stopped before the analysis stage.'));
   });
 }
 
@@ -521,7 +521,7 @@ async function route() {
     else if (tab === 'steps') await steps(num(a));
     else if (tab === 'parse') await parse(num(a), num(b));
     else if (tab === 'runs') runs(num(a));
-    else if (tab === 'stage1') stage1();
+    else if (tab === 'analysis_stage') analysisStage();
     else if (tab === 'interface') await interfaceView(num(a));
     else overview();
   } catch (e) {

@@ -1,6 +1,6 @@
 begin
-module 0 examples/mlite/aot_cli.mlite lang=mlite scope=1 source_bytes=1164
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18261
+module 0 examples/mlite/aot_cli.mlite lang=mlite scope=1 source_bytes=1172
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18271
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -22,7 +22,7 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18261
   form 1 decl 199:0 "syntax_rule form for_e(_, $i:ident, _, $..."
   form 1 decl 205:0 "form_macro pipe_e => ..."
   form 1 decl 228:0 "for_syntax pow_product => fn (t, n) => ..."
-  form 1 decl 233:0 "stage1_macro fast_pow => ..."
+  form 1 decl 233:0 "analysis_macro fast_pow => ..."
   form 1 decl 255:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 260:0 "check call safe_div => ..."
   form 1 decl 275:0 "check call assert => ..."
@@ -44,50 +44,50 @@ module 2 examples/mlite/std/list.mlite lang=mlite scope=3 source_bytes=836
   form 2 lang 1:0 -> module 1 "#lang mlite"
   form 2 decl 5:0 "type MList = MNil | MCons(head, tail);"
 run 2 form-macro-jit case_expr ok passes=2
-  form 2 stmt 7:0 cst=stmt/78 stage0=stmt/156 "fun fold_l(xs, acc, f) = ..."
+  form 2 stmt 7:0 cst=stmt/78 syntax_stage=stmt/156 "fun fold_l(xs, acc, f) = ..."
 run 3 form-macro-jit pipe_e ok passes=2
-  form 2 stmt 13:0 parser-choices=2 cst=stmt/53 stage0=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
-  form 2 stmt 15:0 parser-choices=2 cst=stmt/47 stage0=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
-  form 2 stmt 17:0 parser-choices=3 cst=stmt/69 stage0=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
-  form 2 stmt 19:0 parser-choices=2 cst=stmt/77 stage0=stmt/80 "fun filter_l(xs, p) = ..."
-  form 2 stmt 23:0 parser-choices=1 cst=stmt/63 stage0=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
-  form 2 stmt 26:0 cst=stmt/36 stage0=stmt/36 "fun range_l(lo, hi) = range_acc(lo, hi -..."
+  form 2 stmt 13:0 parser-choices=2 cst=stmt/53 syntax_stage=stmt/54 "fun rev_l(xs) = xs |> fold_l(MNil, fn (a..."
+  form 2 stmt 15:0 parser-choices=2 cst=stmt/47 syntax_stage=stmt/48 "fun len_l(xs) = xs |> fold_l(0, fn (n, _..."
+  form 2 stmt 17:0 parser-choices=3 cst=stmt/69 syntax_stage=stmt/72 "fun map_l(xs, f) = xs |> fold_l(MNil, fn..."
+  form 2 stmt 19:0 parser-choices=2 cst=stmt/77 syntax_stage=stmt/80 "fun filter_l(xs, p) = ..."
+  form 2 stmt 23:0 parser-choices=1 cst=stmt/63 syntax_stage=stmt/63 "fun range_acc(lo, i, acc) = if i < lo th..."
+  form 2 stmt 26:0 cst=stmt/36 syntax_stage=stmt/36 "fun range_l(lo, hi) = range_acc(lo, hi -..."
   form 2 decl 28:0 "export MList, fold_l, rev_l, len_l, map_..."
 end module 2 ok forms=10
   form 0 import 6:0 -> module 2 "import "std/list.mlite";"
 module 3 examples/mlite/std/assert.mlite lang=mlite scope=26 source_bytes=340
   form 3 lang 1:0 -> module 1 "#lang mlite"
-  form 3 stmt 6:0 cst=stmt/65 stage0=stmt/54 "fun assert(c, msg) = ..."
+  form 3 stmt 6:0 cst=stmt/65 syntax_stage=stmt/54 "fun assert(c, msg) = ..."
   form 3 decl 14:0 "export assert;"
 end module 3 ok forms=3
   form 0 import 7:0 -> module 3 "import "std/assert.mlite";"
-  form 0 stmt 9:0 cst=stmt/52 stage0=stmt/52 "fun show(label, v) = println(str_concat(..."
-  form 0 stmt 12:0 parser-choices=5 cst=stmt/59 stage0=stmt/60 "fun spread(xs) = xs |> fold_l(0, fn (acc..."
-  form 0 stmt 13:0 parser-choices=5 cst=stmt/70 stage0=stmt/71 "fun spread_sq(xs) = xs |> fold_l(0, fn (..."
-  form 0 stmt 15:0 cst=stmt/9 stage0=stmt/9 "val t0 = clock_ticks()"
-  form 0 stmt 16:0 cst=stmt/17 stage0=stmt/17 "val xs = range_l(0, 100)"
-  form 0 stmt 17:0 cst=stmt/14 stage0=stmt/14 "show("mlite_version", mlite_version)"
-  form 0 stmt 18:0 cst=stmt/25 stage0=stmt/30 "show("abs_i(-42)", abs_i(- 42))"
-  form 0 stmt 19:0 cst=stmt/21 stage0=stmt/21 "show("spread", spread(xs))"
-  form 0 stmt 20:0 cst=stmt/21 stage0=stmt/21 "show("spread_sq", spread_sq(xs))"
-  form 0 stmt 21:0 parser-choices=3 cst=stmt/25 stage0=stmt/43 "show("cubes", using syntax power in { 2 ..."
-  form 0 stmt 23:0 cst=stmt/6 stage0=stmt/6 "var busy = 0"
-  form 0 stmt 24:0 parser-choices=4 cst=stmt/32 stage0=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
-  form 0 stmt 25:0 cst=stmt/14 stage0=stmt/14 "show("busy", busy)"
-  form 0 stmt 26:0 cst=stmt/14 stage0=stmt/14 "val elapsed = clock_ticks() - t0"
-  form 0 stmt 27:0 cst=stmt/19 stage0=stmt/19 "assert(elapsed >= 0, "clock went backwar..."
-  form 0 stmt 28:0 cst=stmt/23 stage0=stmt/23 "println(if elapsed >= 0 then "elapsed: n..."
-  form 0 stmt 29:0 cst=stmt/3 stage0=stmt/3 "0"
+  form 0 stmt 9:0 cst=stmt/52 syntax_stage=stmt/52 "fun show(label, v) = println(str_concat(..."
+  form 0 stmt 12:0 parser-choices=5 cst=stmt/59 syntax_stage=stmt/60 "fun spread(xs) = xs |> fold_l(0, fn (acc..."
+  form 0 stmt 13:0 parser-choices=5 cst=stmt/70 syntax_stage=stmt/71 "fun spread_sq(xs) = xs |> fold_l(0, fn (..."
+  form 0 stmt 15:0 cst=stmt/9 syntax_stage=stmt/9 "val t0 = clock_ticks()"
+  form 0 stmt 16:0 cst=stmt/17 syntax_stage=stmt/17 "val xs = range_l(0, 100)"
+  form 0 stmt 17:0 cst=stmt/14 syntax_stage=stmt/14 "show("mlite_version", mlite_version)"
+  form 0 stmt 18:0 cst=stmt/25 syntax_stage=stmt/30 "show("abs_i(-42)", abs_i(- 42))"
+  form 0 stmt 19:0 cst=stmt/21 syntax_stage=stmt/21 "show("spread", spread(xs))"
+  form 0 stmt 20:0 cst=stmt/21 syntax_stage=stmt/21 "show("spread_sq", spread_sq(xs))"
+  form 0 stmt 21:0 parser-choices=3 cst=stmt/25 syntax_stage=stmt/43 "show("cubes", using syntax power in { 2 ..."
+  form 0 stmt 23:0 cst=stmt/6 syntax_stage=stmt/6 "var busy = 0"
+  form 0 stmt 24:0 parser-choices=4 cst=stmt/32 syntax_stage=stmt/63 "for i = 1 to 20000 do busy := busy + i %..."
+  form 0 stmt 25:0 cst=stmt/14 syntax_stage=stmt/14 "show("busy", busy)"
+  form 0 stmt 26:0 cst=stmt/14 syntax_stage=stmt/14 "val elapsed = clock_ticks() - t0"
+  form 0 stmt 27:0 cst=stmt/19 syntax_stage=stmt/19 "assert(elapsed >= 0, "clock went backwar..."
+  form 0 stmt 28:0 cst=stmt/23 syntax_stage=stmt/23 "println(if elapsed >= 0 then "elapsed: n..."
+  form 0 stmt 29:0 cst=stmt/3 syntax_stage=stmt/3 "0"
 run 4 hook-jit module_begin ok passes=2
-stage0 program/1064
-run 5 stage0 ok passes=3
+syntax_stage program/1064
+run 5 syntax_stage ok passes=3
 run 6 form-macro-jit or_e ok passes=2
 run 7 form-macro-jit and_e ok passes=2
 run 8 form-macro-jit not_e ok passes=2
 run 9 check-jit assert ok passes=2
 clone contour-def fold_l declined call_sites=4 groups=1 redirected=0 run=5 reason=its contours expand alike
 clone contour-def range_acc declined call_sites=2 groups=1 redirected=0 run=5 reason=its contours expand alike
-run 10 stage1-macro-jit fast_pow ok passes=2
+run 10 analysis-macro-jit fast_pow ok passes=2
 final program/1015
 run 11 final ok passes=3
 end module 0 ok forms=20

@@ -5,8 +5,8 @@ module 0 examples/minilang/scoped_glr.ml lang=- scope=1 source_bytes=1199
   form 0 decl 25:0 grammar=4 "grammar { ..."
   form 0 decl 31:0 "syntax_rule form at_rec(_, $e:expr) => "..."
   form 0 decl 32:0 "syntax_rule form at_int(_, $e:expr) => "..."
-  form 0 expr 34:0 parser-choices=16 cst=expr/92 stage0=expr/102 "let p = { x: 2 } in ..."
-stage0 expr/102
+  form 0 expr 34:0 parser-choices=16 cst=expr/92 syntax_stage=expr/102 "let p = { x: 2 } in ..."
+syntax_stage expr/102
 run 0 amb-probe 112:0 failed passes=2
 amb-probe alt=0 invalid run=0
 run 1 amb-probe 112:1 ok passes=2
@@ -15,7 +15,7 @@ run 2 amb-probe 78:0 ok passes=2
 amb-probe alt=0 valid run=2
 run 3 amb-probe 78:1 failed passes=2
 amb-probe alt=1 invalid run=3
-run 4 stage0 ok passes=2
+run 4 syntax_stage ok passes=2
 final expr/80
 run 5 final ok passes=2
 end module 0 ok forms=6

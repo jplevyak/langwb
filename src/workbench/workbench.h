@@ -34,8 +34,8 @@ struct EvalOptions {
 
 struct EvalStats {
   int comptime_evals = 0;
-  int stage1_unrolls = 0;
-  int stage1_reflections = 0;
+  int analysis_unrolls = 0;
+  int analysis_reflections = 0;
   int contour_clones = 0;
   int decls_applied = 0;
 };
@@ -62,8 +62,8 @@ struct InspectResult {
 };
 
 // Reusable workbench engine packaging an extensible DParser grammar,
-// PrimRegistry, Stage-0 hygienic/comptime macros, IFA analysis-attribute
-// extraction, Stage-1 attribute-driven macros, and LLVM LLJIT execution.
+// PrimRegistry, syntax-stage hygienic/comptime macros, IFA analysis-attribute
+// extraction, analysis-stage attribute-driven macros, and LLVM LLJIT execution.
 // Most of what an evaluation allocates stays live (a `#lang`'s grammar and
 // macros, the trees of every stage), so from Boehm's small default heap it
 // collects over and over, freeing little each time. Call before evaluating:
@@ -81,19 +81,19 @@ class Workbench {
   parse::GrammarDef &grammar_def() { return grammar_def_; }
   parse::GrammarDef &decl_grammar() { return decl_grammar_; }
   ifa_bridge::PrimRegistry &prims() { return prims_; }
-  macro::MacroExpander &stage0_macros() { return stage0_; }
-  macro::MacroExpander &stage1_macros() { return stage1_; }
+  macro::MacroExpander &syntax_macros() { return syntax_stage_; }
+  macro::MacroExpander &analysis_macros() { return analysis_stage_; }
   const EvalStats &stats() const { return *stats_; }
   void reset_stats() { *stats_ = EvalStats{}; }
 
   // Registers a procedural macro written purely in the guest language (minilang)
   // that executes in-process via IFA + LLVM LLJIT using the Phase-1 Meta-ABI.
-  void register_guest_stage0_macro(std::string name, std::string guest_src);
-  void register_guest_stage1_macro(std::string name, std::string guest_src);
-  void register_guest_stage0_form_macro(std::string symbol_name, std::string guest_src);
-  void register_guest_stage1_form_macro(std::string symbol_name, std::string guest_src);
+  void register_guest_syntax_macro(std::string name, std::string guest_src);
+  void register_guest_analysis_macro(std::string name, std::string guest_src);
+  void register_guest_syntax_form_macro(std::string symbol_name, std::string guest_src);
+  void register_guest_analysis_form_macro(std::string symbol_name, std::string guest_src);
 
-  // Registers a declarative Stage-1 static check (`check <target> => <expr>;`)
+  // Registers a declarative analysis-stage static check (`check <target> => <expr>;`)
   // evaluated over IFA AnalysisAttrs; `<target>` matches a core form name
   // (`binop`, `app`, `field`, `record`, ...) or a called function name.
   void register_static_check(std::string target_name, std::string guest_src);
@@ -131,7 +131,7 @@ class Workbench {
   void add_lang_search_path(std::string dir) { lang_search_paths_.push_back(std::move(dir)); }
 
   // Applies a single top-level declaration (`grammar`, `macro`, `form_macro`,
-  // `stage1_macro`, `stage1_form_macro`, `prim`, `hook`).
+  // `analysis_macro`, `analysis_form_macro`, `prim`, `hook`).
   bool apply_decl(std::string_view decl_src);
 
   // Returns true if `src` starts with a top-level declaration keyword.
@@ -148,8 +148,8 @@ class Workbench {
   size_t grammar_cache_size() const { return cache_->size(); }
 
   // End-to-end: apply any leading in-language grammar/macro declarations on a
-  // hermetic per-evaluation session, then parse -> Stage-0 (incl. comptime LLJIT)
-  // -> IFA analyze -> Stage-1 (attr-driven) -> final IFA + LLVM LLJIT.
+  // hermetic per-evaluation session, then parse -> syntax-stage (incl. comptime LLJIT)
+  // -> IFA analyze -> analysis-stage (attr-driven) -> final IFA + LLVM LLJIT.
   bool eval_i64(std::string_view src, int64_t *out_result, const EvalOptions &opts = {},
                 ifa_bridge::CompileInfo *out_info = nullptr);
 
@@ -162,7 +162,7 @@ class Workbench {
   bool build_aot(std::string_view src, const std::string &output_path,
                  bool emit_llvm_only = false, const EvalOptions &opts = {});
 
-  // Runs parsing, Stage-0 expansion, and IFA analysis without JIT execution,
+  // Runs parsing, syntax-stage expansion, and IFA analysis without JIT execution,
   // returning the expanded SyntaxObj tree, AnalysisAttrs (types/constants/fields/binders),
   // and any captured diagnostics (used by `langwb --lsp`).
   bool inspect_document(std::string_view src, InspectResult *out,
@@ -201,7 +201,7 @@ class Workbench {
   enum class CheckKind { Any, Core, Call };
   bool register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
                                  CheckKind kind = CheckKind::Any);
-  bool register_guest_macro_stx(macro::MacroExpander &target, bool is_form, bool is_stage1,
+  bool register_guest_macro_stx(macro::MacroExpander &target, bool is_form, bool is_analysis_stage,
                                 std::string name, syntax::SyntaxObj *body_stx);
   bool eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::EvalValue *out_value,
                  const EvalOptions &opts, ifa_bridge::CompileInfo *out_info,
@@ -232,7 +232,7 @@ class Workbench {
                           ifa_bridge::CompileInfo *out_info,
                           const std::string *aot_ll_path = nullptr,
                           InspectResult *out_inspect = nullptr);
-  syntax::SyntaxObj *expand_stage1_contour_aware(syntax::SyntaxObj *node,
+  syntax::SyntaxObj *expand_analysis_stage_contour_aware(syntax::SyntaxObj *node,
                                                  const parse::DynamicGrammar &gram,
                                                  syntax::ScopeAllocator &scopes,
                                                  const ifa_bridge::AnalysisAttrs &attrs,
@@ -255,15 +255,15 @@ class Workbench {
   // Records a contour-cloning decision while recording (Step 13 M3).
   void note_clone_decision(CloneDecision d) const;
   bool recording_clones() const { return compilation_ && compilation_->recorder; }
-  void register_guest_macro_impl(macro::MacroExpander &target, bool is_form, bool is_stage1,
+  void register_guest_macro_impl(macro::MacroExpander &target, bool is_form, bool is_analysis_stage,
                                  std::string name, std::string guest_src);
 
   parse::GrammarDef grammar_def_;
   parse::GrammarDef decl_grammar_;
   std::shared_ptr<parse::GrammarCache> cache_;
   ifa_bridge::PrimRegistry prims_;
-  macro::MacroExpander stage0_;
-  macro::MacroExpander stage1_;
+  macro::MacroExpander syntax_stage_;
+  macro::MacroExpander analysis_stage_;
   std::shared_ptr<EvalStats> stats_;
   using StaticCheckFn = std::function<bool(syntax::SyntaxObj *, macro::MacroContext &)>;
   struct StaticCheckEntry {
@@ -287,7 +287,7 @@ class Workbench {
   // (macro-built code then carries the module's scope, e.g. for its private
   // constructors).
   struct LangMacroReg {
-    bool is_stage1 = false;
+    bool is_analysis_stage = false;
     bool is_form = false;
     std::string name;
     macro::MacroFn fn;
@@ -314,7 +314,7 @@ class Workbench {
   };
   struct SyntaxExtDelta {
     std::vector<GrammarOp> gram_ops;
-    macro::MacroExpander stage0_delta;
+    macro::MacroExpander syntax_stage_delta;
     // Declared outside any module (in a `.lang`, or at the top of a
     // workbench): its macros, unwrapped, for `using syntax` to register
     // wrapped with the using module's scope instead.
@@ -332,7 +332,7 @@ class Workbench {
     std::set<std::string> exported_names;
     bool export_grammar = false;
     std::vector<GrammarOp> gram_ops;
-    macro::MacroExpander stage0_exports;
+    macro::MacroExpander syntax_stage_exports;
     std::unordered_map<std::string, SyntaxExtDelta> syntax_ext_exports;
     std::set<std::string> exported_def_names;
     // Exported names the module imported rather than defined (re-exports),
@@ -365,10 +365,10 @@ class Workbench {
   std::vector<GrammarOp> *recording_gram_ops_ = nullptr;
   bool in_syntax_ext_ = false;
   std::vector<LangMacroReg> *recording_ext_macros_ = nullptr;
-  // While a `syntax_ext` body is applied: its Stage-0 macros and hooks, which are
-  // also registered on `stage0_` (kept whole so their Phase-1 bodies can use the
-  // outer macros), go here too and become `SyntaxExtDelta::stage0_delta`.
-  macro::MacroExpander *recording_ext_stage0_ = nullptr;
+  // While a `syntax_ext` body is applied: its syntax macros and hooks, which are
+  // also registered on `syntax_stage_` (kept whole so their Phase-1 bodies can use the
+  // outer macros), go here too and become `SyntaxExtDelta::syntax_stage_delta`.
+  macro::MacroExpander *recording_ext_syntax_stage_ = nullptr;
   // Nesting depth of `load_lang` calls currently applying declarations.
   int loading_lang_depth_ = 0;
   // Source position where the declaration being applied starts (its CST's
@@ -383,7 +383,7 @@ class Workbench {
     return diag::SourceRange{cur_file_, line, col};
   }
   // Scope of the file whose declarations are being applied (the evaluated
-  // program's or an imported module's `mod_scope`). Stage-0 macros declared
+  // program's or an imported module's `mod_scope`). Syntax macros declared
   // while it is set are wrapped with it, so their templates resolve to that
   // file's top-level `def`s. 0 (e.g. while loading a `.lang`) means no wrapping.
   syntax::ScopeId decl_scope_ = 0;
@@ -458,7 +458,7 @@ class Workbench {
   // hidden or mapped by its language's interface (Step 15 Principle 1).
   void claim_program_name(const std::string &name);
   // Installs `fn` as the hook `kind` (`datum`, `app`, `field`, `record` or
-  // `module_begin`) on Stage 0, or on Stage 1 for a `stage1_` kind; false
+  // `module_begin`) on the syntax stage, or on the analysis stage for an `analysis_` kind; false
   // for an unknown kind.
   bool set_hook(std::string_view kind, macro::MacroFn fn);
   // Registers `fn` wrapped with `def_scope` (by default `decl_scope_`).

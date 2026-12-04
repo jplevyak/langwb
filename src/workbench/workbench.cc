@@ -191,7 +191,7 @@ Workbench::Workbench()
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
-  stage1_.set_phase(1);
+  analysis_stage_.set_phase(1);
   init_decl_grammar();
   init_builtin_prims();
   init_default_minilang();
@@ -202,7 +202,7 @@ Workbench::Workbench(BareTag)
     : cache_(std::make_shared<parse::GrammarCache>()),
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
-  stage1_.set_phase(1);
+  analysis_stage_.set_phase(1);
   init_decl_grammar();
   init_builtin_prims();
   init_using_syntax_hook();
@@ -210,7 +210,7 @@ Workbench::Workbench(BareTag)
   // primitives, not minilang's library, which init_builtin_prims registers
   // in every workbench for now.
   for (const char *n : kMinilangNames) {
-    if (prims_.has(n) || stage0_.call_macros().count(n)) iface_.withheld.insert(n);
+    if (prims_.has(n) || syntax_stage_.call_macros().count(n)) iface_.withheld.insert(n);
   }
 }
 
@@ -221,8 +221,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       decl_grammar_(parent.decl_grammar_),
       cache_(parent.cache_),
       prims_(parent.prims_),
-      stage0_(parent.stage0_),
-      stage1_(parent.stage1_),
+      syntax_stage_(parent.syntax_stage_),
+      analysis_stage_(parent.analysis_stage_),
       stats_(parent.stats_),
       lang_search_paths_(parent.lang_search_paths_),
       for_syntax_defs_(parent.for_syntax_defs_),
@@ -258,7 +258,7 @@ std::optional<ForeignLangBase> foreign_lang_base(std::string_view lang_name,
 }  // namespace
 
 void Workbench::init_using_syntax_hook() {
-  stage0_.set_using_syntax_handler(
+  syntax_stage_.set_using_syntax_handler(
       [this](std::string_view ext_name, std::string_view body_src,
              const syntax::ScopeSet &enclosing_scopes, syntax::ScopeAllocator &scopes,
              const ifa_bridge::AnalysisAttrs *attrs, int depth, int max_depth,
@@ -300,10 +300,10 @@ void Workbench::init_using_syntax_hook() {
               child.grammar_def_.add_rule(op.prod, op.rhs, "", op.core);
             }
           }
-          child.stage0_.merge_from(it->second.stage0_delta);
+          child.syntax_stage_.merge_from(it->second.syntax_stage_delta);
           if (it->second.unscoped && child.decl_scope_ != 0) {
             for (const LangMacroReg &r : it->second.macro_regs) {
-              child.register_scoped_macro(child.stage0_, r.is_form, r.name, r.fn,
+              child.register_scoped_macro(child.syntax_stage_, r.is_form, r.name, r.fn,
                                           child.lang_scope_ ? child.lang_scope_ : child.decl_scope_);
             }
           }
@@ -358,7 +358,7 @@ void Workbench::init_using_syntax_hook() {
             const std::vector<LangMacroReg> regs = child.lang_macro_regs_;
             for (size_t i = first_macro; i < regs.size(); ++i) {
               const LangMacroReg &r = regs[i];
-              child.register_scoped_macro(r.is_stage1 ? child.stage1_ : child.stage0_, r.is_form,
+              child.register_scoped_macro(r.is_analysis_stage ? child.analysis_stage_ : child.syntax_stage_, r.is_form,
                                           r.name, r.fn, ext_scope);
             }
             for (size_t i = first_hook; i < child.lang_hook_regs_.size(); ++i) {
@@ -408,7 +408,7 @@ void Workbench::init_using_syntax_hook() {
         if (!enclosing_scopes.empty()) {
           stx = stx->with_scopes(enclosing_scopes);
         }
-        return child.stage0_.expand_node(stx, *ext_gram, scopes, attrs, depth, max_depth,
+        return child.syntax_stage_.expand_node(stx, *ext_gram, scopes, attrs, depth, max_depth,
                                          &child.grammar_def_, lexical_env);
       });
 }
@@ -431,7 +431,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_syntax_rule_head", {"syntax_rule"}},
       {"decl_syntax_ext", {"syntax_ext"}},
       {"decl_check_head", {"check"}},
-      {"decl_macro_head", {"macro", "form_macro", "stage1_macro", "stage1_form_macro"}},
+      {"decl_macro_head", {"macro", "form_macro", "analysis_macro", "analysis_form_macro"}},
       {"decl_import", {"import"}},
       {"decl_export", {"export"}},
       {"decl_type", {"type"}},
@@ -451,8 +451,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       any_decl = true;
     }
     if (allowed && prod == "decl_macro_head" && !allowed->count("macro") &&
-        !allowed->count("form_macro") && !allowed->count("stage1_macro") &&
-        !allowed->count("stage1_form_macro")) {
+        !allowed->count("form_macro") && !allowed->count("analysis_macro") &&
+        !allowed->count("analysis_form_macro")) {
       return;  // macro_kw has no alternatives
     }
     if (allowed && prod == "macro_kw") {
@@ -524,7 +524,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // it has no effect, so `analysis_is_pure` may count it as pure.
   add("decl_prim_simple", "'prim' ident prim_pure? 'c_call' str prim_sig? ';'");
   add("decl_prim_transfer_head", "'prim' ident prim_pure? 'c_call' str prim_sig? 'transfer' '=>'");
-  // W12: a primitive with only a type, for a stage1_macro of the same name
+  // W12: a primitive with only a type, for an analysis_macro of the same name
   // to replace before code generation.
   add("decl_prim_transfer_head", "'prim' ident prim_pure? 'transfer' '=>'");
   add("prim_pure", "'pure'");
@@ -550,7 +550,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // Step 15 M3 (.lang only): `allow declarations import, export, type;`
   add("decl_allow", "'allow' 'declarations' allow_item (',' allow_item)* ';'");
   add("allow_item", "ident");
-  for (const char *kw : {"grammar", "macro", "form_macro", "stage1_macro", "stage1_form_macro",
+  for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
                          "type", "import", "export", "prim", "hook", "check", "for_syntax",
                          "syntax_ext", "syntax_rule"}) {
     add("allow_item", std::string("'") + kw + "'");
@@ -573,8 +573,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl_macro_head", "macro_kw ident '=>'");
   add("macro_kw", "'macro'");
   add("macro_kw", "'form_macro'");
-  add("macro_kw", "'stage1_macro'");
-  add("macro_kw", "'stage1_form_macro'");
+  add("macro_kw", "'analysis_macro'");
+  add("macro_kw", "'analysis_form_macro'");
 
   add("nested_text", "nested_atom+");
   add("nested_atom", "'(' nested_text? ')'");
@@ -637,8 +637,8 @@ std::string Workbench::strip_comments(std::string_view src) {
 bool Workbench::starts_with_decl(std::string_view src) {
   src = trim_ws(src);
   return match_keyword(src, "grammar") || match_keyword(src, "macro") ||
-         match_keyword(src, "form_macro") || match_keyword(src, "stage1_macro") ||
-         match_keyword(src, "stage1_form_macro") || match_keyword(src, "prim") ||
+         match_keyword(src, "form_macro") || match_keyword(src, "analysis_macro") ||
+         match_keyword(src, "analysis_form_macro") || match_keyword(src, "prim") ||
          match_keyword(src, "hook") || match_keyword(src, "syntax_rule") ||
          match_keyword(src, "syntax_ext") || match_keyword(src, "check") ||
          match_keyword(src, "for_syntax") || match_keyword(src, "import") ||
@@ -1363,17 +1363,17 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
   }
 
   // 3. hook <module_begin|datum|app|field|record> => <expr>;
-  //    hook <stage1_datum|stage1_app|stage1_field|stage1_record> => <expr>;
+  //    hook <analysis_datum|analysis_app|analysis_field|analysis_record> => <expr>;
   if (d->symbol == "decl_hook_head") {
     const parse::CstNode *id = find_cst_sym(d, "ident");
     if (!id || !body_stx) return false;
     static const std::set<std::string> kHookKinds = {
         "module_begin", "datum", "app", "field", "record",
-        "stage1_datum", "stage1_app", "stage1_field", "stage1_record"};
+        "analysis_datum", "analysis_app", "analysis_field", "analysis_record"};
     if (!kHookKinds.count(id->text)) {
       diag::emitf(diag::Severity::Error, "workbench", decl_range(id),
                   "'%s' is not a kind of hook (module_begin, datum, app, field, record, "
-                  "stage1_datum, stage1_app, stage1_field, stage1_record)\n",
+                  "analysis_datum, analysis_app, analysis_field, analysis_record)\n",
                   id->text.c_str());
       return false;
     }
@@ -1469,7 +1469,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     Workbench &ext_wb = *ext_owner;
     ext_wb.defining_module_ = defining_module_;
     SyntaxExtDelta delta;
-    ext_wb.recording_ext_stage0_ = &delta.stage0_delta;
+    ext_wb.recording_ext_syntax_stage_ = &delta.syntax_stage_delta;
     delta.owner = ext_owner;
     ext_wb.recording_gram_ops_ = &delta.gram_ops;
     ext_wb.in_syntax_ext_ = true;
@@ -1492,7 +1492,7 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     ext_wb.recording_gram_ops_ = nullptr;
     ext_wb.in_syntax_ext_ = false;
     ext_wb.recording_ext_macros_ = nullptr;
-    ext_wb.recording_ext_stage0_ = nullptr;
+    ext_wb.recording_ext_syntax_stage_ = nullptr;
     if (!ext_wb.compiled_grammar()) return false;
     syntax_exts_[id->text] = std::move(delta);
     claim_program_name(id->text);
@@ -1651,27 +1651,27 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     return true;
   }
 
-  // 6. [stage1_][form_]macro <name> => <expr>;
+  // 6. [analysis_stage_][form_]macro <name> => <expr>;
   if (d->symbol == "decl_macro_head") {
     const parse::CstNode *kw = find_cst_sym(d, "macro_kw");
     const parse::CstNode *id = find_cst_sym(d, "ident");
     if (!kw || !id || !body_stx) return false;
-    if (in_syntax_ext_ && (kw->text == "stage1_macro" || kw->text == "stage1_form_macro")) {
+    if (in_syntax_ext_ && (kw->text == "analysis_macro" || kw->text == "analysis_form_macro")) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "'%s' is not supported inside syntax_ext\n", kw->text.c_str());
       return false;
     }
     bool ok = false;
     if (kw->text == "macro") {
-      ok = register_guest_macro_stx(stage0_, false, false, id->text, body_stx);
+      ok = register_guest_macro_stx(syntax_stage_, false, false, id->text, body_stx);
     } else if (kw->text == "form_macro") {
-      ok = register_guest_macro_stx(stage0_, true, false, id->text, body_stx);
-    } else if (kw->text == "stage1_macro") {
-      ok = register_guest_macro_stx(stage1_, false, true, id->text, body_stx);
-    } else if (kw->text == "stage1_form_macro") {
-      ok = register_guest_macro_stx(stage1_, true, true, id->text, body_stx);
+      ok = register_guest_macro_stx(syntax_stage_, true, false, id->text, body_stx);
+    } else if (kw->text == "analysis_macro") {
+      ok = register_guest_macro_stx(analysis_stage_, false, true, id->text, body_stx);
+    } else if (kw->text == "analysis_form_macro") {
+      ok = register_guest_macro_stx(analysis_stage_, true, true, id->text, body_stx);
     }
     if (!ok) return false;
-    if (kw->text == "macro" || kw->text == "stage1_macro") claim_program_name(id->text);
+    if (kw->text == "macro" || kw->text == "analysis_macro") claim_program_name(id->text);
     ++stats_->decls_applied;
     return true;
   }
@@ -1819,15 +1819,15 @@ void Workbench::init_default_minilang() {
   ext.add_rule("qq_atom", R"d("[^\[\](){}\"]+")d");
   grammar_def_.extend(ext);
 
-  // Minilang-specific Stage-0 macros (can also be defined in `prelude.lang`).
-  stage0_.register_call_macro("with_tmp", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+  // Minilang-specific syntax macros (can also be defined in `prelude.lang`).
+  syntax_stage_.register_call_macro("with_tmp", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 2) return nullptr;
     return ctx.parse_template("expr", "let tmp = __val__ in tmp + __body__",
                               {{"__val__", args[0]}, {"__body__", args[1]}});
   });
 
-  stage0_.register_form_macro("unless_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_form_macro("unless_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
     if (form->children.size() != 6) return nullptr;
     return ctx.parse_template("expr", "if __c__ then __e__ else __t__",
                               {{"__c__", form->children[1]},
@@ -1835,7 +1835,7 @@ void Workbench::init_default_minilang() {
                                {"__e__", form->children[5]}});
   });
 
-  stage0_.register_form_macro("aif_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_form_macro("aif_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
     if (form->children.size() != 6) return nullptr;
     SyntaxObj *it_id = ctx.unhygienic_ident("it");
     return ctx.parse_template("expr", "let __it__ = __c__ in if __it__ != 0 then __t__ else __e__",
@@ -1845,7 +1845,7 @@ void Workbench::init_default_minilang() {
                                {"__e__", form->children[5]}});
   });
 
-  stage0_.register_form_macro("list_lit", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_form_macro("list_lit", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
     std::vector<SyntaxObj *> elems;
     if (form->children.size() >= 3) {
       elems = MacroExpander::collect_call_args(form->children[1]);
@@ -1858,7 +1858,7 @@ void Workbench::init_default_minilang() {
     return acc;
   });
 
-  stage0_.register_form_macro("match_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_form_macro("match_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
     if (form->children.size() < 5) return nullptr;
     SyntaxObj *scrut = form->children[1];
     std::vector<SyntaxObj *> arms;
@@ -2016,7 +2016,7 @@ void Workbench::init_default_minilang() {
                               {{"__s__", scrut}, {"__body__", cur}});
   });
 
-  stage0_.register_form_macro("quasiquote_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_form_macro("quasiquote_expr", [](SyntaxObj *form, MacroContext &ctx) -> SyntaxObj * {
     if (form->children.size() < 6) return nullptr;
     const std::string &nt = form->children[2]->text;
     std::string_view raw = trim_ws(form->children[4]->text);
@@ -3030,7 +3030,7 @@ void Workbench::init_builtin_prims() {
   // "__wb_t1__", a1)…, "__wb_tN__", aN)`, the holes renamed in `text'`. The
   // calls are built as core `app` nodes, not parsed, because a `.lang`'s
   // bodies expand under its programs' grammar.
-  stage0_.register_call_macro("syntax_template", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+  syntax_stage_.register_call_macro("syntax_template", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     if (call->core.args < 0) return nullptr;
     auto args = MacroExpander::collect_call_args(call->children[static_cast<size_t>(call->core.args)]);
     const SyntaxObj *callee = call->children[static_cast<size_t>(call->core.fn)];
@@ -3133,13 +3133,13 @@ void Workbench::init_builtin_prims() {
     return acc;
   });
 
-  // Builtin Stage-0 comptime macro (LLJIT compile-time evaluation).
-  stage0_.register_call_macro("comptime", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+  // Builtin syntax-stage comptime macro (LLJIT compile-time evaluation).
+  syntax_stage_.register_call_macro("comptime", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 1) return nullptr;
 
     ScopeAllocator ct_scopes;
-    SyntaxObj *ct_expanded = stage0_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
+    SyntaxObj *ct_expanded = syntax_stage_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
     if (!ct_expanded) return nullptr;
 
     int64_t val = 0;
@@ -3155,17 +3155,17 @@ void Workbench::init_builtin_prims() {
     return ctx.parse_template("expr", std::to_string(val));
   });
 
-  // Stage-1 attribute-driven macros (controlled by IFA AnalysisAttrs).
-  stage1_.register_call_macro("pow_opt", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+  // Analysis-stage attribute-driven macros (controlled by IFA AnalysisAttrs).
+  analysis_stage_.register_call_macro("pow_opt", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 2 || !ctx.attrs()) {
-      diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "stage1 macro 'pow_opt' expects 2 arguments\n");
+      diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "analysis macro 'pow_opt' expects 2 arguments\n");
       return nullptr;
     }
 
     int64_t exp_val = 0;
     if (ctx.attrs()->is_const_i64(args[1], &exp_val) && exp_val >= 0 && exp_val <= 16) {
-      ++stats_->stage1_unrolls;
+      ++stats_->analysis_unrolls;
       if (exp_val == 0) return ctx.parse_template("expr", "1");
       std::string body = "b";
       for (int64_t i = 1; i < exp_val; ++i) body += " * b";
@@ -3175,31 +3175,31 @@ void Workbench::init_builtin_prims() {
     return call;
   });
 
-  stage1_.register_call_macro("if_const", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+  analysis_stage_.register_call_macro("if_const", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 3 || !ctx.attrs()) {
-      diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "stage1 macro 'if_const' expects 3 arguments\n");
+      diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "analysis macro 'if_const' expects 3 arguments\n");
       return nullptr;
     }
     return ctx.attrs()->is_const_i64(args[0]) ? args[1]->clone() : args[2]->clone();
   });
 
-  stage1_.register_call_macro(
+  analysis_stage_.register_call_macro(
       "sum_fields", [this](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
         auto args = MacroExpander::collect_call_args(call->children[2]);
         if (args.size() != 1 || !ctx.attrs()) {
-          diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "stage1 macro 'sum_fields' expects 1 argument\n");
+          diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call), "analysis macro 'sum_fields' expects 1 argument\n");
           return nullptr;
         }
         const auto *attr = ctx.attrs()->get(args[0]);
         if (!attr || attr->field_names.empty()) {
           diag::emitf(diag::Severity::Error, "workbench", syntax::range_of(call),
-                       "stage1 macro 'sum_fields' declined: argument has no known "
+                       "analysis macro 'sum_fields' declined: argument has no known "
                        "record fields\n");
           return nullptr;
         }
 
-        ++stats_->stage1_reflections;
+        ++stats_->analysis_reflections;
         std::string sum;
         for (size_t i = 0; i < attr->field_names.size(); ++i) {
           if (i > 0) sum += " + ";
@@ -3339,11 +3339,11 @@ std::function<const char *(const syntax::SyntaxObj *, const syntax::BindingEnv<u
 Workbench::identifier_kind_fn() const {
   return [this](const syntax::SyntaxObj *id, const syntax::BindingEnv<uint64_t> *env) -> const char * {
     if (env && env->resolve(id->text, id->scopes)) return "bound";
-    if (stage0_.find_call_macro(id) || stage1_.find_call_macro(id)) return "macro";
+    if (syntax_stage_.find_call_macro(id) || analysis_stage_.find_call_macro(id)) return "macro";
     // A primitive, under the name the program's interface gives it.
     std::string name = id->text;
-    if (const macro::MacroExpander::Interface *iface = stage0_.interface_for(id)) {
-      if (!iface->is_language_code(id) && !stage0_.carries_language_scope(id)) {
+    if (const macro::MacroExpander::Interface *iface = syntax_stage_.interface_for(id)) {
+      if (!iface->is_language_code(id) && !syntax_stage_.carries_language_scope(id)) {
         if (auto it = iface->provided.find(name); it != iface->provided.end()) {
           name = it->second;
         } else if ((iface->restrict && iface->hidden.count(name)) || iface->withheld.count(name)) {
@@ -3506,15 +3506,15 @@ bool Workbench::register_syntax_rule(
     return ctx.parse_template("expr", expanded_tmpl, splices);
   };
 
-  register_scoped_macro(stage0_, is_form, std::move(name), std::move(fn));
+  register_scoped_macro(syntax_stage_, is_form, std::move(name), std::move(fn));
   return true;
 }
 
 bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_form,
-                                         bool is_stage1, std::string name,
+                                         bool is_analysis_stage, std::string name,
                                          syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
-  if (is_stage1 && !is_form && !prims_.has(name)) {
+  if (is_analysis_stage && !is_form && !prims_.has(name)) {
     prims_.register_prim(name, ifa_bridge::PrimitiveHandler{
                                    .transfer =
                                        [](PNode *pn, EntrySet *es) {
@@ -3532,19 +3532,19 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
   // so macros may call other macros declared later in the same module.
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   // Its first use compiles it: that IFA run is named after it (Step 13 R5).
-  std::string purpose = std::string(is_stage1 ? "stage1-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose), is_stage1,
+  std::string purpose = std::string(is_analysis_stage ? "analysis-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
+  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose), is_analysis_stage,
              defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
-      syntax::SyntaxObj *mstx = stage0_.expand(
+      syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
-      ifa_bridge::ScopedLowerPhase lower_phase(is_stage1 ? ifa_bridge::LowerPhase::Stage1
-                                                         : ifa_bridge::LowerPhase::Stage0);
+      ifa_bridge::ScopedLowerPhase lower_phase(is_analysis_stage ? ifa_bridge::LowerPhase::AnalysisStage
+                                                         : ifa_bridge::LowerPhase::SyntaxStage);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -3552,7 +3552,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(call, &ctx, active_gdef);
     session.identifier_kind = identifier_kind_fn();
-    session.stage0 = !is_stage1;
+    session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &handle)) return nullptr;
@@ -3560,8 +3560,8 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
     return session.lookup(handle);
   };
   // Wrap with the defining file's scope so template identifiers resolve to that
-  // file's top-level `def`s. This holds for Stage-1 too: the Stage-1 pass walks
-  // the Stage-0 output with `expand_head` and adds no scopes of its own, so
+  // file's top-level `def`s. This holds for analysis-stage too: the analysis-stage pass walks
+  // the syntax-stage output with `expand_head` and adds no scopes of its own, so
   // top-level binders still carry exactly the file scope there.
   register_scoped_macro(target, is_form, std::move(name), std::move(fn));
   return true;
@@ -3571,11 +3571,11 @@ void Workbench::rescope_lang_macros(syntax::ScopeAllocator &scopes) {
   if (decl_scope_ == 0) return;
   lang_scope_ = scopes.fresh(syntax::ScopeKind::Lang);
   prims_.add_language_scope(lang_scope_);
-  stage0_.add_language_scope(lang_scope_);
-  stage1_.add_language_scope(lang_scope_);
+  syntax_stage_.add_language_scope(lang_scope_);
+  analysis_stage_.add_language_scope(lang_scope_);
   const std::vector<LangMacroReg> regs = lang_macro_regs_;
   for (const LangMacroReg &r : regs) {
-    register_scoped_macro(r.is_stage1 ? stage1_ : stage0_, r.is_form, r.name, r.fn, lang_scope_);
+    register_scoped_macro(r.is_analysis_stage ? analysis_stage_ : syntax_stage_, r.is_form, r.name, r.fn, lang_scope_);
   }
   for (const LangHookReg &h : lang_hook_regs_) {
     set_hook(h.kind, macro::MacroExpander::with_def_scope(h.fn, lang_scope_));
@@ -3591,15 +3591,15 @@ void Workbench::install_module_view() {
   }
   if (!iface_.restrict && iface_.provided.empty() && iface_.withheld.empty()) {
     // Nothing hidden. Recorded, so the module's code isn't judged by an
-    // importer's view (every module's code is lowered and Stage-1 expanded
+    // importer's view (every module's code is lowered and analysis-stage expanded
     // together, in the entry's session).
     auto open_view = std::make_shared<ifa_bridge::ModuleView>();
     open_view->allows_grammar = !iface_.restrict_decls || iface_.allowed_decls.count("grammar");
     prims_.set_module_view(decl_scope_, open_view);
     prims_.set_default_view(open_view);
     auto open = std::make_shared<macro::MacroExpander::Interface>();
-    stage0_.set_module_interface(decl_scope_, open);
-    stage1_.set_module_interface(decl_scope_, open);
+    syntax_stage_.set_module_interface(decl_scope_, open);
+    analysis_stage_.set_module_interface(decl_scope_, open);
     module_view_.reset();
     module_macros_.reset();
     return;
@@ -3630,10 +3630,10 @@ void Workbench::install_module_view() {
   macros->hidden = view->language_names;
   macros->withheld = view->withheld;
   if (lang_scope_ != 0) macros->language_scopes.push_back(lang_scope_);
-  stage0_.set_module_interface(decl_scope_, macros);
-  stage1_.set_module_interface(decl_scope_, macros);
-  stage0_.set_interface(macros);
-  stage1_.set_interface(macros);
+  syntax_stage_.set_module_interface(decl_scope_, macros);
+  analysis_stage_.set_module_interface(decl_scope_, macros);
+  syntax_stage_.set_interface(macros);
+  analysis_stage_.set_interface(macros);
   module_view_ = view;
   module_macros_ = macros;
 }
@@ -3660,10 +3660,10 @@ void Workbench::claim_program_name(const std::string &name) {
     macros->hidden.erase(name);
     macros->withheld.erase(name);
     macros->provided.erase(name);
-    stage0_.set_module_interface(decl_scope_, macros);
-    stage1_.set_module_interface(decl_scope_, macros);
-    stage0_.set_interface(macros);
-    stage1_.set_interface(macros);
+    syntax_stage_.set_module_interface(decl_scope_, macros);
+    analysis_stage_.set_module_interface(decl_scope_, macros);
+    syntax_stage_.set_interface(macros);
+    analysis_stage_.set_interface(macros);
     module_macros_ = macros;
   }
 }
@@ -3719,7 +3719,7 @@ std::string Workbench::name_kind(const std::string &name) const {
   if (const ifa_bridge::AdtVariant *v = prims_.find_variant(name)) {
     return "constructor of " + v->type_name;
   }
-  if (stage0_.call_macros().count(name) || stage1_.call_macros().count(name)) return "macro";
+  if (syntax_stage_.call_macros().count(name) || analysis_stage_.call_macros().count(name)) return "macro";
   if (syntax_exts_.count(name)) return "syntax extension";
   return "primitive";
 }
@@ -3814,8 +3814,8 @@ bool Workbench::apply_allow(const parse::CstNode *d) {
     frame_has_allow_ = true;
   }
   static const std::set<std::string> kKinds = {
-      "import", "export", "type", "syntax_rule", "macro", "form_macro", "stage1_macro",
-      "stage1_form_macro", "for_syntax", "check", "grammar", "syntax_ext", "hook", "prim"};
+      "import", "export", "type", "syntax_rule", "macro", "form_macro", "analysis_macro",
+      "analysis_form_macro", "for_syntax", "check", "grammar", "syntax_ext", "hook", "prim"};
   std::vector<const parse::CstNode *> items;
   collect_cst_sym(d, "allow_item", items);
   for (const parse::CstNode *item : items) {
@@ -3832,7 +3832,7 @@ bool Workbench::apply_allow(const parse::CstNode *d) {
     if (!kKinds.count(kind)) {
       diag::emitf(diag::Severity::Error, "workbench", decl_range(item),
                   "'%s' is not a kind of declaration (import, export, type, syntax_rule, macro, "
-                  "form_macro, stage1_macro, stage1_form_macro, for_syntax, check, grammar, "
+                  "form_macro, analysis_macro, analysis_form_macro, for_syntax, check, grammar, "
                   "syntax_ext, hook, prim)\n",
                   kind.c_str());
       return false;
@@ -3852,13 +3852,13 @@ std::unordered_set<std::string> Workbench::defined_names() const {
   for (const ifa_bridge::AdtDef &adt : prims_.adts()) {
     for (const ifa_bridge::AdtVariant &v : adt.variants) out.insert(v.name);
   }
-  for (const auto &[n, _] : stage0_.call_macros()) out.insert(n);
-  for (const auto &[n, _] : stage1_.call_macros()) out.insert(n);
+  for (const auto &[n, _] : syntax_stage_.call_macros()) out.insert(n);
+  for (const auto &[n, _] : analysis_stage_.call_macros()) out.insert(n);
   for (const auto &[n, _] : syntax_exts_) out.insert(n);
   return out;
 }
 
-// The kind (`prim`, `macro`, `stage1_macro`, …) of the declaration `rest`
+// The kind (`prim`, `macro`, `analysis_macro`, …) of the declaration `rest`
 // starts with, under the full declaration grammar, or "".
 std::string Workbench::declaration_kind(std::string_view rest) const {
   auto full = cache_->compile_or_get(decl_grammar_);
@@ -3941,8 +3941,8 @@ bool Workbench::apply_provide(const parse::CstNode *d) {
     }
     std::string canonical(prims_.canonical(name));
     bool known = name == "true" || name == "false" || prims_.has(canonical) || is_special(canonical) ||
-                 prims_.find_variant(name) || stage0_.call_macros().count(name) ||
-                 stage1_.call_macros().count(name) || syntax_exts_.count(name);
+                 prims_.find_variant(name) || syntax_stage_.call_macros().count(name) ||
+                 analysis_stage_.call_macros().count(name) || syntax_exts_.count(name);
     if (!known) {
       diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[0]),
                   "'%s' is not defined by this language, so it can't be provided\n", name.c_str());
@@ -3962,57 +3962,57 @@ std::vector<uint32_t> Workbench::module_visibility(syntax::ScopeId scope) const 
 void Workbench::register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
                                       macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope) {
   if (loading_lang_depth_ > 0) {
-    lang_macro_regs_.push_back(LangMacroReg{.is_stage1 = &target == &stage1_,
+    lang_macro_regs_.push_back(LangMacroReg{.is_analysis_stage = &target == &analysis_stage_,
                                             .is_form = is_form,
                                             .name = name,
                                             .fn = fn});
   }
-  if (recording_ext_macros_ && &target == &stage0_) {
+  if (recording_ext_macros_ && &target == &syntax_stage_) {
     recording_ext_macros_->push_back(
-        LangMacroReg{.is_stage1 = false, .is_form = is_form, .name = name, .fn = fn});
+        LangMacroReg{.is_analysis_stage = false, .is_form = is_form, .name = name, .fn = fn});
   }
   macro::MacroFn scoped_fn =
       macro::MacroExpander::with_def_scope(std::move(fn), def_scope.value_or(decl_scope_));
-  if (recording_ext_stage0_ && &target == &stage0_) {
+  if (recording_ext_syntax_stage_ && &target == &syntax_stage_) {
     if (is_form) {
-      recording_ext_stage0_->register_form_macro(name, scoped_fn);
+      recording_ext_syntax_stage_->register_form_macro(name, scoped_fn);
     } else {
-      recording_ext_stage0_->register_call_macro(name, scoped_fn);
+      recording_ext_syntax_stage_->register_call_macro(name, scoped_fn);
     }
   }
   if (is_form) {
     target.register_form_macro(std::move(name), std::move(scoped_fn));
   } else {
-    if (decl_scope_ != 0 && &target == &stage0_) declared_call_macros_.push_back(name);
+    if (decl_scope_ != 0 && &target == &syntax_stage_) declared_call_macros_.push_back(name);
     target.register_call_macro(std::move(name), std::move(scoped_fn));
   }
 }
 
 void Workbench::register_guest_macro_impl(macro::MacroExpander &target, bool is_form,
-                                          bool is_stage1, std::string name,
+                                          bool is_analysis_stage, std::string name,
                                           std::string guest_src) {
   auto gram = compiled_grammar();
   if (!gram) return;
   parse::CstNode *cst = gram->parse(guest_src, "expr");
   if (!cst) return;
-  register_guest_macro_stx(target, is_form, is_stage1, std::move(name),
+  register_guest_macro_stx(target, is_form, is_analysis_stage, std::move(name),
                            syntax::SyntaxObj::from_cst(cst));
 }
 
-void Workbench::register_guest_stage0_macro(std::string name, std::string guest_src) {
-  register_guest_macro_impl(stage0_, false, false, std::move(name), std::move(guest_src));
+void Workbench::register_guest_syntax_macro(std::string name, std::string guest_src) {
+  register_guest_macro_impl(syntax_stage_, false, false, std::move(name), std::move(guest_src));
 }
 
-void Workbench::register_guest_stage1_macro(std::string name, std::string guest_src) {
-  register_guest_macro_impl(stage1_, false, true, std::move(name), std::move(guest_src));
+void Workbench::register_guest_analysis_macro(std::string name, std::string guest_src) {
+  register_guest_macro_impl(analysis_stage_, false, true, std::move(name), std::move(guest_src));
 }
 
-void Workbench::register_guest_stage0_form_macro(std::string symbol_name, std::string guest_src) {
-  register_guest_macro_impl(stage0_, true, false, std::move(symbol_name), std::move(guest_src));
+void Workbench::register_guest_syntax_form_macro(std::string symbol_name, std::string guest_src) {
+  register_guest_macro_impl(syntax_stage_, true, false, std::move(symbol_name), std::move(guest_src));
 }
 
-void Workbench::register_guest_stage1_form_macro(std::string symbol_name, std::string guest_src) {
-  register_guest_macro_impl(stage1_, true, true, std::move(symbol_name), std::move(guest_src));
+void Workbench::register_guest_analysis_form_macro(std::string symbol_name, std::string guest_src) {
+  register_guest_macro_impl(analysis_stage_, true, true, std::move(symbol_name), std::move(guest_src));
 }
 
 bool Workbench::register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
@@ -4026,12 +4026,12 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
-      syntax::SyntaxObj *mstx = stage0_.expand(
+      syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return false;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
-      ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Stage1);
+      ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::AnalysisStage);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
@@ -4073,26 +4073,26 @@ bool set_hook_on(macro::MacroExpander &target, std::string_view kind, macro::Mac
 
 bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
-  // `hook stage1_record` / `stage1_field` / `stage1_datum` / `stage1_app`
-  // (Step 16 M5): a Stage-1 hook. It runs once, in a round of its own after
-  // Stage 1's final round, and reads that program's analysis.
-  const bool is_stage1 = hook_kind.starts_with("stage1_");
-  if (is_stage1 && hook_kind == "stage1_module_begin") return false;
+  // `hook analysis_record` / `analysis_field` / `analysis_datum` / `analysis_app`
+  // (Step 16 M5): an analysis hook. It runs once, in a round of its own after
+  // The analysis stage's final round, and reads that program's analysis.
+  const bool is_analysis_stage = hook_kind.starts_with("analysis_");
+  if (is_analysis_stage && hook_kind == "analysis_module_begin") return false;
   syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
   if (!wrapped_stx) return false;
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
-             purpose = "hook-jit " + std::string(hook_kind), is_stage1, defining = defining_module_](
+             purpose = "hook-jit " + std::string(hook_kind), is_analysis_stage, defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
       syntax::ScopeAllocator m_scopes;
-      syntax::SyntaxObj *mstx = stage0_.expand(
+      syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
-      ifa_bridge::ScopedLowerPhase lower_phase(is_stage1 ? ifa_bridge::LowerPhase::Stage1
-                                                         : ifa_bridge::LowerPhase::Stage0);
+      ifa_bridge::ScopedLowerPhase lower_phase(is_analysis_stage ? ifa_bridge::LowerPhase::AnalysisStage
+                                                         : ifa_bridge::LowerPhase::SyntaxStage);
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
@@ -4100,7 +4100,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
         ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
     session.identifier_kind = identifier_kind_fn();
-    session.stage0 = !is_stage1;
+    session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &handle)) return nullptr;
@@ -4108,8 +4108,8 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
     return session.lookup(handle);
   };
 
-  if (recording_ext_stage0_ && !is_stage1) {
-    set_hook_on(*recording_ext_stage0_, hook_kind, fn);
+  if (recording_ext_syntax_stage_ && !is_analysis_stage) {
+    set_hook_on(*recording_ext_syntax_stage_, hook_kind, fn);
   }
   if (!set_hook(hook_kind, fn)) return false;
   if (loading_lang_depth_ > 0) {
@@ -4119,11 +4119,12 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
 }
 
 bool Workbench::set_hook(std::string_view kind, macro::MacroFn fn) {
-  if (kind.starts_with("stage1_")) {
-    kind.remove_prefix(7);
-    return kind != "module_begin" && set_hook_on(stage1_, kind, std::move(fn));
+  constexpr std::string_view kAnalysisPrefix = "analysis_";
+  if (kind.starts_with(kAnalysisPrefix)) {
+    kind.remove_prefix(kAnalysisPrefix.size());
+    return kind != "module_begin" && set_hook_on(analysis_stage_, kind, std::move(fn));
   }
-  return set_hook_on(stage0_, kind, std::move(fn));
+  return set_hook_on(syntax_stage_, kind, std::move(fn));
 }
 
 bool Workbench::register_guest_hook(std::string_view hook_kind, std::string guest_src) {
@@ -4145,7 +4146,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     if (!wrapped) return false;
     syntax::ScopeAllocator t_scopes;
     syntax::SyntaxObj *tstx =
-        stage0_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
+        syntax_stage_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
     if (!tstx) return false;
     ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name, defining_module_);
     ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Transfer);
@@ -4215,9 +4216,9 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
 
   if (c_sym.empty()) {
     // A type only: a call left for code generation is an error (its
-    // stage1_macro should have replaced it).
+    // analysis_macro should have replaced it).
     handler.emit_llvm = [name](PNode *pn, Fun * /*f*/) {
-      codegen_fail(pn, "'%s' has no run-time definition: it is a type for a stage1_macro of that "
+      codegen_fail(pn, "'%s' has no run-time definition: it is a type for an analysis_macro of that "
                    "name, which left this call in place", name.c_str());
     };
     prims_.register_prim(std::move(name), std::move(handler));
@@ -4641,8 +4642,8 @@ bool Workbench::import_module_file(
     // with it.
     if (mod.owner) {
       prims_.merge_language_info(mod.owner->prims_);
-      stage0_.merge_interfaces(mod.owner->stage0_);
-      stage1_.merge_interfaces(mod.owner->stage1_);
+      syntax_stage_.merge_interfaces(mod.owner->syntax_stage_);
+      analysis_stage_.merge_interfaces(mod.owner->analysis_stage_);
     }
     if (mod.export_grammar) {
       for (const auto &op : mod.gram_ops) {
@@ -4655,8 +4656,8 @@ bool Workbench::import_module_file(
         }
       }
     }
-    stage0_.merge_from(mod.stage0_exports);
-    for (const auto &[k, _] : mod.stage0_exports.call_macros()) {
+    syntax_stage_.merge_from(mod.syntax_stage_exports);
+    for (const auto &[k, _] : mod.syntax_stage_exports.call_macros()) {
       if (decl_scope_ != 0) declared_call_macros_.push_back(k);
       claim_program_name(k);
     }
@@ -4990,7 +4991,7 @@ bool Workbench::import_module_file(
     stx->set_file(mod_wb.cur_file_);
     stx = stx->add_scope(mod_scope);
     syntax::SyntaxObj *parsed = stx;
-    syntax::SyntaxObj *stx0 = mod_wb.stage0_.expand(
+    syntax::SyntaxObj *stx0 = mod_wb.syntax_stage_.expand(
         stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
         &mod_wb.grammar_def_, &top_env);
     if (!stx0) return false;
@@ -4998,7 +4999,7 @@ bool Workbench::import_module_file(
     if (comp) {
       CompiledForm &f = comp->add_form(compiled_id, CompiledForm::Kind::Stmt, form_line, form_col,
                                        form_rest.substr(0, consumed), cst, parsed);
-      f.stage0 = stx0;
+      f.syntax_stage = stx0;
       f.choices = std::move(form_choices);
       comp->attach_pending_choices(f);
       if (comp->recorder) comp->recorder->form(*comp, compiled_id, f);
@@ -5052,7 +5053,7 @@ bool Workbench::import_module_file(
   for (const auto &exp_name : mod.exported_names) {
     // The module's macros were wrapped with `mod_scope` when registered
     // (`decl_scope_`), so they are hygienic in the importer without rewrapping.
-    if (mod.stage0_exports.copy_macro_from(mod_wb.stage0_, exp_name)) {
+    if (mod.syntax_stage_exports.copy_macro_from(mod_wb.syntax_stage_, exp_name)) {
       exported_macro_names.insert(exp_name);
     }
     if (auto sit = mod_wb.syntax_exts_.find(exp_name); sit != mod_wb.syntax_exts_.end()) {
@@ -5066,10 +5067,10 @@ bool Workbench::import_module_file(
   // transitively imported scoped helper macros.
   for (const auto &name : mod_wb.declared_call_macros_) {
     if (!exported_macro_names.count(name)) {
-      mod.stage0_exports.copy_scoped_call_macro_from(mod_wb.stage0_, name, mod_scope);
+      mod.syntax_stage_exports.copy_scoped_call_macro_from(mod_wb.syntax_stage_, name, mod_scope);
     }
   }
-  mod.stage0_exports.merge_scoped_call_macros_from(mod_wb.stage0_);
+  mod.syntax_stage_exports.merge_scoped_call_macros_from(mod_wb.syntax_stage_);
   mod.owner = mod_wb_owner;
 
   // `export grammar` also exports the form macros that expand the module's
@@ -5077,7 +5078,7 @@ bool Workbench::import_module_file(
   // expand it.
   if (mod.export_grammar) {
     for (const auto &op : mod.gram_ops) {
-      if (!op.clear && mod.stage0_exports.copy_form_macro_from(mod_wb.stage0_, op.prod)) {
+      if (!op.clear && mod.syntax_stage_exports.copy_form_macro_from(mod_wb.syntax_stage_, op.prod)) {
         exported_macro_names.insert(op.prod);
       }
     }
@@ -5407,14 +5408,14 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       stx = stx->add_scope(mod_scope);
       syntax::SyntaxObj *parsed = stx;
       // Run datum/app/field/record hooks per form, but defer module_begin to the assembled Seq.
-      syntax::SyntaxObj *stx0 = session.stage0_.expand(
+      syntax::SyntaxObj *stx0 = session.syntax_stage_.expand(
           stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true, /*run_module_begin=*/false,
           &session.grammar_def_, &top_env);
       if (!stx0) return false;
       own_stmts.push_back(stx0);
       CompiledForm &f = comp.add_form(0, CompiledForm::Kind::Stmt, form_line, form_col,
                                       form_rest.substr(0, consumed), cst, parsed);
-      f.stage0 = stx0;
+      f.syntax_stage = stx0;
       f.choices = std::move(form_choices);
       comp.attach_pending_choices(f);
       if (comp.recorder) comp.recorder->form(comp, 0, f);
@@ -5438,10 +5439,10 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
     // Imported code is outside the wrapper: it neither sees the hook's
     // bindings nor is expanded again by this module's macros.
     syntax::SyntaxObj *mod_stx =
-        session.stage0_.apply_module_begin(seq, *gram, scopes, nullptr, &session.grammar_def_);
+        session.syntax_stage_.apply_module_begin(seq, *gram, scopes, nullptr, &session.grammar_def_);
     if (!mod_stx) return false;
     if (mod_stx != seq) {
-      mod_stx = session.stage0_.expand(mod_stx, *gram, scopes, nullptr, 64, /*run_hooks=*/false,
+      mod_stx = session.syntax_stage_.expand(mod_stx, *gram, scopes, nullptr, 64, /*run_hooks=*/false,
                                        /*run_module_begin=*/false, &session.grammar_def_);
       if (!mod_stx) return false;
     }
@@ -5455,8 +5456,8 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       mod_stx = program;
     }
 
-    comp.stage0_program = mod_stx;
-    if (comp.recorder) comp.recorder->stage0_program(comp);
+    comp.syntax_stage_program = mod_stx;
+    if (comp.recorder) comp.recorder->syntax_stage_program(comp);
     return session.run_staged_and_jit(mod_stx, *gram, scopes, out_i64, out_value, opts, out_info,
                                       aot_ll_path, out_inspect);
   }
@@ -5511,19 +5512,19 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
   syntax::SyntaxObj *parsed = stx;
-  syntax::SyntaxObj *stx0 = stage0_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
+  syntax::SyntaxObj *stx0 = syntax_stage_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;
   if (Compilation *comp = compilation_) {
     CompiledForm &f =
         comp->add_form(0, CompiledForm::Kind::Expr, line_offset + 1, col_offset, rest, cst, parsed);
-    f.stage0 = stx0;
+    f.syntax_stage = stx0;
     f.choices = std::move(form_choices);
     comp->attach_pending_choices(f);
-    comp->stage0_program = stx0;
+    comp->syntax_stage_program = stx0;
     if (comp->recorder) {
       comp->recorder->form(*comp, 0, f);
-      comp->recorder->stage0_program(*comp);
+      comp->recorder->syntax_stage_program(*comp);
     }
   }
 

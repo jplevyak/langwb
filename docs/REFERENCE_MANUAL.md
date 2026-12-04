@@ -34,10 +34,10 @@ One evaluation runs these stages, in order:
 | Stage | What happens | Language code that runs |
 |---|---|---|
 | **Parse** | DParser (scannerless GLR) parses with the current grammar. An ambiguity is an `Amb` node, resolved in three tiers: the parser's priorities, then dropping readings whose macros fail (Tier 2), then asking IFA which reading type-checks (Tier 3). | `grammar` rules |
-| **Stage 0** | Hygienic expansion (sets of scopes) of macros and hooks. Sees syntax only. | `macro`, `form_macro`, `syntax_rule`, `hook`, `for_syntax` helpers |
+| **Syntax stage** | Hygienic expansion (sets of scopes) of macros and hooks. Sees syntax only. | `macro`, `form_macro`, `syntax_rule`, `hook`, `for_syntax` helpers |
 | **Analysis** | IFA analyzes the expanded program: types, constants, record layouts, call targets, liveness, purity, per contour (each specialized copy of a function). | `prim … transfer` bodies |
 | **Checks** | Each `check` runs on the matching nodes and may reject the program. A check's demand can split functions per call site and run again. | `check` |
-| **Stage 1** | Rewrites by analysis results, in rounds, with an analysis between rounds; then the Stage-1 hooks. | `stage1_macro`, `stage1_form_macro`, `hook stage1_*` |
+| **Analysis stage** | Rewrites by analysis results, in rounds, with an analysis between rounds; then the analysis hooks. | `analysis_macro`, `analysis_form_macro`, `hook analysis_*` |
 | **Code generation** | A final analysis, then LLVM: run in-process (LLJIT) or written as a native binary (`langwb build`). | none |
 
 **Phases.** Phase 0 is the program (and `comptime(...)`); phase 1 is
@@ -65,8 +65,8 @@ langwb --smoke
 | `-e <expr>` | The program is `<expr>`. It may start with a `#lang` line (`-e $'#lang calc\n2x'`). |
 | `--bare` | Start from a bare workbench: no grammar and no minilang library, only the run-time primitives and the compile-time API. The program's `#lang` (such as `examples/langs/prelude.lang`) defines the whole language. |
 | `--dump-cst` | Print the parse tree (DParser's concrete syntax tree). |
-| `--dump-expanded` | Print the Stage-0-expanded syntax, with each node's scope set. |
-| `--dump-attrs` | Print the analysis results per node: types, constants, record fields, contour counts. Forces the Stage-1 analysis even when nothing reads it. |
+| `--dump-expanded` | Print the syntax-stage-expanded syntax, with each node's scope set. |
+| `--dump-attrs` | Print the analysis results per node: types, constants, record fields, contour counts. Forces the analysis of the syntax-stage output even when nothing reads it. |
 | `build <file> -o <out>` | Compile to a standalone native executable, linked with the runtime (`liblangwb_rt.a`). It prints what the JIT would. |
 | `build … --emit-llvm` | Write LLVM IR to `<out>` instead. |
 | `explore` | Record one evaluation and serve or export pages over it ([EXPLORER.md](EXPLORER.md)). |
@@ -178,7 +178,7 @@ compiled when it is first needed.
 |---|---|
 | `grammar` | §6 |
 | `prim` | §5.1 |
-| `macro`, `form_macro`, `stage1_macro`, `stage1_form_macro` | §5.2 |
+| `macro`, `form_macro`, `analysis_macro`, `analysis_form_macro` | §5.2 |
 | `syntax_rule` | §5.3 |
 | `for_syntax` | §5.4 |
 | `hook` | §5.5 |
@@ -208,7 +208,7 @@ prim name [pure] transfer => e;
   (§7.3); it must be monotonic (debug builds check this). It may fold a call
   with constant arguments to a constant.
 - **Without `c_call`**, a `prim` is a type only: it types the calls of a
-  `stage1_macro` of the same name until Stage 1 replaces them. A call left
+  `analysis_macro` of the same name until the analysis stage replaces them. A call left
   in place is an error.
 - **`pure`**: a call's value depends only on its arguments and it has no
   effect, so `analysis_is_pure` may count it as pure (§7.2). Without it, a
@@ -217,10 +217,10 @@ prim name [pure] transfer => e;
 ### 5.2 Procedural macros
 
 ```text
-macro name => e;              # Stage 0, a call `name(…)`
-form_macro name => e;         # Stage 0, a node of the grammar production `name`
-stage1_macro name => e;       # Stage 1, a call `name(…)`
-stage1_form_macro name => e;  # Stage 1, a node of production `name`
+macro name => e;               # the syntax stage, a call `name(…)`
+form_macro name => e;          # the syntax stage, a node of the grammar production `name`
+analysis_macro name => e;      # the analysis stage, a call `name(…)`
+analysis_form_macro name => e; # the analysis stage, a node of production `name`
 ```
 
 The body runs at compile time and returns syntax: `syntax_form()` is the
@@ -231,7 +231,7 @@ module's definitions (or to the language's primitives), whatever the use
 site binds. `syntax_unhygienic_identifier` opts out. A lexical binding
 shadows a call macro of the same name.
 
-A Stage-1 macro can also read the analysis (§7.2). Stage 1 runs in rounds:
+An analysis macro can also read the analysis (§7.2). The analysis stage runs in rounds:
 a call whose arguments another macro just wrote waits for the next round,
 and `analysis_is_final_round()` says whether this is the last one.
 
@@ -278,7 +278,7 @@ hook kind => e;
 | `app` | each call |
 | `field` | each field access |
 | `record` | each record literal |
-| `stage1_datum`, `stage1_app`, `stage1_field`, `stage1_record` | the same, after Stage 1's final round, with the analysis available |
+| `analysis_datum`, `analysis_app`, `analysis_field`, `analysis_record` | the same, after the analysis stage's final round, with the analysis available |
 
 `syntax_form()` is the node; the body returns its replacement (or the
 node itself).
@@ -301,8 +301,8 @@ sees each call's own constants.
 ### 5.7 Interface of a check, macro or hook body
 
 In every phase-1 body: `syntax_form()` is the node; the syntax API (§7.1)
-is available; `syntax_error(n, msg)` reports at `n`'s location. Stage-1
-macros, checks and Stage-1 hooks also have the analysis API (§7.2).
+is available; `syntax_error(n, msg)` reports at `n`'s location. Analysis-stage
+macros, checks and analysis hooks also have the analysis API (§7.2).
 Transfer bodies have only the transfer API (§7.3).
 
 ### 5.8 `syntax_ext`: scoped syntax
@@ -314,8 +314,8 @@ syntax_ext power {
 };
 ```
 
-Declares a named syntax extension: grammar rules and the Stage-0 macros
-that expand them (not `stage1_*` macros or `prim`s). It is compiled once
+Declares a named syntax extension: grammar rules and the syntax macros
+that expand them (not `analysis_*` macros or `prim`s). It is compiled once
 and applies only inside `using syntax power in { … }`.
 
 ### 5.9 `type`: algebraic data types
@@ -368,7 +368,7 @@ allow declarations none;
 ```
 
 The kinds are `import`, `export`, `type`, `syntax_rule`, `macro`,
-`form_macro`, `stage1_macro`, `stage1_form_macro`, `for_syntax`, `check`,
+`form_macro`, `analysis_macro`, `analysis_form_macro`, `for_syntax`, `check`,
 `grammar`, `syntax_ext`, `hook` and `prim`. Without the declaration a
 language passes on its parent's set, and minilang allows every kind. A
 declaration a program may not use is not recognized at all: its words go
@@ -485,7 +485,7 @@ function*).
 | `syntax_free_identifiers_equal(a, b)` | Racket's `free-identifier=?`: both refer to the same binding |
 | `grammar_add_rule(prod, rhs, mod)` | adds a grammar rule (§6.1) |
 
-### 7.2 Analysis (Stage-1 macros, checks, Stage-1 hooks, and helpers they call)
+### 7.2 Analysis (analysis macros, checks, analysis hooks, and helpers they call)
 
 Each answers for the node in the current contour (the copy of a function
 being expanded), unless it says otherwise.
@@ -508,7 +508,7 @@ being expanded), unless it says otherwise.
 | `analysis_call_target_is(c, f)` | `f`'s value is one function, and `c` may reach it |
 | `analysis_is_live(e)` | some value of `e` is used. Constants, functions, literals and plain references count as used |
 | `analysis_is_pure(c)` | every function `c` may reach is pure (no effect; no store into an object it did not create; no assignment of another scope's variable; no read of changing state), or `c` calls a `pure` primitive |
-| `analysis_is_final_round()` | this is Stage 1's last round |
+| `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)
 

@@ -322,7 +322,7 @@ syntax_rule form neg_e(_, $a:expr) => (0 - $a);
   capture the user's, and `hi` is evaluated once.
 - Use a `syntax_rule` when the rewrite is a fixed template, and a
   `form_macro` (step 2) when it depends on what the syntax looks like.
-- A call macro (`syntax_rule name(...)`, `macro`, `stage1_macro`) is not a
+- A call macro (`syntax_rule name(...)`, `macro`, `analysis_macro`) is not a
   reserved word: where the program binds the name (a parameter, a `let`, or a
   definition earlier in the module or block), a call to it is an ordinary
   call. `fun g(fast_pow) = fast_pow(2, 3)` calls the parameter.
@@ -467,28 +467,28 @@ Cons(1, Cons(4, Cons(9, Cons(16, Cons(25, Nil)))))
 `langwb` compiles a program in stages:
 
 ```text
-parse → stage-0 macros → IFA → stage-1 macros and checks → IFA again → LLVM
+parse → syntax macros → IFA → analysis macros and checks → IFA again → LLVM
 ```
 
 IFA is a whole-program flow analysis: it computes types and constant values
 for every expression in every *contour* (an analysis context, roughly a
-specialization of a function). Stage-1 macros and checks can read its
+specialization of a function). Analysis macros and checks can read its
 results. [`step6.lang`](../examples/tutorial/step6.lang) starts from step 4
 and uses that.
 
 Stages are not phases. Every macro, check and `for_syntax` body is
 compile-time (*phase 1*) code; the stage says only whether it runs before IFA
-(stage 0, syntax only) or after (stage 1, with the analysis). "IFA again" can
-repeat in a few *rounds* when a stage-1 macro waits on a constant, and a
-program that uses no stage-1 macro or check skips the first analysis
+(the syntax stage, syntax only) or after (the analysis stage, with the analysis). "IFA again" can
+repeat in a few *rounds* when an analysis macro waits on a constant, and a
+program that uses no analysis macro or check skips the first analysis
 entirely. [SKETCH.md §4.4](SKETCH.md#phases-stages-rounds-and-re-expansion)
 defines all four terms.
 
-**A stage-1 macro: `fast_pow(b, e)`.** When IFA knows that `e` is a constant
+**An analysis macro: `fast_pow(b, e)`.** When IFA knows that `e` is a constant
 from 0 to 8, the macro unrolls the power; otherwise it emits a loop:
 
 ```text
-stage1_macro fast_pow =>
+analysis_macro fast_pow =>
   let val c = syntax_form() in
   let val b = syntax_argument(c, 0) in
   let val e = syntax_argument(c, 1) in
@@ -586,13 +586,13 @@ call as pure (Calc uses this to compute a repeated call once). A primitive
 without it may have effects, as `clock` and `exit` do.
 
 A `prim` with a `transfer` and no `c_call` is a type only: it types the calls
-of a `stage1_macro` of the same name before Stage 1 replaces them (a pending
-`stage1_macro` call is otherwise an `int64`). `transfer_result_argument(k)`
+of an `analysis_macro` of the same name before the analysis stage replaces them (a pending
+`analysis_macro` call is otherwise an `int64`). `transfer_result_argument(k)`
 passes argument `k`'s value through, `transfer_argument_is_known(k)` says
 whether the analysis has reached it yet, and
 `transfer_argument_has_field(k, "f")` whether it may hold a record with the
 field `f`. Wait until the arguments are known: a result only grows, so an
-early answer cannot be taken back. A call Stage 1 leaves in place is an
+early answer cannot be taken back. A call the analysis stage leaves in place is an
 error.
 
 ```text
@@ -601,7 +601,7 @@ prim qtimes transfer =>
   else if transfer_argument_is_known(1) == 0 then 0
   else if transfer_argument_has_field(0, "m") == 1 then transfer_result_argument(0)
   else transfer_result_argument(1);
-stage1_macro qtimes => ...   # emits a * b, a scaling or a product of quantities
+analysis_macro qtimes => ...   # emits a * b, a scaling or a product of quantities
 ```
 
 Three more help write such a transfer: `transfer_argument_is_number(k)`
@@ -612,8 +612,8 @@ the call's `syntax_describe`), and `transfer_result_field(k, "f")` (field
 `f` of the records argument `k` may hold). `examples/langs/calc.lang`
 types its operators this way ([CALC.md](CALC.md), part 2).
 
-Stage 1 runs in rounds. A `stage1_macro` call whose arguments another
-Stage-1 macro has just written waits for the next round, after the
+The analysis stage runs in rounds. An `analysis_macro` call whose arguments another
+analysis macro has just written waits for the next round, after the
 program is analyzed again, so it reads their real types, not the
 placeholder's. A macro that must see every operand settled (a check of
 units, say) asks `analysis_is_final_round()`: it is `0` while other

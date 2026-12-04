@@ -8,7 +8,7 @@ import "std/assert.mlite";
 
 fun show(label, v) = println(str_concat(str_concat(label, ": "), int_to_str(v)));
 
-# Sum of |x - 50| over [0, 100), and the same with a Stage-1 squared term.
+# Sum of |x - 50| over [0, 100), and the same with an analysis-stage squared term.
 fun spread(xs) = xs |> fold_l(0, fn (acc, x) => acc + abs_i(x - 50));
 fun spread_sq(xs) = xs |> fold_l(0, fn (acc, x) => acc + fast_pow(abs_i(x - 50), 2));
 

@@ -562,16 +562,16 @@ std::string misplaced_prim_message(const std::string &name, PrimPhase phase) {
     case PrimPhase::Any:
       return {};
     case PrimPhase::Syntax:
-      if (helper || at == LowerPhase::Stage0 || at == LowerPhase::Stage1) return {};
+      if (helper || at == LowerPhase::SyntaxStage || at == LowerPhase::AnalysisStage) return {};
       break;
     case PrimPhase::Analysis:
-      if (helper || at == LowerPhase::Stage1) return {};
-      if (at == LowerPhase::Stage0) {
-        return "'" + name + "' reads analysis results: call it in a stage1_macro, "
-               "stage1_form_macro or check body (a Stage-0 macro or hook runs before analysis)";
+      if (helper || at == LowerPhase::AnalysisStage) return {};
+      if (at == LowerPhase::SyntaxStage) {
+        return "'" + name + "' reads analysis results: call it in an analysis_macro, "
+               "analysis_form_macro or check body (a syntax macro or hook runs before analysis)";
       }
-      return "'" + name + "' is a compile-time function: call it in a stage1_macro, "
-             "stage1_form_macro or check body";
+      return "'" + name + "' is a compile-time function: call it in an analysis_macro, "
+             "analysis_form_macro or check body";
     case PrimPhase::Transfer:
       if (at == LowerPhase::Transfer) return {};
       return "'" + name + "' is a transfer function: call it in a 'prim ... transfer' body";
@@ -3665,7 +3665,7 @@ PendingRun g_pending;
 
 std::string default_purpose(const char *label) {
   std::string l = label;
-  if (l == "<langwb-stage0>") return "stage0";
+  if (l == "<langwb-syntax-stage>") return "syntax_stage";
   if (l == "<langwb-persistent>") return "macro-jit";
   if (l == "<langwb-aot>") return "aot";
   return "final";
@@ -3866,7 +3866,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   finalize_types(if1);
   build_type_hierarchy();
 
-  if (run_ifa_analyze("<langwb-stage0>") < 0) {
+  if (run_ifa_analyze("<langwb-syntax-stage>") < 0) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
     return false;
@@ -4372,21 +4372,21 @@ bool compile_and_jit_i64(const parse::CstNode *root, int64_t *out_result, PrimRe
 }
 
 bool compile_staged_i64(syntax::SyntaxObj *root, const parse::DynamicGrammar &gram,
-                        syntax::ScopeAllocator &scopes, const macro::MacroExpander &stage0_macros,
-                        const macro::MacroExpander &stage1_macros, PrimRegistry *prims,
+                        syntax::ScopeAllocator &scopes, const macro::MacroExpander &syntax_macros,
+                        const macro::MacroExpander &analysis_macros, PrimRegistry *prims,
                         int64_t *out_result, CompileInfo *out_info) {
   if (!root || !out_result) return false;
 
-  // Stage 0: syntax-only hygienic macro expansion.
-  syntax::SyntaxObj *stx0 = stage0_macros.expand(root, gram, scopes);
+  // The syntax stage: syntax-only hygienic macro expansion.
+  syntax::SyntaxObj *stx0 = syntax_macros.expand(root, gram, scopes);
   if (!stx0) return false;
 
-  // Analysis pass: run IFA on Stage-0 output and snapshot attributes before ifa_reset().
+  // Analysis pass: run IFA on syntax-stage output and snapshot attributes before ifa_reset().
   AnalysisAttrs attrs;
   if (!analyze_syntax(stx0, prims, &attrs)) return false;
 
-  // Stage 1: attribute-driven macro expansion using IFA's AnalysisAttrs.
-  syntax::SyntaxObj *stx1 = stage1_macros.expand(stx0, gram, scopes, &attrs);
+  // The analysis stage: attribute-driven macro expansion using IFA's AnalysisAttrs.
+  syntax::SyntaxObj *stx1 = analysis_macros.expand(stx0, gram, scopes, &attrs);
   if (!stx1) return false;
 
   // Final pass: re-analyze, optimize, emit LLVM IR, and execute via LLJIT.

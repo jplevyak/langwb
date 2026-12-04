@@ -1,6 +1,6 @@
 #lang calc
 # Polynomials as functions (Step 16, M2). `x^3` is multiplied out by
-# Stage 1, `sum` with constant bounds is written out term by term, and a
+# the analysis stage, `sum` with constant bounds is written out term by term, and a
 # derivative is a higher-order function.
 
 # p(x) = 3x^3 - 2x + 1, as written and by Horner's rule.

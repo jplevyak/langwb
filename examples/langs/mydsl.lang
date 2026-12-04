@@ -3,7 +3,7 @@
 # Combines:
 #   - In-memory grammar extension (`when ... do ... otherwise ...`)
 #   - Hygienic form macro (`when_expr`) and call macro (`triple`)
-#   - IFA-attribute-driven Stage-1 macro (`pick_const`)
+#   - IFA-attribute-driven analysis macro (`pick_const`)
 #   - Foreign C primitive (`my_abs` -> libc `labs`) with custom minilang IFA transfer function
 #   - `#%module-begin` interposition hook injecting a language-level prelude binding (`magic = 10`)
 
@@ -22,7 +22,7 @@ macro triple =>
   let t = syntax_parse("expr", "let tmp = __x__ in tmp + tmp + tmp") in
   syntax_replace(t, "__x__", a);
 
-stage1_macro pick_const =>
+analysis_macro pick_const =>
   let c = syntax_form() in
   if analysis_is_constant_int64(syntax_argument(c, 0))
   then syntax_argument(c, 1)

@@ -27,7 +27,7 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
   void form(const Compilation &, int id, const CompiledForm &f) override;
   void module_end(const Compilation &, int id) override;
   void diagnostic(const Compilation &, const diag::Diagnostic &d) override;
-  void stage0_program(const Compilation &) override;
+  void syntax_stage_program(const Compilation &) override;
   void final_program(const Compilation &) override;
   void compilation_end(const Compilation &) override;
   syntax::ExpansionObserver *expansion_observer() override { return this; }

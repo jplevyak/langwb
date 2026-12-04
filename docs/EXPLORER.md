@@ -2,7 +2,7 @@
 
 `langwb explore` runs a program once and records everything the workbench
 did with it: how each form parsed and why, every macro step with the scopes
-it added, every IFA run and what it inferred, what Stage 1 rewrote and
+it added, every IFA run and what it inferred, what the analysis stage rewrote and
 cloned, and what the program's language let it name. It then serves pages
 over that record, the workbench's counterpart to Racket's macro stepper.
 
@@ -69,10 +69,10 @@ let pow2 = fn(n) => pow_opt(2, n) in
 sum_rec({ x: 10, y: 2 }) + sum_rec({ a: 3, b: 1 }) + pow2(3) + pow2(4) + pow2(1)
 ```
 
-`sum_fields` and `pow_opt` are Stage-1 macros: they rewrite code using what
+`sum_fields` and `pow_opt` are analysis macros: they rewrite code using what
 IFA found out about it. `sum_fields(p)` needs to know `p`'s record shape, and
 `pow_opt(2, n)` unrolls the power when `n` is a known constant. Neither is
-known inside one shared function body, so Stage 1 clones `sum_rec` and
+known inside one shared function body, so the analysis stage clones `sum_rec` and
 `pow2`. The explorer shows each part of that.
 
 **Overview.** One module, 8 macro steps, 3 analysis runs, 3 clone
@@ -82,16 +82,16 @@ decisions, no diagnostics.
 
 | # | purpose | passes |
 |---|---|---|
-| 0 | `stage0` | 3 |
+| 0 | `syntax_stage` | 3 |
 | 1 | `clone-round 1` | 2 |
 | 2 | `final` | 2 |
 
-Run 0 analyzed the program after Stage 0, for Stage 1 to read. Run 1
+Run 0 analyzed the program after the syntax stage, for the analysis stage to read. Run 1
 re-analyzed it after one round of cloning. Run 2 is the evaluation. Each row
 opens IFA's own explorer for that run: its functions, contours, types, each
 FA pass and the generated LLVM IR.
 
-**Stage 1.** The clone decisions:
+**The analysis stage.** The clone decisions:
 
 | function | strategy | outcome | tuples / clones |
 |---|---|---|---|
@@ -100,7 +100,7 @@ FA pass and the generated LLVM IR.
 | `pow2` | `value-split-let` | cloned | `C:3;` `C:4;` `C:1;` → `__c_pow2_0` … `__c_pow2_2` |
 
 `pow2` was split by the constant each call passes (3, 4, 1); `sum_rec` by
-the record type each call passes. Below the table are the Stage-1 rewrites,
+the record type each call passes. Below the table are the analysis-stage rewrites,
 then the final program tree.
 
 **Macro steps.** Step 3 is `pow_opt` with outcome `declined`: in `pow2`'s
@@ -111,9 +111,9 @@ highlighted nodes carry the step's intro scope, so you can see which code
 the macro's template introduced and which it spliced in from the call.
 
 **Source.** Click `p` in `fn(p)`. "Where it went" lists every tree the same
-syntax object appears in: macro steps, the Stage-0 program, the final
+syntax object appears in: macro steps, the syntax-stage program, the final
 program. "What IFA found" shows run 0's types for it, `record { a, b }` and
-`record { x, y }` over 2 contours: the reason Stage 1 cloned `sum_rec`.
+`record { x, y }` over 2 contours: the reason the analysis stage cloned `sum_rec`.
 
 **Interface.** The program is minilang (no `#lang`), with no explicit
 interface: it sees every name of minilang and the workbench. Try an MLite
@@ -165,10 +165,10 @@ most one reading type-checks), so Tier 3 decides them together:
 
 Each alternative's row links to the run that judged it.
 
-**Analysis runs.** After the batches come `stage0`, `stage1-round 1`,
-`stage1-round 2` and `final`. Calc's operators are Stage-1 macros
+**Analysis runs.** After the batches come `syntax_stage`, `analysis-round 1`,
+`analysis-round 2` and `final`. Calc's operators are analysis macros
 (`qtimes`, `qdiv`, `qplus`, …) that see each operand's type and write
-number or quantity arithmetic. Stage 1 runs in rounds with an analysis
+number or quantity arithmetic. The analysis stage runs in rounds with an analysis
 between them: a call whose operands another macro has just rewritten
 waits for the next round, so it reads their real types.
 
@@ -198,10 +198,10 @@ Calc's words (`syntax_error`). The rewrites before it show how `t` and
 ### Why didn't my macro rewrite?
 
 Open **Macro steps** and find the macro in the list (outcomes other than
-`rewrote` are badged). `declined` means the macro returned its input: a
-Stage-1 macro usually declines because IFA had no constant or single type
+`rewrote` are badged). `declined` means the macro returned its input: an
+analysis macro usually declines because IFA had no constant or single type
 for an argument. Check that argument in **Source** under "What IFA found",
-for the `stage0` and `clone-round` runs. `failed` means the macro raised an
+for the `syntax_stage` and `clone-round` runs. `failed` means the macro raised an
 error; the **Overview** lists the diagnostic.
 
 In SQL:
@@ -212,9 +212,9 @@ select id, phase, macro, outcome from expansion_step where outcome != 'rewrote';
 
 ### Where did this piece of code end up?
 
-In **Source**, click it. "Where it went" lists every step tree, the Stage-0
+In **Source**, click it. "Where it went" lists every step tree, the syntax-stage
 program and the final program that contain the same syntax object, with
-links to the steps. "Only in the parse" means Stage 0 rewrote it away. A
+links to the steps. "Only in the parse" means the syntax stage rewrote it away. A
 macro that splices an argument twice shows two occurrences in one tree.
 
 ### Is this identifier the one I think it is? (hygiene)
@@ -389,8 +389,8 @@ pages:
   data/module-<id>.js           one per module: source, forms, parse trees, choices, attributes
   data/step-<id>.js             one per macro step: its before and after trees
   data/interface-<id>.js        one per language interface: every name and what programs see
-  data/stage-stage0.js          the program after Stage 0
-  data/stage-final.js           the program after Stage 1, as analyzed and run
+  data/stage-syntax_stage.js    the program after the syntax stage
+  data/stage-final.js           the program after the analysis stage, as analyzed and run
   ifa/run-<id>.html             one per analysis run: IFA's own explorer page
 ```
 
@@ -430,7 +430,7 @@ URL fragment, so a link can point at a module, a step, a form or a run.
 | Macro steps | `#steps/<step>` |
 | Parse | `#parse/<module>/<form>` |
 | Analysis runs | `#runs/<run>` |
-| Stage 1 | `#stage1` |
+| Analysis stage | `#analysis_stage` |
 | Interface | `#interface/<interface>` |
 
 ### Overview
@@ -451,8 +451,8 @@ red bar.
   - the node's symbol, kind, text, span, scopes (colored chips; hover for
     the scope's kind) and ids;
   - **Where it went**: each later occurrence of the same syntax object: in
-    which macro step's trees, in the Stage-0 program, in the final
-    program. "Only in the parse" means Stage 0 rewrote it away;
+    which macro step's trees, in the syntax-stage program, in the final
+    program. "Only in the parse" means the syntax stage rewrote it away;
   - **What IFA found**: for each analysis run that produced attributes for
     it, its types (and whether they are monomorphic), its constant, its
     record fields, its contour count, and the binder a reference resolves
@@ -472,7 +472,7 @@ red bar.
 ### Macro steps
 
 The macro stepper. A list of every step on the left (indented when a macro
-ran it through `syntax_expand`; `[1]` marks Stage 1; badges show
+ran it through `syntax_expand`; `[1]` marks the analysis stage; badges show
 outcomes other than `rewrote`), the call before the step in the middle, and
 its rewrite on the right. Previous / next buttons walk the steps in order.
 
@@ -508,14 +508,14 @@ each pass, the generated IR), and the IR's size. `(all shown)` marks a run
 that failed before liveness was computed, so its page counts everything as
 live.
 
-### Stage 1
+### Analysis stage
 
-- **Contour-cloning decisions**: each function Stage 1 considered cloning,
+- **Contour-cloning decisions**: each function the analysis stage considered cloning,
   the strategy, the outcome (`cloned`, or `declined` with the reason), its
   call sites, groups and redirected calls, the value tuples or contours and
   the clones' names, and the run whose attributes it used.
-- **Stage-1 rewrites**: every phase-1 macro step.
-- **The program as analyzed**: the final tree, after Stage 1.
+- **Analysis-stage rewrites**: every phase-1 macro step.
+- **The program as analyzed**: the final tree, after the analysis stage.
 
 ### Interface
 
@@ -539,10 +539,10 @@ one; modules in the same language share an interface.
 
 ### Stages and phases
 
-- **Stage 0**: macro expansion before analysis (phase 0 steps).
-- **Stage 1**: macros that read IFA's results, and contour cloning (phase 1
-  steps). Stage 1 alternates with analysis for up to four rounds.
-- **Final**: the program after Stage 1, which is analyzed and run.
+- **Syntax stage**: macro expansion before analysis (phase 0 steps).
+- **Analysis stage**: macros that read IFA's results, and contour cloning (phase 1
+  steps). The analysis stage alternates with analysis for up to four rounds.
+- **Final**: the program after the analysis stage, which is analyzed and run.
 - [SKETCH.md §4.4](SKETCH.md) defines phase, stage and round.
 
 ### Node stages (`node.stage`)
@@ -551,8 +551,8 @@ one; modules in the same language share an interface.
 |---|---|
 | `parsed` | a form as parsed, before any expansion (one tree per statement or expression) |
 | `step` | a macro step's before or after tree (`step_id` says which step) |
-| `stage0` | the whole program after Stage 0 |
-| `final` | the whole program after Stage 1 |
+| `syntax_stage` | the whole program after the syntax stage |
+| `final` | the whole program after the analysis stage |
 
 ### Form kinds (`form.kind`)
 
@@ -563,14 +563,14 @@ one; modules in the same language share an interface.
 
 | Column | Values |
 |---|---|
-| `kind` | `macro` (a call macro), `form` (a form macro), `hook` (`datum`, `app`, `field`, `record`, `module_begin`; Stage 1's run after its final round), `region` (a `using syntax … in { }` body; `macro` is the extension) |
+| `kind` | `macro` (a call macro), `form` (a form macro), `hook` (`datum`, `app`, `field`, `record`, `module_begin`; the analysis stage's run after its final round), `region` (a `using syntax … in { }` body; `macro` is the extension) |
 | `outcome` | `rewrote`, `declined` (returned its input; expansion continues in the children), `failed` |
-| `phase` | 0 (Stage 0) or 1 (Stage 1) |
+| `phase` | 0 (the syntax stage) or 1 (the analysis stage) |
 
 ### Scope kinds (`scope.kind`)
 
 `module`, `lang` (a language's own names), `macro-intro` (a macro step's
-introduction scope), `let`, `letrec`, `fn`, `block`, `clone` (a Stage-1
+introduction scope), `let`, `letrec`, `fn`, `block`, `clone` (an analysis-stage
 clone), `meta`, `other`.
 
 ### Analysis run purposes (`analysis_run.purpose`)
@@ -578,16 +578,16 @@ clone), `meta`, `other`.
 | Purpose | Why IFA ran |
 |---|---|
 | `macro-jit <name>`, `form-macro-jit <name>` | compiling a guest macro the first time it is called |
-| `stage1-macro-jit <name>`, `stage1-form-macro-jit <name>` | the same, for a Stage-1 macro |
+| `analysis-macro-jit <name>`, `analysis-form-macro-jit <name>` | the same, for an analysis macro |
 | `hook-jit <kind>` | compiling a `.lang` hook |
 | `check-jit <name>` | compiling a `check call` |
 | `prim-transfer <name>` | compiling a `prim`'s `transfer` function |
 | `comptime` | evaluating a `comptime(…)` |
-| `stage0` | analyzing the Stage-0 program for Stage 1 |
+| `syntax_stage` | analyzing the syntax-stage program for the analysis stage |
 | `clone-round <n>` | re-analyzing after round *n* of contour cloning |
 | `check-split-round <n>` | re-analyzing after a check asked for a constant it could not see and the functions that can make it one were split (Step 14 C3); the checks run again |
-| `stage1-round <n>` | re-analyzing after Stage-1 round *n* rewrote calls that other Stage-1 calls read (W4: they waited for it) |
-| `stage1-hooks` | analyzing the program after Stage 1's final round, for its `hook stage1_*` hooks (Calc's unit erasure) |
+| `analysis-round <n>` | re-analyzing after analysis-stage round *n* rewrote calls that other analysis-stage calls read (W4: they waited for it) |
+| `analysis-hooks` | analyzing the program after the analysis stage's final round, for its `hook analysis_*` hooks (Calc's unit erasure) |
 | `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
 | `amb-batch <round>:<n>` | a Tier-3 analysis deciding many `exclusive` `Amb` nodes at once; its `amb_resolution` rows name the readings it ruled out and those it chose |
 | `inspect` | the attributes `--dump-attrs` and the LSP ask for |
@@ -601,7 +601,7 @@ Run `outcome` is `ok`, `failed`, or `pass-cap` (IFA stopped at its pass limit).
 | Tier | Where | Outcomes |
 |---|---|---|
 | 1 | inside DParser, before an `Amb` node exists | recorded in `parse_choice`, not here |
-| 2 | Stage-0 expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed` (with its first error), `duplicate` |
+| 2 | syntax-stage expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed` (with its first error), `duplicate` |
 | 3 | an IFA probe per remaining alternative, or a batch of `exclusive` ones | `valid`, `invalid` (with the type error), `unreached` (an `exclusive` ambiguity in code the program never reaches, such as a library function it does not call: never analyzed or compiled, so its first reading stands) |
 
 ### Tier-1 decisions (`parse_choice.kind`)
@@ -631,7 +631,7 @@ group).
 | Column | Values |
 |---|---|
 | `kind` | `primitive`, `macro`, `syntax extension`, `literal` (`true` / `false`), `constructor of <T>` |
-| `phase` | for a primitive: `run time`, `syntax` (macro, check, hook and `for_syntax` bodies), `analysis` (Stage-1 macro and check bodies), `transfer` (`prim … transfer` bodies) |
+| `phase` | for a primitive: `run time`, `syntax` (macro, check, hook and `for_syntax` bodies), `analysis` (analysis macro and check bodies), `transfer` (`prim … transfer` bodies) |
 | `origin` | the defining `.lang`'s path (the last `.lang` to declare the name), `minilang` (minilang's library), or NULL (the workbench) |
 
 ## 8. The record
@@ -646,7 +646,7 @@ means the column is NULL in that case.
   `imported_id` / `importer_id`.
 - A **node row is one occurrence** of a syntax object in one recorded tree
   (`occ_id`). The same syntax object (`syntax_id`, its `SyntaxObj::node_id`)
-  can occur in several trees: in the parse, in a step, after Stage 0. Join
+  can occur in several trees: in the parse, in a step, after the syntax stage. Join
   on `syntax_id` to follow it; `attr` and `amb_resolution` use it.
 - Scopes: `node_scope` joins `node.occ_id` to `scope.id`.
 - Runs: `attr.run_id`, `analysis_pass.run_id`, `amb_resolution.probe_run_id`
@@ -760,8 +760,8 @@ kept.
 
 **`attr`** (`run_id`, `syntax_id`, `types`, `constant`, `monomorphic`,
 `fields`, `contours`, `binder`, `live`, `targets`): IFA's attributes for
-each analyzed node, for the runs Stage 1 and the checks read (`stage0`,
-`clone-round <n>`, `stage1-round <n>`, `check-split-round <n>`) and
+each analyzed node, for the runs the analysis stage and the checks read (`syntax_stage`,
+`clone-round <n>`, `analysis-round <n>`, `check-split-round <n>`) and
 `inspect`. `types` and `fields` are JSON; `constant` is an `int64`
 constant, a `float64` constant (a REAL, `typeof(constant) = 'real'`) or
 NULL; `binder` is the `syntax_id` of the binding a reference resolves to.
@@ -816,12 +816,12 @@ Indexes: `node (syntax_id)`, `node (parent_occ)`, `node (stage, step_id)`,
 
 ```bash
 $ ./langwb explore --query "select id, purpose, outcome, passes from analysis_run" cs.db
-0|stage0|ok|3
+0|syntax_stage|ok|3
 1|clone-round 1|ok|2
 2|final|ok|2
 ```
 
-**What Stage 1 cloned:**
+**What the analysis stage cloned:**
 
 ```bash
 $ ./langwb explore --query "select function, strategy, outcome, keys from clone_decision" cs.db
@@ -915,8 +915,8 @@ These work on any `langwb` evaluation, without a record:
 Recording costs up to about 12% of an evaluation, and every pass of every
 run is kept: `wordcount.mlite`'s record is about 5 MB, `expr_eval.mlite`'s
 about 7 MB (measurements in [STEP13_EXPLORER.md](STEP13_EXPLORER.md) §7). A
-recorded evaluation always runs the Stage-0 analysis, so its record can show
-one more `stage0` run than `LANGWB_IFA_RUNS=1` reports for the same program.
+recorded evaluation always runs the syntax-stage analysis, so its record can show
+one more `syntax_stage` run than `LANGWB_IFA_RUNS=1` reports for the same program.
 
 ## 12. Limits
 
@@ -948,4 +948,4 @@ one more `stage0` run than `LANGWB_IFA_RUNS=1` reports for the same program.
 | `attempt to write a readonly database` | `--query` is read-only; copy the record and use `sqlite3` to change it. |
 | A page says `cannot load data/<name>.js` | An export is incomplete, or a module, step or interface id in the URL doesn't exist. |
 | The Source page shows no tree for a form | Declarations have no parse tree; only statements and expressions do. |
-| A node has "No attributes recorded" | Attributes are kept for the runs Stage 1 reads (`stage0`, `clone-round <n>`, `stage1-round <n>`) and `inspect`, and only for what IFA analyzed there: not every node of the parse (a callee naming a primitive, code Stage 0 rewrote away) has a counterpart. |
+| A node has "No attributes recorded" | Attributes are kept for the runs the analysis stage reads (`syntax_stage`, `clone-round <n>`, `analysis-round <n>`) and `inspect`, and only for what IFA analyzed there: not every node of the parse (a callee naming a primitive, code the syntax stage rewrote away) has a counterpart. |

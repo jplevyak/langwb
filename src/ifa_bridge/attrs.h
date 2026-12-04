@@ -25,7 +25,7 @@ struct ContourAttr {
 };
 
 // Pure C++ snapshot of IFA analysis facts for a single SyntaxObj node.
-// Survives ifa_reset() so Stage-1 attribute-driven macros can inspect IFA results.
+// Survives ifa_reset() so analysis-stage attribute-driven macros can inspect IFA results.
 struct NodeAttr {
   bool analyzed = false;
   bool is_monomorphic = false;
@@ -108,7 +108,7 @@ class AnalysisAttrs {
   }
 
   // Context-aware attribute lookup: when a contour view or demand-split override
-  // is active (during per-contour Stage-1 specialization), returns the active
+  // is active (during per-contour analysis-stage specialization), returns the active
   // contour's exact facts; otherwise returns the merged NodeAttr.
   const NodeAttr *get(uint64_t node_id) const {
     if (auto ov = active_overrides_.find(node_id); ov != active_overrides_.end()) {
@@ -194,7 +194,7 @@ class AnalysisAttrs {
   size_t size() const { return attrs_.size(); }
 
   // RAII guard activating a specific contour index and/or formal-parameter
-  // constant overrides for per-contour Stage-1 specialization.
+  // constant overrides for per-contour analysis-stage specialization.
   class ScopedView {
    public:
     ScopedView(const AnalysisAttrs *attrs, int contour_idx,

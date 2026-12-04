@@ -122,7 +122,7 @@ void TraceRecorder::form(const Compilation &, int id, const CompiledForm &f) {
   if (!f.grammar.empty()) std::fprintf(fp_, " grammar=%zu", f.grammar.size());
   if (!f.choices.empty()) std::fprintf(fp_, " parser-choices=%zu", f.choices.size());
   if (f.cst) std::fprintf(fp_, " cst=%s/%zu", f.cst->symbol.c_str(), count_cst(f.cst));
-  if (f.stage0) std::fprintf(fp_, " stage0=%s/%zu", f.stage0->symbol.c_str(), count_nodes(f.stage0));
+  if (f.syntax_stage) std::fprintf(fp_, " syntax_stage=%s/%zu", f.syntax_stage->symbol.c_str(), count_nodes(f.syntax_stage));
   std::fprintf(fp_, " \"%s\"\n", first_line(f.text, 40).c_str());
 }
 
@@ -137,9 +137,9 @@ void TraceRecorder::diagnostic(const Compilation &, const diag::Diagnostic &d) {
                first_line(d.message, 60).c_str());
 }
 
-void TraceRecorder::stage0_program(const Compilation &c) {
-  std::fprintf(fp_, "stage0 %s/%zu\n", c.stage0_program ? c.stage0_program->symbol.c_str() : "-",
-               count_nodes(c.stage0_program));
+void TraceRecorder::syntax_stage_program(const Compilation &c) {
+  std::fprintf(fp_, "syntax_stage %s/%zu\n", c.syntax_stage_program ? c.syntax_stage_program->symbol.c_str() : "-",
+               count_nodes(c.syntax_stage_program));
 }
 
 void TraceRecorder::final_program(const Compilation &c) {

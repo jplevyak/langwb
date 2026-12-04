@@ -269,8 +269,8 @@ void SqliteRecorder::diagnostic(const Compilation &, const diag::Diagnostic &d) 
                      d.range.col, d.range.end_line, d.range.end_col, d.message, notes);
 }
 
-void SqliteRecorder::stage0_program(const Compilation &c) {
-  if (c.stage0_program) insert_tree("stage0", -1, -1, c.stage0_program);
+void SqliteRecorder::syntax_stage_program(const Compilation &c) {
+  if (c.syntax_stage_program) insert_tree("syntax_stage", -1, -1, c.syntax_stage_program);
 }
 
 void SqliteRecorder::final_program(const Compilation &c) {

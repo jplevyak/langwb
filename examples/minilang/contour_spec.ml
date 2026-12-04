@@ -1,6 +1,6 @@
-# Contour-aware Stage-1 metaprogramming & demand-driven constant splitting:
+# Contour-aware analysis-stage metaprogramming & demand-driven constant splitting:
 #   - `sum_rec` is called with two different record shapes ({x,y} and {a,b});
-#     IFA splits it into 2 type contours, and Stage-1 specializes each contour
+#     IFA splits it into 2 type contours, and analysis-stage specializes each contour
 #     with decision-keyed syntactic cloning.
 #   - `pow2` is called with three different constant exponents (3, 4, and 1);
 #     `pow_opt`'s constant query triggers demand-driven splitting so each call

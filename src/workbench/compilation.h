@@ -5,8 +5,8 @@
 //
 // A `Compilation` lives for one `Workbench::eval_impl` call. It owns what the
 // pipeline produces: the modules it read, each module's top-level forms (and,
-// while recording, their CSTs and source text), the program after Stage 0,
-// and the program after Stage 1. Analysis runs, Stage-1 rewrites and clone
+// while recording, their CSTs and source text), the program after the syntax stage,
+// and the program after the analysis stage. Analysis runs, analysis-stage rewrites and clone
 // decisions join it in M3.
 //
 // A `CompileRecorder` is optional (`EvalOptions::recorder`, null by default).
@@ -38,12 +38,12 @@ struct CompiledForm {
   int line = 0;  // where the form starts (1-based line, 0-based column)
   int col = 0;
   // While recording only: the form's text and (for Stmt / Expr) its CST and
-  // the syntax built from it, before Stage 0.
+  // the syntax built from it, before the syntax stage.
   std::string text;
   const parse::CstNode *cst = nullptr;
   syntax::SyntaxObj *parsed = nullptr;
-  // Stmt / Expr: the form after Stage 0 (Expr: also the module_begin hook).
-  syntax::SyntaxObj *stage0 = nullptr;
+  // Stmt / Expr: the form after the syntax stage (Expr: also the module_begin hook).
+  syntax::SyntaxObj *syntax_stage = nullptr;
   // Import / Lang: the imported module's id.
   int imported = -1;
   // Decl, while recording: the grammar changes it made.
@@ -84,7 +84,7 @@ struct CompiledRun {
   int module_id = -1;
 };
 
-// A Stage-1 contour-cloning decision (contour_clone.cc): a function some
+// An analysis-stage contour-cloning decision (contour_clone.cc): a function some
 // analysis gave several call sites or contours, and what was done with it.
 struct CloneDecision {
   std::string strategy;  // value-split-{let,record,def} or contour-{let,record,def}
@@ -125,7 +125,7 @@ struct Compilation {
   // [0] is the entry module, then imports in the order they were first read.
   std::vector<CompiledModule, parse::GcAlloc<CompiledModule>> modules;
   syntax::ScopeId entry_scope = 0;
-  syntax::SyntaxObj *stage0_program = nullptr;
+  syntax::SyntaxObj *syntax_stage_program = nullptr;
   syntax::SyntaxObj *final_program = nullptr;
   bool ok = false;
   std::vector<CompiledRun> runs;
@@ -137,7 +137,7 @@ struct Compilation {
     for (parse::ParseChoice &c : pending_choices) f.choices.push_back(std::move(c));
     pending_choices.clear();
   }
-  // The run whose attributes Stage 1 is expanding with (the latest `stage0`
+  // The run whose attributes the analysis stage is expanding with (the latest `syntax_stage`
   // or `clone-round`), for clone decisions.
   int attrs_run = -1;
   int last_run() const { return runs.empty() ? -1 : runs.back().id; }
@@ -163,13 +163,13 @@ class CompileRecorder {
   // Program module `id`'s language interface, once its language is installed.
   virtual void module_interface(const Compilation &, int /*id*/, const CompiledInterface &) {}
   // A form of module `id` is complete: parsed, applied (a declaration),
-  // imported, or expanded by Stage 0.
+  // imported, or expanded by the syntax stage.
   virtual void form(const Compilation &, int /*id*/, const CompiledForm &) {}
   virtual void module_end(const Compilation &, int /*id*/) {}
   virtual void diagnostic(const Compilation &, const diag::Diagnostic &) {}
-  // The whole program after Stage 0 (imports and module_begin applied).
-  virtual void stage0_program(const Compilation &) {}
-  // The program after Stage 1 and contour cloning, as it is analyzed and run.
+  // The whole program after the syntax stage (imports and module_begin applied).
+  virtual void syntax_stage_program(const Compilation &) {}
+  // The program after the analysis stage and contour cloning, as it is analyzed and run.
   virtual void final_program(const Compilation &) {}
   virtual void compilation_end(const Compilation &) {}
   // An IFA run ended (`run` is `c.runs[id]`; `data` carries IFA's explorer
@@ -212,7 +212,7 @@ class TraceRecorder : public CompileRecorder {
   void form(const Compilation &, int id, const CompiledForm &f) override;
   void module_end(const Compilation &, int id) override;
   void diagnostic(const Compilation &, const diag::Diagnostic &d) override;
-  void stage0_program(const Compilation &) override;
+  void syntax_stage_program(const Compilation &) override;
   void final_program(const Compilation &) override;
   void compilation_end(const Compilation &) override;
   void analysis_run(const Compilation &, int id, const ifa_bridge::AnalysisRun &run) override;

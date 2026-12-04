@@ -154,7 +154,7 @@ std::string ExploreSite::meta_json() {
              "FROM interface i ORDER BY i.id");
   out += ",\"stages\":" +
          db_.rows_json(
-             "SELECT stage, count(*) AS nodes FROM node WHERE stage IN ('stage0', 'final') GROUP BY stage");
+             "SELECT stage, count(*) AS nodes FROM node WHERE stage IN ('syntax_stage', 'final') GROUP BY stage");
   return out + "}";
 }
 
@@ -245,8 +245,8 @@ std::string ExploreSite::step_json(int64_t id) {
 
 std::string ExploreSite::stage_json(const std::string &stage) {
   int64_t root = -1;
-  db_.each_row(stage == "stage0"
-                   ? "SELECT min(occ_id) FROM node WHERE stage = 'stage0' AND parent_occ IS NULL"
+  db_.each_row(stage == "syntax_stage"
+                   ? "SELECT min(occ_id) FROM node WHERE stage = 'syntax_stage' AND parent_occ IS NULL"
                    : "SELECT min(occ_id) FROM node WHERE stage = 'final' AND parent_occ IS NULL",
                {}, [&](const explore::RecordDb::Row &r) {
                  if (!r.is_null(0)) root = r.integer(0);
@@ -306,7 +306,7 @@ std::optional<explore::SiteFile> ExploreSite::file(const std::string &path) {
   if (path == "app.js") return explore::SiteFile{explore::content_type_for(path), kAppJs};
   if (path == "app.css") return explore::SiteFile{explore::content_type_for(path), kAppCss};
   if (path == "data/meta.js") return js("meta", meta_json());
-  if (path == "data/stage-stage0.js") return js("stage-stage0", stage_json("stage0"));
+  if (path == "data/stage-syntax_stage.js") return js("stage-syntax_stage", stage_json("syntax_stage"));
   if (path == "data/stage-final.js") return js("stage-final", stage_json("final"));
   if (auto m = numbered(path, "data/module-", ".js")) {
     return js("module-" + std::to_string(*m), module_json(*m));
@@ -327,7 +327,7 @@ std::optional<explore::SiteFile> ExploreSite::file(const std::string &path) {
 
 std::vector<std::string> ExploreSite::paths() {
   std::vector<std::string> out = {"index.html", "app.js", "app.css", "data/meta.js",
-                                  "data/stage-stage0.js", "data/stage-final.js"};
+                                  "data/stage-syntax_stage.js", "data/stage-final.js"};
   db_.each_row("SELECT id FROM module ORDER BY id", {}, [&](const explore::RecordDb::Row &r) {
     out.push_back("data/module-" + std::to_string(r.integer(0)) + ".js");
   });

@@ -1,7 +1,7 @@
 #lang mlite
 # expr_eval.mlite — evaluate a small arithmetic AST to Result values.
 # `Result` comes from std/result.mlite, which imports std/option.mlite; this
-# file imports option too (a diamond). `cube` goes through the Stage-1
+# file imports option too (a diamond). `cube` goes through the analysis-stage
 # `fast_pow`, which unrolls the constant exponent.
 import "std/result.mlite";
 import "std/option.mlite";
