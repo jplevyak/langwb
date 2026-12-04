@@ -1,5 +1,6 @@
 #include "explore/record_db.h"
 
+#include <charconv>
 #include <sqlite3.h>
 
 #include <filesystem>
