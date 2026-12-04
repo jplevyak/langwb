@@ -1,0 +1,72 @@
+#lang own
+# tree.own — a binary search tree (docs/STEP17_OWNERSHIP.md §3): insert
+# through `&mut` on a field, recursively (`match &mut` binds the subtree); lookup through shared borrows,
+# returning a copy; `match &e` binds borrows. The inferred modes are in the
+# comments (LANGWB_DEBUG_MODES=1 prints them).
+
+type Tree   = Leaf | Node(key, val, left, right);
+type Option = None | Some(val);
+type Map    = Map(root, size);
+type Entry  = Entry(name);
+
+fn insert_below(n, k, v) {               # n write, v keep
+  if k < n.key {
+    match &mut n.left {
+      Leaf => { n.left = Node(k, v, Leaf, Leaf); 1 },
+      sub => insert_below(&mut sub, k, v),
+    }
+  } else if k > n.key {
+    match &mut n.right {
+      Leaf => { n.right = Node(k, v, Leaf, Leaf); 1 },
+      sub => insert_below(&mut sub, k, v),
+    }
+  } else { n.val = v; 0 }
+}
+
+fn insert(m, k, v) {                     # m write, v keep
+  let added = match &mut m.root {
+    Leaf => { m.root = Node(k, v, Leaf, Leaf); 1 },
+    sub => insert_below(&mut sub, k, v),
+  };
+  m.size = m.size + added;
+}
+
+fn find(t, k) {                          # t read
+  match &t {
+    Leaf => None,
+    Node(key, e, l, r) =>
+      if k == key { Some(copy(&e)) }
+      else if k < key { find(&l, k) }
+      else { find(&r, k) },
+  }
+}
+
+fn lookup(m, k) { find(&m.root, k) }     # m read
+
+fn name_of(o) { match &o { None => "-", Some(e) => e.name } }   # o read
+
+fn depth(t) {                            # t read
+  match &t {
+    Leaf => 0,
+    Node(_, _, l, r) => {
+      let a = depth(&l);
+      let b = depth(&r);
+      if a > b { a + 1 } else { b + 1 }
+    },
+  }
+}
+
+fn main() {
+  let m = Map(Leaf, 0);
+  insert(&mut m, 5, Entry("five"));
+  insert(&mut m, 2, Entry("two"));
+  insert(&mut m, 8, Entry("eight"));
+  insert(&mut m, 7, Entry("seven"));
+  insert(&mut m, 2, Entry("TWO"));
+  let hit = lookup(&m, 7);
+  println(name_of(&hit));                # seven
+  println(name_of(&lookup(&m, 2)));      # TWO
+  println(name_of(&lookup(&m, 4)));      # -
+  println(m.size);                       # 4
+  depth(&m.root)                         # 3
+}

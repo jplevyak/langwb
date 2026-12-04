@@ -253,6 +253,7 @@ async function source(moduleId) {
           <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td>
           <td>${a.live == null ? '' : a.live ? 'yes' : '<b>no</b>'}</td><td class="mono">${esc(JSON.parse(a.targets || '[]').join(' | '))}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}
+      ${paramModesHtml(mod.param_modes || [], r => r.syntax_id === n.s, true)}
       ${ifaceHtml}`;
   };
   code.addEventListener('click', e => {
@@ -268,8 +269,39 @@ async function source(moduleId) {
   right.innerHTML = `<h3>Forms</h3><table><tr><th>#</th><th>kind</th><th>at</th><th>text</th></tr>${mod.forms.map(f =>
     `<tr><td>${f.form_index}</td><td>${esc(f.kind)}${f.imported_id != null ? ' → <a href="#source/' + f.imported_id + '">' + esc(moduleName(f.imported_id)) + '</a>' : ''}</td>
      <td class="mono">${f.line}:${f.col}</td><td class="mono">${esc(String(f.text).split('\n')[0].slice(0, 70))}</td></tr>`).join('')}</table>
+    ${paramModesHtml(mod.param_modes || [], () => true, false)}
     ${mod.grammar.length ? `<h3>Grammar rules declared here</h3><table><tr><th>form</th><th>op</th><th>production</th><th>rule</th></tr>${mod.grammar.map(g =>
       `<tr><td>${g.form_index}</td><td>${esc(g.op)}</td><td class="mono">${esc(g.production)}</td><td class="mono">${esc(g.rhs)}</td></tr>`).join('')}</table>` : ''}`;
+}
+
+// Step 17 M2 (W6): what each function does with each parameter (read,
+// write or keep), per contour, from the last analysis run that has them:
+// `push(s: write, x: keep)`, and with `detail` each mode's reason and where.
+function paramModesHtml(rows, pick, detail) {
+  rows = rows.filter(pick);
+  if (!rows.length) return '';
+  const run = Math.max(...rows.map(r => r.run_id));
+  rows = rows.filter(r => r.run_id === run);
+  const groups = new Map();
+  rows.forEach(r => {
+    const k = r.syntax_id + '/' + r.contour;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  });
+  const seen = new Set();
+  const lines = [];
+  groups.forEach(ps => {
+    const sig = `${ps[0].function}(${ps.map(p => p.mode == null ? p.name : `${p.name}: ${p.mode}`).join(', ')})`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    lines.push({ sig, ps });
+  });
+  const modeBadge = m => m === 'read' ? esc(m) : `<b>${esc(m)}</b>`;
+  return `<h3>Parameter modes</h3><p class="muted">What each function does with each parameter, per contour (run ${runLink(run)}).</p>
+    <table><tr><th>function</th>${detail ? '<th>parameter</th><th>mode</th><th>why</th><th>at</th>' : ''}</tr>${lines.map(({ sig, ps }) =>
+      detail ? ps.map((p, i) => `<tr><td class="mono">${i === 0 ? esc(sig) : ''}</td><td class="mono">${esc(p.name)}</td><td>${p.mode == null ? '<span class="muted">(not a record)</span>' : modeBadge(p.mode)}${p.returns ? ' <span class="muted">(returned)</span>' : ''}</td>
+        <td>${p.reason ? esc(p.function + ' ' + p.reason) : ''}</td><td class="mono">${p.site_line != null ? p.site_line + ':' + p.site_col : ''}</td></tr>`).join('')
+      : `<tr><td class="mono">${esc(sig)}</td></tr>`).join('')}</table>`;
 }
 
 async function steps(stepId) {

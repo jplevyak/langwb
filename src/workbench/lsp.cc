@@ -18,6 +18,7 @@
 #include <cerrno>
 #include <iostream>
 #include <filesystem>
+#include <map>
 #include <sstream>
 #include <string>
 #include <unordered_set>
@@ -412,6 +413,42 @@ bool indexable(const syntax::SyntaxObj *n) {
   return n && !n->file && !n->synthetic && n->line > 0 && !n->text.empty();
 }
 
+// Step 17 M2 (W6): a function's parameter modes, as the workbench inferred
+// them per contour: `push(s: write, x: keep)`, then each parameter's
+// reason and where. Contours with the same modes are shown once. Only for a
+// function with a parameter that may hold a record (a value ownership
+// moves); a parameter that can't is shown without a mode.
+void hover_param_modes(std::ostringstream &md, const syntax::SyntaxObj *node, const ifa_bridge::NodeAttr *a) {
+  if (std::none_of(a->param_modes.begin(), a->param_modes.end(), [](const auto &pm) { return pm.owned; })) return;
+  static const char *names[] = {"read", "write", "keep"};
+  std::map<int, std::vector<const ifa_bridge::ParamModeAttr *>> by_contour;
+  for (const auto &pm : a->param_modes) by_contour[pm.contour].push_back(&pm);
+  std::vector<std::string> shown;
+  for (const auto &[c, pms] : by_contour) {
+    std::string sig = a->fn_name + "(";
+    std::string why;
+    for (size_t i = 0; i < pms.size(); ++i) {
+      const auto *pm = pms[i];
+      const char *mode = pm->mode >= 0 && pm->mode <= 2 ? names[pm->mode] : "?";
+      sig += (i ? ", " : "") + pm->name;
+      if (!pm->owned) continue;
+      sig += std::string(": ") + mode;
+      if (!pm->reason.empty()) {
+        why += "\n- `" + pm->name + "`: " + mode + ", " + a->fn_name + " " + pm->reason;
+        if (pm->site && pm->site->line > 0) {
+          why += " (line " + std::to_string(pm->site->line) + ")";
+        }
+      }
+    }
+    sig += ")";
+    std::string entry = "`" + sig + "`" + why;
+    if (std::find(shown.begin(), shown.end(), entry) == shown.end()) shown.push_back(entry);
+  }
+  (void)node;
+  md << "\n\nParameter modes" << (shown.size() > 1 ? " (per contour):" : ":");
+  for (const std::string &e : shown) md << "\n\n" << e;
+}
+
 std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::NodeAttr *a) {
   std::ostringstream md;
   md << "```langwb\n" << node->text.str() << " : ";
@@ -430,6 +467,7 @@ std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::Node
     md << " }";
   }
   md << "\n```";
+  hover_param_modes(md, node, a);
   return md.str();
 }
 

@@ -10,6 +10,20 @@
 
 namespace langwb::ifa_bridge {
 
+// Step 17 M2 (W1, W6): what one contour of a function does with one of its
+// parameters (`compute_param_modes`): 0 read, 1 write, 2 keep; why, and the
+// node that made it so (a store, a return, a call).
+struct ParamModeAttr {
+  int contour = 0;  // the contour's index among the function's
+  int param = 0;    // the parameter's position
+  std::string name;
+  int mode = 0;
+  bool returns = false;
+  std::string reason;
+  const syntax::SyntaxObj *site = nullptr;
+  bool owned = false;  // it may hold a record: a value ownership moves
+};
+
 // Per-contour IFA analysis facts for a single SyntaxObj node.
 struct ContourAttr {
   bool is_monomorphic = false;
@@ -22,6 +36,7 @@ struct ContourAttr {
   bool impure_call = false;               // Step 14 A4 (see NodeAttr)
   std::vector<int> arg_modes;             // Step 17 M0 (see NodeAttr)
   std::vector<std::string> arg_mode_reasons;
+  std::vector<const syntax::SyntaxObj *> arg_mode_sites;  // Step 17 M2
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -64,6 +79,11 @@ struct NodeAttr {
   // joined over targets and contours, and why (`compute_param_modes`).
   std::vector<int> arg_modes;
   std::vector<std::string> arg_mode_reasons;
+  std::vector<const syntax::SyntaxObj *> arg_mode_sites;  // Step 17 M2: the reason's node
+  // Step 17 M2 (W6): for a node whose value is a function, its name and
+  // each contour's parameter modes (hover and the explorer show them).
+  std::string fn_name;
+  std::vector<ParamModeAttr> param_modes;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -167,6 +187,9 @@ class AnalysisAttrs {
       cached.pure = raw->pure_known && !c.impure_call;
       cached.arg_modes = c.arg_modes;
       cached.arg_mode_reasons = c.arg_mode_reasons;
+      cached.arg_mode_sites = c.arg_mode_sites;
+      cached.fn_name = raw->fn_name;
+      cached.param_modes = raw->param_modes;
       cached.contour_count = 1;
       cached.contours.clear();
       return &cached;

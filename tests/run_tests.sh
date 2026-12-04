@@ -3159,7 +3159,8 @@ lsp_expect "mlite_m5_lsp_hover_definition" "$AOT_TMP_DIR/m5/doc.mlite" \
 # library functions by name, and constructors in expressions and patterns.
 lsp_expect "mlite_m4_lsp_binders_ctors_display_names" "$AOT_TMP_DIR/m5/doc.mlite" \
   '[["h",3,4],["h",4,4],["h",9,26],["d",12,19],["d",6,5],["h",6,5],["d",7,4]]' \
-  "$(printf '%s\n' 'DIAG ' 'H scale : int64 = 41' "H area : function 'area'" "H fold_l : function 'fold_l'" \
+  "$(printf '%s\n' 'DIAG ' 'H scale : int64 = 41' "H area : function 'area'" '' 'Parameter modes:' '' '`area(s: read)`' \
+    "H fold_l : function 'fold_l'" '' 'Parameter modes:' '' '`fold_l(xs: read, acc, f)`' \
     'D 2:13 doc.mlite' 'D 2:13 doc.mlite' 'H None' 'D 2:25 doc.mlite')"
 printf '#lang mlite\nval x = 1;\nfun f(a) = a +;\nx\n' > "$AOT_TMP_DIR/m5/e_syntax.mlite"
 lsp_expect "mlite_m5_lsp_syntax_error" "$AOT_TMP_DIR/m5/e_syntax.mlite" '[]' \
@@ -4697,7 +4698,7 @@ _expect_file_error "s17_m0_ref_to_keeper" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "ne
 _expect_file_error "s17_m0_moved_in_branch" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "'r' is used after it was moved"
 _expect_file_error "s17_m0_keep_per_contour" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "apply2 passes it to 'put', which keeps it"
 _expect_file_error "s17_m0_write_per_contour" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "each passes it to 'bump', which writes it"
-_expect_file_error "s17_m0_closure_keeps" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "function passes it to 'put', which keeps it"
+_expect_file_error "s17_m0_closure_keeps" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "the function at 158:18 passes it to 'put', which keeps it"
 # The query itself, in minilang: write, keep, and a part taken out without
 # putting one back (keep) or put back (write).
 _expect_stdout "s17_m0_param_modes" '
@@ -4718,15 +4719,17 @@ _expect_file "s17_m1_stack" "examples/own/stack.own"
 _expect_file "s17_m1_buffer" "examples/own/buffer.own"
 _expect_file "s17_m1_apply" "examples/own/apply.own"
 _expect_file_error "s17_m1_use_after_move" "examples/own/stack_bad.own" "19:2: error: 'p' was moved into 'push' at 18:15"
-_expect_file_error "s17_m1_move_reason" "examples/own/stack_bad.own" "18:15: note: push stores it into field 'head' of a new object"
-_expect_file_error "s17_m1_shared_to_writer" "examples/own/stack_bad.own" "error: needs &mut, not &: push stores into its field 'items'"
-_expect_file_error "s17_m1_borrow_to_keeper" "examples/own/stack_bad.own" "error: needs an owned value, not a borrow: push stores it into field 'head'"
+# The note is the callee's reason, where it happens (M2: the store in push).
+_expect_file_error "s17_m1_move_reason" "examples/own/stack_bad.own" "10:17: note: push stores it into field 'head' of a new object"
+_expect_file_error "s17_m1_shared_to_writer" "examples/own/stack_bad.own" "23:7: error: needs &mut, not &"
+_expect_file_error "s17_m2_writer_note" "examples/own/stack_bad.own" "10:4: note: push stores into its field 'items'"
+_expect_file_error "s17_m1_borrow_to_keeper" "examples/own/stack_bad.own" "28:15: error: needs an owned value, not a borrow"
 _expect_file_error "s17_m1_moved_in_branch" "examples/own/stack_bad.own" "error: 'r' was moved into 't' at 33:28"
 _expect_file_error "s17_m1_field_not_put_back" "examples/own/stack_bad.own" "error: 's.items' is moved out and never put back"
 _expect_file_error "s17_m1_whole_after_field" "examples/own/stack_bad.own" "error: 's.items' was moved out, and not put back, at 43:14"
 _expect_file_error "s17_m1_moved_in_loop" "examples/own/stack_bad.own" "error: 'p' was moved into 'push' in an earlier iteration of the loop"
-_expect_file_error "s17_m1_keep_per_call" "examples/own/apply_bad.own" "error: needs an owned value, not a borrow: apply2 passes it to 'put', which keeps it"
-_expect_file_error "s17_m1_write_per_call" "examples/own/apply_bad.own" "error: needs &mut, not &: each passes it to 'bump', which writes it"
+_expect_file_error "s17_m1_keep_per_call" "examples/own/apply_bad.own" "10:21: note: apply2 passes it to 'put', which keeps it"
+_expect_file_error "s17_m1_write_per_call" "examples/own/apply_bad.own" "14:38: note: each passes it to 'bump', which writes it"
 # Each mistake is reported, not only the first check's (7 errors in all).
 got="$( ("$LANGWB" examples/own/stack_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
 if [[ "$got" == "7" ]]; then PASS=$((PASS + 1)); else
@@ -4759,6 +4762,87 @@ _expect_file_error "s17_m1_error_note" "$AOT_TMP_DIR/s17_note.ml" "2:22: note: t
 _expect_eval "s17_m1_brace_ends_form" 'def g = 1;
 def f = fn(x) => { x + g }
 f(2)' 3
+
+# Step 17, M2 (docs/STEP17_OWNERSHIP.md): borrows (rules 3 and 4), reasons
+# with locations, and modes on hover and in the record.
+_expect_file "s17_m2_tree" "examples/own/tree.own"
+_expect_file_error "s17_m2_return_borrow" "examples/own/tree_bad.own" "14:40: error: a borrow can't be returned (rule 3)"
+_expect_file_error "s17_m2_return_borrow_field" "examples/own/tree_bad.own" "18:17: error: a borrow can't be returned (rule 3)"
+_expect_file_error "s17_m2_return_borrow_local" "examples/own/tree_bad.own" "22:2: error: a borrow can't be returned (rule 3): 'r' is one"
+_expect_file_error "s17_m2_field_not_put_back" "examples/own/tree_bad.own" "error: 'n.left' is moved out and never put back"
+_expect_file_error "s17_m2_store_borrow" "examples/own/tree_bad.own" "31:19: error: a borrow can't be stored in a new object (rule 3)"
+_expect_file_error "s17_m2_mut_through_shared" "examples/own/tree_bad.own" "error: can't lend 'sub' mutably: it is a shared borrow (rule 4)"
+_expect_file_error "s17_m2_lend_twice" "examples/own/buffer_bad.own" "19:17: error: can't lend 'b' to this call: argument 1 lends it mutably (rule 4)"
+_expect_file_error "s17_m2_lend_overlap" "examples/own/buffer_bad.own" "error: can't lend 'b.pieces' to this call: argument 1 lends 'b' mutably (rule 4)"
+_expect_file_error "s17_m2_borrow_then_write" "examples/own/buffer_bad.own" "28:13: error: can't lend 'b' mutably while 'cur' borrows 'b.pieces' (rule 4)"
+_expect_file_error "s17_m2_borrow_used_later" "examples/own/buffer_bad.own" "29:11: note: 'cur' is used here, later"
+_expect_file_error "s17_m2_write_then_read" "examples/own/buffer_bad.own" "34:16: error: can't lend 'b' while 'w' borrows it mutably (rule 4)"
+_expect_file_error "s17_m2_move_while_borrowed" "examples/own/buffer_bad.own" "42:17: error: can't move 'p' while 'r' borrows it (rule 4)"
+for f in tree_bad:6 buffer_bad:5; do
+  got="$( ("$LANGWB" "examples/own/${f%%:*}.own" 2>&1 || true) | grep -c ': error: ' || true)"
+  if [[ "$got" == "${f##*:}" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_m2_error_count]: expected ${f##*:} errors from ${f%%:*}.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+done
+# The general pieces, in minilang: where a mode comes from
+# (`analysis_param_mode_site`), and a primitive whose result is a copy
+# (`transfer_result_copy`): a function returning one keeps nothing.
+_expect_stdout "s17_m2_mode_site_and_copy" '
+type S = S(v);
+prim dup transfer => transfer_result_copy(0);
+analysis_macro dup => syntax_argument(syntax_form(), 0);
+check call keep => { println(syntax_location(analysis_param_mode_site(syntax_form(), 0))); 0 };
+check call fresh => { println(analysis_param_mode(syntax_form(), 0)); 0 };
+{
+  def keep = fn(s) => S(s);
+  def fresh = fn(s) => dup(s);
+  keep(S(1)); fresh(S(2)); 0
+}' "$(printf '8:24\n0\n0')"
+# FO-21: helpers that name later helpers, called from a check (IFA gave a
+# top-level helper the depth of the closure that reached it first).
+_expect_eval "s17_m2_helper_forward_refs" 'for_syntax a => fn(n) => b(n);
+for_syntax b => fn(n) => c(n);
+for_syntax c => fn(n) => n > 1;
+for_syntax d => fn(n) => if c(n) then b(n) else a(n);
+check core lambda => { d(3); 0 };
+def f = fn(x) => x + 1;
+f(2)' 3
+# W6: the record's param_mode rows: apply2's two contours.
+rm -f "$AOT_TMP_DIR/s17_apply.db"
+"$LANGWB" explore --record "$AOT_TMP_DIR/s17_apply.db" examples/own/apply.own </dev/null >/dev/null 2>&1
+got="$("$LANGWB" explore --query "select group_concat(name || ':' || coalesce(mode, '-'), ' ') from (select distinct contour, param, name, mode from param_mode where function = 'apply2' and run_id = (select max(run_id) from param_mode) order by contour, param)" "$AOT_TMP_DIR/s17_apply.db")"
+if [[ "$got" == "f:- a:read x:read f:- a:write x:keep" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m2_record_param_modes]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# W6: hover on a function shows its modes, per contour, with the reasons.
+if python3 - "$LANGWB" <<'PYEOF'
+import json, os, subprocess, sys
+def send(p, msg):
+    body = json.dumps(msg).encode("utf-8")
+    p.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+    p.stdin.flush()
+def recv(p):
+    headers = {}
+    while True:
+        line = p.stdout.readline().decode("ascii")
+        if line in ("\r\n", "\n", ""): break
+        k, v = line.split(":", 1)
+        headers[k.strip().lower()] = v.strip()
+    return json.loads(p.stdout.read(int(headers["content-length"])).decode("utf-8"))
+p = subprocess.Popen([sys.argv[1], "--lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+send(p, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}); recv(p)
+send(p, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+uri = "file://" + os.path.abspath("examples/own/apply.own")
+send(p, {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+    "textDocument": {"uri": uri, "languageId": "own", "version": 1, "text": open("examples/own/apply.own").read()}}})
+recv(p)
+send(p, {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+    "textDocument": {"uri": uri}, "position": {"line": 10, "character": 4}}})
+h = recv(p)["result"]["contents"]["value"]
+for want in ["`apply2(f, a: read, x: read)`", "`apply2(f, a: write, x: keep)`",
+             "- `x`: keep, apply2 passes it to 'put', which keeps it (line 11)"]:
+    assert want in h, f"missing {want!r} in {h!r}"
+send(p, {"jsonrpc": "2.0", "id": 99, "method": "shutdown"}); recv(p)
+PYEOF
+then PASS=$((PASS + 1)); else echo "FAIL [s17_m2_hover_modes]" >&2; FAIL=$((FAIL + 1)); fi
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

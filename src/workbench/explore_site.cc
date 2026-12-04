@@ -217,6 +217,14 @@ std::string ExploreSite::module_json(int64_t id) {
              "FROM attr a WHERE a.syntax_id IN (SELECT syntax_id FROM node WHERE stage = 'parsed' AND module_id = ?) "
              "ORDER BY a.syntax_id, a.run_id",
              {id});
+  // Step 17 M2 (W6): the parameter modes of the functions written here.
+  out += ",\"param_modes\":" +
+         db_.rows_json(
+             "SELECT p.syntax_id, p.run_id, p.function, p.contour, p.param, p.name, p.mode, p.returns, "
+             "p.reason, p.site_line, p.site_col FROM param_mode p "
+             "WHERE p.syntax_id IN (SELECT syntax_id FROM node WHERE stage = 'parsed' AND module_id = ?) "
+             "ORDER BY p.run_id, p.syntax_id, p.contour, p.param",
+             {id});
   return out + "}";
 }
 

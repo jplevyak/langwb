@@ -594,6 +594,16 @@ extern "C" const char *_CG_attr_param_mode_reason(int64_t h, int64_t k) {
   return buf;
 }
 
+// Step 17 M2: where argument `k`'s mode comes from: the store, return or
+// call in the callee that made it (a node), or 0.
+extern "C" int64_t _CG_attr_param_mode_site(int64_t h, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_param_mode_site")) return 0;
+  const auto *a = call_attr(h);
+  if (!a || k < 0 || static_cast<size_t>(k) >= a->arg_mode_sites.size()) return 0;
+  const auto *site = a->arg_mode_sites[static_cast<size_t>(k)];
+  return site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(site)) : 0;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (syntax_stage_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -1134,6 +1144,12 @@ extern "C" int64_t _CG_fa_emit_arg(int64_t idx) {
   return 1;
 }
 
+// Step 17 M2: `transfer_result_copy(k)`: argument `k`'s value, as a copy.
+extern "C" int64_t _CG_fa_emit_copy(int64_t idx) {
+  if (g_transfer_session && g_transfer_session->pn) langwb::ifa_bridge::note_result_is_copy(g_transfer_session->pn);
+  return _CG_fa_emit_arg(idx);
+}
+
 extern "C" int64_t _CG_fa_arg_is_known(int64_t idx) {
   AVar *av = transfer_arg(idx);
   return av && av->out && av->out->n > 0 ? 1 : 0;
@@ -1421,6 +1437,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_is_live", true);
   reg_i64("attr_is_pure", true);
   reg_i64("attr_param_mode", true);
+  reg_i64("attr_param_mode_site", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
                                                   .transfer =
                                                       [](PNode *pn, EntrySet *es) {
@@ -1452,6 +1469,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_emit_const_f64", false);
   reg_i64("fa_emit_f64", false);
   reg_i64("fa_emit_arg", false);
+  reg_i64("fa_emit_copy", false);
   reg_i64("fa_arg_is_known", true);
   reg_i64("fa_arg_has_field", true);
   reg_i64("fa_emit_operator", false);

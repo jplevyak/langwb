@@ -773,6 +773,16 @@ value has in `types`; `analysis_call_target_count`,
 `analysis_call_target_is`), else NULL. The page shows them as **used**
 and **calls**.
 
+**`param_mode`** (`run_id`, `syntax_id`, `function`, `contour`, `param`,
+`name`, `mode`, `returns`, `reason`, `site_syntax_id`, `site_line`,
+`site_col`) (Step 17 M2): for a node where a function is written, what each
+of its contours does with each parameter (`analysis_param_mode`): `mode`
+is `read`, `write` or `keep`, NULL for a parameter that can't hold a record
+(only functions with one that can are recorded); `returns` when its value
+may be the result; `reason` and the site that made the mode. The source
+page shows them under **Parameter modes**, for the module and for the node
+clicked.
+
 **`clone_decision`** (`id`, `strategy`, `function`, `call_sites`, `groups`,
 `redirected`, `outcome`, `reason`, `keys`, `clone_names`, `probe_run_id`):
 §7. `keys` and `clone_names` are JSON.

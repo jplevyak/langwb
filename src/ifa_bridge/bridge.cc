@@ -2460,7 +2460,38 @@ struct ParamModeInfo {
   int mode = PM_Read;
   bool returns = false;
   std::string reason;
+  // Step 17 M2: where: the store, return or call that made the mode.
+  const syntax::SyntaxObj *site = nullptr;
+  // It may hold a record (a value ownership moves); else its mode says
+  // nothing (numbers, strings and functions are copied).
+  bool owned = false;
 };
+const syntax::SyntaxObj *code_node(PNode *p);
+const syntax::SyntaxObj *ast_node(IFAAST *ast);
+
+std::unordered_set<const syntax::SyntaxObj *> g_copy_results;
+}  // namespace
+void note_result_is_copy(PNode *pn) {
+  if (const syntax::SyntaxObj *n = code_node(pn)) g_copy_results.insert(n);
+}
+bool result_is_copy(PNode *pn) {
+  const syntax::SyntaxObj *n = code_node(pn);
+  return n && g_copy_results.count(n);
+}
+void clear_result_copies() { g_copy_results.clear(); }
+namespace {
+
+// A function as messages name it: `push`, or for a closure, which has no
+// name, "the function at 12:5" (Step 17 M2).
+std::string fun_shown(Fun *g, bool quoted) {
+  std::string n = g && g->sym && g->sym->name ? display_names_in(g->sym->name) : std::string("function");
+  if (n == "function" && g && g->sym) {
+    if (const syntax::SyntaxObj *at = ast_node(g->sym->ast); at && at->line > 0) {
+      return "the function at " + std::to_string(at->line) + ":" + std::to_string(at->col);
+    }
+  }
+  return quoted ? "'" + n + "'" : n;
+}
 std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
 
 void compute_param_modes(FA *fa) {
@@ -2510,10 +2541,13 @@ void compute_param_modes(FA *fa) {
     Fun *f = es->fun;
     auto &modes = g_param_modes[es];
     bool changed_modes = false;
+    // The node being looked at, for a raised mode's site.
+    PNode *at = nullptr;
     auto raise = [&](int i, int m, std::string why) {
       if (i < 0 || static_cast<size_t>(i) >= modes.size() || modes[i].mode >= m) return;
       modes[i].mode = m;
       modes[i].reason = std::move(why);
+      modes[i].site = code_node(at);
       changed_modes = true;
     };
     auto set_returns = [&](int i) {
@@ -2539,6 +2573,7 @@ void compute_param_modes(FA *fa) {
       Var *fv = f->args.get(f->positional_arg_positions[i]);
       if (!fv) continue;
       d[fv].whole |= bit(i);
+      if (static_cast<size_t>(i) < modes.size()) modes[static_cast<size_t>(i)].owned = owned(fv, es);
     }
     auto get = [&](Var *v) {
       auto it = d.find(v);
@@ -2565,10 +2600,10 @@ void compute_param_modes(FA *fa) {
     // Parts moved out (by parameter and field, with why) and fields stored
     // into, to tell a move out that puts a value back (write) from one that
     // doesn't (keep: the function takes the parameter apart).
-    std::map<std::pair<int, std::string>, std::string> moved_out;
+    std::map<std::pair<int, std::string>, std::pair<std::string, PNode *>> moved_out;
     std::set<std::pair<int, std::string>> stored;
     auto note_moved = [&](const Deriv &x, const std::string &why) {
-      for (const auto &o : x.origin) moved_out.emplace(o, why);
+      for (const auto &o : x.origin) moved_out.emplace(o, std::make_pair(why, at));
     };
     // What sinking a value sinks: the value, and what a fresh one holds.
     auto sunk_whole = [](const Deriv &x) { return x.whole | x.cwhole; };
@@ -2597,6 +2632,7 @@ void compute_param_modes(FA *fa) {
       }
       for (PNode *pn : f->fa_all_PNodes) {
         if (!pn) continue;
+        at = pn;
         const bool is_move = !pn->code || pn->code->kind == Code_MOVE;
         if (is_move) {
           // A MOVE pairs lvals with rvals; a phi merges every rval into its lval.
@@ -2678,6 +2714,11 @@ void compute_param_modes(FA *fa) {
             note_moved(r, "returns its field '%s'");
             continue;
           }
+          // A copy (`transfer_result_copy`) is a new value.
+          if (result_is_copy(pn)) {
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true});
+            continue;
+          }
           // Any other primitive (`own_ref`, `own_mut`, arithmetic, ...): its
           // result may be any of its arguments.
           if (pn->lvals.n && pn->lvals[0]) {
@@ -2705,13 +2746,13 @@ void compute_param_modes(FA *fa) {
                                           : nullptr;
             if (pm && pm->returns && res) add(res, av);
             if (!sinks || !pm || !owned(a->var, es)) continue;
-            std::string callee = name_of(g->sym);
+            const std::string callee = fun_shown(g, true);
             if (pm->mode == PM_Keep) {
-              each_bit(sunk_whole(av), [&](int k) { raise(k, PM_Keep, "passes it to '" + callee + "', which keeps it"); });
-              note_moved(av, "passes its field '%s' to '" + callee + "', which keeps it");
-              each_bit(sunk_part(av), [&](int k) { raise(k, PM_Write, "passes a part of it to '" + callee + "', which keeps it"); });
+              each_bit(sunk_whole(av), [&](int k) { raise(k, PM_Keep, "passes it to " + callee + ", which keeps it"); });
+              note_moved(av, "passes its field '%s' to " + callee + ", which keeps it");
+              each_bit(sunk_part(av), [&](int k) { raise(k, PM_Write, "passes a part of it to " + callee + ", which keeps it"); });
             } else if (pm->mode == PM_Write) {
-              each_bit(av.whole | av.part, [&](int k) { raise(k, PM_Write, "passes it to '" + callee + "', which writes it"); });
+              each_bit(av.whole | av.part, [&](int k) { raise(k, PM_Write, "passes it to " + callee + ", which writes it"); });
             }
           }
         }
@@ -2725,9 +2766,10 @@ void compute_param_modes(FA *fa) {
     pass(true);
     // A part moved out of a field the function never stores into: the
     // parameter is taken apart, which only its owner may do.
-    for (const auto &[o, why] : moved_out) {
+    for (const auto &[o, why_at] : moved_out) {
       if (stored.count(o)) continue;
-      std::string w = why;
+      std::string w = why_at.first;
+      at = why_at.second;
       if (auto at = w.find("%s"); at != std::string::npos) w.replace(at, 2, o.second);
       raise(o.first, PM_Keep, w + " and puts nothing back");
     }
@@ -2823,6 +2865,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     bool impure_call = false;
     std::vector<int> arg_modes;  // Step 17 M0
     std::vector<std::string> arg_mode_reasons;
+    std::vector<const syntax::SyntaxObj *> arg_mode_sites;
     bool live = false;
     std::set<std::string> targets;
     bool saw_value = false;
@@ -2836,6 +2879,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     std::set<std::string> seen_fields;
   };
   std::vector<ContourAccum> contour_accums;
+  std::set<Fun *> fn_vals;  // the functions the node's value may be
 
   auto collect_record_fields_into = [&](Sym *ty, std::vector<std::string> &dst,
                                         std::set<std::string> &seen) {
@@ -2879,6 +2923,9 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       if (!av || !av->out || av->out->n == 0) continue;
       saw_av = true;
       saw_any_value = true;
+      for (CreationSet *cs : *av->out) {
+        if (cs && cs->sym && cs->sym->fun) fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
+      }
       auto &ca = contour_accums[slot];
       // IFA's `live` is "needed at run time": a value folded to a constant,
       // or a function value (a known closure), is not, even when it is
@@ -2929,19 +2976,22 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
             if (j < 0 && i > 0 && e->pnode->rvals.n == g->positional_arg_positions.n) j = i;
             if (j > 0) {
               const auto &pm = mit->second[static_cast<size_t>(i)];
-              auto note = [&](std::vector<int> &modes, std::vector<std::string> &why) {
+              auto note = [&](std::vector<int> &modes, std::vector<std::string> &why,
+                              std::vector<const syntax::SyntaxObj *> &sites) {
                 const size_t k = static_cast<size_t>(j - 1);
                 if (modes.size() <= k) {
                   modes.resize(k + 1, -1);
                   why.resize(k + 1);
+                  sites.resize(k + 1, nullptr);
                 }
                 if (pm.mode > modes[k]) {
                   modes[k] = pm.mode;
-                  why[k] = pm.reason.empty() ? std::string() : display_names_in(std::string(g->sym->name) + " " + pm.reason);
+                  why[k] = pm.reason.empty() ? std::string() : display_names_in(fun_shown(g, false) + " " + pm.reason);
+                  sites[k] = pm.site;
                 }
               };
-              note(ca.arg_modes, ca.arg_mode_reasons);
-              note(attr.arg_modes, attr.arg_mode_reasons);
+              note(ca.arg_modes, ca.arg_mode_reasons, ca.arg_mode_sites);
+              note(attr.arg_modes, attr.arg_mode_reasons, attr.arg_mode_sites);
             }
           }
         }
@@ -3053,6 +3103,49 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     }
   }
 
+  // Step 17 M2 (W6): a function's parameter modes, each contour's, for
+  // hover and the explorer. Only for a node that is one function.
+  // IFA's clones of a function are Funs of their own, written at the same
+  // node: they are its contours too.
+  const syntax::SyntaxObj *fn_at = nullptr;
+  bool one_fn = !fn_vals.empty();
+  for (Fun *g : fn_vals) {
+    const syntax::SyntaxObj *at = g->sym ? ast_node(g->sym->ast) : nullptr;
+    if (!at || (fn_at && at != fn_at)) one_fn = false;
+    fn_at = at;
+  }
+  if (one_fn) {
+    Fun *g = *fn_vals.begin();
+    attr.fn_name = fun_shown(g, false);
+    std::vector<EntrySet *> family;
+    for (Fun *h : pdb->fa->funs) {
+      if (h && h->sym && ast_node(h->sym->ast) == fn_at) {
+        for (EntrySet *es : h->ess) if (es) family.push_back(es);
+      }
+    }
+    int ci = 0;
+    for (EntrySet *es : family) {
+      Fun *g = es->fun;
+      auto mit = g_param_modes.find(es);
+      if (mit == g_param_modes.end()) continue;
+      // Position 0 is the function itself; the parameters follow.
+      for (size_t i = 1; i < mit->second.size(); ++i) {
+        const ParamModeInfo &pm = mit->second[i];
+        ParamModeAttr pa;
+        pa.contour = ci;
+        pa.param = static_cast<int>(i) - 1;
+        Var *fv = g->args.get(g->positional_arg_positions[static_cast<int>(i)]);
+        pa.name = fv && fv->sym && fv->sym->name ? display_names_in(fv->sym->name) : "?";
+        pa.mode = pm.mode;
+        pa.returns = pm.returns;
+        pa.reason = display_names_in(pm.reason);
+        pa.site = pm.site;
+        pa.owned = pm.owned;
+        attr.param_modes.push_back(std::move(pa));
+      }
+      ++ci;
+    }
+  }
   attr.call_targets.assign(targets.begin(), targets.end());
   attr.pure_known = any_pure_call || any_impure_call;
   attr.pure = attr.pure_known && !any_impure_call;
@@ -3066,6 +3159,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     out_ca.impure_call = ca.impure_call;
     out_ca.arg_modes = ca.arg_modes;
     out_ca.arg_mode_reasons = ca.arg_mode_reasons;
+    out_ca.arg_mode_sites = ca.arg_mode_sites;
     out_ca.call_targets.assign(ca.targets.begin(), ca.targets.end());
     if (ca.saw_value && ca.has_const && ca.all_same_const) {
       out_ca.has_const_i64 = true;
@@ -4067,6 +4161,21 @@ std::vector<std::string> split_lines(const char *buf, size_t n) {
 // reporting its size and the time to write it (and then the run is not
 // captured for an observer: dump_html consumed the recording). Neither
 // changes a result.
+// `__main__`'s locals are at depth 1. IFA's fixup gives a still
+// LOCALLY_NESTED Sym the depth of the first closure that uses it, owners
+// first by depth (issues/169), but closures are themselves LOCALLY_NESTED
+// when sorted, so a top-level helper that a nested closure reached first (a
+// forward reference in a block of `def`s, Step 17 FO-21) got that closure's
+// depth, and its contour's display was indexed out of bounds. (langwb
+// closure-converts, so a function's own locals are always at the depth IFA
+// gives them; only `__main__`'s, read directly by other functions, are at
+// risk.)
+void assign_nesting_depths() {
+  for (Sym *s : if1->allsyms) {
+    if (s && s->nesting_depth == LOCALLY_NESTED && s->in == sym___main__) s->nesting_depth = 1;
+  }
+}
+
 int run_ifa_analyze(const char *label) {
   static const bool report = [] {
     const char *e = std::getenv("LANGWB_IFA_RUNS");
@@ -4086,6 +4195,8 @@ int run_ifa_analyze(const char *label) {
   ++run_no;
   struct timespec t0, t1, t2;
   clock_gettime(CLOCK_MONOTONIC, &t0);
+  clear_result_copies();
+  assign_nesting_depths();
   const int r = ifa_analyze(label);
   clock_gettime(CLOCK_MONOTONIC, &t1);
   const int passes = analysis_pass;

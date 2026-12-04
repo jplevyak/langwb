@@ -10,8 +10,11 @@
 #
 # M1: the grammar; moves, use after move, branches and loops; fields moved
 #     out and put back (rule 2); `replace`; `copy` by reflection; and the M0
-#     mode checks for `&` and `&mut` at calls. Borrow conflicts (rule 4),
-#     closures and drops are M2-M4.
+#     mode checks for `&` and `&mut` at calls.
+# M2: borrows: never stored or returned (rule 3); no use of a place, and no
+#     second lend of it, that conflicts with a live borrow (rule 4); notes
+#     at the callee's store or call that made a parameter's mode. Closures
+#     and drops are M3-M4.
 #
 # The helpers, macros and the checker come first, in minilang syntax; the
 # grammar after them replaces minilang's, so the rules after it are Own.
@@ -21,7 +24,8 @@
 # checks read them; the analysis stage's last rewrite erases them.
 prim own_ref transfer => transfer_result_argument(0);
 prim own_mut transfer => transfer_result_argument(0);
-prim copy transfer => transfer_result_argument(0);
+# `copy(e)` is `own_copy(e)` (IFA has a primitive of its own named `copy`).
+prim own_copy transfer => transfer_result_copy(0);
 analysis_macro own_ref => syntax_argument(syntax_form(), 0);
 analysis_macro own_mut => syntax_argument(syntax_form(), 0);
 
@@ -198,7 +202,8 @@ for_syntax own_bind_ctors => fn(t, types) =>
     let ty = own_first(types, " ") in
     own_bind_ctors(syntax_replace(t, own_ctor_hole(ty), syntax_unhygienic_identifier(own_ctor_of(ty))),
                    own_rest(types, " "));
-analysis_macro copy =>
+macro copy => syntax_template("expr", "own_copy($1)", syntax_argument(syntax_form(), 0));
+analysis_macro own_copy =>
   let e = syntax_argument(syntax_form(), 0) in
   let set = own_node_set(e, 0, "") in
   if string_length(set) == 0 then syntax_form()
@@ -212,24 +217,31 @@ analysis_macro copy =>
 # ---------------------------------------------------------------------------
 # The checker (docs/STEP17_OWNERSHIP.md §4), a `check` on each function body.
 #
-# Its state is a flat list of entries of five: the identifier; the field
-# (its name node, or 0 for the whole variable); where it was moved (or -1
-# for a local bound to a borrow, which never moves); what it was moved into
-# (a call, a binder, or a field assignment); and the argument index (-1 a
-# binder, -2 a field assignment).
+# Its state is a flat list of entries of seven: the identifier; the field
+# (its name node, or 0 for the whole variable); where it was moved, or -1
+# for a local bound to a borrow (which never moves); what it was moved into
+# (a call, a binder, or a field assignment), or for a borrow the place it
+# borrows; the argument index (-1 a binder, -2 a field assignment), or for
+# a borrow 1 when it is mutable, 0 shared; and for a borrow, an action on
+# its place that conflicts with it (rule 4) and the action's kind, waiting
+# for the borrow's next use (0 0 if none).
 
-for_syntax own_entry => fn(id, f, site, into, k, l) =>
-  cons(id, cons(f, cons(site, cons(into, cons(k, l)))));
-for_syntax own_skip => fn(l) => tail(tail(tail(tail(tail(l)))));
+for_syntax own_entry7 => fn(id, f, site, into, k, cn, ck, l) =>
+  cons(id, cons(f, cons(site, cons(into, cons(k, cons(cn, cons(ck, l)))))));
+for_syntax own_entry => fn(id, f, site, into, k, l) => own_entry7(id, f, site, into, k, 0, 0, l);
+for_syntax own_skip => fn(l) => tail(tail(tail(tail(tail(tail(tail(l)))))));
 for_syntax own_nth => fn(l, k) => if k == 0 then head(l) else own_nth(tail(l), k - 1);
+# `l`'s first entry, in front of `rest`.
+for_syntax own_copy_entry => fn(l, rest) =>
+  own_entry7(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
+             own_nth(l, 5), own_nth(l, 6), rest);
 for_syntax own_append => fn(a, b) =>
-  if is_nil(a) != 0 then b
-  else own_entry(own_nth(a, 0), own_nth(a, 1), own_nth(a, 2), own_nth(a, 3), own_nth(a, 4),
-                 own_append(own_skip(a), b));
+  if is_nil(a) != 0 then b else own_copy_entry(a, own_append(own_skip(a), b));
 
 for_syntax own_same_field => fn(a, b) =>
   if a == 0 then b == 0 else if b == 0 then false else string_equal(syntax_text(a), syntax_text(b));
 for_syntax own_is_id => fn(l, id) => syntax_free_identifiers_equal(own_nth(l, 0), id);
+for_syntax own_is_borrow_entry => fn(l) => own_nth(l, 2) == 0 - 1;
 # The entry for (id, f), as the list from it on; [] if none.
 for_syntax own_find => fn(l, id, f) =>
   if is_nil(l) != 0 then l
@@ -240,25 +252,22 @@ for_syntax own_find_field => fn(l, id) =>
   if is_nil(l) != 0 then l
   else if own_is_id(l, id) then
     (if own_nth(l, 1) == 0 then own_find_field(own_skip(l), id)
-     else if own_nth(l, 2) == 0 - 1 then own_find_field(own_skip(l), id)
+     else if own_is_borrow_entry(l) then own_find_field(own_skip(l), id)
      else l)
   else own_find_field(own_skip(l), id);
 for_syntax own_remove => fn(l, id, f) =>
   if is_nil(l) != 0 then l
   else if own_is_id(l, id) then
     (if own_same_field(own_nth(l, 1), f) then own_remove(own_skip(l), id, f)
-     else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
-                    own_remove(own_skip(l), id, f)))
-  else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
-                 own_remove(own_skip(l), id, f));
+     else own_copy_entry(l, own_remove(own_skip(l), id, f)))
+  else own_copy_entry(l, own_remove(own_skip(l), id, f));
 for_syntax own_remove_var => fn(l, id) =>
   if is_nil(l) != 0 then l
   else if own_is_id(l, id) then own_remove_var(own_skip(l), id)
-  else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
-                 own_remove_var(own_skip(l), id));
+  else own_copy_entry(l, own_remove_var(own_skip(l), id));
 for_syntax own_is_borrow_local => fn(moved, id) =>
   let e = own_find(moved, id, 0) in
-  if is_nil(e) != 0 then false else own_nth(e, 2) == 0 - 1;
+  if is_nil(e) != 0 then false else own_is_borrow_entry(e);
 
 # Messages.
 for_syntax own_q => fn(s) => cat3("'", s, "'");
@@ -279,38 +288,19 @@ for_syntax own_why => fn(e) =>
   let why = if k >= 0 then analysis_param_mode_reason(own_nth(e, 3), k) else "" in
   if string_length(why) > 0 then why
   else if own_nth(e, 1) == 0 then "moved here" else "moved out here";
+# Where the note goes: the callee's store, return or call that made it keep
+# the value (W1), or else the move itself.
+for_syntax own_why_at => fn(e) =>
+  let k = own_nth(e, 4) in
+  let at = if k >= 0 then analysis_param_mode_site(own_nth(e, 3), k) else 0 in
+  if at != 0 then at else own_nth(e, 2);
 # A use of a moved place `e` at `n`.
 for_syntax own_report => fn(n, e, how) =>
   let site = own_nth(e, 2) in
   let what = if own_nth(e, 1) == 0
              then cat3(own_q(own_place(e)), " was moved into ", own_into(e))
              else cat3(own_q(own_place(e)), " was moved out", "") in
-  syntax_error_note(n, cat3(what, how, cat3(" at ", syntax_location(site), "")), site, own_why(e));
-
-# A use (not a move) of variable `id`: an error if it, or a field of it, was
-# moved. The entry is dropped, so a mistake is reported once.
-for_syntax own_use => fn(id, moved) =>
-  let e = own_find(moved, id, 0) in
-  if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then {
-    own_report(id, e, "");
-    own_remove_var(moved, id)
-  } else
-    let ef = own_find_field(moved, id) in
-    if is_nil(ef) != 0 then moved
-    else {
-      own_report(id, ef, ", and not put back,");
-      own_remove(moved, id, own_nth(ef, 1))
-    };
-# A use of field `f` of variable `id`: only the variable and that field.
-for_syntax own_use_field => fn(id, f, moved) =>
-  let e = own_find(moved, id, 0) in
-  if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then {
-    own_report(id, e, "");
-    own_remove_var(moved, id)
-  } else
-    let ef = own_find(moved, id, f) in
-    if is_nil(ef) != 0 then moved
-    else { own_report(f, ef, ""); own_remove(moved, id, f) };
+  syntax_error_note(n, cat3(what, how, cat3(" at ", syntax_location(site), "")), own_why_at(e), own_why(e));
 
 # Single-child wrappers (passthrough, paren) are transparent.
 for_syntax own_unwrap => fn(n) =>
@@ -322,32 +312,151 @@ for_syntax own_call_of => fn(n, name) =>
   let u = own_unwrap(n) in
   if syntax_core_form_is(u, "app") then string_equal(syntax_text(syntax_core_child(u, "fn")), name) else false;
 for_syntax own_is_lend => fn(n) => if own_call_of(n, "own_ref") then true else own_call_of(n, "own_mut");
+# A field `x.f` of a variable.
+for_syntax own_is_var_field => fn(u) =>
+  if syntax_core_form_is(u, "field") then syntax_is_identifier(own_unwrap(syntax_core_child(u, "obj")))
+  else false;
+
+# ---------------------------------------------------------------------------
+# Places and borrows (rule 4). A place is a variable or a variable's field;
+# its root is the variable. A borrow of a borrow (`&cur`, `cur` a borrow of
+# `b.pieces`) is a borrow of the same place.
+for_syntax own_root => fn(p) =>
+  let u = own_unwrap(p) in
+  if syntax_is_identifier(u) then u
+  else if own_is_var_field(u) then own_unwrap(syntax_core_child(u, "obj"))
+  else 0;
+for_syntax own_pfield => fn(p) =>
+  let u = own_unwrap(p) in
+  if own_is_var_field(u) then syntax_core_child(u, "field") else 0;
+for_syntax own_place_text => fn(p) =>
+  let f = own_pfield(p) in
+  if f == 0 then syntax_text(own_root(p)) else cat3(syntax_text(own_root(p)), ".", syntax_text(f));
+for_syntax own_resolve => fn(p, moved) =>
+  let r = own_root(p) in
+  if r == 0 then 0
+  else
+    let e = own_find(moved, r, 0) in
+    if is_nil(e) != 0 then p
+    else if own_is_borrow_entry(e) then (if own_nth(e, 3) != 0 then own_nth(e, 3) else p)
+    else p;
+# Place `p` and the place `r.f` (`f` 0: all of `r`).
+for_syntax own_overlap_rf => fn(p, r, f) =>
+  if p == 0 then false
+  else if syntax_free_identifiers_equal(own_root(p), r) then
+    (if own_pfield(p) == 0 then true else if f == 0 then true else own_same_field(own_pfield(p), f))
+  else false;
+for_syntax own_overlap => fn(p, q) => if q == 0 then false else own_overlap_rf(p, own_root(q), own_pfield(q));
+# The place a lend `&e` / `&mut e` borrows, resolved; 0 if `e` is no place.
+for_syntax own_lend_place => fn(a, moved) => own_resolve(syntax_argument(own_unwrap(a), 0), moved);
+for_syntax own_borrow => fn(id, place, mutable, l) => own_entry7(id, 0, 0 - 1, place, mutable, 0, 0, l);
+# `let r2 = r` with `r` a borrow: `r2` borrows the same place.
+for_syntax own_is_borrow_alias => fn(rhs, moved) =>
+  let u = own_unwrap(rhs) in
+  if syntax_is_identifier(u) then own_is_borrow_local(moved, u) else false;
+for_syntax own_borrow_kind => fn(rhs, moved) => own_nth(own_find(moved, own_unwrap(rhs), 0), 4);
+
+# An action on place `r.f` at `act`, of kind `ck` (1 lend mutably, 2 lend,
+# 3 move, 4 assign, 5 use): each live borrow of an overlapping place it
+# conflicts with (any borrow, or for a lend or a use only a mutable one)
+# records it, unless one is already recorded. `via` is the action's own
+# variable: a borrow is not in conflict with itself.
+for_syntax own_conflicts => fn(e, ck) => if ck == 2 then own_nth(e, 4) == 1 else if ck == 5 then own_nth(e, 4) == 1 else true;
+for_syntax own_touch => fn(l, r, f, via, act, ck) =>
+  if is_nil(l) != 0 then l
+  else
+    let rest = own_touch(own_skip(l), r, f, via, act, ck) in
+    if (if own_is_borrow_entry(l) then
+          (if own_nth(l, 5) != 0 then false
+           else if (if via == 0 then false else own_is_id(l, via)) then false
+           else if own_conflicts(l, ck) then own_overlap_rf(own_nth(l, 3), r, f)
+           else false)
+        else false)
+    then own_entry7(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4), act, ck, rest)
+    else own_copy_entry(l, rest);
+for_syntax own_touch_place => fn(l, p, via, act, ck) =>
+  if p == 0 then l else own_touch(l, own_root(p), own_pfield(p), via, act, ck);
+for_syntax own_action => fn(ck) =>
+  if ck == 1 then "lend " else if ck == 2 then "lend " else if ck == 3 then "move "
+  else if ck == 4 then "assign to " else "use ";
+# The place action `act` (of kind `ck`) acted on, as text.
+for_syntax own_act_text => fn(act, ck) =>
+  if ck <= 2 then own_place_text(syntax_argument(own_unwrap(act), 0))
+  else if syntax_core_form_is(act, "assign") then syntax_text(own_unwrap(syntax_core_child(act, "lhs")))
+  else if syntax_core_form_is(act, "set_field") then
+    cat3(syntax_text(own_unwrap(syntax_core_child(act, "obj"))), ".", syntax_text(syntax_core_child(act, "field")))
+  else own_place_text(act);
+for_syntax own_action_tail => fn(ck) => if ck == 1 then " mutably" else "";
+# A use of borrow `id` after a conflicting action on its place: the action
+# is the error, the use the note. The conflict is reported once.
+for_syntax own_borrow_use => fn(id, moved) =>
+  let e = own_find(moved, id, 0) in
+  if is_nil(e) != 0 then moved
+  else if own_is_borrow_entry(e) == false then moved
+  else if own_nth(e, 5) == 0 then moved
+  else {
+    let ck = own_nth(e, 6) in
+    let acted = own_act_text(own_nth(e, 5), ck) in
+    let held = own_place_text(own_nth(e, 3)) in
+    syntax_error_note(own_nth(e, 5),
+      cat3(cat3("can't ", own_action(ck), own_q(acted)),
+           own_action_tail(ck),
+           cat3(cat3(" while ", own_q(syntax_text(id)), " borrows "),
+                if string_equal(acted, held) then "it" else own_q(held),
+                cat3(if own_nth(e, 4) == 1 then " mutably" else "", " (rule 4)", ""))),
+      id, cat3(own_q(syntax_text(id)), " is used here, later", ""));
+    own_borrow(own_nth(e, 0), own_nth(e, 3), own_nth(e, 4), own_remove_var(moved, id))
+  };
+
+# A use (not a move) of variable `id`: an error if it, or a field of it, was
+# moved. The entry is dropped, so a mistake is reported once.
+for_syntax own_use => fn(id, moved) =>
+  let e = own_find(moved, id, 0) in
+  if (if is_nil(e) != 0 then false else own_is_borrow_entry(e)) then own_borrow_use(id, moved)
+  else if is_nil(e) == 0 then {
+    own_report(id, e, "");
+    own_remove_var(moved, id)
+  } else
+    let ef = own_find_field(moved, id) in
+    if is_nil(ef) != 0 then own_touch(moved, id, 0, id, id, 5)
+    else {
+      own_report(id, ef, ", and not put back,");
+      own_remove(moved, id, own_nth(ef, 1))
+    };
+# A use of field `f` of variable `id`: only the variable and that field.
+for_syntax own_use_field => fn(id, f, u, moved) =>
+  let e = own_find(moved, id, 0) in
+  if (if is_nil(e) != 0 then false else own_is_borrow_entry(e)) then own_borrow_use(id, moved)
+  else if is_nil(e) == 0 then {
+    own_report(id, e, "");
+    own_remove_var(moved, id)
+  } else
+    let ef = own_find(moved, id, f) in
+    if is_nil(ef) != 0 then own_touch(moved, id, f, id, u, 5)
+    else { own_report(f, ef, ""); own_remove(moved, id, f) };
+
 # A value ownership moves: of a record type (records and variants).
 for_syntax own_owned => fn(e) => analysis_field_count(e) > 0;
 # A nullary constructor (`Nil`): a new value each time, not a variable.
 for_syntax own_is_constructor => fn(n) =>
   if analysis_type_count(n) == 1 then string_equal(syntax_text(own_unwrap(n)), own_ctor_of(analysis_type_name(n, 0)))
   else false;
-# A field `x.f` of a variable.
-for_syntax own_is_var_field => fn(u) =>
-  if syntax_core_form_is(u, "field") then syntax_is_identifier(own_unwrap(syntax_core_child(u, "obj")))
-  else false;
 
 # `e` in a moving position: into `into` (argument `k`, or a binder).
 for_syntax own_consume => fn(e, into, k, moved) =>
   let u = own_unwrap(e) in
   if syntax_is_identifier(u) then
-    (if own_is_borrow_local(moved, u) then moved
+    (if own_is_borrow_local(moved, u) then own_borrow_use(u, moved)
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
-     else if own_owned(u) then own_entry(u, 0, u, into, k, own_use(u, moved))
+     else if own_owned(u) then own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
      else own_use(u, moved))
   else if own_is_var_field(u) then
     let id = own_unwrap(syntax_core_child(u, "obj")) in
     let f = syntax_core_child(u, "field") in
-    let m = own_use_field(id, f, moved) in
+    let m = own_use_field(id, f, u, moved) in
     if own_is_borrow_local(moved, id) then m
-    else if own_owned(u) then own_entry(id, f, u, into, k, m) else m
+    else if own_owned(u) then own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3)) else m
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
     own_append(own_consume(syntax_core_child(u, "then"), into, k, m),
@@ -365,11 +474,30 @@ for_syntax own_scope_end => fn(id, moved) =>
                       id, "the owner's scope");
     own_scope_end(id, own_remove(moved, id, own_nth(ef, 1)))
   };
+# `&mut r` with `r` a shared borrow: a shared borrow can't be written through.
+for_syntax own_check_mut_through => fn(a, moved) =>
+  if own_call_of(a, "own_mut") then
+    let r = own_root(syntax_argument(own_unwrap(a), 0)) in
+    if r == 0 then 0
+    else if own_is_borrow_local(moved, r) then
+      (if own_nth(own_find(moved, r, 0), 4) == 0
+       then syntax_error(a, cat3("can't lend ", own_q(syntax_text(r)), " mutably: it is a shared borrow (rule 4)"))
+       else 0)
+    else 0
+  else 0;
+# `let id = &e` / `&mut e` borrows e's place: the lend is an action on it.
+for_syntax own_lend_local => fn(id, rhs, moved) =>
+  let c = own_check_mut_through(rhs, moved) in
+  let p = own_lend_place(rhs, moved) in
+  let mutable = if own_call_of(rhs, "own_mut") then 1 else 0 in
+  own_borrow(id, p, mutable, own_touch_place(moved, p, own_root(syntax_argument(own_unwrap(rhs), 0)), rhs, 2 - mutable));
 for_syntax own_let => fn(n, moved, consume, into, k) =>
   let id = own_unwrap(syntax_core_child(n, "bind")) in
   let rhs = syntax_core_child(n, "rhs") in
   let m0 = own_consume(rhs, id, 0 - 1, moved) in
-  let m1 = if own_is_lend(rhs) then own_entry(id, 0, 0 - 1, 0, 0 - 1, m0) else m0 in
+  let m1 = if own_is_lend(rhs) then own_lend_local(id, rhs, m0)
+           else if own_is_borrow_alias(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), own_borrow_kind(rhs, m0), m0)
+           else m0 in
   let body = syntax_core_child(n, "body") in
   let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
   own_scope_end(id, m2);
@@ -381,12 +509,20 @@ for_syntax own_walk_args => fn(call, i, moved) =>
   if i >= syntax_argument_count(call) then moved
   else own_walk_args(call, i + 1, own_arg(call, i, syntax_argument(call, i), moved));
 
+# Rule 3: a borrow is never stored. `a` is a lend, or a local bound to one.
+for_syntax own_is_borrow_arg => fn(a, moved) =>
+  if own_is_lend(a) then true else own_is_borrow_alias(a, moved);
+for_syntax own_store_error => fn(a, where) =>
+  syntax_error(a, cat3("a borrow can't be stored ", where, " (rule 3): pass an owned value, or copy(...)"));
+
 # Argument `i` of `call`, against its parameter's mode (rule 5): a borrow
 # can't go to a parameter that keeps it, nor a shared one to one that
 # writes it. An owned argument moves into a function or a constructor;
-# one to a primitive is only read.
+# one to a primitive is only read. The note is the callee's reason, where
+# it happens.
 for_syntax own_mode_error => fn(call, i, a, what) =>
-  syntax_error(a, cat3(what, ": ", analysis_param_mode_reason(call, i)));
+  let at = analysis_param_mode_site(call, i) in
+  syntax_error_note(a, what, if at != 0 then at else a, analysis_param_mode_reason(call, i));
 # A constructor call: its value is one variant, named like the callee.
 for_syntax own_is_constructor_call => fn(call) =>
   let f = own_unwrap(syntax_core_child(call, "fn")) in
@@ -396,16 +532,78 @@ for_syntax own_is_constructor_call => fn(call) =>
   else false;
 for_syntax own_arg => fn(call, i, a, moved) =>
   let mode = analysis_param_mode(call, i) in
-  if own_is_lend(a) then {
-    let shared = own_call_of(a, "own_ref") in
-    if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
+  if own_is_borrow_arg(a, moved) then {
+    let shared = if own_is_lend(a) then own_call_of(a, "own_ref") else own_borrow_kind(a, moved) == 0 in
+    if own_is_constructor_call(call) then own_store_error(a, "in a new object")
+    else if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
     else if (if mode == 1 then shared else false) then own_mode_error(call, i, a, "needs &mut, not &")
-    else 0;
-    own_walk(syntax_argument(own_unwrap(a), 0), moved)
+    else own_check_mut_through(a, moved);
+    if own_is_lend(a) then own_walk_lent(syntax_argument(own_unwrap(a), 0), moved)
+    else own_borrow_use(own_unwrap(a), moved)
   }
   else if mode >= 0 then own_consume(a, call, i, moved)
   else if own_is_constructor_call(call) then own_consume(a, call, i, moved)
   else own_walk(a, moved);
+# The place a lend lends: it must not be moved (a use), but lending it is
+# not a use that conflicts with a borrow (the lend's own action is).
+for_syntax own_walk_lent => fn(p, moved) =>
+  let u = own_unwrap(p) in
+  let r = own_root(u) in
+  if r == 0 then own_walk(u, moved)
+  else if own_is_borrow_local(moved, r) then own_borrow_use(r, moved)
+  else
+    let e = own_find(moved, r, 0) in
+    if is_nil(e) == 0 then { own_report(r, e, ""); own_remove_var(moved, r) }
+    else if own_pfield(u) == 0 then
+      (let ef = own_find_field(moved, r) in
+       if is_nil(ef) != 0 then moved
+       else { own_report(r, ef, ", and not put back,"); own_remove(moved, r, own_nth(ef, 1)) })
+    else
+      (let ef = own_find(moved, r, own_pfield(u)) in
+       if is_nil(ef) != 0 then moved
+       else { own_report(own_pfield(u), ef, ""); own_remove(moved, r, own_pfield(u)) });
+
+# A call's lends and moves happen together, for the whole call: each is an
+# action on its place before any argument is looked at, so a borrow passed
+# in the same call is in conflict whichever side of it the action is.
+for_syntax own_call_actions => fn(call, i, moved) =>
+  if i >= syntax_argument_count(call) then moved
+  else
+    let a = syntax_argument(call, i) in
+    let u = own_unwrap(a) in
+    let m =
+      if own_is_lend(a) then
+        own_touch_place(moved, own_lend_place(a, moved), own_root(syntax_argument(u, 0)), a,
+                  if own_call_of(a, "own_mut") then 1 else 2)
+      else if own_root(u) == 0 then moved
+      else if own_is_borrow_local(moved, own_root(u)) then moved
+      else if (if analysis_param_mode(call, i) >= 0 then true else own_is_constructor_call(call)) then
+        (if own_owned(u) then own_touch(moved, own_root(u), own_pfield(u), own_root(u), a, 3) else moved)
+      else moved in
+    own_call_actions(call, i + 1, m);
+# Two lends of overlapping places in one call, one of them mutable.
+for_syntax own_lend_pairs => fn(call, i, j, moved) =>
+  if i >= syntax_argument_count(call) then 0
+  else if j >= syntax_argument_count(call) then own_lend_pairs(call, i + 1, i + 2, moved)
+  else {
+    let a = syntax_argument(call, i) in
+    let b = syntax_argument(call, j) in
+    if (if own_is_lend(a) then own_is_lend(b) else false) then {
+      let ma = own_call_of(a, "own_mut") in
+      let mb = own_call_of(b, "own_mut") in
+      if (if (if ma then true else mb) then own_overlap(own_lend_place(a, moved), own_lend_place(b, moved)) else false) then
+        (let pa = own_place_text(own_lend_place(a, moved)) in
+         let pb = own_place_text(own_lend_place(b, moved)) in
+         syntax_error_note(b,
+           cat3(cat3("can't lend ", own_q(pb), if mb then " mutably" else ""),
+                " to this call: argument ",
+                cat3(int64_to_string(i + 1), cat3(" lends ", if string_equal(pa, pb) then "it" else own_q(pa), ""),
+                     if ma then " mutably (rule 4)" else " (rule 4)")),
+           a, "lent here"))
+      else 0
+    } else 0;
+    own_lend_pairs(call, i, j + 1, moved)
+  };
 
 # A loop's second look: `carried` are the places the body moved and did not
 # put back; using one before assigning it is a use after a move in an
@@ -449,40 +647,45 @@ for_syntax own_new_moves => fn(after, before) =>
   if is_nil(after) != 0 then after
   else
     let rest = own_new_moves(own_skip(after), before) in
-    if own_nth(after, 2) == 0 - 1 then rest
+    if own_is_borrow_entry(after) then rest
     else if is_nil(own_find(before, own_nth(after, 0), own_nth(after, 1))) == 0 then rest
-    else own_entry(own_nth(after, 0), own_nth(after, 1), own_nth(after, 2), own_nth(after, 3),
-                   own_nth(after, 4), rest);
+    else own_copy_entry(after, rest);
 
 for_syntax own_walk => fn(n, moved) =>
   if syntax_is_identifier(n) then own_use(n, moved)
   else if syntax_core_form_is(n, "lambda") then moved
-  else if syntax_core_form_is(n, "app") then
-    own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, moved))
+  else if syntax_core_form_is(n, "app") then {
+    own_lend_pairs(n, 0, 1, moved);
+    own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, own_call_actions(n, 0, moved)))
+  }
   else if syntax_core_form_is(n, "if") then
     let m = own_walk(syntax_core_child(n, "test"), moved) in
     own_append(own_walk(syntax_core_child(n, "then"), m), own_walk(syntax_core_child(n, "else"), m))
   else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
   else if syntax_core_form_is(n, "letrec") then own_walk(syntax_core_child(n, "body"), moved)
   else if own_is_var_field(n) then
-    own_use_field(own_unwrap(syntax_core_child(n, "obj")), syntax_core_child(n, "field"), moved)
+    own_use_field(own_unwrap(syntax_core_child(n, "obj")), syntax_core_child(n, "field"), n, moved)
   else if syntax_core_form_is(n, "field") then own_walk(syntax_core_child(n, "obj"), moved)
   else if syntax_core_form_is(n, "set_field") then
-    let m = own_consume(syntax_core_child(n, "rhs"), n, 0 - 2, moved) in
+    let rhs = syntax_core_child(n, "rhs") in {
+    if own_is_borrow_arg(rhs, moved) then own_store_error(rhs, "in a field") else 0;
+    let m = own_consume(rhs, n, 0 - 2, moved) in
     let o = own_unwrap(syntax_core_child(n, "obj")) in
     if syntax_is_identifier(o) then
       (let e = own_find(m, o, 0) in
-       if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then own_use(o, m)
-       else own_remove(m, o, syntax_core_child(n, "field")))
+       if (if is_nil(e) != 0 then false else own_is_borrow_entry(e) == false) then own_use(o, m)
+       else own_touch(own_remove(m, o, syntax_core_child(n, "field")), o, syntax_core_child(n, "field"), o, n, 4))
     else own_walk(o, m)
+  }
   else if syntax_core_form_is(n, "assign") then
     let rhs = syntax_core_child(n, "rhs") in
     let id = own_unwrap(syntax_core_child(n, "lhs")) in
+    let old = own_find(moved, id, 0) in
     let borrow = own_is_borrow_local(moved, id) in
     let m = own_remove_var(own_consume(rhs, id, 0 - 1, moved), id) in
-    if borrow then own_entry(id, 0, 0 - 1, 0, 0 - 1, m)
-    else if own_is_lend(rhs) then own_entry(id, 0, 0 - 1, 0, 0 - 1, m)
-    else m
+    if own_is_lend(rhs) then own_lend_local(id, rhs, m)
+    else if borrow then own_borrow(id, own_nth(old, 3), own_nth(old, 4), m)
+    else own_touch(m, id, 0, id, n, 4)
   else if syntax_core_form_is(n, "while") then
     let m1 = own_walk(syntax_core_child(n, "test"), moved) in
     let m2 = own_walk(syntax_core_child(n, "body"), m1) in
@@ -496,14 +699,44 @@ for_syntax own_fields_left => fn(m) =>
   if is_nil(m) != 0 then 0
   else {
     if own_nth(m, 1) == 0 then 0
-    else if own_nth(m, 2) == 0 - 1 then 0
+    else if own_is_borrow_entry(m) then 0
     else syntax_error_note(own_nth(m, 2), cat3(own_q(own_place(m)), " is moved out and never put back", ""),
                            own_nth(m, 0), "a parameter: put a value back before the function returns");
     own_fields_left(own_skip(m))
   };
 
+# Rule 3: a function's result is never a borrow. `borrows` are the locals
+# bound to one on the way to the result.
+for_syntax own_has_id => fn(l, id) =>
+  if is_nil(l) != 0 then false
+  else if syntax_free_identifiers_equal(head(l), id) then true else own_has_id(tail(l), id);
+for_syntax own_result => fn(n, borrows) =>
+  let u = own_unwrap(n) in
+  if own_is_lend(u) then
+    syntax_error(u, "a borrow can't be returned (rule 3): return an owned value, or copy(...)")
+  else if syntax_is_identifier(u) then
+    (if own_has_id(borrows, u) then syntax_error(u, cat3("a borrow can't be returned (rule 3): ", own_q(syntax_text(u)),
+                                                          " is one")) else 0)
+  else if syntax_core_form_is(u, "let") then
+    let id = own_unwrap(syntax_core_child(u, "bind")) in
+    let rhs = syntax_core_child(u, "rhs") in
+    let bs = if own_is_lend(rhs) then cons(id, borrows)
+             else if (if syntax_is_identifier(own_unwrap(rhs)) then own_has_id(borrows, own_unwrap(rhs)) else false)
+             then cons(id, borrows) else borrows in
+    own_result(syntax_core_child(u, "body"), bs)
+  else if syntax_core_form_is(u, "letrec") then own_result(syntax_core_child(u, "body"), borrows)
+  else if syntax_core_form_is(u, "if") then {
+    own_result(syntax_core_child(u, "then"), borrows);
+    own_result(syntax_core_child(u, "else"), borrows)
+  }
+  else if syntax_core_form_is(u, "seq") then own_result(syntax_child(u, syntax_child_count(u) - 1), borrows)
+  else 0;
+
 check core lambda =>
-  own_fields_left(own_walk(syntax_core_child(syntax_form(), "body"), []));
+  let body = syntax_core_child(syntax_form(), "body") in {
+    own_result(body, []);
+    own_fields_left(own_walk(body, []))
+  };
 
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`

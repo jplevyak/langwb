@@ -15,13 +15,17 @@
 > a different part of IFA's results: **where values go** (stores, returns,
 > call targets, per contour), which no language so far has read.
 >
-> **Status: M1 done (2026-12-04).** Own is a language
+> **Status: M2 done (2026-12-04).** Own is a language
 > ([`examples/langs/own.lang`](../examples/langs/own.lang), zero Own-specific
 > C++): its grammar, the move checker (branches, loops, fields moved out and
-> put back), `replace`, `copy` by reflection, and M0's mode checks at `&`
-> and `&mut`. `stack.own`, `buffer.own` and `apply.own` run; their twins'
-> mistakes are each reported (§10, M1). M0 (2026-12-03) answered the
-> spike's questions. M2 (borrow conflicts, rule 4; showing modes) is next.
+> put back), `replace`, `copy` by reflection, and borrows: never stored or
+> returned (rule 3), no use of a place, nor a second lend of it, that
+> conflicts with a borrow still in use (rule 4), and each argument against
+> its parameter's inferred mode (rule 5), with a note at the callee's store
+> or call that made the mode. LSP hover and the explorer show each
+> function's modes per contour. `stack`, `buffer`, `apply` and `tree` run;
+> their twins' mistakes are each reported (§10, M1 and M2). M3 (closures)
+> is next.
 
 ---
 
@@ -128,14 +132,14 @@ fn main() {
 
 ```text
 stack.own:29:10: error: 'p' was moved into 'push' at 25:15
-stack.own:25:15: note: push stores it into field 'head' of a new object
+stack.own:9:17: note: push stores it into field 'head' of a new object
 ```
 
-(The messages as M1 prints them for this program. The note is the
-mode's reason, from W1; it names the store, not yet its line: M2.)
+(The messages as M2 prints them for this program. The note is the
+mode's reason, from W1, at the store that made it.)
 
 The inferred modes, shown by the LSP on hover and on the explorer's
-interface page:
+source page (**Parameter modes**):
 
 ```text
 push(s: write, x: keep)    pop(s: write)    size(s: read)
@@ -288,9 +292,9 @@ primitive that walks a function and reports states, still driven by
 | moves, use after move, assignment | checker state, branches, loops | M1 |
 | copy vs move by type | `analysis_has_type` per contour (exists) | M1 |
 | `copy(e)` | reflection (`analysis_field_*`, exists) over records and variants | M1 |
-| `&`, `&mut`, rule 4 | checker borrows | M2 |
-| parameter modes | W1 | M2 |
-| rule 3 (second-class borrows) | keep mode (W1) on a borrowed argument | M2 |
+| `&`, `&mut`, rule 4 | checker borrows | M2 (done) |
+| parameter modes | W1 | M2 (done) |
+| rule 3 (second-class borrows) | keep mode (W1) on a borrowed argument; the checker for stores and results | M2 (done) |
 | modes through higher-order calls and closures | W1 per contour (M0: works without W2) | M3 |
 | closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 |
 | drops, resource types | W4 | M4 |
@@ -303,7 +307,7 @@ primitive that walks a function and reports states, still driven by
 
 Each item gets a minilang-only test, as Steps 11 and 16's did.
 
-**W1. Parameter modes** (prototyped in M0; finished in M2).
+**W1. Parameter modes** (prototyped in M0; done in M2).
 `analysis_param_mode(c, k)` (`0` read, `1` write, `2` keep, `-1`
 unknown) for argument `k` of call `c`, joined over the call's targets and
 contours; `analysis_param_mode_reason(c, k)` says why, as text. Built in
@@ -312,8 +316,9 @@ each analysis: per contour, which variables may be a parameter (an
 alias), a part of one (loaded from its fields, with the field), or a new
 object (and what it holds); then the places values go (stores, returns,
 calls) raise the parameter's mode, to a fixed point over contours. Under
-5 ms on the largest examples. M2 adds the reason's location (a node, not
-text) and names closures by where they are written. Closures need no
+5 ms on the largest examples. M2 added the reason's location
+(`analysis_param_mode_site(c, k)`, a node) and names closures by where they
+are written ("the function at 12:5"). Closures need no
 query of their own: a captured variable is a parameter of the closure's
 function (M0: `bag=write` for `fn(x) => put(own_mut(bag), x)`).
 
@@ -348,9 +353,12 @@ positions in minilang's grammar, which Own's grammar will change.
 `syntax_core_child(n, "rhs")` would read the core form's slot (§6.2 of
 the reference manual) whatever the grammar.
 
-**W6. Showing modes** (M2). The explorer's interface page and the LSP's
-hover show each parameter's mode and reason. The record gets a
-`param_mode` table (function, contour, parameter, mode, reason node).
+**W6. Showing modes** (done in M2). LSP hover on a function shows each
+contour's modes (`apply2(f, a: write, x: keep)`) and each mode's reason
+and line; the explorer's source page shows them for the module and for a
+node clicked. The record has a `param_mode` table (function, contour,
+parameter, mode, reason, site). Only functions with a parameter that may
+hold a record are shown; a parameter that can't is shown without a mode.
 
 **W7. A dynamic oracle** (M4). A second lowering of the same core
 primitives (`own_move`, `own_ref`, `own_mut`, drops) to run-time checked
@@ -380,7 +388,7 @@ general analysis or syntax queries any language can read.
 |---|---|---|
 | **M0** | A spike, 3 days at most: a C++ prototype of W1 behind an env var; a guest checker for moves in straight-line code and `if`; `stack.own`, `buffer.own` and `apply` written in minilang with the core primitives by hand | §10 answers: are IFA's modes precise enough on the three programs (no false keep or write)? Does the checker in guest code run in under 0.5 s on them? Does `apply` need W2? The plan is revised (§11). **Done** (FO-1–FO-9; the pass is not gated: it costs under 5 ms) |
 | **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text. **Done** (FO-10–FO-20; with `&`/`&mut` and M0's mode checks too, so §2.1 runs as written) |
-| **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes |
+| **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes. **Done** (FO-21–FO-27) |
 | **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page) |
 | **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names |
 | **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&` |
@@ -602,9 +610,81 @@ past its use, closures (their captures), moves out of deeper places than
 `x.f`, drops, and copies of plain records (`{ x: 1 }`, which Own has no
 syntax for).
 
+### M2: borrows (2026-12-04)
+
+[`tree.own`](../examples/own/tree.own) (a binary search tree: insert
+through `&mut` on a field, recursively; lookup through shared borrows,
+returning a copy) and the twins [`tree_bad.own`](../examples/own/tree_bad.own)
+(6 mistakes) and [`buffer_bad.own`](../examples/own/buffer_bad.own) (5) join
+M1's programs. Each program runs in 0.34–0.61 s; the checker, 830 lines of
+`own.lang` in all now, costs about 0.1 s more than M1's to compile.
+
+What the checker does now, besides M1's: a local bound to `&e` or `&mut e`
+is a borrow of `e`'s place (a variable or a field; a borrow of a borrow is
+of the same place). Each action on a place (a lend, a move, an
+assignment, or a use while a `&mut` is live) is recorded on every live
+borrow of an overlapping place it conflicts with, and is reported when
+that borrow is used again (rule 4: the action is the error, the later use
+the note), so a borrow ends at its last use. A call's lends and moves are
+actions before its arguments are looked at, so `f(r, &mut b)` and
+`f(&mut b, r)` are both caught; two lends in one call conflict directly
+(`extend(&mut b, &b)`, `f(&mut b, &b.pieces)`). `&mut r` through a shared
+`r` is an error. Rule 3: a lend or a borrow stored into a record or a field,
+or in a function's result position, is an error. Rule 5's notes are now at
+the callee's store, return or call that made the mode (W1's site).
+
+**Friction.**
+
+- **FO-21. A crash in IFA on helpers that name later helpers.** `for_syntax`
+  helpers are one block of `def`s in `__main__`; IFA gives a
+  still-LOCALLY_NESTED Sym the depth of the first closure that uses it,
+  sorting owners first (issues/169), but the closures' own depths are not
+  known yet when sorted, so a helper a nested closure reached first got
+  depth 2, and `make_AVar` indexed its contour's display out of bounds
+  (four helpers `a`→`b`→`c`, `d`, called from a `check`, were enough).
+  *Fixed* (general, `run_ifa_analyze`): `__main__`'s locals are given
+  depth 1 before the analysis. *Fix (later, `ifa/`):* order the fixup by
+  each Sym's owner (`in`), not by the closures' unset depths.
+- **FO-22. A `.lang` primitive named like one of IFA's.** `prim copy …`
+  bound to IFA's own `copy`, silently: its transfer never ran. *Workaround:*
+  `copy(e)` is a macro for `own_copy(e)`. *Fix (later):* warn when a
+  `prim` declaration's name is an IFA primitive's.
+- **FO-23. Checks see the analysis before analysis macros.** Modes were
+  computed with `copy` still the identity, so `find` returning
+  `Some(copy(&e))` "kept" its parameter. *Fixed* (general):
+  `transfer_result_copy(k)`, a result with argument `k`'s types that the
+  mode pass treats as a new value.
+- **FO-24. Matching a field doesn't narrow the field.** After `match &n.left
+  { Leaf => …, Node(…) => … }`, IFA narrows the match's own variable, not
+  `n.left`, so storing into a field of `n.left` in the `Node` arm is a type
+  error on `Leaf`. *Workaround (and the better Own):* `match &mut n.left {
+  Leaf => …, sub => insert_below(&mut sub, …) }`.
+- **FO-25. Mode reasons need places.** "`push` stores it into field 'head'
+  of a new object" said what, not where. *Fixed* (W1): the reason's node,
+  `analysis_param_mode_site`; notes go there.
+- **FO-26. Modes on every hover.** Every function in every language got a
+  "Parameter modes" section. *Fixed:* only a function with a parameter that
+  may hold a record; others are shown without a mode (`fold_l(xs: read,
+  acc, f)`).
+- **FO-27. Minilang's `let … in a; b`** scopes the binder over `a` only
+  (as before: FO-5's kind). Two checker functions failed with an unbound
+  identifier until their bodies were braced.
+
+**Not yet:** closures (their captures: M3), a borrow kept in a loop across
+iterations (a conflict is recorded only on borrows live at the action),
+borrows of places deeper than `x.f`, `match` arms binding borrows of a
+borrowed value's parts (`match &t { Node(k, v, l, r) => … }` binds `l`
+as an owner the checker does not tie to `t`), and drops.
+
 ---
 
-## 11. Revised Plan (after M0, 2026-12-03; M1, 2026-12-04)
+## 11. Revised Plan (after M0, 2026-12-03; M1 and M2, 2026-12-04)
+
+After M2: M3 starts from W1's closure naming and the checker's actions:
+a closure's creation is an action on each capture (a lend or a move, by
+the closure's own modes for them), and a closure holding a borrow is a
+borrow itself (rule 3 for storing it). `match &e` should bind borrows of
+`e`'s parts (FO-24's other half, and "Not yet" above).
 
 After M1: M2 starts from the checker's place entries (a variable, or a
 variable's field): a borrow becomes an entry with its kind and the local

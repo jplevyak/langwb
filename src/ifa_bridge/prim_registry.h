@@ -334,6 +334,12 @@ class PrimRegistry {
 AVar *prim_arg_avar(PNode *pn, EntrySet *es, int arg_index);
 AVar *prim_result_avar(PNode *pn, EntrySet *es, int res_index = 0);
 void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index = 0);
+// Step 17 M2: a primitive call whose result is a copy of an argument
+// (`transfer_result_copy`): the same types, but a new value, to the
+// parameter-mode pass. By the call's guest node, so IFA's clones share it.
+void note_result_is_copy(PNode *pn);
+bool result_is_copy(PNode *pn);
+void clear_result_copies();
 
 // Extracts a compile-time constant int64 if `av->out` is a singleton constant
 // integer CreationSet.

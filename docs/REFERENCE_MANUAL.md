@@ -520,8 +520,9 @@ being expanded), unless it says otherwise.
 | `analysis_call_target_is(c, f)` | `f`'s value is one function, and `c` may reach it |
 | `analysis_is_live(e)` | some value of `e` is used. Constants, functions, literals and plain references count as used |
 | `analysis_is_pure(c)` | every function `c` may reach is pure (no effect; no store into an object it did not create; no assignment of another scope's variable; no read of changing state), or `c` calls a `pure` primitive |
-| `analysis_param_mode(c, k)` | what the functions call `c` may reach do with argument `k`, as ownership sees it: `0` read, `1` write (stores into it, or moves a part out and puts one back), `2` keep (stores, returns or keeps it, or takes it apart); `-1` unknown. Only record and variant values count. A prototype ([STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md) §10) |
-| `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"` |
+| `analysis_param_mode(c, k)` | what the functions call `c` may reach do with argument `k`, as ownership sees it: `0` read, `1` write (stores into it, or moves a part out and puts one back), `2` keep (stores, returns or keeps it, or takes it apart); `-1` unknown. Only record and variant values count. LSP hover on a function shows its modes per contour, and the explorer's record has them (`param_mode`) ([STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md)) |
+| `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"`; a closure is named where it is written (`"the function at 12:5 …"`) |
+| `analysis_param_mode_site(c, k)` | where: the node in the callee (a store, a return, a call) that made the mode, for a note (`syntax_error_note`); `0` if none (Step 17 M2) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)
@@ -541,6 +542,7 @@ Arguments are numbered from 0.
 | `transfer_result_int64()`, `transfer_result_float64()`, `transfer_result_bool()` | the result has that type |
 | `transfer_result_constant_int64(v)`, `transfer_result_constant_float64(v)`, `transfer_result_constant_bool(b)` | the result is that constant |
 | `transfer_result_argument(k)` | the result is argument `k`'s value |
+| `transfer_result_copy(k)` | the result is a copy of argument `k`'s value: the same types to IFA, but a new value to the parameter-mode pass (`analysis_param_mode`), so a function that returns it keeps nothing (Step 17 M2) |
 | `transfer_result_field(k, f)` | the result is field `f` of argument `k` |
 | `transfer_result_operator(op)` | the result is what the core operator `op` (`"+"`, `"*"`, …) gives on the arguments |
 

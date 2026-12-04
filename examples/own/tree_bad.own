@@ -1,0 +1,54 @@
+#lang own
+# tree_bad.own — tree.own's mistakes, one per function (tests/run_tests.sh,
+# s17_m2_*). `main` passes owned values, so a function that returns a
+# borrow (and so keeps its parameter) is reported once, where it returns.
+
+type Tree   = Leaf | Node(key, val, left, right);
+type Option = None | Some(val);
+type Map    = Map(root, size);
+type Entry  = Entry(name);
+
+fn find_ref(t, k) {
+  match &t {
+    Leaf => None,
+    Node(key, e, l, r) => if k == key { &e } else { None },   # returns a borrow (rule 3)
+  }
+}
+
+fn root_ref(m) { &m.root }               # returns a borrow (rule 3)
+
+fn alias_ref(m) {
+  let r = &m.size;
+  r                                      # returns a borrow (rule 3)
+}
+
+fn detach_left(n) {
+  let l = n.left;                        # moved out, never put back
+  l
+}
+
+fn keep_entry(m, e) {
+  m.root = Node(1, &e, Leaf, Leaf);      # stores a borrow (rule 3)
+  0
+}
+
+fn grow_shared(m) {
+  match &m.root {
+    Leaf => 0,
+    sub => insert_at(&mut sub),          # &mut through a shared borrow
+  }
+}
+
+fn insert_at(n) { n.key = n.key + 1; 0 }
+
+fn main() {
+  let m = Map(Leaf, 0);
+  let e = Entry("x");
+  find_ref(Leaf, 1);
+  root_ref(Map(Leaf, 0));
+  alias_ref(Map(Leaf, 0));
+  keep_entry(&mut m, e);
+  detach_left(Node(1, Entry("y"), Leaf, Leaf));
+  grow_shared(&mut m);
+  0
+}

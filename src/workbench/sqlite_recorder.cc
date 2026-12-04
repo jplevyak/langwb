@@ -1,5 +1,6 @@
 #include "workbench/sqlite_recorder.h"
 
+#include <algorithm>
 #include <ctime>
 #include <functional>
 
@@ -39,6 +40,9 @@ CREATE TABLE analysis_pass (run_id INTEGER, pass INTEGER, summary_only INTEGER,
 CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant,
                    monomorphic INTEGER, fields TEXT, contours INTEGER, binder INTEGER,
                    live INTEGER, targets TEXT);
+CREATE TABLE param_mode (run_id INTEGER, syntax_id INTEGER, function TEXT, contour INTEGER,
+                         param INTEGER, name TEXT, mode TEXT, returns INTEGER, reason TEXT,
+                         site_syntax_id INTEGER, site_line INTEGER, site_col INTEGER);
 CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEXT,
                              call_sites INTEGER, groups INTEGER, redirected INTEGER,
                              outcome TEXT, reason TEXT, keys TEXT, clone_names TEXT,
@@ -146,6 +150,9 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
   attr_ = db_.prepare(
       "INSERT INTO attr (run_id, syntax_id, types, constant, monomorphic, fields, contours, binder, "
       "live, targets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  param_mode_ = db_.prepare(
+      "INSERT INTO param_mode (run_id, syntax_id, function, contour, param, name, mode, returns, reason, "
+      "site_syntax_id, site_line, site_col) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   clone_ = db_.prepare(
       "INSERT INTO clone_decision (id, strategy, function, call_sites, groups, redirected, outcome, "
       "reason, keys, clone_names, probe_run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -460,6 +467,29 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
     if (a.live_known) attr_.bind(9, int64_t{a.live ? 1 : 0}); else attr_.bind_null(9);
     if (a.call_targets.empty()) attr_.bind_null(10); else attr_.bind(10, json_list(a.call_targets));
     attr_.run();
+    // Step 17 M2 (W6): a function's parameter modes, per contour, where it
+    // is written (not at each reference to it).
+    const bool any_owned = std::any_of(a.param_modes.begin(), a.param_modes.end(),
+                                       [](const ifa_bridge::ParamModeAttr &pm) { return pm.owned; });
+    if (b == binders.end() && any_owned) {
+      static const char *names[] = {"read", "write", "keep"};
+      for (const ifa_bridge::ParamModeAttr &pm : a.param_modes) {
+        param_mode_.bind_id(1, id).bind(2, static_cast<int64_t>(syntax_id)).bind(3, a.fn_name);
+        param_mode_.bind(4, static_cast<int64_t>(pm.contour)).bind(5, static_cast<int64_t>(pm.param));
+        param_mode_.bind(6, pm.name);
+        if (!pm.owned) param_mode_.bind_null(7);
+        else param_mode_.bind(7, pm.mode >= 0 && pm.mode <= 2 ? names[pm.mode] : "?");
+        param_mode_.bind(8, int64_t{pm.returns ? 1 : 0});
+        if (pm.reason.empty()) param_mode_.bind_null(9); else param_mode_.bind(9, pm.reason);
+        if (pm.site) {
+          param_mode_.bind(10, static_cast<int64_t>(pm.site->node_id)).bind(11, static_cast<int64_t>(pm.site->line));
+          param_mode_.bind(12, static_cast<int64_t>(pm.site->col));
+        } else {
+          param_mode_.bind_null(10).bind_null(11).bind_null(12);
+        }
+        param_mode_.run();
+      }
+    }
   }
   // References IFA has no attributes for (in dead code, or a run that
   // failed) still have their binders, which lowering resolved.
