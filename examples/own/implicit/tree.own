@@ -1,0 +1,90 @@
+#lang own
+# tree.own — a binary search tree (docs/STEP17_OWNERSHIP.md §3): insert
+# through `&mut` on a field, recursively (`match &mut` binds the subtree);
+# lookup through shared borrows, returning a copy, or a borrow into the tree
+# (M5: `entry_ref` returns a borrow of its parameter); `match &e` binds
+# borrows. The inferred modes are in the
+# comments (LANGWB_DEBUG_MODES=1 prints them).
+# (M5, W8 b: this is ../tree.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type Tree   = Leaf | Node(key, val, left, right);
+type Option = None | Some(val);
+type Map    = Map(root, size);
+type Entry  = Entry(name);
+
+fn insert_below(n, k, v) {               # n write, v keep
+  if k < n.key {
+    match &mut n.left {
+      Leaf => { n.left = Node(k, v, Leaf, Leaf); 1 },
+      sub => insert_below(sub, k, v),
+    }
+  } else if k > n.key {
+    match &mut n.right {
+      Leaf => { n.right = Node(k, v, Leaf, Leaf); 1 },
+      sub => insert_below(sub, k, v),
+    }
+  } else { n.val = v; 0 }
+}
+
+fn insert(m, k, v) {                     # m write, v keep
+  let added = match &mut m.root {
+    Leaf => { m.root = Node(k, v, Leaf, Leaf); 1 },
+    sub => insert_below(sub, k, v),
+  };
+  m.size = m.size + added;
+}
+
+fn find(t, k) {                          # t read
+  match &t {
+    Leaf => None,
+    Node(key, e, l, r) =>
+      if k == key { Some(copy(e)) }
+      else if k < key { find(l, k) }
+      else { find(r, k) },
+  }
+}
+
+fn lookup(m, k) { find(m.root, k) }     # m read
+
+fn entry_ref(t, k, missing) {            # a borrow of t, or of missing
+  match &t {
+    Leaf => &missing,
+    Node(key, e, l, r) =>
+      if k == key { &e }
+      else if k < key { entry_ref(l, k, missing) }
+      else { entry_ref(r, k, missing) },
+  }
+}
+
+fn name_of(o) { match &o { None => "-", Some(e) => e.name } }   # o read
+
+fn depth(t) {                            # t read
+  match &t {
+    Leaf => 0,
+    Node(_, _, l, r) => {
+      let a = depth(l);
+      let b = depth(r);
+      if a > b { a + 1 } else { b + 1 }
+    },
+  }
+}
+
+fn main() {
+  let m = Map(Leaf, 0);
+  insert(m, 5, Entry("five"));
+  insert(m, 2, Entry("two"));
+  insert(m, 8, Entry("eight"));
+  insert(m, 7, Entry("seven"));
+  insert(m, 2, Entry("TWO"));
+  let hit = lookup(m, 7);
+  println(name_of(hit));                # seven
+  println(name_of(lookup(m, 2)));      # TWO
+  println(name_of(lookup(m, 4)));      # -
+  println(m.size);                       # 4
+  let none = Entry("none");
+  let e = entry_ref(m.root, 8, none);  # borrows m.root (or none)
+  println(e.name);                       # eight
+  println(entry_ref(m.root, 3, none).name);   # none
+  depth(m.root)                         # 3
+}

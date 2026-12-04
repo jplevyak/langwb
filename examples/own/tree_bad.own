@@ -1,25 +1,34 @@
 #lang own
 # tree_bad.own — tree.own's mistakes, one per function (tests/run_tests.sh,
-# s17_m2_*). `main` passes owned values, so a function that returns a
-# borrow (and so keeps its parameter) is reported once, where it returns.
+# s17_m2_*, s17_m5_*).
 
 type Tree   = Leaf | Node(key, val, left, right);
 type Option = None | Some(val);
 type Map    = Map(root, size);
 type Entry  = Entry(name);
 
-fn find_ref(t, k) {
-  match &t {
-    Leaf => None,
-    Node(key, e, l, r) => if k == key { &e } else { None },   # returns a borrow (rule 3)
-  }
+fn root_ref(m) { &m.root }               # fine: a borrow of a parameter (M5)
+
+fn local_ref() {
+  let e = Entry("a");
+  &e                                     # a borrow of a local (rule 3)
 }
 
-fn root_ref(m) { &m.root }               # returns a borrow (rule 3)
+fn root_of_local() {
+  let m = Map(Leaf, 0);
+  root_ref(&m)                           # a borrow of a local (rule 3)
+}
 
-fn alias_ref(m) {
-  let r = &m.size;
-  r                                      # returns a borrow (rule 3)
+fn alias_local() {
+  let m = Map(Leaf, 0);
+  let r = &m;
+  r                                      # a borrow of a local (rule 3)
+}
+
+fn root_while_reset(m) {
+  let r = root_ref(&m);                  # borrows m
+  m.root = Leaf;                         # ... which is assigned
+  r                                      # while r is used (rule 4)
 }
 
 fn detach_left(n) {
@@ -44,9 +53,11 @@ fn insert_at(n) { n.key = n.key + 1; 0 }
 fn main() {
   let m = Map(Leaf, 0);
   let e = Entry("x");
-  find_ref(Leaf, 1);
-  root_ref(Map(Leaf, 0));
-  alias_ref(Map(Leaf, 0));
+  local_ref();
+  root_of_local();
+  alias_local();
+  root_while_reset(&mut m);
+  root_ref(Map(Leaf, 0));                # needs a borrow: the result borrows it
   keep_entry(&mut m, e);
   detach_left(Node(1, Entry("y"), Leaf, Leaf));
   grow_shared(&mut m);

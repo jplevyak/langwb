@@ -15,7 +15,7 @@
 > a different part of IFA's results: **where values go** (stores, returns,
 > call targets, per contour), which no language so far has read.
 >
-> **Status: M4 done (2026-12-04).** Own is a language
+> **Status: M5 done (2026-12-04); Step 17 is complete.** Own is a language
 > ([`examples/langs/own.lang`](../examples/langs/own.lang), zero Own-specific
 > C++): its grammar, the move checker (branches, loops, fields moved out and
 > put back), `replace`, `copy` by reflection, and borrows: never stored or
@@ -28,8 +28,11 @@
 > LSP hover and the explorer show each function's modes per contour.
 > `stack`, `buffer`, `apply`, `tree`, `higher_order` and `files` run the
 > same under the JIT, AOT and the oracle; their twins' mistakes are each
-> reported, in the LSP too (§10, M1–M4). The guide is [OWN.md](OWN.md).
-> M5 (borrows in results, implicit borrows) is a stretch.
+> reported, in the LSP too (§10, M1–M4). A function may return a borrow
+> of a parameter, and `&` at a call site is optional: an owner passed to a
+> parameter that reads or writes it is lent (M5);
+> [`examples/own/implicit/`](../examples/own/implicit/) is every program
+> and twin without it. The guide is [OWN.md](OWN.md).
 
 ---
 
@@ -182,8 +185,9 @@ the value itself.
    bound to a local and read through; it cannot be stored in a record,
    returned, or captured by a closure that outlives the call. So a
    borrow never outlives the statement or block that made it, and Own
-   needs no lifetimes. This is Hylo's mutable value semantics; returning
-   a borrow derived from a parameter is M5's stretch.
+   needs no lifetimes. This is Hylo's mutable value semantics. *M5:* a
+   function may return a borrow of a parameter (or of a part of one); the
+   caller's result then borrows the argument (§10, M5).
 4. **Exclusive mutation.** While a `&mut` borrow of a place is in use, the
    place and every place that overlaps it (its fields, the object that
    holds it) may not be used. `f(&mut s, &s)` and `f(&mut s, &mut s.items)`
@@ -213,7 +217,8 @@ the value itself.
 ### 2.4 What Own leaves out (this step)
 
 No `unsafe`, no shared ownership (`Rc`) or interior mutability (`Cell`),
-no threads, no lifetimes in results (until M5), no arrays (§9). Own claims
+no threads, no lifetimes beyond "a borrow of this parameter" (M5), no
+arrays (§9). Own claims
 its rules are sound for this core, and tests that with a dynamic oracle
 (W7), not a proof.
 
@@ -303,7 +308,7 @@ primitive that walks a function and reports states, still driven by
 | closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 (done) |
 | drops, resource types | W4 | M4 (done) |
 | dynamic oracle | W7 | M4 (done, for drops) |
-| borrows in results; implicit borrows | W8 | M5 (stretch) |
+| borrows in results; implicit borrows | W8 | M5 (done) |
 
 ---
 
@@ -396,7 +401,7 @@ general analysis or syntax queries any language can read.
 | **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes. **Done** (FO-21–FO-27) |
 | **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page). **Done** (FO-28–FO-33; the explorer's source page and hover show `apply`'s two contours) |
 | **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names. **Done** (FO-34–FO-44; no stdlib: Own's interface is its `provide` list) |
-| **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&` |
+| **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&`. **Done** (FO-45–FO-50; no `GC_FREE`, FO-50) |
 
 Each milestone ends with its friction-log entries written (§10).
 
@@ -834,9 +839,77 @@ when scopes drop nothing).
   (`passes it to 'own_kept'`); a trap under the JIT is "evaluation failed"
   (exit 1) where AOT exits 70.
 
+### M5: borrows in results, implicit borrows (2026-12-04)
+
+[`tree.own`](../examples/own/tree.own) gains `entry_ref(t, k, missing)`,
+which returns `&e` from inside the tree or `&missing`: a borrow of either
+parameter, used by `main` as `let e = entry_ref(&m.root, 8, &none)`.
+[`tree_bad.own`](../examples/own/tree_bad.own) now has 8 mistakes: three
+returns of a borrow of a local (directly, through a call, through a
+`let`), an assignment to `m.root` while a borrowed result `r` is in use,
+and an owned argument to a function whose result borrows it.
+[`examples/own/implicit/`](../examples/own/implicit/) has all six programs
+and six twins with no `&` or `&mut` at call sites. The programs give the
+same output under the JIT, the oracle and AOT, and each twin still has
+one error per function (34 in all).
+
+**Borrows in results (W8 a).** `&` and `&mut` lower to primitives that
+lend (`transfer_result_lends(k, mutable)`, new and general). The
+parameter-mode pass carries a "lent" flag on what a variable may hold;
+returning a lent value is not keeping it but returning a borrow of each
+parameter it came from, recorded per contour and joined over a call's
+targets (`analysis_result_borrow(call, k)`: 1 shared, 2 mutable). A call
+of such a function lends its result onward, so a function that forwards
+one (`via(l) = first(l)`) returns a borrow too, and a part of a borrow is
+borrowed. The checker allows returning a borrow whose root is a parameter
+and reports one of a local. At the caller, `let r = f(&x)` makes `r` a
+borrow of `x`'s place, so rule 4 applies to it as to `let r = &x`.
+
+**Implicit borrows (W8 b).** An owner (a variable or its field) passed
+bare to a parameter whose mode is read or write is a lend of it, shared
+or mutable by the mode, and so is one passed to a parameter the result
+borrows; passed to a keep parameter, it moves. All of rule 4's checks
+(conflicting lends in one call, uses while a borrow is in use) apply to
+implicit lends as to written ones.
+
+- **FO-45. The mode decides, not liveness.** The plan was Swift's and
+  Mojo's: move at an owner's last use and borrow before it. With whole-
+  program modes, a liveness pass is not needed: a read or write parameter
+  never needs an owner, so lending is always right; a keep parameter
+  always does, so the value moves, and a later use is a use after a move
+  ("'b1' was moved into 'apply2'"), as Mojo reports it.
+- **FO-46. Some mistakes can't be made.** Without `&`, 7 of the twins' 34
+  mistakes disappear: a borrow passed to a keeper, or a shared borrow to a
+  writer, was a mistake in what the caller wrote, and the mode now
+  chooses. The implicit twins make the same mistakes with a borrow bound
+  by `let r = &x` and then passed, which is still possible.
+- **FO-47. Returning a borrow raised keep.** Before M5 the pass treated
+  `own_ref(x)` as `x`, so a function returning `&e` kept its parameter
+  (and M2's twin reported the caller's owned argument instead). The pass
+  had no way to tell a value from a borrow of it; the lent flag is the
+  general fix, and `transfer_result_copy` (M2) was its first half.
+- **FO-48. Hover needs the lends.** `&` was erased by an analysis macro,
+  so the run that hover's modes come from (before the hooks, M4) saw
+  `return e` and showed keep. `hook analysis_app` erases `&` now, after
+  that run. Hover shows "entry_ref returns a borrow of it".
+- **FO-49. No temporaries.** `root_ref(Map(Leaf, 0))`, whose result
+  borrows a new value, is an error ("needs a borrow"), where Rust would
+  extend the temporary's life to the statement. A bare owner passed to a
+  parameter with no mode (a function the analysis never reached) moves.
+- **FO-50. No `GC_FREE` at drops.** Freeing at a drop would be safe only
+  if nothing else can still point at the value; the drop oracle checks
+  drops, not moves or borrows (FO-43), and a closure that captures by
+  borrow (FO-30) or a record that holds a closure (FO-40) can still reach
+  it. The collector stays.
+
 ---
 
-## 11. Revised Plan (after M0, 2026-12-03; M1–M4, 2026-12-04)
+## 11. Revised Plan (after M0, 2026-12-03; M1–M5, 2026-12-04)
+
+After M5: Step 17 is complete. Two gaps remain: a record holding a
+closure doesn't drop what the closure keeps (FO-40), and the oracle checks
+drops, not moves or borrows (FO-43); closing FO-43 would also be what
+`GC_FREE` at drops needs (FO-50).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending

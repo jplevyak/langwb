@@ -1,0 +1,68 @@
+#lang own
+# tree_bad.own — tree.own's mistakes, one per function (tests/run_tests.sh,
+# s17_m2_*, s17_m5_*).
+# (M5, W8 b: this is ../tree_bad.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type Tree   = Leaf | Node(key, val, left, right);
+type Option = None | Some(val);
+type Map    = Map(root, size);
+type Entry  = Entry(name);
+
+fn root_ref(m) { &m.root }               # fine: a borrow of a parameter (M5)
+
+fn local_ref() {
+  let e = Entry("a");
+  &e                                     # a borrow of a local (rule 3)
+}
+
+fn root_of_local() {
+  let m = Map(Leaf, 0);
+  root_ref(m)                           # a borrow of a local (rule 3)
+}
+
+fn alias_local() {
+  let m = Map(Leaf, 0);
+  let r = &m;
+  r                                      # a borrow of a local (rule 3)
+}
+
+fn root_while_reset(m) {
+  let r = root_ref(m);                  # borrows m
+  m.root = Leaf;                         # ... which is assigned
+  r                                      # while r is used (rule 4)
+}
+
+fn detach_left(n) {
+  let l = n.left;                        # moved out, never put back
+  l
+}
+
+fn keep_entry(m, e) {
+  let r = &e;
+  m.root = Node(1, r, Leaf, Leaf);      # stores a borrow (rule 3)
+  0
+}
+
+fn grow_shared(m) {
+  match &m.root {
+    Leaf => 0,
+    sub => insert_at(sub),          # &mut through a shared borrow
+  }
+}
+
+fn insert_at(n) { n.key = n.key + 1; 0 }
+
+fn main() {
+  let m = Map(Leaf, 0);
+  let e = Entry("x");
+  local_ref();
+  root_of_local();
+  alias_local();
+  root_while_reset(m);
+  root_ref(Map(Leaf, 0));                # needs a borrow: the result borrows it
+  keep_entry(m, e);
+  detach_left(Node(1, Entry("y"), Leaf, Leaf));
+  grow_shared(m);
+  0
+}

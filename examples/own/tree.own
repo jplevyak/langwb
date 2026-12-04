@@ -1,7 +1,9 @@
 #lang own
 # tree.own — a binary search tree (docs/STEP17_OWNERSHIP.md §3): insert
-# through `&mut` on a field, recursively (`match &mut` binds the subtree); lookup through shared borrows,
-# returning a copy; `match &e` binds borrows. The inferred modes are in the
+# through `&mut` on a field, recursively (`match &mut` binds the subtree);
+# lookup through shared borrows, returning a copy, or a borrow into the tree
+# (M5: `entry_ref` returns a borrow of its parameter); `match &e` binds
+# borrows. The inferred modes are in the
 # comments (LANGWB_DEBUG_MODES=1 prints them).
 
 type Tree   = Leaf | Node(key, val, left, right);
@@ -43,6 +45,16 @@ fn find(t, k) {                          # t read
 
 fn lookup(m, k) { find(&m.root, k) }     # m read
 
+fn entry_ref(t, k, missing) {            # a borrow of t, or of missing
+  match &t {
+    Leaf => &missing,
+    Node(key, e, l, r) =>
+      if k == key { &e }
+      else if k < key { entry_ref(&l, k, &missing) }
+      else { entry_ref(&r, k, &missing) },
+  }
+}
+
 fn name_of(o) { match &o { None => "-", Some(e) => e.name } }   # o read
 
 fn depth(t) {                            # t read
@@ -68,5 +80,9 @@ fn main() {
   println(name_of(&lookup(&m, 2)));      # TWO
   println(name_of(&lookup(&m, 4)));      # -
   println(m.size);                       # 4
+  let none = Entry("none");
+  let e = entry_ref(&m.root, 8, &none);  # borrows m.root (or none)
+  println(e.name);                       # eight
+  println(entry_ref(&m.root, 3, &none).name);   # none
   depth(&m.root)                         # 3
 }

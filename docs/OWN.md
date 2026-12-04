@@ -4,7 +4,8 @@ Own is a small language in which every record has one owner, as in Rust,
 but nothing is declared: no types, no lifetimes, no `mut`. What a function
 does with each parameter (reads it, writes it, or keeps it) is inferred
 from the whole program, separately for each way the function is used.
-`&x` lends a value and `&mut x` lends it for writing. A value with a `drop`
+`&x` lends a value and `&mut x` lends it for writing, though at a call
+the inferred mode lends without them. A value with a `drop`
 is closed exactly once, when its owner's scope ends. A program that breaks
 the rules is rejected before it runs, with the reason and the line that
 caused it.
@@ -91,13 +92,58 @@ stack_bad.own:10:17: note: push stores it into field 'head' of a new object
 1. **One owner.** A value moved on one path of an `if` is moved after it.
 2. **Fields move out only to be put back** (above).
 3. **Borrows are second class.** A borrow can be passed, bound to a local
-   and read through; it can't be stored in a record, returned, or kept by a
-   closure. So Own needs no lifetimes.
+   and read through; it can't be stored in a record or kept by a closure,
+   and the only borrow a function may return is one of a parameter (below).
+   So Own needs no lifetimes.
 4. **One writer.** While a `&mut` borrow of a place is in use, nothing else
    may use the place or any place overlapping it: `f(&mut s, &s)` is an
    error, and so is reading `s.n` while a borrow of `s` taken earlier is
    used later.
 5. **Modes are checked at calls** (the table above).
+
+### Returning a borrow
+
+A function may return a borrow of a parameter, or of a part of one:
+
+```text
+fn entry_ref(t, k, missing) {        # t: read, missing: read
+  match &t {
+    Leaf => &missing,
+    Node(key, e, l, r) =>
+      if k == key { &e }
+      else if k < key { entry_ref(&l, k, &missing) }
+      else { entry_ref(&r, k, &missing) },
+  }
+}
+
+let none = Entry("none");
+let e = entry_ref(&m.root, 8, &none);   # e borrows m.root and none
+m.root = Leaf;                          # error: 'e' is used later (rule 4)
+println(e.name);
+```
+
+The caller's result borrows each argument the function may return a
+borrow of, so the arguments must be borrows (`needs a borrow`), and rule 4
+holds for the result as for `let e = &m.root`. A borrow of a local can't be
+returned: `fn f() { let e = Entry("a"); &e }` is an error. Hover says
+`entry_ref returns a borrow of it`.
+
+### Leaving out `&`
+
+At a call, `&` and `&mut` are optional. An owner (a variable or a field
+of one) passed bare to a parameter that reads it is lent, to one that
+writes it is lent mutably, and to one that keeps it moves:
+
+```text
+push(s, p);        # s: write, lent mutably; p: keep, moves
+println(s.n);      # fine
+println(p.n);      # error: 'p' was moved into 'push'
+```
+
+Writing `&` still says so, and rule 4 holds either way: `extend(b, b)`
+with the first parameter written is an error. A borrow bound by `let r =
+&x` is still a borrow when passed. Every program in `examples/own/` is in
+[`examples/own/implicit/`](../examples/own/implicit/) without them.
 
 ### Closures
 
@@ -174,8 +220,10 @@ keeps).
 ### What Own leaves out
 
 No `unsafe`, no shared ownership or interior mutability, no threads, no
-borrows in results (a function can't return `&l.head`), no arrays. A
-record holding a closure doesn't drop what the closure keeps.
+arrays, no lifetimes beyond "a borrow of this parameter", and no borrow of
+a temporary (`root_ref(Map(Leaf, 0))`). A record holding a closure
+doesn't drop what the closure keeps. Memory is collected, not freed at a
+drop.
 
 ---
 
@@ -188,8 +236,8 @@ needed were added as general features any language can use (§7 of the
 manual, marked Step 17).
 
 **Lowering.** `&e` and `&mut e` are `own_ref(e)` and `own_mut(e)`:
-primitives that are their argument to the analysis (`transfer_result_argument`)
-and are erased by an analysis macro. `match` lowers to `variant_matches` and
+primitives that are their argument to the analysis but lend it to the
+mode pass (`transfer_result_lends`), and are erased by `hook analysis_app`. `match` lowers to `variant_matches` and
 `variant_field`, `replace` to a `let` and an assignment, `copy(e)` to a
 copy function per value set, written from the analysis's types
 (`analysis_type_name`, `analysis_record_field_type_name`).
@@ -197,7 +245,9 @@ copy function per value set, written from the analysis's types
 **Modes.** The workbench's parameter-mode pass reads IFA's flow per
 contour: where each parameter's objects go (`analysis_param_mode(call, k)`,
 with a reason and the node that caused it). A closure's captures are its
-function's first parameters (`analysis_function_param_*`). Own declares
+function's first parameters (`analysis_function_param_*`). Whether a
+call's result borrows an argument is `analysis_result_borrow(call, k)`,
+and a bare owner's lend at a call is chosen by `analysis_param_mode`. Own declares
 nothing about modes; `drop` is a primitive that keeps its argument
 (`transfer_keeps`).
 

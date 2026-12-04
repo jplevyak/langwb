@@ -1,0 +1,71 @@
+#lang own
+# buffer.own — a string builder of pieces (docs/STEP17_OWNERSHIP.md §3):
+# writes through `&mut`, `replace`, moves out of a list taken apart, and a
+# loop over a borrowed list. The inferred modes are in the comments
+# (LANGWB_DEBUG_MODES=1 prints them).
+# (M5, W8 b: this is ../buffer.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type List  = Nil | Cons(head, tail);
+type Piece = Piece(text);
+type Buf   = Buf(pieces, count);
+
+fn append(b, p) {                    # b write, p keep
+  b.pieces = Cons(p, b.pieces);
+  b.count = b.count + 1;
+}
+
+fn append_str(b, s) { append(b, Piece(s)) }          # b write
+
+fn count(b) { b.count }                                    # b read
+
+fn join_list(l) {                                          # l read
+  match l { Nil => "", Cons(h, t) => str_concat(join_list(t), h.text) }
+}
+
+fn render(b) { join_list(b.pieces) }                      # b read
+
+fn take_pieces(b) {                                        # b write
+  b.count = 0;
+  replace(b.pieces, Nil)
+}
+
+fn first_piece(l) {                                        # l keep: takes it apart
+  match l { Nil => Piece(""), Cons(h, t) => h }
+}
+
+fn move_all(dst, l) {                                      # dst write, l keep
+  match l {
+    Nil => 0,
+    Cons(h, t) => { append(dst, h); move_all(dst, t) }
+  }
+}
+
+fn merge(dst, src) { move_all(dst, take_pieces(src)) }   # dst, src write
+
+fn is_cons(l) { match l { Nil => false, Cons(h, t) => true } }     # l read
+
+fn total_len(b) {                                          # b read
+  let cur = &b.pieces;
+  let n = 0;
+  while is_cons(cur) {
+    n = n + match cur { Nil => 0, Cons(h, t) => str_len(h.text) };
+    cur = match cur { Nil => Nil, Cons(h, t) => &t }
+  }
+  n
+}
+
+fn main() {
+  let b = Buf(Nil, 0);
+  let c = Buf(Nil, 0);
+  append_str(b, "ab");
+  append(b, Piece("cd"));
+  append_str(c, "ef");
+  merge(b, c);
+  println(render(b));               # abcdef
+  println(count(c));                # 0
+  println(total_len(b));            # 6
+  let f = first_piece(take_pieces(b));
+  println(f.text);                   # ef
+  count(b)                          # 0
+}

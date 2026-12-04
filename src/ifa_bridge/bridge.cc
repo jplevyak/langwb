@@ -2460,6 +2460,8 @@ struct ParamModeInfo {
   int mode = PM_Read;
   bool returns = false;
   bool returns_held = false;  // only inside a new object the result is
+  // Step 17 M5 (W8 a): the result is a borrow of it: 1 shared, 2 mutable.
+  int returns_borrow = 0;
   std::string reason;
   // Step 17 M2: where: the store, return or call that made the mode.
   const syntax::SyntaxObj *site = nullptr;
@@ -2472,7 +2474,20 @@ const syntax::SyntaxObj *ast_node(IFAAST *ast);
 
 std::unordered_set<const syntax::SyntaxObj *> g_copy_results;
 std::unordered_map<const syntax::SyntaxObj *, uint64_t> g_kept_args;
+std::unordered_map<const syntax::SyntaxObj *, std::pair<int, int>> g_lent_results;
 }  // namespace
+// Step 17 M5: `transfer_result_lends(k, mutable)`: the call's result is
+// argument `k`, lent.
+void note_result_lends(PNode *pn, int k, int how) {
+  if (const syntax::SyntaxObj *n = code_node(pn)) g_lent_results[n] = {k, how};
+}
+int lent_result(PNode *pn, int *how) {
+  const syntax::SyntaxObj *n = code_node(pn);
+  auto it = n ? g_lent_results.find(n) : g_lent_results.end();
+  if (it == g_lent_results.end()) return -1;
+  *how = it->second.second;
+  return it->second.first;
+}
 void note_result_is_copy(PNode *pn) {
   if (const syntax::SyntaxObj *n = code_node(pn)) g_copy_results.insert(n);
 }
@@ -2483,6 +2498,7 @@ bool result_is_copy(PNode *pn) {
 void clear_result_copies() {
   g_copy_results.clear();
   g_kept_args.clear();
+  g_lent_results.clear();
 }
 // Step 17 M4: `transfer_keeps(k)`: the primitive call keeps argument `k`.
 void note_keeps_argument(PNode *pn, int k) {
@@ -2552,6 +2568,9 @@ void compute_param_modes(FA *fa) {
     uint64_t cwhole = 0, cpart = 0;
     // For a part: the parameter and its field it came out of.
     std::set<std::pair<int, std::string>> origin;
+    // Step 17 M5 (W8 a): a borrow of it (`transfer_result_lends`): 1
+    // shared, 2 mutable. Returning a borrow is not keeping it.
+    int lent = 0;
   };
   auto bit = [](int i) { return i < 64 ? (uint64_t{1} << i) : uint64_t{0}; };
   auto name_of = [](Sym *s) { return s && s->name ? std::string(s->name) : std::string("?"); };
@@ -2613,8 +2632,9 @@ void compute_param_modes(FA *fa) {
       Deriv nx{cur.whole | x.whole, cur.part | x.part, cur.fresh || x.fresh, cur.cwhole | x.cwhole,
                cur.cpart | x.cpart, cur.origin};
       nx.origin.insert(x.origin.begin(), x.origin.end());
+      nx.lent = cur.lent | x.lent;
       if (nx.whole != cur.whole || nx.part != cur.part || nx.fresh != cur.fresh || nx.cwhole != cur.cwhole ||
-          nx.cpart != cur.cpart || nx.origin.size() != cur.origin.size()) {
+          nx.cpart != cur.cpart || nx.origin.size() != cur.origin.size() || nx.lent != cur.lent) {
         cur = nx;
         grew = true;
       }
@@ -2622,6 +2642,7 @@ void compute_param_modes(FA *fa) {
     auto join = [](Deriv a, const Deriv &b) {
       Deriv r{a.whole | b.whole, a.part | b.part, a.fresh || b.fresh, a.cwhole | b.cwhole, a.cpart | b.cpart, a.origin};
       r.origin.insert(b.origin.begin(), b.origin.end());
+      r.lent = a.lent | b.lent;
       return r;
     };
     // Parts moved out (by parameter and field, with why) and fields stored
@@ -2689,6 +2710,7 @@ void compute_param_modes(FA *fa) {
               Deriv s = get(pn->rvals[1]);
               // A part of a parameter's object, or what a fresh object holds.
               Deriv ld{s.cwhole, s.whole | s.part | s.cpart, s.fresh && !s.cwhole && !s.cpart, 0, 0, s.origin};
+              ld.lent = s.lent;  // a part of a borrow is borrowed
               if (pn->rvals.n >= 4 && pn->rvals[3] && pn->rvals[3]->sym) {
                 each_bit(s.whole, [&](int k) { ld.origin.emplace(k, name_of(pn->rvals[3]->sym)); });
               }
@@ -2736,6 +2758,19 @@ void compute_param_modes(FA *fa) {
             Var *rv = pn->rvals[pn->rvals.n - 1];
             if (!owned(rv, es)) continue;
             Deriv r = get(rv);
+            // A borrow of a parameter (or of a part of it) returned: the
+            // caller's argument is lent for as long as the result is used.
+            if (r.lent) {
+              each_bit(r.whole | r.part, [&](int k) {
+                if (k < 0 || static_cast<size_t>(k) >= modes.size()) return;
+                if ((modes[k].returns_borrow | r.lent) != modes[k].returns_borrow) {
+                  modes[k].returns_borrow |= r.lent;
+                  changed_modes = true;
+                }
+                if (r.lent & 2) raise(k, PM_Write, "returns a mutable borrow of it");
+              });
+              continue;
+            }
             each_bit(r.whole, [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
             each_bit(r.cwhole & ~r.whole, [&](int k) {
               raise(k, PM_Keep, "returns a new object that holds it");
@@ -2758,6 +2793,15 @@ void compute_param_modes(FA *fa) {
               each_bit(sunk_whole(v), [&](int k) { raise(k, PM_Keep, "passes it to '" + pname + "', which keeps it"); });
               each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into '" + pname + "'"); });
             }
+          }
+          // A lend (`transfer_result_lends`): its argument, borrowed.
+          if (int how = 0, k = lent_result(pn, &how); k >= 0) {
+            if (pn->lvals.n && pn->lvals[0] && 2 + k < pn->rvals.n && pn->rvals[2 + k]) {
+              Deriv u = get(pn->rvals[2 + k]);
+              u.lent |= how;
+              add(pn->lvals[0], u);
+            }
+            continue;
           }
           // A copy (`transfer_result_copy`) is a new value.
           if (result_is_copy(pn)) {
@@ -2789,6 +2833,11 @@ void compute_param_modes(FA *fa) {
             const ParamModeInfo *pm = mit != g_param_modes.end() && static_cast<size_t>(i) < mit->second.size()
                                           ? &mit->second[static_cast<size_t>(i)]
                                           : nullptr;
+            if (pm && pm->returns_borrow && res) {
+              Deriv lent = av;
+              lent.lent |= pm->returns_borrow;
+              add(res, lent);
+            }
             if (pm && pm->returns && res) {
               if (pm->returns_held) add(res, Deriv{0, 0, true, sunk_whole(av), sunk_part(av), av.origin});
               else add(res, av);
@@ -2914,6 +2963,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     std::vector<int> arg_modes;  // Step 17 M0
     std::vector<std::string> arg_mode_reasons;
     std::vector<const syntax::SyntaxObj *> arg_mode_sites;
+    std::vector<int> arg_result_borrows;
     bool live = false;
     std::set<std::string> targets;
     bool saw_value = false;
@@ -3052,6 +3102,13 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
               };
               note(ca.arg_modes, ca.arg_mode_reasons, ca.arg_mode_sites);
               note(attr.arg_modes, attr.arg_mode_reasons, attr.arg_mode_sites);
+              auto note_borrow = [&](std::vector<int> &rb) {
+                const size_t k = static_cast<size_t>(j - 1);
+                if (rb.size() <= k) rb.resize(k + 1, 0);
+                rb[k] |= pm.returns_borrow;
+              };
+              note_borrow(ca.arg_result_borrows);
+              note_borrow(attr.arg_result_borrows);
             }
           }
         }
@@ -3200,6 +3257,9 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         pa.mode = pm.mode;
         pa.returns = pm.returns;
         pa.reason = display_names_in(pm.reason);
+        // Step 17 M5: a read parameter whose borrow is the result.
+        if (pa.reason.empty() && pm.returns_borrow)
+          pa.reason = pm.returns_borrow & 2 ? "returns a mutable borrow of it" : "returns a borrow of it";
         pa.site = pm.site;
         pa.owned = pm.owned;
         attr.param_modes.push_back(std::move(pa));
@@ -3221,6 +3281,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     out_ca.arg_modes = ca.arg_modes;
     out_ca.arg_mode_reasons = ca.arg_mode_reasons;
     out_ca.arg_mode_sites = ca.arg_mode_sites;
+    out_ca.arg_result_borrows = ca.arg_result_borrows;
     out_ca.call_targets.assign(ca.targets.begin(), ca.targets.end());
     if (ca.saw_value && ca.has_const && ca.all_same_const) {
       out_ca.has_const_i64 = true;

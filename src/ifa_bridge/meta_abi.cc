@@ -651,6 +651,15 @@ extern "C" int64_t _CG_attr_param_mode(int64_t h, int64_t k) {
   return a->arg_modes[static_cast<size_t>(k)];
 }
 
+// Step 17 M5 (W8 a): whether call `h`'s result is a borrow of argument `k`:
+// 0 no, 1 shared, 2 mutable (3: either, by target).
+extern "C" int64_t _CG_attr_result_borrow(int64_t h, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_result_borrow")) return 0;
+  const auto *a = call_attr(h);
+  if (!a || k < 0 || static_cast<size_t>(k) >= a->arg_result_borrows.size()) return 0;
+  return a->arg_result_borrows[static_cast<size_t>(k)];
+}
+
 // Why argument `k` has its mode: "push stores it into field 'items' ...", or "".
 extern "C" const char *_CG_attr_param_mode_reason(int64_t h, int64_t k) {
   std::string out;
@@ -1288,6 +1297,16 @@ extern "C" int64_t _CG_fa_emit_copy(int64_t idx) {
   return _CG_fa_emit_arg(idx);
 }
 
+// Step 17 M5: `transfer_result_lends(k, mutable)`: the result is argument
+// `k`, lent (shared, or mutably when `mutable` is 1). A function that
+// returns it returns a borrow of its parameter, not the parameter
+// (`analysis_result_borrow`).
+extern "C" int64_t _CG_fa_emit_lends(int64_t idx, int64_t mut) {
+  if (g_transfer_session && g_transfer_session->pn)
+    langwb::ifa_bridge::note_result_lends(g_transfer_session->pn, static_cast<int>(idx), mut ? 2 : 1);
+  return _CG_fa_emit_arg(idx);
+}
+
 // Step 17 M4: `transfer_keeps(k)`: the call keeps argument `k` (the mode
 // pass counts the argument as kept: Own's `drop`). Emits no result.
 extern "C" int64_t _CG_fa_keeps(int64_t idx) {
@@ -1600,6 +1619,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_param_mode_site", true);
   reg_i64("attr_fn_param_count", true);
   reg_i64("attr_fn_capture_count", true);
+  reg_i64("attr_result_borrow", true);
   reg_i64("attr_fn_param_mode", true);
   reg_i64("attr_fn_param_mode_site", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
@@ -1635,6 +1655,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_emit_arg", false);
   reg_i64("fa_emit_copy", false);
   reg_i64("fa_keeps", false);
+  reg_i64("fa_emit_lends", false);
   reg_i64("fa_arg_is_known", true);
   reg_i64("fa_arg_has_field", true);
   reg_i64("fa_emit_operator", false);

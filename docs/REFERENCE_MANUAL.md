@@ -528,6 +528,7 @@ being expanded), unless it says otherwise.
 | `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"`; a closure is named where it is written (`"the function at 12:5 …"`) |
 | `analysis_function_param_count(f)`, `analysis_function_param_name(f, i)`, `analysis_function_param_mode(f, i)`, `analysis_function_param_mode_reason(f, i)`, `analysis_function_param_mode_site(f, i)` | the same for a node `f` whose value is one function (a lambda, or a name bound to one): its parameters, their modes joined over its contours, why and where; `-1` / `""` / `0` when unknown (a function never called). A closure's captures come first, named like the captured variables (Step 17 M3) |
 | `analysis_function_capture_count(f)` | how many of a function value's first parameters are a closure's captures (`0` for one that captures nothing, `-1` when `f` is not one function, or a closure never called) |
+| `analysis_result_borrow(c, k)` | call `c`'s result is a borrow of argument `k`: `1` shared, `2` mutable (`3` either, by target), `0` not. A function returns a borrow of a parameter when its result comes from a primitive that lends it (`transfer_result_lends`), from a part of one, or from a call that returns one; such a parameter is read (or write, for a mutable borrow), not kept, and hover says "returns a borrow of it" (Step 17 M5) |
 | `analysis_param_mode_site(c, k)` | where: the node in the callee (a store, a return, a call) that made the mode, for a note (`syntax_error_note`); `0` if none (Step 17 M2) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
@@ -549,6 +550,7 @@ Arguments are numbered from 0.
 | `transfer_result_constant_int64(v)`, `transfer_result_constant_float64(v)`, `transfer_result_constant_bool(b)` | the result is that constant |
 | `transfer_result_argument(k)` | the result is argument `k`'s value |
 | `transfer_keeps(k)` | the call keeps argument `k`: the parameter-mode pass counts a parameter passed to it as kept (Own's `drop`). It emits no result: pair it with one (Step 17 M4) |
+| `transfer_result_lends(k, mutable)` | the result is argument `k`'s value, lent (shared, or mutably when `mutable` is 1): the same to IFA, but to the parameter-mode pass a function that returns it returns a borrow of its parameter (`analysis_result_borrow`), not the parameter (Own's `&`, `&mut`; Step 17 M5) |
 | `transfer_result_copy(k)` | the result is a copy of argument `k`'s value: the same types to IFA, but a new value to the parameter-mode pass (`analysis_param_mode`), so a function that returns it keeps nothing (Step 17 M2) |
 | `transfer_result_field(k, f)` | the result is field `f` of argument `k` |
 | `transfer_result_operator(op)` | the result is what the core operator `op` (`"+"`, `"*"`, …) gives on the arguments |

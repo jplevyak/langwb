@@ -1,0 +1,56 @@
+#lang own
+# buffer_bad.own — buffer.own's borrow conflicts (rule 4), one per
+# function (tests/run_tests.sh, s17_m2_*).
+# (M5, W8 b: this is ../buffer_bad.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type List  = Nil | Cons(head, tail);
+type Piece = Piece(text);
+type Buf   = Buf(pieces, count);
+
+fn append(b, p) { b.pieces = Cons(p, b.pieces); b.count = b.count + 1; }
+fn append_str(b, s) { append(b, Piece(s)) }
+fn count(b) { b.count }
+fn join_list(l) { match l { Nil => "", Cons(h, t) => str_concat(join_list(t), h.text) } }
+fn render(b) { join_list(b.pieces) }
+fn extend(dst, src) { append_str(dst, render(src)) }      # dst write, src read
+fn swap_pieces(b, l) { replace(b.pieces, Nil); 0 }               # b write, l read
+fn is_cons(l) { match l { Nil => false, Cons(h, t) => true } }
+
+fn extend_self(b) {
+  extend(b, b)                     # b lent mutably and shared at once
+}
+
+fn overlap_field(b) {
+  swap_pieces(b, b.pieces)         # b.pieces is part of b
+}
+
+fn borrow_then_write(b) {
+  let cur = &b.pieces;
+  append_str(b, "x");               # cur still in use
+  is_cons(cur)
+}
+
+fn write_then_read(b) {
+  let w = &mut b;
+  let n = count(b);                     # w still in use
+  append_str(w, "y");
+  n
+}
+
+fn move_while_borrowed(b) {
+  let p = Piece("z");
+  let r = &p;
+  append(b, p);                     # r still in use
+  str_len(r.text)
+}
+
+fn main() {
+  let b = Buf(Nil, 0);
+  extend_self(b);
+  overlap_field(b);
+  borrow_then_write(b);
+  write_then_read(b);
+  move_while_borrowed(b);
+  0
+}

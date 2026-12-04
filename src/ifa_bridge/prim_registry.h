@@ -343,6 +343,10 @@ void clear_result_copies();
 // Step 17 M4: a primitive call that keeps argument `k` (`transfer_keeps`).
 void note_keeps_argument(PNode *pn, int k);
 uint64_t kept_arguments(PNode *pn);
+// Step 17 M5: a primitive call whose result is argument `k`, lent
+// (`transfer_result_lends`): `how` 1 shared, 2 mutable.
+void note_result_lends(PNode *pn, int k, int how);
+int lent_result(PNode *pn, int *how);
 
 // Extracts a compile-time constant int64 if `av->out` is a singleton constant
 // integer CreationSet.

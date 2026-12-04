@@ -4766,11 +4766,15 @@ f(2)' 3
 # Step 17, M2 (docs/STEP17_OWNERSHIP.md): borrows (rules 3 and 4), reasons
 # with locations, and modes on hover and in the record.
 _expect_file "s17_m2_tree" "examples/own/tree.own"
-_expect_file_error "s17_m2_return_borrow" "examples/own/tree_bad.own" "14:40: error: a borrow can't be returned (rule 3)"
-_expect_file_error "s17_m2_return_borrow_field" "examples/own/tree_bad.own" "18:17: error: a borrow can't be returned (rule 3)"
-_expect_file_error "s17_m2_return_borrow_local" "examples/own/tree_bad.own" "22:2: error: a borrow can't be returned (rule 3): 'r' is one"
+_expect_file_error "s17_m2_return_borrow" "examples/own/tree_bad.own" "14:2: error: a borrow of a local can't be returned (rule 3)"
+_expect_file_error "s17_m2_return_borrow_local" "examples/own/tree_bad.own" "25:2: error: a borrow of a local can't be returned (rule 3): 'r' is one"
+# M5 (W8 a): a function may return a borrow of a parameter; a call's
+# result borrows its argument (rule 4), which must be a borrow.
+_expect_file_error "s17_m5_return_call_borrow" "examples/own/tree_bad.own" "19:2: error: a borrow of a local can't be returned (rule 3)"
+_expect_file_error "s17_m5_result_borrow_conflict" "examples/own/tree_bad.own" "30:2: error: can't assign to 'm.root' while 'r' borrows 'm' (rule 4)"
+_expect_file_error "s17_m5_result_needs_borrow" "examples/own/tree_bad.own" "60:11: error: needs a borrow: 'root_ref' returns a borrow of it"
 _expect_file_error "s17_m2_field_not_put_back" "examples/own/tree_bad.own" "error: 'n.left' is moved out and never put back"
-_expect_file_error "s17_m2_store_borrow" "examples/own/tree_bad.own" "31:19: error: a borrow can't be stored in a new object (rule 3)"
+_expect_file_error "s17_m2_store_borrow" "examples/own/tree_bad.own" "40:19: error: a borrow can't be stored in a new object (rule 3)"
 _expect_file_error "s17_m2_mut_through_shared" "examples/own/tree_bad.own" "error: can't lend 'sub' mutably: it is a shared borrow (rule 4)"
 _expect_file_error "s17_m2_lend_twice" "examples/own/buffer_bad.own" "19:17: error: can't lend 'b' to this call: argument 1 lends it mutably (rule 4)"
 _expect_file_error "s17_m2_lend_overlap" "examples/own/buffer_bad.own" "error: can't lend 'b.pieces' to this call: argument 1 lends 'b' mutably (rule 4)"
@@ -4778,7 +4782,7 @@ _expect_file_error "s17_m2_borrow_then_write" "examples/own/buffer_bad.own" "28:
 _expect_file_error "s17_m2_borrow_used_later" "examples/own/buffer_bad.own" "29:11: note: 'cur' is used here, later"
 _expect_file_error "s17_m2_write_then_read" "examples/own/buffer_bad.own" "34:16: error: can't lend 'b' while 'w' borrows it mutably (rule 4)"
 _expect_file_error "s17_m2_move_while_borrowed" "examples/own/buffer_bad.own" "42:17: error: can't move 'p' while 'r' borrows it (rule 4)"
-for f in tree_bad:6 buffer_bad:5; do
+for f in tree_bad:8 buffer_bad:5; do
   got="$( ("$LANGWB" "examples/own/${f%%:*}.own" 2>&1 || true) | grep -c ': error: ' || true)"
   if [[ "$got" == "${f##*:}" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_m2_error_count]: expected ${f##*:} errors from ${f%%:*}.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
@@ -4936,6 +4940,57 @@ prim sink transfer => { transfer_keeps(0); transfer_result_int64() };
 analysis_macro sink => syntax_int64(0);
 check call give => { println(analysis_param_mode(syntax_form(), 0)); 0 };
 { def give = fn(x) => sink(x); give(B(1)) }' "$(printf '2\n0')"
+
+# Step 17, M5 (W8): borrows in results, and implicit borrows. tree.own's
+# entry_ref returns a borrow of a parameter (its tests are with M2's).
+# examples/own/implicit/ is each program and twin with no `&` at call
+# sites: the programs run the same (JIT, oracle, AOT), and each twin
+# still has one error per function.
+for prog in stack buffer apply tree higher_order files; do
+  _expect_file "s17_m5_implicit_$prog" "examples/own/implicit/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/implicit/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_m5_implicit_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+rm -f "$AOT_TMP_DIR/s17_implicit_tree"
+if "$LANGWB" build examples/own/implicit/tree.own -o "$AOT_TMP_DIR/s17_implicit_tree" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/s17_implicit_tree" 2>&1)" == "$(cat examples/own/tree.expected)" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s17_m5_implicit_aot_tree]" >&2; FAIL=$((FAIL + 1)); fi
+for f in stack_bad:7 apply_bad:2 tree_bad:8 buffer_bad:5 higher_order_bad:7 files_bad:5; do
+  got="$( ("$LANGWB" "examples/own/implicit/${f%%:*}.own" 2>&1 || true) | grep -c ': error: ' || true)"
+  if [[ "$got" == "${f##*:}" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_m5_implicit_errors_${f%%:*}]: expected ${f##*:} errors, got $got" >&2; FAIL=$((FAIL + 1)); fi
+done
+_expect_file_error "s17_m5_implicit_lend_twice" "examples/own/implicit/buffer_bad.own" "21:12: error: can't lend 'b' mutably to this call: argument 1 lends it (rule 4)"
+_expect_file_error "s17_m5_implicit_write_shared" "examples/own/implicit/stack_bad.own" "26:7: error: needs &mut, not &"
+_expect_file_error "s17_m5_implicit_keep_moves" "examples/own/implicit/apply_bad.own" "24:10: error: 'b1' was moved into 'apply2' at 23:19"
+_expect_file_error "s17_m5_implicit_result_conflict" "examples/own/implicit/tree_bad.own" "32:2: error: can't assign to 'm.root' while 'r' borrows 'm' (rule 4)"
+# Hover says which parameters the result borrows.
+_lsp_expect "s17_m5_lsp_hover_entry_ref" "$PWD/examples/own/tree.own" '[["h",47,4]]' \
+  "$(printf '%s\n' 'DIAG ' "H entry_ref : function 'entry_ref'" '' 'Parameter modes:' '' '`entry_ref(t: read, k, missing: read)`' \
+    '- `t`: read, entry_ref returns a borrow of it' '- `missing`: read, entry_ref returns a borrow of it')"
+# The general pieces, in minilang: a primitive whose result lends its
+# argument (`transfer_result_lends`), and a call's result borrowing an
+# argument (`analysis_result_borrow`: 1 shared, 2 mutable), through a
+# function that forwards it (`first` is checked at both its calls); the
+# parameter is read, or written, not kept.
+_expect_stdout "s17_m5_result_borrow" '
+type L = Nil | Cons(head, tail);
+type B = B(v);
+prim lend transfer => transfer_result_lends(0, 0);
+prim lendm transfer => transfer_result_lends(0, 1);
+analysis_macro lend => syntax_argument(syntax_form(), 0);
+analysis_macro lendm => syntax_argument(syntax_form(), 0);
+check call first => { println(analysis_result_borrow(syntax_form(), 0)); println(analysis_param_mode(syntax_form(), 0)); 0 };
+check call firstm => { println(analysis_result_borrow(syntax_form(), 0)); println(analysis_param_mode(syntax_form(), 0)); 0 };
+check call via => { println(analysis_result_borrow(syntax_form(), 0)); println(analysis_param_mode(syntax_form(), 0)); 0 };
+{
+  def first = fn(l) => lend(l.head);
+  def firstm = fn(l) => lendm(l.head);
+  def via = fn(l) => first(l);
+  let l = Cons(B(1), Nil) in
+  first(l).v + firstm(l).v + via(l).v
+}' "$(printf '1\n0\n1\n0\n2\n1\n1\n0\n3')"
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

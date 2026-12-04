@@ -37,6 +37,7 @@ struct ContourAttr {
   std::vector<int> arg_modes;             // Step 17 M0 (see NodeAttr)
   std::vector<std::string> arg_mode_reasons;
   std::vector<const syntax::SyntaxObj *> arg_mode_sites;  // Step 17 M2
+  std::vector<int> arg_result_borrows;                    // Step 17 M5 (see NodeAttr)
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -80,6 +81,9 @@ struct NodeAttr {
   std::vector<int> arg_modes;
   std::vector<std::string> arg_mode_reasons;
   std::vector<const syntax::SyntaxObj *> arg_mode_sites;  // Step 17 M2: the reason's node
+  // Step 17 M5 (W8 a): for a call, whether its result is a borrow of
+  // argument k: 1 shared, 2 mutable (or both), joined over its targets.
+  std::vector<int> arg_result_borrows;
   // Step 17 M2 (W6): for a node whose value is a function, its name and
   // each contour's parameter modes (hover and the explorer show them).
   std::string fn_name;
@@ -191,6 +195,7 @@ class AnalysisAttrs {
       cached.arg_modes = c.arg_modes;
       cached.arg_mode_reasons = c.arg_mode_reasons;
       cached.arg_mode_sites = c.arg_mode_sites;
+      cached.arg_result_borrows = c.arg_result_borrows;
       cached.fn_name = raw->fn_name;
       cached.fn_captures = raw->fn_captures;
       cached.param_modes = raw->param_modes;

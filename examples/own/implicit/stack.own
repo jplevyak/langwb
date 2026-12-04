@@ -1,0 +1,43 @@
+#lang own
+# stack.own — docs/STEP17_OWNERSHIP.md §2.1: a stack of points, moves, write
+# and keep modes, a field moved out and put back, `replace` and `copy`.
+# (M5, W8 b: this is ../stack.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type List   = Nil | Cons(head, tail);
+type Option = None | Some(val);
+type Stack  = Stack(items, size);
+type Point  = Point(x, y);
+
+fn push(s, x) {
+  s.items = Cons(x, s.items);        # moves s.items out and back in
+  s.size = s.size + 1;
+}
+
+fn pop(s) {
+  match replace(s.items, Nil) {
+    Nil => None,
+    Cons(h, t) => { s.items = t; s.size = s.size - 1; Some(h) }
+  }
+}
+
+fn size(s) { s.size }
+
+fn sum_x(l) {
+  match l { Nil => 0, Cons(h, t) => h.x + sum_x(t) }
+}
+
+fn total(s) { sum_x(s.items) }
+
+fn main() {
+  let s = Stack(Nil, 0);
+  let p = Point(1, 2);
+  push(s, p);                   # p moves into the stack
+  push(s, Point(3, 4));
+  let q = copy(s);                  # a deep copy; s is still s's
+  push(q, Point(5, 6));
+  println(size(s));                 # 2
+  println(size(q));                 # 3
+  println(total(q));                # 9
+  match pop(s) { None => 0, Some(r) => r.x }
+}

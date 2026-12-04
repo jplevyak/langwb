@@ -1,0 +1,72 @@
+#lang own
+# stack_bad.own — stack.own with one mistake per function; each is reported
+# (tests/run_tests.sh, s17_m1_*).
+# (M5, W8 b: this is ../stack_bad.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type List  = Nil | Cons(head, tail);
+type Stack = Stack(items, size);
+type Point = Point(x, y);
+
+fn push(s, x) {
+  s.items = Cons(x, s.items);
+  s.size = s.size + 1;
+}
+
+fn size(s) { s.size }
+
+fn use_after_move(s) {
+  let p = Point(1, 2);
+  push(s, p);
+  p.x                                # p moved into push
+}
+
+fn shared_to_writer(s) {
+  let r = &s;
+  push(r, Point(3, 4))              # push writes s: r is shared
+}
+
+fn borrow_to_keeper(s) {
+  let q = Point(5, 6);
+  let r = &q;
+  push(s, r)                        # push keeps x: r is a borrow
+}
+
+fn moved_in_branch(s) {
+  let r = Point(7, 8);
+  let t = if size(s) > 1 { r } else { Point(0, 0) };
+  r.y                                # r moved in one branch
+}
+
+fn field_not_put_back(s) {
+  let items = s.items;               # moved out of s, never put back
+  0
+}
+
+fn whole_after_field(s) {
+  let items = s.items;
+  let n = size(s);                  # s used while s.items is out
+  s.items = items;
+  n
+}
+
+fn moved_in_loop(s) {
+  let p = Point(9, 9);
+  let i = 0;
+  while i < 2 {
+    push(s, p);                 # p moved in the first iteration
+    i = i + 1
+  }
+  i
+}
+
+fn main() {
+  let s = Stack(Nil, 0);
+  use_after_move(s);
+  shared_to_writer(s);
+  borrow_to_keeper(s);
+  moved_in_branch(s);
+  field_not_put_back(s);
+  whole_after_field(s);
+  moved_in_loop(s)
+}

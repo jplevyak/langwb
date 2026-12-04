@@ -1,0 +1,53 @@
+#lang own
+# files.own — a resource type with a `drop` (docs/STEP17_OWNERSHIP.md §3,
+# M4): each File is closed exactly once, when its owner's scope ends,
+# through moves into and out of functions, fields, statements and
+# closures. Nothing here closes by hand except `discard`, which drops on
+# purpose.
+# (M5, W8 b: this is ../files.own with no `&` or `&mut` at call sites: an
+# owner passed to a parameter that reads or writes it is lent.)
+
+type File = File(name);
+type Log  = Log(file, lines);
+type List = Nil | Cons(head, tail);
+type Box  = Box(f);
+
+drop File(name) { println(str_concat("close ", name)) }
+
+fn open(name) { println(str_concat("open ", name)); File(name) }
+fn name_of(f) { f.name }                      # f read: the caller drops
+fn write(l, s) { l.lines = l.lines + 1; println(str_concat("  > ", s)) }
+fn reopen(f) { let g = open(str_concat(f.name, ".1")); g }   # f read
+fn keep_open(f) { Log(f, 0) }                 # f keep: the log owns it
+fn discard(f) { drop(f) }                     # f keep: dropped here
+fn first_name(l) { match &l { Nil => "none", Cons(h, t) => h.name } }
+fn call(g) { g(0) }                           # uses a closure up
+fn take_head(l) {                             # the rest of l closes here
+  match l { Nil => open("none"), Cons(h, t) => h }
+}
+
+fn main() {
+  let a = open("a");
+  println(name_of(a));                       # lent: a stays open
+  let log = keep_open(open("log"));           # log owns the file
+  write(log, "one");
+  write(log, "two");
+  let b = reopen(a);                         # b is a new file
+  discard(b);                                 # closes b now
+  a = open("a2");                             # the old a closes here
+  name_of(open("tmp"));                       # tmp: after the call
+  let files = Cons(open("x"), Cons(open("y"), Nil));
+  println(first_name(files));                # lent: nothing closes
+  let h = take_head(Cons(open("p"), Cons(open("q"), Nil)));   # q closes
+  println(str_concat("took ", h.name));
+  open("thrown away");                        # closes at once
+  let box = Box(open("in box"));
+  box.f = open("boxed");                      # "in box" closes here
+  let c = open("captured");
+  let later = |y| discard(c);                 # c moves into the closure
+  call(later);                                # ... which call uses up
+  let k = open("kept");
+  let unused = |y| discard(k);                # never called: k closes at the end
+  println("end of main");
+  0                                           # kept, boxed, p, x, y, log's, a2
+}
