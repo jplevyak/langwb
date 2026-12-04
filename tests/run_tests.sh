@@ -2474,6 +2474,15 @@ expect_eval "s14_is_pure_read_unstored" \
 expect_error "s14_is_pure_in_stage0" \
   'macro pz => syntax_int64(analysis_is_pure(syntax_argument(syntax_form(), 0))); pz(runtime_val(3))' \
   "reads analysis results"
+# FS-7: a call whose result is a constant still runs its effects (the
+# inliner put `println(x)` where the constant result was, and code
+# generation folded it away).
+expect_eval "s14_fs7_effect_in_constant_call" '{ def f = fn(x) => { println(x); x + 1 }; f(2) }' "$(printf '2\n3')"
+expect_eval "s14_fs7_effect_constant_reply" '{ def f = fn(x) => { println(x); 7 }; f(runtime_val(2)) }' "$(printf '2\n7')"
+expect_eval "s14_fs7_calc_unused_let" "$(printf '#lang calc\nf(x) = let u = println(x) in x + 1;\nf 2')" "$(printf '2\n3')"
+mkdir -p "$AOT_TMP_DIR/s14_fs7"
+fl20_check "s14_fs7_effect_in_constant_call_aot" "$(printf '2\n3')" \
+  bash -c "'$LANGWB_ABS' build -o '$AOT_TMP_DIR/s14_fs7/a' -e '{ def f = fn(x) => { println(x); x + 1 }; f(2) }' >/dev/null 2>&1 && '$AOT_TMP_DIR/s14_fs7/a'"
 # Each rule on an MLite program, by `LANGWB_DEBUG_PURITY`'s verdicts.
 mkdir -p "$AOT_TMP_DIR/s14_purity"
 cat >"$AOT_TMP_DIR/s14_purity/rules.mlite" <<'MLITE'

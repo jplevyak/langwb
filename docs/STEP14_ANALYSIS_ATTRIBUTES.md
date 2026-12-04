@@ -411,10 +411,17 @@ tests to `tests/run_tests.sh`, and records its surprises in §6.
   and `sqrt(d * d) * sqrt(d * d)` are shared; a function that prints is
   not; the examples have no such product, so their output and times are
   unchanged (within noise).
-- **FS-7. Calc drops an unused `let`'s `println`** (found here,
-  pre-existing): `f(x) = let u = println(x) in x + 1` prints nothing. The
-  call is gone before the purity pass sees it, so the pass is consistent;
-  the cause is in Calc's lowering and is not fixed here.
+- **FS-7. A call with a constant result lost its effects** (found here,
+  pre-existing; fixed after M5). Calc's `f(x) = let u = println(x) in x +
+  1; f 2` printed only `3`, and so did the core language's `{ println(x);
+  x + 1 }` called as `f(2)`, in the JIT and in a binary. Not Calc's: IFA
+  leaves a function's reply dead when its value is a constant, so the
+  inliner saw `f` as one send (`println(x)`) and put it where the call's
+  constant result was; code generation then skipped that primitive send
+  because its result was constant, checking IFA's built-in effect flag
+  but not a registered primitive's. `virtual_cg_is_const_folded_send`
+  (ifa/codegen/codegen_common.cc) now keeps a registered primitive that
+  is not functional.
 
 ## 6. Out of scope
 
