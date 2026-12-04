@@ -92,7 +92,8 @@ SRCS = src/diag/diagnostic.cc \
 OBJS = $(SRCS:%.cc=%.o)
 
 # The explorer app's assets (src/explore/site/); see the rule after `all`.
-SITE_INC = src/explore/site/index.html.inc src/explore/site/app.js.inc src/explore/site/app.css.inc
+SITE_INC = src/explore/site/index.html.inc src/explore/site/app.js.inc src/explore/site/app.css.inc \
+           src/explore/site/ifa-theme.css.inc
 DEPS = $(OBJS:%.o=%.d)
 
 TARGET = langwb

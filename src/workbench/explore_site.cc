@@ -18,6 +18,9 @@ const char kAppJs[] =
 const char kAppCss[] =
 #include "explore/site/app.css.inc"
     ;
+const char kIfaThemeCss[] =
+#include "explore/site/ifa-theme.css.inc"
+    ;
 
 using explore::json_escape;
 
@@ -287,7 +290,12 @@ std::optional<std::string> ExploreSite::run_page(int64_t id) {
   insert_after(doc, "\"phase1_source\"", "\"files\": [", files);
   insert_after(doc, "\"phase1_source\"", "\"lines\": [", entry_lines);
   std::string title = "run " + std::to_string(id) + ": " + purpose;
-  return ifa_explorer_html(title.c_str(), doc);
+  IfaExplorerPage look;
+  look.brand = "langwb explore";
+  look.home_href = "../index.html#runs";
+  look.home_label = "\u2190 analysis runs";
+  look.theme_css = kIfaThemeCss;
+  return ifa_explorer_html(title.c_str(), doc, look);
 }
 
 std::optional<explore::SiteFile> ExploreSite::file(const std::string &path) {

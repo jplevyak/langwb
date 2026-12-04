@@ -1,0 +1,145 @@
+/* The IFA explorer page (ifa/run-<n>.html) in langwb explore's look: its
+   colors are custom properties (ifa/common/explorer/explorer.css :root),
+   mapped here onto app.css's palette, light or dark with the system. */
+:root {
+  color-scheme: light dark;
+  --font-sans: system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg-primary: #fbfbfa;
+  --bg-secondary: #ffffff;
+  --bg-card: #ffffff;
+  --bg-tertiary: #f1f2f4;
+  --code-bg: #ffffff;
+  --text-main: #1d2129;
+  --text-muted: #6b7280;
+  --text-dim: #9aa1ab;
+  --text-soft: #374151;
+  --text-code: #1d2129;
+  --border: #e3e5e8;
+  --border-strong: #c9cdd3;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-text: #1d4ed8;
+  --on-accent: #ffffff;
+
+  --accent-green: #16a34a;
+  --accent-red: #dc2626;
+  --accent-orange: #ea580c;
+  --accent-purple: #9333ea;
+  --accent-yellow: #ca8a04;
+  --accent-amber: #d97706;
+  --green-text: #067647;
+  --green-text-soft: #067647;
+  --red-text: #b42318;
+  --orange-text: #b54708;
+  --purple-text: #7e22ce;
+  --purple-text-soft: #7e22ce;
+  --yellow-text: #a16207;
+  --field-bg: #2563eb;
+  --btn-green: #067647;
+  --btn-amber: #b54708;
+  --inset-bg: rgba(0, 0, 0, 0.04);
+  --hover-bg: rgba(0, 0, 0, 0.04);
+
+  --focus-bg: #fff3bf;
+  --focus-text: #1d2129;
+  --node-focus-text: #1d2129;
+  --node-user-bg: #eef4ff;
+  --node-user-text: #1d2129;
+  --node-entry-bg: #e7f6ee;
+  --node-entry-border: #16a34a;
+  --node-entry-text: #1d2129;
+  --cfg-send-bg: #f3e8ff;
+  --cfg-send-text: #3b0764;
+  --cfg-if-bg: #ffedd5;
+  --cfg-if-text: #431407;
+  --cfg-goto-bg: #e0e7ff;
+  --cfg-goto-border: #6366f1;
+  --cfg-goto-text: #1e1b4b;
+  --cfg-entry-bg: #d1fae5;
+  --cfg-entry-border: #10b981;
+  --cfg-entry-text: #064e3b;
+  --cfg-exit-bg: #fee2e2;
+  --cfg-exit-text: #450a0a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #15171a;
+    --bg-secondary: #1c1f24;
+    --bg-card: #1c1f24;
+    --bg-tertiary: #262a31;
+    --code-bg: #15171a;
+    --text-main: #e6e8eb;
+    --text-muted: #9aa1ab;
+    --text-dim: #6b7280;
+    --text-soft: #c4c9d0;
+    --text-code: #e6e8eb;
+    --border: #2c3138;
+    --border-strong: #3d434c;
+    --primary: #7aa2ff;
+    --primary-hover: #4f7ee8;
+    --primary-text: #a9c1ff;
+
+    --accent-green: #3fb27f;
+    --accent-red: #f26d6d;
+    --accent-orange: #f08c3c;
+    --accent-purple: #b48cff;
+    --accent-yellow: #d9a825;
+    --accent-amber: #e09a2c;
+    --green-text: #6fd3a4;
+    --green-text-soft: #6fd3a4;
+    --red-text: #ff8a80;
+    --orange-text: #f5b560;
+    --purple-text: #c9a8ff;
+    --purple-text-soft: #c9a8ff;
+    --yellow-text: #f0c75e;
+    --field-bg: #3b6fd8;
+    --btn-green: #2f8a62;
+    --btn-amber: #a8691a;
+    --inset-bg: rgba(0, 0, 0, 0.25);
+    --hover-bg: rgba(255, 255, 255, 0.05);
+
+    --focus-bg: #4a3f12;
+    --focus-text: #ffffff;
+    --node-focus-text: #ffffff;
+    --node-user-bg: #1f2a3d;
+    --node-user-text: #e6e8eb;
+    --node-entry-bg: #173a2c;
+    --node-entry-border: #6fd3a4;
+    --node-entry-text: #e6e8eb;
+    --cfg-send-bg: #2a1d45;
+    --cfg-send-text: #ece3ff;
+    --cfg-if-bg: #3a2414;
+    --cfg-if-text: #ffe8d1;
+    --cfg-goto-bg: #1f2245;
+    --cfg-goto-border: #7c82f0;
+    --cfg-goto-text: #e0e4ff;
+    --cfg-entry-bg: #143a2f;
+    --cfg-entry-border: #3fb27f;
+    --cfg-entry-text: #d1fae5;
+    --cfg-exit-bg: #3d1717;
+    --cfg-exit-text: #fee2e2;
+  }
+}
+
+/* app.css's type and chrome: one sticky bar, a plain brand, pill tabs. */
+body { font: 14px/1.45 var(--font-sans); }
+header { padding: 8px 16px 4px; border-bottom: none; background: var(--bg-secondary); }
+.header-logo, .tab-icon { display: none; }
+.header-title { font-size: 14px; font-weight: 600; color: var(--text-main); gap: 12px; }
+.header-home { font-weight: 400; }
+.header-badge { font-weight: 400; border-radius: 4px; background: none; border: 1px solid var(--border); }
+.stat-pill { font-size: 12px; background: none; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; }
+nav.tab-bar { padding: 0 16px 8px; gap: 2px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); }
+.tab-btn { font-size: 14px; font-weight: 400; color: var(--text-main); padding: 4px 10px;
+  border: none; border-radius: 6px; }
+.tab-btn.active { background: var(--node-user-bg); color: var(--primary); border: none; }
+.view-panel { padding: 16px; }
+.card, .table-container, .canvas-container, .code-container, .pass-stepper, .dock-pane,
+.source-split-col, .splits-header-bar { border-radius: 8px; }
+.card-value { font-size: 1.5rem; font-weight: 600; }
+.btn-sm, .stepper-btn, .dropdown-control, .search-input { font-weight: 400; background: var(--bg-secondary); }
+.btn-sm:hover, .stepper-btn:hover { background: var(--node-user-bg); color: var(--primary); }
+.btn-group .btn-sm.active { background: var(--node-user-bg); color: var(--primary); font-weight: 600; }
+code, pre { background: none; padding: 0; color: var(--text-code); }
