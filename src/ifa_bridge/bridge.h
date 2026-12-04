@@ -85,6 +85,9 @@ struct EvalValue {
   bool b = false;
   bool stdout_dirty = false;
   std::string str;
+  // The program's exit status when it ended on its own (exit(n), a trap)
+  // or by a signal (128 + its number); 0 when it returned a value.
+  int exit_status = 0;
 
   std::string to_string() const {
     if (kind == Kind::Int64) return std::to_string(i64);

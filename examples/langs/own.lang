@@ -35,7 +35,20 @@ prim own_mut transfer => transfer_result_lends(0, 1);
 prim own_copy transfer => transfer_result_copy(0);
 
 for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c);
-for_syntax quote => fn(s) => cat3("\"", s, "\"");
+# A string literal of `s`: its `\` and `"` escaped (a trap's message may
+# quote a program's string).
+for_syntax quote => fn(s) => cat3("\"", own_escape(s, 0, ""), "\"");
+for_syntax own_escape => fn(s, i, acc) =>
+  if i >= string_length(s) then acc
+  else
+    let ch = string_slice(s, i, i + 1) in
+    own_escape(s, i + 1, string_concat(acc, if string_equal(ch, "\"") then "\\\""
+                                            else if string_equal(ch, "\\") then "\\\\" else ch));
+# Does `s` hold `ch`?
+for_syntax own_has_char => fn(s, ch, i) =>
+  if i >= string_length(s) then false
+  else if string_equal(string_slice(s, i, i + 1), ch) then true
+  else own_has_char(s, ch, i + 1);
 # The oracle (W7, below) is on: `OWN_ORACLE=1` when the program is compiled.
 for_syntax own_oracle => fn(u) => string_equal(compile_time_environment("OWN_ORACLE"), "1");
 
@@ -46,14 +59,18 @@ for_syntax own_pat_vars => fn(p) => syntax_children_named(syntax_child(p, 2), "p
 for_syntax own_shown_vars => fn(vs) =>
   if is_nil(tail(vs)) != 0 then syntax_text(head(vs))
   else cat3(syntax_text(head(vs)), ", ", own_shown_vars(tail(vs)));
-for_syntax own_bind_vars => fn(vs, ctor, i, acc) =>
+# `obj`: the value taken apart, `__m__` (a match's) or `__self__` (a drop's).
+for_syntax own_bind_vars => fn(vs, ctor, i, acc, obj) =>
   if is_nil(vs) != 0 then acc
   else
     let v = syntax_child(head(vs), 0) in
     own_bind_vars(tail(vs), ctor, i + 1,
       if syntax_text_is(v, "_") then acc
+      else if string_equal(obj, "__self__") then
+        syntax_template("expr", "{ let $1 = variant_field(__self__, $2, $3); $4 }",
+                        v, syntax_parse("expr", quote(ctor)), syntax_int64(i), acc)
       else syntax_template("expr", "{ let $1 = variant_field(__m__, $2, $3); $4 }",
-                           v, syntax_parse("expr", quote(ctor)), syntax_int64(i), acc));
+                           v, syntax_parse("expr", quote(ctor)), syntax_int64(i), acc), obj);
 for_syntax own_arm_lower => fn(arm, acc) =>
   let p = syntax_child(syntax_child(arm, 0), 0) in
   let body = syntax_child(arm, 2) in
@@ -72,7 +89,7 @@ for_syntax own_arm_lower => fn(arm, acc) =>
     syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) { $4 } else { $5 }",
                     syntax_parse("expr", quote(ctor)), syntax_int64(list_len(vs)),
                     syntax_parse("expr", quote(cat3(ctor, "(", cat3(own_shown_vars(vs), ")", "")))),
-                    own_bind_vars(vs, ctor, 0, body), acc);
+                    own_bind_vars(vs, ctor, 0, body, "__m__"), acc);
 for_syntax own_arms_lower => fn(arms) =>
   if is_nil(arms) != 0 then syntax_parse("expr", "match_failure()")
   else own_arm_lower(head(arms), own_arms_lower(tail(arms)));
@@ -392,14 +409,14 @@ for_syntax own_bind_drops => fn(t, types, ctx) =>
                    own_rest(types, " "), ctx);
 for_syntax own_reach_of => fn(e) => own_dreach(own_node_set(e, 0, ""), "");
 
-# `drop File(fd) { body }` is `fn __drop_File(__m__) { let fd = ...; body }`.
+# `drop File(fd) { body }` is `fn __drop_File(__self__) { let fd = ...; body }`.
 form_macro drop_item =>
   let c = syntax_form() in
   let ctor = syntax_text(syntax_child(c, 1)) in
   let body = syntax_child(c, syntax_child_count(c) - 1) in
   let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
   compile_time_set(cat3("own_drop:", ctor, ""), 1);
-  syntax_replace(syntax_template("stmt", "fn __dropname__(__m__) { $1 }", own_bind_vars(vs, ctor, 0, body)),
+  syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),
                  "__dropname__", syntax_unhygienic_identifier(cat3("__drop_", ctor, "")))
   };
 
@@ -742,8 +759,17 @@ for_syntax own_lend_local => fn(id, rhs, moved) =>
 for_syntax own_let => fn(n, moved, consume, into, k) =>
   let id = own_unwrap(syntax_core_child(n, "bind")) in
   let rhs = syntax_core_child(n, "rhs") in
-  let m0 = own_consume(rhs, id, 0 - 1, moved) in
-  let m1 = if own_is_lend(rhs) then own_lend_local(id, rhs, m0)
+  let pm = syntax_property(n, "own_param_match") in {
+  own_check_part_move(id, rhs, moved);
+  # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
+  let m0 = if (if pm != 0 then true else own_binds_borrowed_part(rhs, moved)) then own_walk(rhs, moved)
+           else own_consume(rhs, id, 0 - 1, moved) in
+  let m1 = if pm != 0 then own_borrow(id, own_resolve(rhs, m0), pm - 1, m0)
+           else if own_is_lend(rhs) then own_lend_local(id, rhs, m0)
+           else if own_binds_borrowed_part(rhs, m0) then
+             (let u = own_unwrap(rhs) in
+              let o = own_unwrap(syntax_argument(u, 0)) in
+              own_borrow(id, own_part_place(own_resolve(o, m0), o, u), own_borrow_kind(o, m0), m0))
            else if own_is_borrow_alias(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), own_borrow_kind(rhs, m0), m0)
            else if own_borrow_call(own_unwrap(rhs)) >= 0 then own_call_borrow(id, own_unwrap(rhs), m0)
            else if own_is_lambda(rhs) then
@@ -753,7 +779,25 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
   let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in {
     if own_drops_at_end(id, rhs, body, m1, m2) then syntax_annotate(n, "own_drop", 1) else 0;
     own_scope_end(id, m2)
+  }
   };
+# Rust's E0509: a match can't move an owned part out of a value whose
+# constructor has a drop (the drop would find the part gone, or the value
+# would never be dropped); it borrows the value instead (`match &e`).
+for_syntax own_check_part_move => fn(id, rhs, moved) =>
+  let u = own_unwrap(rhs) in
+  if own_call_of(u, "variant_field") == false then 0
+  else
+    let o = own_unwrap(syntax_argument(u, 0)) in
+    if string_equal(syntax_text(o), "__m__") == false then 0
+    else if own_is_borrow_local(moved, o) then 0
+    else if own_owned(u) == false then 0
+    else
+      let lit = syntax_text(syntax_argument(u, 1)) in
+      let ctor = string_slice(lit, 1, string_length(lit) - 1) in
+      if compile_time_get(cat3("own_drop:", ctor, "")) == 0 then 0
+      else syntax_error(id, cat3(cat3("can't move ", own_q(syntax_text(id)), " out of a "),
+                                 ctor, cat3(", which has a drop: take it apart by borrowing it (match &", "...", ")")));
 # Drops (W4): `id`, bound to `rhs`, is dropped at its scope's end if it owns
 # a value that needs it and was not moved (a match's `__m__` is not dropped
 # when an arm binds its owned fields: they are, at theirs).
@@ -801,6 +845,31 @@ for_syntax own_moved_into_closure_droppable => fn(l, name) =>
   then own_droppable(own_nth(l, 0))
   else own_moved_into_closure_droppable(own_skip(l), name);
 
+# A match arm's binding of a part of a borrowed value (`match &e`, or a
+# parameter the function reads or writes): a borrow of the value's place,
+# shared or mutable as its borrow is, so rule 4 holds while it is in use.
+# The place is the part (`l.head`) when the value's place is a variable,
+# so the parts are disjoint; deeper (`l.left.head`) it is the whole place.
+for_syntax own_binds_borrowed_part => fn(rhs, moved) =>
+  let u = own_unwrap(rhs) in
+  if own_call_of(u, "variant_field") then
+    (let o = own_unwrap(syntax_argument(u, 0)) in
+     if syntax_is_identifier(o) then own_is_borrow_local(moved, o) else false)
+  else false;
+# Place `p` (of match value `o`)'s part `variant_field(o, "C", k)`.
+for_syntax own_part_place => fn(p, o, u) =>
+  if p == 0 then 0
+  else if own_pfield(p) != 0 then p
+  else
+    let ctor = string_slice(syntax_text(syntax_argument(u, 1)), 1, string_length(syntax_text(syntax_argument(u, 1))) - 1) in
+    let name = own_ctor_field_name(o, ctor, string_to_int64(syntax_text(syntax_argument(u, 2))), 0) in
+    if string_length(name) == 0 then p
+    else syntax_replace(syntax_parse("expr", cat3("__own_r__.", name, "")), "__own_r__", own_root(p));
+# Field `k` of constructor `ctor`, among match value `o`'s types.
+for_syntax own_ctor_field_name => fn(o, ctor, k, i) =>
+  if i >= analysis_type_count(o) then ""
+  else if string_equal(own_ctor_of(analysis_type_name(o, i)), ctor) then analysis_record_field_name(analysis_type_name(o, i), k)
+  else own_ctor_field_name(o, ctor, k, i + 1);
 # A field of a borrow (a `match &e` arm's binding): borrowed, not owned.
 for_syntax own_projects_borrow => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in
@@ -1313,10 +1382,41 @@ for_syntax own_borrow_arg_index => fn(c, k) =>
   else if analysis_result_borrow(c, k) > 0 then k
   else own_borrow_arg_index(c, k + 1);
 
+# `match p { .. }` on a parameter the function reads or writes, that may
+# hold a record: the match's `__m__` borrows it (shared or mutable, by the
+# mode), so its arms bind borrows of its parts, as Rust's match ergonomics
+# do, not owners dropped there. `ps` are the parameters in reverse; `i` the
+# last's index (the captures come first). Marks each such `let __m__ = p`
+# (`own_param_match`: 1 shared, 2 mutable).
+for_syntax own_lent_params => fn(lam, ps, i, acc) =>
+  if is_nil(ps) != 0 then acc
+  else
+    let mode = analysis_function_param_mode(lam, i) in
+    own_lent_params(lam, tail(ps), i - 1,
+      if (if mode == 0 then true else mode == 1) then cons(head(ps), cons(mode + 1, acc)) else acc);
+for_syntax own_lent_mode => fn(l, id) =>
+  if is_nil(l) != 0 then 0
+  else if syntax_free_identifiers_equal(head(l), id) then head(tail(l))
+  else own_lent_mode(tail(tail(l)), id);
+for_syntax own_mark_param_matches => fn(n, lent) =>
+  if (if syntax_core_form_is(n, "let") then string_equal(syntax_text(own_unwrap(syntax_core_child(n, "bind"))), "__m__") else false) then {
+    let rhs = own_unwrap(syntax_core_child(n, "rhs")) in
+    if (if syntax_is_identifier(rhs) then own_owned(rhs) else false) then
+      (let mode = own_lent_mode(lent, rhs) in if mode != 0 then syntax_annotate(n, "own_param_match", mode) else 0)
+    else 0;
+    own_mark_param_matches_from(n, 0, lent)
+  } else own_mark_param_matches_from(n, 0, lent);
+for_syntax own_mark_param_matches_from => fn(n, i, lent) =>
+  if i >= syntax_child_count(n) then 0
+  else { own_mark_param_matches(syntax_child(n, i), lent); own_mark_param_matches_from(n, i + 1, lent) };
+
 check core lambda =>
-  let body = syntax_core_child(syntax_form(), "body") in {
-    own_result(body, [], [], own_ids(syntax_core_child(syntax_form(), "bind"), []));
-    own_fields_left(own_consume(body, syntax_form(), 0 - 5, []))
+  let lam = syntax_form() in
+  let body = syntax_core_child(lam, "body") in
+  let ps = own_ids(syntax_core_child(lam, "bind"), []) in {
+    own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
+    own_result(body, [], [], ps);
+    own_fields_left(own_consume(body, lam, 0 - 5, []))
   };
 
 # ---------------------------------------------------------------------------
@@ -1367,7 +1467,12 @@ for_syntax own_any_user_drop => fn(ts) =>
   if string_length(ts) == 0 then false
   else if own_has_user_drop(own_first(ts, " ")) then true
   else own_any_user_drop(own_rest(ts, " "));
-# ... and none of its fields is read after its drop.
+# ... and none of its fields is read after its drop. A read whose object
+# holds an inner read (already rewritten: `a.b.c`) is named by its field.
+for_syntax own_read_text => fn(n) =>
+  if own_has_char(syntax_text(n), "{", 0)
+  then cat3("... . ", syntax_text(syntax_core_child(n, "field")), "")
+  else syntax_text(n);
 hook analysis_field =>
   let n = syntax_form() in
   if own_oracle(0) == false then n
@@ -1375,7 +1480,7 @@ hook analysis_field =>
   else
     syntax_replace(
       syntax_parse("expr", cat3(cat3("{ let __o__ = __obj__; if own_rt_state(__o__) == 2 ",
-                                     own_trap(cat3("a field of a dropped value read: ", own_q(syntax_text(n)), ""),
+                                     own_trap(cat3("a field of a dropped value read: ", own_q(own_read_text(n)), ""),
                                               syntax_location(n)), " else { 0 }; "),
                                 cat3("__o__.", syntax_text(syntax_core_child(n, "field")), " }"), "")),
       "__obj__", syntax_core_child(n, "obj"));

@@ -685,7 +685,9 @@ int main(int argc, char **argv) {
   langwb::ifa_bridge::EvalValue result;
   bool evaluated = wb.eval_value(source, &result, opts);
   if (!evaluated) {
-    std::fprintf(stderr, "langwb: evaluation failed\n");
+    // A program that ended on its own (a trap, a crash) was reported
+    // with how; its status is langwb's, as a built program's would be.
+    if (result.exit_status == 0) std::fprintf(stderr, "langwb: evaluation failed\n");
   } else {
     if (result.stdout_dirty) std::putchar('\n');
     std::printf("%s\n", result.to_string().c_str());
@@ -701,5 +703,6 @@ int main(int argc, char **argv) {
     record_finisher.active = false;
     return show_record(record_path);
   }
-  return evaluated ? 0 : 1;
+  if (evaluated) return 0;
+  return result.exit_status != 0 ? result.exit_status : 1;
 }

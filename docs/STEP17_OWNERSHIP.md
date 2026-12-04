@@ -668,7 +668,12 @@ the callee's store, return or call that made the mode (W1's site).
   { Leaf => …, Node(…) => … }`, IFA narrows the match's own variable, not
   `n.left`, so storing into a field of `n.left` in the `Node` arm is a type
   error on `Leaf`. *Workaround (and the better Own):* `match &mut n.left {
-  Leaf => …, sub => insert_below(&mut sub, …) }`.
+  Leaf => …, sub => insert_below(&mut sub, …) }`. *The other half, fixed
+  (after M5):* an arm's binding of a part of a borrowed value is a borrow
+  of the part's place (`l.head`; the whole place when the value's is
+  deeper), shared or mutable as the value's borrow is, so rule 4 holds
+  while it is in use; and a match on a parameter the function reads or
+  writes is a match on a borrow (see FO-51).
 - **FO-25. Mode reasons need places.** "`push` stores it into field 'head'
   of a new object" said what, not where. *Fixed* (W1): the reason's node,
   `analysis_param_mode_site`; notes go there.
@@ -846,7 +851,11 @@ when scopes drop nothing).
   drop).
 - **FO-44. Small things.** A reason names the primitive
   (`passes it to 'own_kept'`); a trap under the JIT is "evaluation failed"
-  (exit 1) where AOT exits 70.
+  (exit 1) where AOT exits 70. *The trap, fixed (after M5, general):* a
+  JIT run that ends on its own says how ("the program exited with status
+  70", "killed by signal 11 (Segmentation fault)") and `langwb` exits with
+  that status (a signal as 128 + its number). A crash in the JIT's child
+  had printed only "evaluation failed".
 
 ### M5: borrows in results, implicit borrows (2026-12-04)
 
@@ -910,14 +919,51 @@ implicit lends as to written ones.
   drops, not moves or borrows (FO-43), and a closure that captures by
   borrow (FO-30) can still reach it. The collector stays.
 
+### After M5: the oracle on every value (2026-12-04)
+
+- **FO-51. The oracle had little to check.** It tracks values of a type
+  with a `drop`; four of the six programs have none, and in
+  `files_gap.own` the analysis folded every value to a constant, so the
+  drop glue never read a closure at run time (IFA's LLVM backend indexed a
+  closure as a list there, a crash only the oracle reached once a branch
+  kept the values live). `tests/own_drop_everything.py` gives every
+  constructor a silent drop; the checker must then reject the program or
+  the oracle find nothing. It found:
+  a match on a parameter the function reads or writes bound owners, which
+  were dropped while the caller still owned them (`each(&mut l, bump)`
+  dropped `l`'s boxes); *fixed:* such a match is on a borrow (the check
+  marks the `let __m__ = p`, by `analysis_function_param_mode`, which a
+  `fn`'s lambda node now has: it had it only at the function's name).
+  A match that moved parts out of a value whose constructor has a drop
+  either dropped them twice or never dropped the value; *fixed:* Rust's
+  E0509, "can't move 'h' out of a Cons, which has a drop" (a `drop`'s own
+  body takes its value apart as `__self__`, not a match's `__m__`).
+  And the oracle's own message for a nested field read (`a.b.c`) quoted
+  the inner read's expansion unescaped and failed to parse; *fixed:*
+  `quote` escapes, and such a read is named by its field.
+  `apply`, `higher_order` and `match_borrow` now run clean with every type
+  dropped; `stack`, `buffer` and `files` are rejected (they take lists
+  apart); `tree` still leaks (FO-49's temporaries, FO-52).
+- **FO-52. Setting a variant's field doesn't drop the old value.** `l.tail
+  = Nil` on a `Cons` (or `n.val = v` on a tree `Node`) leaves the old value
+  live; on a plain record (`b.f = e`) it is dropped. *Open.*
+- **FO-53. An assignment's value is what it stored.** `fn set(b, e) { b.f
+  = e }` returns `e` ("keep+returns"), so `set(&mut b, x);` as a
+  statement drops the result, which `b.f` holds: a double drop. In Rust an
+  assignment's value is `()`. *Open:* Own should make it so.
+- **FO-49, again.** A temporary lent to a call (`name_of(&lookup(&m, 2))`)
+  is accepted, and never dropped.
+
 ---
 
 ## 11. Revised Plan (after M0, 2026-12-03; M1–M5, 2026-12-04)
 
 After M5: Step 17 is complete. A record holding a closure now drops what
-the closure keeps (FO-40). One gap remains: the oracle checks drops, not
-moves or borrows (FO-43); closing it would also be what `GC_FREE` at drops
-needs (FO-50).
+the closure keeps (FO-40); matches on borrows bind borrows (FO-24); and the
+oracle, with every type dropped, checks every program (FO-51). Open: FO-52,
+FO-53 and FO-49's temporaries, which that oracle run finds in `tree.own`;
+and the oracle checks drops, not moves or borrows (FO-43), which is also
+what `GC_FREE` at drops needs (FO-50).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending

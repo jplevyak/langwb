@@ -1,0 +1,41 @@
+#lang own
+# match_borrow_bad.own — match_borrow.own's mistakes, one per function
+# (tests/run_tests.sh, s17_match_*). `apart` is not one: a part and another
+# field are disjoint.
+
+type List = Nil | Cons(head, tail);
+type Box  = Box(v);
+type Bag  = Bag(items);
+
+drop Box(v) { 0 }
+drop Cons(head, tail) { 0 }
+
+fn peek(x) { x.v }
+fn keep(b, x) { b.items = Cons(x, b.items) }
+
+fn clobber(l) {                       # l changes while h borrows its part
+  match &l { Nil => 0, Cons(h, t) => { l = Nil; peek(&h) } }
+}
+fn clobber_field(l) {                 # the same, through the parameter
+  match l { Nil => 0, Cons(h, t) => { l.head = Box(9); peek(&h) } }
+}
+fn steal(b, l) {                      # h is a borrow: it can't be kept
+  match &l { Nil => 0, Cons(h, t) => { keep(&mut b, h); 0 } }
+}
+fn take_head(l) {                     # Cons has a drop: no moving parts out
+  match l { Nil => Box(0), Cons(h, _) => h }
+}
+fn apart(l) {                         # fine: h borrows l.head, not l.tail
+  match l { Nil => 0, Cons(h, t) => { l.tail = Nil; peek(&h) } }
+}
+
+fn main() {
+  let l = Cons(Box(1), Nil);
+  let b = Bag(Nil);
+  clobber(&mut l);
+  clobber_field(&mut l);
+  steal(&mut b, &l);
+  apart(&mut l);
+  take_head(Cons(Box(2), Nil));
+  0
+}

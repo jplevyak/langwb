@@ -136,6 +136,14 @@ class AnalysisAttrs {
   // Step 17 M1: for each record type (by IFA name, `List::Cons`), the type
   // names each of its fields may hold, across the program
   // (`analysis_record_field_*`).
+  // Step 17: each record type's field names, in order (by type name).
+  void set_record_field_names(std::string type, std::vector<std::string> names) {
+    record_field_names_[std::move(type)] = std::move(names);
+  }
+  const std::vector<std::string> *record_field_names(const std::string &type) const {
+    auto it = record_field_names_.find(type);
+    return it != record_field_names_.end() ? &it->second : nullptr;
+  }
   void set_record_field_types(std::string type, std::vector<std::vector<std::string>> fields) {
     record_field_types_[std::move(type)] = std::move(fields);
   }
@@ -328,6 +336,7 @@ class AnalysisAttrs {
   std::unordered_map<uint64_t, int> call_target_counts_;
   std::unordered_map<std::string, std::vector<std::vector<std::string>>> record_field_types_;
   std::unordered_map<std::string, ClosureCaptures> closure_captures_;
+  std::unordered_map<std::string, std::vector<std::string>> record_field_names_;
   mutable int active_contour_ = -1;
   mutable std::unordered_map<uint64_t, NodeAttr> active_overrides_;
   mutable std::unordered_map<uint64_t, NodeAttr> contour_views_;

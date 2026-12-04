@@ -4911,6 +4911,42 @@ _expect_file "s17_fo40_closure_in_record" "examples/own/files_gap.own"
 got="$(OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1)" || true
 if [[ "$got" == "$(cat examples/own/files_gap.expected)" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_fo40_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# A match on a borrow, or on a parameter the function reads or writes,
+# binds borrows of the parts (FO-24's other half): not dropped there, and
+# rule 4 holds while one is in use. Parts out of a value with a drop can't
+# be moved (Rust's E0509).
+_expect_file "s17_match_borrow" "examples/own/match_borrow.own"
+got="$(OWN_ORACLE=1 "$LANGWB" examples/own/match_borrow.own 2>&1)" || true
+if [[ "$got" == "$(cat examples/own/match_borrow.expected)" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_match_borrow_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+_expect_file_error "s17_match_clobber" "examples/own/match_borrow_bad.own" \
+  "17:39: error: can't assign to 'l' while 'h' borrows 'l.head' (rule 4)"
+_expect_file_error "s17_match_clobber_field" "examples/own/match_borrow_bad.own" \
+  "20:38: error: can't assign to 'l.head' while 'h' borrows it mutably (rule 4)"
+_expect_file_error "s17_match_steal" "examples/own/match_borrow_bad.own" \
+  "23:52: error: needs an owned value, not a borrow"
+_expect_file_error "s17_match_move_part" "examples/own/match_borrow_bad.own" \
+  "26:32: error: can't move 'h' out of a Cons, which has a drop: take it apart by borrowing it (match &...)"
+got="$( ("$LANGWB" examples/own/match_borrow_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
+if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_match_error_count]: expected 5 errors from match_borrow_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+# Every constructor given a silent drop: the oracle then tracks every record
+# value, and the checker must reject the program or the oracle find
+# nothing. (tree.own is not here yet: a temporary `&lookup(..)` and a
+# variant's field set leak, FO-49 and FO-52.)
+mkdir -p "$AOT_TMP_DIR/drop_everything"
+for prog in apply higher_order match_borrow; do
+  python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+for prog in stack buffer files; do
+  python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
+  if [[ "$got" == *"which has a drop: take it apart by borrowing it"* && "$got" != *"own oracle"* ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s17_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
   "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"
@@ -4990,6 +5026,23 @@ check call via => { println(analysis_result_borrow(syntax_form(), 0)); println(a
   let l = Cons(B(1), Nil) in
   first(l).v + firstm(l).v + via(l).v
 }' "$(printf '1\n0\n1\n0\n2\n1\n1\n0\n3')"
+
+# A JIT run that ends on its own says how, and langwb exits as the built
+# program would: a signal is 128 + its number (FO-44; a crash was only
+# "evaluation failed", exit 1).
+mkdir -p "$AOT_TMP_DIR/run_end"
+printf 'prim boom_abort c_call "abort" () -> void;\nprim boom_exit c_call "exit" (int64) -> void;\n' \
+  > "$AOT_TMP_DIR/run_end/boom.lang"
+printf '#lang boom\nboom_abort(); 1\n' > "$AOT_TMP_DIR/run_end/abort.ml"
+printf '#lang boom\nboom_exit(70); 1\n' > "$AOT_TMP_DIR/run_end/exit.ml"
+for case in "abort|134|langwb: error: the program was killed by signal 6 (Aborted)" \
+            "exit|70|langwb: error: the program exited with status 70"; do
+  IFS='|' read -r name want_rc want_out <<<"$case"
+  rc=0
+  got="$(LANGWB_LANG_PATH="$AOT_TMP_DIR/run_end" "$LANGWB" "$AOT_TMP_DIR/run_end/$name.ml" 2>&1)" || rc=$?
+  if [[ "$rc" == "$want_rc" && "$got" == "$want_out" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [run_end_$name]: rc $rc, got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

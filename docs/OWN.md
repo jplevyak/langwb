@@ -101,6 +101,14 @@ stack_bad.own:10:17: note: push stores it into field 'head' of a new object
    used later.
 5. **Modes are checked at calls** (the table above).
 
+A `match` on a borrow (`match &t`), or on a parameter the function only
+reads or writes, binds borrows of the parts, as Rust's match ergonomics
+do: they are not the function's to drop, and while one is in use the value
+can't change (`l = Nil` while `h` from `Cons(h, t)` is used later is a rule
+4 error; `l.tail = Nil` is fine, `h` borrows `l.head`). A `match` on an
+owned value moves its parts out, unless its constructor has a `drop`: then
+it is taken apart by borrowing it (`match &e`), as in Rust (E0509).
+
 ### Returning a borrow
 
 A function may return a borrow of a parameter, or of a part of one:
@@ -212,17 +220,30 @@ own oracle: 1 value(s) with a drop never dropped
 ```
 
 The checker accepts every program in `examples/own/`, and each runs the same
-under the oracle. A trap in an accepted program is a bug in Own; the oracle
-found the last one in `files_gap.own` (a record that held a closure didn't
-drop what the closure kept), now fixed.
+under the oracle. A trap in an accepted program is a bug in Own. Under the
+JIT, `langwb` exits with the trap's status (70) as a built program does,
+and says how a program that crashed ended ("killed by signal 11").
+
+Only values of a type with a `drop` are tracked, so most programs give the
+oracle nothing to check. `tests/own_drop_everything.py` gives every
+constructor a silent `drop C(..) { 0 }`; the checker must then reject the
+program or the oracle find nothing. That is how the matching rules above
+were found.
 
 ### What Own leaves out
 
 No `unsafe`, no shared ownership or interior mutability, no threads, no
 arrays, no lifetimes beyond "a borrow of this parameter", and no borrow of
 a temporary (`root_ref(Map(Leaf, 0))`). One record field can't hold
-closures of two different functions that keep values with a drop. Memory is collected, not freed at a
-drop.
+closures of two different functions that keep values with a drop. Memory
+is collected, not freed at a drop.
+
+Known gaps (the oracle finds them): a temporary lent to a call
+(`name_of(&lookup(&m, 2))`) is never dropped; setting a variant's field
+(`l.tail = Nil` on a `Cons`) doesn't drop the old value; and a function
+whose last expression is an assignment (`fn set(b, e) { b.f = e }`)
+returns what it stored, so a caller that throws the value away drops it
+twice.
 
 ---
 

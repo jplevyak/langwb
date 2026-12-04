@@ -1,0 +1,28 @@
+#lang own
+# match_borrow.own — taking apart a borrowed value (docs/STEP17_OWNERSHIP.md,
+# FO-24's other half): a match on a borrow, or on a parameter the function
+# only reads or writes, binds borrows of the parts. They are not the
+# function's to drop, and the value can't change while one is in use.
+
+type List = Nil | Cons(head, tail);
+type Box  = Box(v);
+
+drop Box(v) { println("drop box"); println(v) }
+
+fn peek(x) { x.v }                                       # x read
+fn bump(x) { x.v = x.v + 1 }                             # x write
+fn sum(l) {                                              # l read
+  match l { Nil => 0, Cons(h, t) => peek(&h) + sum(&t) }
+}
+fn each(l, f) {                                          # l: as f does
+  match l { Nil => 0, Cons(h, t) => { f(&mut h); each(&mut t, f) } }
+}
+fn first(l) { match &l { Nil => 0, Cons(h, t) => h.v } } # l read
+
+fn main() {
+  let l = Cons(Box(1), Cons(Box(2), Nil));
+  println(sum(&l));                                      # 3
+  each(&mut l, bump);
+  println(first(&l));                                    # 2
+  0                                                      # drops both boxes
+}

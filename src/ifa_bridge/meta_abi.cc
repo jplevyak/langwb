@@ -927,6 +927,18 @@ extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k,
   return gc_string(out);
 }
 
+// Step 17: record type `t`'s field `k`'s name (`analysis_record_field_name`),
+// or "".
+extern "C" const char *_CG_attr_record_field_name(const char *t, int64_t k) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_record_field_name") && t && g_meta_session &&
+      g_meta_session->macro_ctx && g_meta_session->macro_ctx->attrs()) {
+    const auto *ns = g_meta_session->macro_ctx->attrs()->record_field_names(t);
+    if (ns && k >= 0 && static_cast<size_t>(k) < ns->size()) out = (*ns)[static_cast<size_t>(k)];
+  }
+  return gc_string(out);
+}
+
 // Step 17 (FO-40): a closure type (`closure:<function>`, as a record
 // field's types name one): its captures, what each may hold, and the
 // closure's mode for each (`closure_capture(c, k)` reads one).
@@ -1631,7 +1643,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_closure_capture_count", true);
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
-  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name",
+  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
                            "attr_fn_param_name", "attr_fn_param_mode_reason"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =

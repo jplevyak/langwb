@@ -52,6 +52,19 @@ extern "C" void _CG_wb_result(int64_t value) {
   }
 }
 
+// A JIT run that did not return a value: say how the program ended (a
+// crash under the JIT was only "evaluation failed").
+static void report_program_end(int status) {
+  if (status > 128) {
+    int sig = status - 128;
+    const char *name = ::strsignal(sig);
+    langwb::diag::emitf(langwb::diag::Severity::Error, "run", langwb::diag::SourceRange{}, "the program was killed by signal %d (%s)\n", sig,
+                name ? name : "unknown");
+  } else if (status != 0) {
+    langwb::diag::emitf(langwb::diag::Severity::Error, "run", langwb::diag::SourceRange{}, "the program exited with status %d\n", status);
+  }
+}
+
 static void jit_emit_sink(const char *data, size_t len) {
   if (g_jit_result_fd >= 0 && data && len > 0) {
     (void)::write(g_jit_result_fd, data, len);
@@ -1166,6 +1179,12 @@ std::unordered_map<Sym *, ValueRole> &value_roles() {
   static std::unordered_map<Sym *, ValueRole> roles;
   return roles;
 }
+// Step 17: each function's lambda node. A named `fn`'s symbol is written
+// at its name, but a `check core lambda` is given the lambda.
+std::unordered_map<Sym *, const syntax::SyntaxObj *> &fn_lambda_nodes() {
+  static std::unordered_map<Sym *, const syntax::SyntaxObj *> nodes;
+  return nodes;
+}
 
 // How a diagnostic names the value `construct` imposes a requirement on: the
 // node's own description (`stx_describe`), else `<what> <prep> '<construct the
@@ -1348,6 +1367,7 @@ Sym *lower_lambda(const syntax::SyntaxObj *node, Code **enclosing_code, const En
     fn = new_Sym(fn_name.c_str());
   }
   attach_loc(fn, node);
+  fn_lambda_nodes()[fn] = node;
   fn->in = lctx.enclosing_fn;
   fn->nesting_depth = LOCALLY_NESTED;
   fn->cont = new_Sym();
@@ -2932,6 +2952,43 @@ void compute_param_modes(FA *fa) {
   }
 }
 
+// Step 17 M2 (W6): the parameter modes of the function written at node
+// `fn_at`, each contour's (IFA's clones of a function are Funs of their
+// own, written at the same node: they are its contours too).
+void add_function_param_modes(NodeAttr &attr, const syntax::SyntaxObj *fn_at) {
+  std::vector<EntrySet *> family;
+  for (Fun *h : pdb->fa->funs) {
+    if (h && h->sym && ast_node(h->sym->ast) == fn_at) {
+      for (EntrySet *es : h->ess) if (es) family.push_back(es);
+    }
+  }
+  int ci = 0;
+  for (EntrySet *es : family) {
+    Fun *g = es->fun;
+    auto mit = g_param_modes.find(es);
+    if (mit == g_param_modes.end()) continue;
+    // Position 0 is the function itself; the parameters follow.
+    for (size_t i = 1; i < mit->second.size(); ++i) {
+      const ParamModeInfo &pm = mit->second[i];
+      ParamModeAttr pa;
+      pa.contour = ci;
+      pa.param = static_cast<int>(i) - 1;
+      Var *fv = g->args.get(g->positional_arg_positions[static_cast<int>(i)]);
+      pa.name = fv && fv->sym && fv->sym->name ? display_names_in(fv->sym->name) : "?";
+      pa.mode = pm.mode;
+      pa.returns = pm.returns;
+      pa.reason = display_names_in(pm.reason);
+      // Step 17 M5: a read parameter whose borrow is the result.
+      if (pa.reason.empty() && pm.returns_borrow)
+        pa.reason = pm.returns_borrow & 2 ? "returns a mutable borrow of it" : "returns a borrow of it";
+      pa.site = pm.site;
+      pa.owned = pm.owned;
+      attr.param_modes.push_back(std::move(pa));
+    }
+    ++ci;
+  }
+}
+
 NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields = nullptr) {
   NodeAttr attr;
   if (!s) return attr;
@@ -3277,37 +3334,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     attr.fn_name = fun_shown(g, false);
     attr.fn_captures = fn_captures;
     if (closure_types.size() == 1) attr.closure_type = *closure_types.begin();
-    std::vector<EntrySet *> family;
-    for (Fun *h : pdb->fa->funs) {
-      if (h && h->sym && ast_node(h->sym->ast) == fn_at) {
-        for (EntrySet *es : h->ess) if (es) family.push_back(es);
-      }
-    }
-    int ci = 0;
-    for (EntrySet *es : family) {
-      Fun *g = es->fun;
-      auto mit = g_param_modes.find(es);
-      if (mit == g_param_modes.end()) continue;
-      // Position 0 is the function itself; the parameters follow.
-      for (size_t i = 1; i < mit->second.size(); ++i) {
-        const ParamModeInfo &pm = mit->second[i];
-        ParamModeAttr pa;
-        pa.contour = ci;
-        pa.param = static_cast<int>(i) - 1;
-        Var *fv = g->args.get(g->positional_arg_positions[static_cast<int>(i)]);
-        pa.name = fv && fv->sym && fv->sym->name ? display_names_in(fv->sym->name) : "?";
-        pa.mode = pm.mode;
-        pa.returns = pm.returns;
-        pa.reason = display_names_in(pm.reason);
-        // Step 17 M5: a read parameter whose borrow is the result.
-        if (pa.reason.empty() && pm.returns_borrow)
-          pa.reason = pm.returns_borrow & 2 ? "returns a mutable borrow of it" : "returns a borrow of it";
-        pa.site = pm.site;
-        pa.owned = pm.owned;
-        attr.param_modes.push_back(std::move(pa));
-      }
-      ++ci;
-    }
+    add_function_param_modes(attr, fn_at);
   }
   attr.call_targets.assign(targets.begin(), targets.end());
   attr.pure_known = any_pure_call || any_impure_call;
@@ -3804,7 +3831,10 @@ std::string display_type_name(const std::string &name) {
   return display_names_in(name);
 }
 
-WbCallbacks::WbCallbacks() { value_roles().clear(); }
+WbCallbacks::WbCallbacks() {
+  value_roles().clear();
+  fn_lambda_nodes().clear();
+}
 
 Sym *WbCallbacks::new_Sym(cchar *name) {
   auto *ws = new WbSymbol();
@@ -4533,6 +4563,26 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   for (const auto &[node_id, sym] : node_syms) {
     out_attrs->set(node_id, extract_sym_attr(sym, top, &record_fields));
   }
+  // Step 17: a function's lambda node (a `fn` definition's, whose value no
+  // node holds) has its parameter modes too, so a check on the lambda can
+  // ask how the function uses its parameters. Its contours are the Funs
+  // written at the function's own node (for a named `fn`, its name).
+  {
+    std::set<const syntax::SyntaxObj *> done;
+    for (Fun *g : pdb->fa->funs) {
+      if (!g || !g->sym) continue;
+      const syntax::SyntaxObj *fn_at = ast_node(g->sym->ast);
+      auto lit = fn_lambda_nodes().find(g->sym);
+      const syntax::SyntaxObj *lam = lit != fn_lambda_nodes().end() ? lit->second : nullptr;
+      if (!fn_at || !lam || !done.insert(lam).second) continue;
+      const NodeAttr *have = out_attrs->get(lam);
+      if (have && !have->param_modes.empty()) continue;
+      NodeAttr attr = have ? *have : NodeAttr{};
+      attr.fn_name = fun_shown(g, false);
+      add_function_param_modes(attr, fn_at);
+      if (!attr.param_modes.empty()) out_attrs->set(lam->node_id, std::move(attr));
+    }
+  }
 
   // Step 17 M1: what each record type's fields may hold, by type name.
   {
@@ -4557,6 +4607,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
     };
     std::map<std::string, std::vector<std::set<std::string>>> table;
     std::map<std::string, std::vector<std::set<std::string>>> closures;
+    std::map<std::string, std::vector<std::string>> names;
     std::map<std::string, Fun *> closure_funs;
     for (CreationSet *cs : pdb->fa->css) {
       if (Fun *g = closure_fun(cs)) {
@@ -4583,6 +4634,11 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       }
       auto &row = table[t->name];
       if (row.size() < fields.size()) row.resize(fields.size());
+      if (names[t->name].size() < fields.size()) {
+        std::vector<std::string> ns;
+        for (Sym *f : fields) ns.push_back(f->name ? f->name : "");
+        names[t->name] = std::move(ns);
+      }
       for (size_t k = 0; k < fields.size(); ++k) {
         AVar *fv = fields[k]->name ? cs->var_map.get(fields[k]->name) : nullptr;
         if (!fv && static_cast<int>(k) < cs->vars.n) fv = cs->vars[static_cast<int>(k)];
@@ -4598,6 +4654,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       for (auto &set : row) out.emplace_back(set.begin(), set.end());
       out_attrs->set_record_field_types(name, std::move(out));
     }
+    for (auto &[name, ns] : names) out_attrs->set_record_field_names(name, std::move(ns));
     // A capture's mode: the closure function's mode for that parameter
     // (captures are its first parameters), joined over its contours.
     for (auto &[name, row] : closures) {
@@ -4779,6 +4836,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     ssize_t nread = ::read(fds[0], &result, sizeof(result));
     ::close(fds[0]);
     ok = (status == 0 && nread == static_cast<ssize_t>(sizeof(result)));
+    report_program_end(status);
   }
 
   PrimRegistry::set_active(nullptr);
@@ -4900,6 +4958,8 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   PrimRegistry::set_active(nullptr);
   end_ifa_run();
 
+  out_value->exit_status = status;
+  report_program_end(status);
   if (status != 0 || out_str.empty()) return false;
   out_value->stdout_dirty = false;
   if (out_str.front() == '\x01') {
