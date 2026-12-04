@@ -481,12 +481,16 @@ function*).
 | `syntax_int64(v)`, `syntax_float64(v)` | a number literal |
 | `syntax_call(f, args)` | a call (core `app`); `args` is a tuple or one argument |
 | `syntax_unhygienic_identifier(name)` | an identifier that binds and refers at the use site |
+| `syntax_identifier_like(n, name)` | an identifier `name` with node `n`'s scopes: it refers as a name written where `n` was would (Racket's `datum->syntax`). An analysis macro whose call a language's macro wrote can still name a definition of the program (Step 17 M4) |
 | `syntax_copy_location(dst, src)` | `dst`, located at `src` (for diagnostics) |
 | `syntax_describe(n, what)` | a description of `n` for messages |
 | `syntax_error(n, msg)` | reports `msg` at `n` |
 | `syntax_error_note(n, msg, m, note)` | reports `msg` at `n`, with `note` at `m` |
 | `syntax_location(n)` | `"line:column"`, as diagnostics print it |
-| `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros |
+| `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros (`syntax_set_property` returns a copy with the property) |
+| `syntax_annotate(n, k, v)` | sets property `k` on `n` itself, so a later stage sees it: a check (which runs on the analysis stage's first tree, before its macros rewrite it) can leave what it found for an analysis macro or hook, which reads it with `syntax_property` (Step 17 M4) |
+| `compile_time_set(key, v)`, `compile_time_get(key)` | the compilation's compile-time store: integers by name that one compile-time function leaves for another (a declaration's macro for a check); `0` when unset. Each compilation has its own (Step 17 M4) |
+| `compile_time_environment(name)` | the environment variable `name`, or `""`, as the program is compiled: a language's switch (Own's `OWN_ORACLE`) |
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
 | `syntax_same_scopes(a, b)` | the two have the same scope set |
 | `syntax_bound_identifiers_equal(a, b)` | Racket's `bound-identifier=?`: one would bind the other |
@@ -543,6 +547,7 @@ Arguments are numbered from 0.
 | `transfer_result_int64()`, `transfer_result_float64()`, `transfer_result_bool()` | the result has that type |
 | `transfer_result_constant_int64(v)`, `transfer_result_constant_float64(v)`, `transfer_result_constant_bool(b)` | the result is that constant |
 | `transfer_result_argument(k)` | the result is argument `k`'s value |
+| `transfer_keeps(k)` | the call keeps argument `k`: the parameter-mode pass counts a parameter passed to it as kept (Own's `drop`). It emits no result: pair it with one (Step 17 M4) |
 | `transfer_result_copy(k)` | the result is a copy of argument `k`'s value: the same types to IFA, but a new value to the parameter-mode pass (`analysis_param_mode`), so a function that returns it keeps nothing (Step 17 M2) |
 | `transfer_result_field(k, f)` | the result is field `f` of argument `k` |
 | `transfer_result_operator(op)` | the result is what the core operator `op` (`"+"`, `"*"`, …) gives on the arguments |
@@ -563,6 +568,14 @@ all of them).
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
 | `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9) |
 
+The runtime library also has an **object side table** for a language's
+run-time checks, which a language binds with `prim … c_call` (Own's oracle
+does): `_CG_wb_object_state(o)` (an object's int64 state, `0` if none),
+`_CG_wb_set_object_state(o, v)` (returns the old state) and
+`_CG_wb_count_object_states(v)` (how many objects have state `v`). The table
+holds its objects, so an address is not reused while it has a state (Step
+17 M4).
+
 Minilang's library (§4.3) adds the list and demo primitives. Everything
 else a language binds itself, with `prim … c_call`.
 
@@ -579,6 +592,7 @@ else a language binds itself, with `prim … c_call`.
 | `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
 | `LANGWB_RECORD_TRACE=<file>` | Write a text trace of the stages (modules, forms, trees, runs, clone decisions); the golden tests use it. |
 | `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
+| `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops (the oracle). |
 | `LANGWB_DEBUG_MODES=1` | Print each contour's parameter modes and their reasons, and the pass's time (`analysis_param_mode`, §7.2). |
 | `LANGWB_DUMP_IF1=1` | Dump the generated IF1 and IFA's verbose diagnostics. |
 | `LANGWB_TRACE=1` | Print each smoke test as it runs. |

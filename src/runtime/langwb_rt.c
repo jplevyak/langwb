@@ -366,3 +366,62 @@ int64_t _CG_wb_str_to_int(const char *s) {
 /* A C function with `bool` in its signature, for the tests of `prim`
  * signatures with `bool` (Step 14 C2): no standard C function has one. */
 bool _CG_wb_test_bool_not(bool b) { return !b; }
+
+// ---------------------------------------------------------------------------
+// An object side table (Step 17 M4): an int64 state per heap object, by its
+// address, for a language's run-time checks (Own's oracle: a value with a
+// drop is live, then dropped, once). A language binds these with
+// `prim ... c_call`. The table is uncollectable and holds its objects, so an
+// address is never reused while it has a state. Open addressing; a state
+// of 0 is "none".
+typedef struct {
+  intptr_t key;
+  int64_t val;
+} wb_obj_slot;
+static wb_obj_slot *wb_obj_slots;
+static int64_t wb_obj_cap, wb_obj_used;
+
+static int64_t wb_obj_index(intptr_t key) {
+  uint64_t h = (uint64_t)key * 0x9E3779B97F4A7C15ull;
+  int64_t i = (int64_t)(h >> 20) & (wb_obj_cap - 1);
+  while (wb_obj_slots[i].key && wb_obj_slots[i].key != key) i = (i + 1) & (wb_obj_cap - 1);
+  return i;
+}
+
+static void wb_obj_grow(void) {
+  wb_obj_slot *old = wb_obj_slots;
+  int64_t old_cap = wb_obj_cap;
+  wb_obj_cap = old_cap ? old_cap * 2 : 1024;
+  wb_obj_slots = (wb_obj_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
+  memset(wb_obj_slots, 0, sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
+  for (int64_t i = 0; i < old_cap; ++i) {
+    if (old[i].key) wb_obj_slots[wb_obj_index(old[i].key)] = old[i];
+  }
+  if (old) GC_FREE(old);
+}
+
+int64_t _CG_wb_object_state(void *o) {
+  if (!o || !wb_obj_cap) return 0;
+  return wb_obj_slots[wb_obj_index((intptr_t)o)].val;
+}
+
+int64_t _CG_wb_set_object_state(void *o, int64_t v) {
+  if (!o) return 0;
+  if ((wb_obj_used + 1) * 2 > wb_obj_cap) wb_obj_grow();
+  int64_t i = wb_obj_index((intptr_t)o);
+  int64_t old = wb_obj_slots[i].val;
+  if (!wb_obj_slots[i].key) {
+    wb_obj_slots[i].key = (intptr_t)o;
+    ++wb_obj_used;
+  }
+  wb_obj_slots[i].val = v;
+  return old;
+}
+
+int64_t _CG_wb_count_object_states(int64_t v) {
+  int64_t n = 0;
+  for (int64_t i = 0; i < wb_obj_cap; ++i) {
+    if (wb_obj_slots[i].key && wb_obj_slots[i].val == v) ++n;
+  }
+  return n;
+}

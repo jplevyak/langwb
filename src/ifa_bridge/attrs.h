@@ -280,6 +280,11 @@ class AnalysisAttrs {
   // Every node's attributes and every reference's binder, for the
   // compilation record (Step 13).
   const std::unordered_map<uint64_t, NodeAttr> &all() const { return attrs_; }
+  // A node's parameter modes, from another analysis of the program (the
+  // one its checks and hooks saw: Step 17 M4).
+  void set_param_modes(uint64_t node_id, std::vector<ParamModeAttr> modes) {
+    if (auto it = attrs_.find(node_id); it != attrs_.end()) it->second.param_modes = std::move(modes);
+  }
   const std::unordered_map<uint64_t, uint64_t> &all_ref_binders() const { return ref_to_binder_; }
   int fn_info_count() const { return static_cast<int>(fn_infos_.size()); }
 

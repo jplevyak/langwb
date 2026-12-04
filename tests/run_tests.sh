@@ -4879,6 +4879,58 @@ got="$("$LANGWB" explore --query "select group_concat(name || ':' || coalesce(mo
 if [[ "$got" == "f:- x:read f:read x:keep" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_m3_apply_contours]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 17, M4 (docs/STEP17_OWNERSHIP.md): drops (W4) and the oracle (W7).
+_expect_file "s17_m4_files" "examples/own/files.own"
+_expect_file_error "s17_m4_use_after_drop" "examples/own/files_bad.own" "16:2: error: 'f' was dropped at 15:7"
+_expect_file_error "s17_m4_use_after_keep" "examples/own/files_bad.own" "22:2: error: 'f' was moved into 'keep_open' at 21:22"
+_expect_file_error "s17_m4_drop_a_borrow" "examples/own/files_bad.own" "26:7: error: drop needs an owned value, not a borrow"
+_expect_file_error "s17_m4_one_path" "examples/own/files_bad.own" "31:19: error: 'f' is moved on this path but not on the other, and it has a drop"
+got="$( ("$LANGWB" examples/own/files_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
+if [[ "$got" == "4" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m4_error_count]: expected 4 errors from files_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+# Every accepted Own program runs the same under the oracle, JIT and AOT.
+for prog in stack buffer apply tree higher_order files; do
+  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_m4_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+for prog in files tree; do
+  rm -f "$AOT_TMP_DIR/s17_$prog"
+  if OWN_ORACLE=1 "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s17_$prog" >/dev/null 2>&1 &&
+     [[ "$("$AOT_TMP_DIR/s17_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s17_m4_aot_$prog]" >&2; FAIL=$((FAIL + 1)); fi
+done
+# The oracle finds a gap the checker has (a closure that keeps a File is
+# never dropped), and a trap fails the run.
+if "$LANGWB" examples/own/files_gap.own >/dev/null 2>&1; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m4_gap_accepted]" >&2; FAIL=$((FAIL + 1)); fi
+got="$( (OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1 && echo ran-ok) || true)"
+if [[ "$got" == *"own oracle: 1 value(s) with a drop never dropped"* && "$got" != *ran-ok* ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s17_m4_oracle_gap]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
+_lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
+  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f))"
+_lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",17,4]]' \
+  "$(printf '%s\n' 'DIAG ' "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
+    "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 18)")"
+# The general pieces, in minilang: a check's note for an analysis macro
+# (`syntax_annotate`), the compile-time store, and a primitive that keeps.
+_expect_stdout "s17_m4_annotate" '
+prim mark transfer => transfer_result_argument(0);
+check core let => { syntax_annotate(syntax_core_child(syntax_form(), "rhs"), "k", 7); 0 };
+analysis_macro mark => syntax_int64(syntax_property(syntax_form(), "k"));
+{ def f = fn(a) => { let y = mark(a) in y }; println(f(1)); f("s") }' "$(printf '7\n7')"
+_expect_stdout "s17_m4_compile_time_store" '
+macro remember => { compile_time_set("seen", 41); syntax_int64(0) };
+macro recall => syntax_int64(compile_time_get("seen") + 1);
+{ remember(); println(recall()); 0 }' "$(printf '42\n0')"
+_expect_stdout "s17_m4_transfer_keeps" '
+type B = B(v);
+prim sink transfer => { transfer_keeps(0); transfer_result_int64() };
+analysis_macro sink => syntax_int64(0);
+check call give => { println(analysis_param_mode(syntax_form(), 0)); 0 };
+{ def give = fn(x) => sink(x); give(B(1)) }' "$(printf '2\n0')"
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

@@ -1,0 +1,220 @@
+# Own: Ownership Without Annotations
+
+Own is a small language in which every record has one owner, as in Rust,
+but nothing is declared: no types, no lifetimes, no `mut`. What a function
+does with each parameter (reads it, writes it, or keeps it) is inferred
+from the whole program, separately for each way the function is used.
+`&x` lends a value and `&mut x` lends it for writing. A value with a `drop`
+is closed exactly once, when its owner's scope ends. A program that breaks
+the rules is rejected before it runs, with the reason and the line that
+caused it.
+
+This page has two parts. The first shows how to write Own. The second shows
+how [`own.lang`](../examples/langs/own.lang) implements it, with no
+Own-specific C++, for readers writing their own language after the
+[tutorial](TUTORIAL.md). The design, its milestones and its friction log
+are in [STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md).
+
+---
+
+## Part 1: Writing Own
+
+### Running a program
+
+```bash
+make
+./langwb examples/own/stack.own                   # run it (JIT)
+./langwb build examples/own/files.own -o files && ./files   # a binary
+OWN_ORACLE=1 ./langwb examples/own/files.own      # with run-time checks
+./langwb explore examples/own/apply.own           # see the inferred modes
+```
+
+Editors get diagnostics, hover (with each function's parameter modes) and
+go-to-definition from `langwb --lsp`. The examples are in
+[`examples/own/`](../examples/own/), each with its `.expected` output; each
+`_bad` twin has one mistake per function.
+
+### Values and owners
+
+```text
+#lang own
+type List = Nil | Cons(head, tail);
+type Stack = Stack(items, n);
+
+fn push(s, x) { s.items = Cons(x, s.items); s.n = s.n + 1 }
+
+fn main() {
+  let s = Stack(Nil, 0);
+  let p = Stack(Nil, 0);
+  push(&mut s, p);          # p moves into s
+  println(s.n);             # 1
+  p.n                       # error: 'p' was moved into 'push' at 10:15
+}
+```
+
+- **Records and variants** (`type`) have one owner. Numbers, booleans and
+  strings are values: they are copied, never moved.
+- **Passing an owner moves it**: `f(x)` gives `x` to `f`, and `x` can't be
+  used again until it is assigned. So do `let y = x`, storing `x` in a
+  field or a new record, returning it, and `match x`.
+- **`&x` lends** it for reading, **`&mut x`** for writing. A lend lasts
+  while the borrow is used, at most to the end of the statement that made
+  it or the block of the `let` that holds it.
+- **`copy(e)`** is a deep copy, written for the types `e` can hold.
+- **`replace(place, v)`** puts `v` in `place` and gives back the old value.
+- **A field can move out to be put back**: `s.items = Cons(x, s.items)` is
+  fine (Own has no unwinding), but a field moved out and not put back
+  before its owner is used is an error.
+
+### What a function does with a parameter
+
+Each parameter of each use of a function is **read**, **write** or
+**keep**, inferred from its body and from what it calls:
+
+| Mode | When | A caller passes |
+|---|---|---|
+| keep | the function stores the value, returns it, or passes it to one that keeps it | an owner (it moves), or `copy(...)` |
+| write | the function stores into it, or moves a field out and puts one back | `&mut x`, or an owner |
+| read | otherwise | anything |
+
+Hover on a function shows its modes and why, per use:
+`apply(f, x: keep)` when `f` keeps its argument and `apply(f, x: read)`
+when it only reads it. An error points at the reason:
+
+```text
+stack_bad.own:28:15: error: needs an owned value, not a borrow
+stack_bad.own:10:17: note: push stores it into field 'head' of a new object
+```
+
+### Borrows (the rules)
+
+1. **One owner.** A value moved on one path of an `if` is moved after it.
+2. **Fields move out only to be put back** (above).
+3. **Borrows are second class.** A borrow can be passed, bound to a local
+   and read through; it can't be stored in a record, returned, or kept by a
+   closure. So Own needs no lifetimes.
+4. **One writer.** While a `&mut` borrow of a place is in use, nothing else
+   may use the place or any place overlapping it: `f(&mut s, &s)` is an
+   error, and so is reading `s.n` while a borrow of `s` taken earlier is
+   used later.
+5. **Modes are checked at calls** (the table above).
+
+### Closures
+
+`|x| e` is a closure. It captures what it names, and the closure's own
+modes say how: a capture it only reads is lent, one it writes is lent
+mutably, one it keeps is moved in.
+
+```text
+let bag = Bag(Nil, 0);
+let give = |x| put(&mut bag, x);   # borrows bag mutably while give is used
+give(Box(5));
+println(bag.n);                     # fine: give is not used again
+let take = |y| put(&mut bag, owned);   # owned moves into the closure
+take(0);
+take(1);                            # error: 'take' was used up by a call
+```
+
+A closure that borrows is a borrow (rule 3): it can't be stored or
+returned. Make it keep what it captures instead.
+
+### Drops
+
+A type may say what dropping one of its values does:
+
+```text
+type File = File(name);
+type Log = Log(file, lines);
+drop File(name) { println(str_concat("close ", name)) }
+
+fn open(name) { File(name) }
+fn discard(f) { drop(f) }        # f: keep
+
+fn main() {
+  let a = open("a");
+  let log = Log(open("log"), 0); # the log owns its file
+  a = open("a2");                # the old a closes here
+  discard(open("b"));            # closes b
+  0                              # the log's file closes, then a2
+}
+```
+
+- An owner not moved by the end of its scope is dropped there; locals are
+  dropped in the reverse of the order they were made.
+- `x = e` drops the old value of `x`, after `e` is made.
+- An owner passed to a parameter that only reads or writes it is dropped
+  after the call.
+- A value's fields are dropped after it (a `Log` closes its `File`), and a
+  list of files closes each one.
+- `drop(x)` drops `x` now: it moves `x`.
+- A value with a drop must be moved on every path of an `if` or on none:
+  Own has no drop flags, so the program says which (`drop(f)` on the other
+  path).
+
+### The oracle
+
+`OWN_ORACLE=1`, when a program is compiled, adds run-time checks: each
+value of a type with a `drop` is live when made and must be dropped once.
+Dropping it twice, reading a field of it after its drop, or a value still
+live when `main` returns stops the program with a message:
+
+```text
+$ OWN_ORACLE=1 ./langwb examples/own/files_gap.own
+own oracle: 1 value(s) with a drop never dropped
+```
+
+The checker accepts every program in `examples/own/`, and each runs the same
+under the oracle. A trap in an accepted program is a bug in Own (that one
+is a known gap: closures are not dropped yet).
+
+### What Own leaves out
+
+No `unsafe`, no shared ownership or interior mutability, no threads, no
+borrows in results (a function can't return `&l.head`), no arrays. Closures
+are not dropped; a set of fields (`p.f = e`) doesn't drop the old value.
+
+---
+
+## Part 2: How `own.lang` Implements It
+
+Own is one file of guest code: the grammar, macros, a checker and the
+drops, written against the workbench's syntax and analysis APIs
+([REFERENCE_MANUAL.md](REFERENCE_MANUAL.md)). The workbench pieces it
+needed were added as general features any language can use (§7 of the
+manual, marked Step 17).
+
+**Lowering.** `&e` and `&mut e` are `own_ref(e)` and `own_mut(e)`:
+primitives that are their argument to the analysis (`transfer_result_argument`)
+and are erased by an analysis macro. `match` lowers to `variant_matches` and
+`variant_field`, `replace` to a `let` and an assignment, `copy(e)` to a
+copy function per value set, written from the analysis's types
+(`analysis_type_name`, `analysis_record_field_type_name`).
+
+**Modes.** The workbench's parameter-mode pass reads IFA's flow per
+contour: where each parameter's objects go (`analysis_param_mode(call, k)`,
+with a reason and the node that caused it). A closure's captures are its
+function's first parameters (`analysis_function_param_*`). Own declares
+nothing about modes; `drop` is a primitive that keeps its argument
+(`transfer_keeps`).
+
+**The checker** is a `check core lambda`: it walks each function body
+with a list of what has moved, what is borrowed and by whom, and reports
+the first conflicting action of a borrow at its next use. It runs once per
+function on the analyzed program, so it sees the modes of every call.
+
+**Drops.** Only the checker knows what moved, and checks don't rewrite.
+So it marks the places that need a drop (`syntax_annotate`, which sets a
+property on the node itself): a `let`, an assignment, a call argument. The
+analysis stage then rewrites them: an `analysis_form_macro` on the `let`
+and assignment productions inserts `drop(x)`, and `hook analysis_app` wraps
+a call whose arguments are dropped after it. `drop(x)` expands to glue
+written per value set, as `copy` is, calling the program's `drop`
+declarations, named with the program's scopes (`syntax_identifier_like`).
+A `drop` declaration registers its type in the compilation's compile-time
+store (`compile_time_set`), which the checker and the glue read.
+
+**The oracle** is the same file with `OWN_ORACLE=1`
+(`compile_time_environment`): the glue and two more hooks (`analysis_app`
+on constructors, `analysis_field`) keep a state per value in the runtime's
+object side table (`_CG_wb_object_state`, bound with `prim … c_call`), and
+`main` checks for values never dropped.

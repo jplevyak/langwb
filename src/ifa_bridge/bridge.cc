@@ -2471,6 +2471,7 @@ const syntax::SyntaxObj *code_node(PNode *p);
 const syntax::SyntaxObj *ast_node(IFAAST *ast);
 
 std::unordered_set<const syntax::SyntaxObj *> g_copy_results;
+std::unordered_map<const syntax::SyntaxObj *, uint64_t> g_kept_args;
 }  // namespace
 void note_result_is_copy(PNode *pn) {
   if (const syntax::SyntaxObj *n = code_node(pn)) g_copy_results.insert(n);
@@ -2479,7 +2480,21 @@ bool result_is_copy(PNode *pn) {
   const syntax::SyntaxObj *n = code_node(pn);
   return n && g_copy_results.count(n);
 }
-void clear_result_copies() { g_copy_results.clear(); }
+void clear_result_copies() {
+  g_copy_results.clear();
+  g_kept_args.clear();
+}
+// Step 17 M4: `transfer_keeps(k)`: the primitive call keeps argument `k`.
+void note_keeps_argument(PNode *pn, int k) {
+  if (const syntax::SyntaxObj *n = code_node(pn)) {
+    if (k >= 0 && k < 64) g_kept_args[n] |= uint64_t{1} << k;
+  }
+}
+uint64_t kept_arguments(PNode *pn) {
+  const syntax::SyntaxObj *n = code_node(pn);
+  auto it = n ? g_kept_args.find(n) : g_kept_args.end();
+  return it != g_kept_args.end() ? it->second : 0;
+}
 namespace {
 
 // A function as messages name it: `push`, or for a closure, which has no
@@ -2729,6 +2744,20 @@ void compute_param_modes(FA *fa) {
             each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "returns a part of it"); });
             note_moved(r, "returns its field '%s'");
             continue;
+          }
+          // A primitive that keeps an argument (`transfer_keeps`): the
+          // argument is the primitive's (Own's `drop`).
+          if (uint64_t kept = kept_arguments(pn); kept && sinks) {
+            std::string pname = pn->prim->index == P_prim_primitive && pn->rvals.n > 1 && pn->rvals[1] &&
+                                        pn->rvals[1]->sym && pn->rvals[1]->sym->name
+                                    ? std::string(pn->rvals[1]->sym->name)
+                                    : std::string("a primitive");
+            for (int a = 0; a < 64 && 2 + a < pn->rvals.n; ++a) {
+              if (!(kept & (uint64_t{1} << a)) || !pn->rvals[2 + a] || !owned(pn->rvals[2 + a], es)) continue;
+              Deriv v = get(pn->rvals[2 + a]);
+              each_bit(sunk_whole(v), [&](int k) { raise(k, PM_Keep, "passes it to '" + pname + "', which keeps it"); });
+              each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into '" + pname + "'"); });
+            }
           }
           // A copy (`transfer_result_copy`) is a new value.
           if (result_is_copy(pn)) {

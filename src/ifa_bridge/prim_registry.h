@@ -340,6 +340,9 @@ void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index = 0);
 void note_result_is_copy(PNode *pn);
 bool result_is_copy(PNode *pn);
 void clear_result_copies();
+// Step 17 M4: a primitive call that keeps argument `k` (`transfer_keeps`).
+void note_keeps_argument(PNode *pn, int k);
+uint64_t kept_arguments(PNode *pn);
 
 // Extracts a compile-time constant int64 if `av->out` is a singleton constant
 // integer CreationSet.

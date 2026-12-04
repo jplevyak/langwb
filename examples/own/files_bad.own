@@ -1,0 +1,41 @@
+#lang own
+# files_bad.own — files.own's mistakes, one per function (tests/run_tests.sh,
+# s17_m4_*).
+
+type File = File(name);
+type Log  = Log(file, lines);
+
+drop File(name) { println(str_concat("close ", name)) }
+
+fn open(name) { File(name) }
+fn keep_open(f) { Log(f, 0) }
+
+fn use_after_drop() {
+  let f = open("a");
+  drop(f);
+  f.name                                 # closed: a use after a move
+}
+
+fn use_after_keep() {
+  let f = open("b");
+  let log = keep_open(f);
+  f.name                                 # the log owns it
+}
+
+fn drop_a_borrow(f) {
+  drop(&f)                               # not ours to close
+}
+
+fn one_branch(c) {
+  let f = open("c");
+  if c == 1 { drop(f) } else { 0 };      # closed on one path only
+  0
+}
+
+fn main() {
+  use_after_drop();
+  use_after_keep();
+  drop_a_borrow(open("d"));
+  one_branch(1);
+  0
+}

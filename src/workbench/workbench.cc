@@ -2273,6 +2273,11 @@ constexpr Rename kRenames[] = {
     {"stx_core_child", "syntax_core_child", RenameKind::Meta},
     {"stx_location", "syntax_location", RenameKind::Meta},
     {"stx_set_prop", "syntax_set_property", RenameKind::Meta},
+    {"stx_annotate", "syntax_annotate", RenameKind::Meta},
+    {"stx_ident_like", "syntax_identifier_like", RenameKind::Meta},
+    {"ct_set", "compile_time_set", RenameKind::Meta},
+    {"ct_get", "compile_time_get", RenameKind::Meta},
+    {"ct_getenv", "compile_time_environment", RenameKind::Meta},
     {"stx_get_prop", "syntax_property", RenameKind::Meta},
     {"stx_has_prop", "syntax_has_property", RenameKind::Predicate},
     {"stx_local_expand", "syntax_expand", RenameKind::Meta},
@@ -2329,6 +2334,7 @@ constexpr Rename kRenames[] = {
     {"fa_emit_f64", "transfer_result_float64", RenameKind::Meta},
     {"fa_emit_arg", "transfer_result_argument", RenameKind::Meta},
     {"fa_emit_copy", "transfer_result_copy", RenameKind::Meta},
+    {"fa_keeps", "transfer_keeps", RenameKind::Meta},
     {"attr_field_is_const_i64", "analysis_field_is_constant_int64", RenameKind::Meta},
     {"attr_is_final_round", "analysis_is_final_round", RenameKind::Meta},
     {"attr_field_const_i64", "analysis_field_constant_int64", RenameKind::Meta},
@@ -5156,6 +5162,7 @@ bool Workbench::eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::Ev
                           const EvalOptions &opts, ifa_bridge::CompileInfo *out_info,
                           const std::string *aot_ll_path, InspectResult *out_inspect) {
   diag::ScopedMainFile main_file(opts.source_path);
+  ifa_bridge::ScopedCompileTimeStore compile_time_store;
   Compilation comp;
   comp.recorder = opts.recorder;
   std::optional<RecordingSink> recording_sink;

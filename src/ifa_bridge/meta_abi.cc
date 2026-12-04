@@ -146,6 +146,29 @@ extern "C" int64_t _CG_stx_unhygienic_id(const char *name) {
   return g_meta_session->intern(id);
 }
 
+// `syntax_identifier_like(n, name)`: an identifier `name` with `n`'s scopes,
+// so it refers as a name written where `n` was would (Racket's
+// `datum->syntax`). An analysis macro whose call a language's macro wrote
+// can still name a definition of the program, by a node the program wrote
+// (Step 17 M4: Own's drop glue calls the program's `drop` declarations).
+extern "C" int64_t _CG_stx_ident_like(int64_t h, const char *name) {
+  if (!g_meta_session || !name) return 0;
+  const langwb::syntax::SyntaxObj *n = g_meta_session->lookup(h);
+  if (!n) return 0;
+  while (!n->is_terminal && !n->children.empty() && n->children[0]) n = n->children[0];
+  auto *id = new langwb::syntax::SyntaxObj();
+  id->node_id = langwb::syntax::SyntaxObj::next_node_id();
+  id->symbol = "[a-zA-Z_][a-zA-Z0-9_]*";
+  id->text = std::string(name);
+  id->is_terminal = true;
+  id->scopes = n->scopes;
+  // The macro's output is flipped by its definition scope; flip it here too,
+  // so the identifier comes out with `n`'s scopes.
+  const auto *ctx = g_meta_session->macro_ctx;
+  if (ctx && ctx->def_scope()) id->scopes.flip(ctx->def_scope());
+  return g_meta_session->intern(id);
+}
+
 extern "C" int64_t _CG_stx_int(int64_t val) {
   if (!g_meta_session || !g_meta_session->macro_ctx) return 0;
   std::string src = (val < 0) ? ("(0 - " + std::to_string(-val) + ")") : std::to_string(val);
@@ -250,6 +273,55 @@ extern "C" int64_t _CG_stx_set_prop(int64_t h, const char *key, int64_t val) {
   auto *cloned = stx->clone();
   cloned->props[key] = val;
   return g_meta_session->intern(cloned);
+}
+
+// `syntax_annotate(n, key, v)`: sets a property on `n` itself, not a copy,
+// so a later stage sees it: a check (which runs on round 0's tree, before
+// the analysis stage rewrites it) can leave what it found for an analysis
+// macro or hook (Step 17 M4: Own's checker marks where drops go). Returns `n`.
+extern "C" int64_t _CG_stx_annotate(int64_t h, const char *key, int64_t val) {
+  if (!g_meta_session || !key) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) return 0;
+  stx->props[key] = val;
+  return h;
+}
+
+// A compilation's compile-time store (Step 17 M4): integers by name, which
+// one compile-time function leaves for another (a declaration's macro for
+// a check or an analysis macro: Own's `drop` declarations). One per
+// compilation (`ScopedCompileTimeStore`); a nested one (a language being
+// loaded) has its own.
+namespace langwb::ifa_bridge {
+namespace {
+std::vector<std::unordered_map<std::string, int64_t>> g_compile_time_stores;
+}
+ScopedCompileTimeStore::ScopedCompileTimeStore() { g_compile_time_stores.emplace_back(); }
+ScopedCompileTimeStore::~ScopedCompileTimeStore() { g_compile_time_stores.pop_back(); }
+}  // namespace langwb::ifa_bridge
+extern "C" int64_t _CG_ct_set(const char *key, int64_t val) {
+  using langwb::ifa_bridge::g_compile_time_stores;
+  if (!key || g_compile_time_stores.empty()) return 0;
+  g_compile_time_stores.back()[key] = val;
+  return val;
+}
+// `compile_time_environment(name)`: the environment variable, or "" (Step
+// 17 M4: a language's switch, as Own's `OWN_ORACLE`).
+extern "C" const char *_CG_ct_getenv(const char *name) {
+  const char *v = name ? std::getenv(name) : nullptr;
+  if (!v) v = "";
+  size_t n = std::strlen(v);
+  char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(n + 1));
+  std::memcpy(buf, v, n + 1);
+  return buf;
+}
+
+extern "C" int64_t _CG_ct_get(const char *key) {
+  using langwb::ifa_bridge::g_compile_time_stores;
+  if (!key || g_compile_time_stores.empty()) return 0;
+  auto &m = g_compile_time_stores.back();
+  auto it = m.find(key);
+  return it != m.end() ? it->second : 0;
 }
 
 extern "C" int64_t _CG_stx_get_prop(int64_t h, const char *key) {
@@ -1209,6 +1281,14 @@ extern "C" int64_t _CG_fa_emit_copy(int64_t idx) {
   return _CG_fa_emit_arg(idx);
 }
 
+// Step 17 M4: `transfer_keeps(k)`: the call keeps argument `k` (the mode
+// pass counts the argument as kept: Own's `drop`). Emits no result.
+extern "C" int64_t _CG_fa_keeps(int64_t idx) {
+  if (g_transfer_session && g_transfer_session->pn)
+    langwb::ifa_bridge::note_keeps_argument(g_transfer_session->pn, static_cast<int>(idx));
+  return 1;
+}
+
 extern "C" int64_t _CG_fa_arg_is_known(int64_t idx) {
   AVar *av = transfer_arg(idx);
   return av && av->out && av->out->n > 0 ? 1 : 0;
@@ -1414,6 +1494,15 @@ void register_meta_abi_prims(PrimRegistry &reg) {
                                    .is_functional = true,
                                    .is_visible = true,
                                });
+  reg.register_prim("ct_getenv",
+                    PrimitiveHandler{
+                        .transfer =
+                            [](PNode *pn, EntrySet *es) {
+                              prim_emit_result(pn, es, make_abstract_type(sym_string));
+                            },
+                        .is_functional = false,
+                        .is_visible = true,
+                    });
   reg.register_prim("stx_identifier_kind",
                     PrimitiveHandler{
                         .transfer =
@@ -1444,9 +1533,13 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_splice", false);
   reg_i64("stx_unhygienic_id", false);
   reg_i64("stx_int", false);
+  reg_i64("stx_ident_like", false);
   reg_i64("stx_float", false);
   reg_i64("stx_make_call", false);
   reg_i64("stx_set_prop", false);
+  reg_i64("stx_annotate", false);
+  reg_i64("ct_set", false);
+  reg_i64("ct_get", false);
   reg_i64("stx_get_prop", true);
   reg_i64("stx_has_prop", true);
   reg_i64("stx_local_expand", false);
@@ -1533,6 +1626,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_emit_f64", false);
   reg_i64("fa_emit_arg", false);
   reg_i64("fa_emit_copy", false);
+  reg_i64("fa_keeps", false);
   reg_i64("fa_arg_is_known", true);
   reg_i64("fa_arg_has_field", true);
   reg_i64("fa_emit_operator", false);

@@ -251,6 +251,10 @@ class Workbench {
     std::string in_copy;  // the split copy the call is in, if any
   };
   std::unordered_map<std::string, std::vector<CloneCall>> clone_call_sites_;
+  // Parameter modes as the analysis before the analysis hooks found them,
+  // by definition node: what LSP hover and the record show, since a hook
+  // may erase what made a mode (Own's `drop` keeps its argument).
+  std::unordered_map<uint64_t, std::vector<ifa_bridge::ParamModeAttr>> pre_hook_param_modes_;
   const std::vector<CloneCall> *checking_clone_calls_ = nullptr;
   // Records a contour-cloning decision while recording (Step 13 M3).
   void note_clone_decision(CloneDecision d) const;

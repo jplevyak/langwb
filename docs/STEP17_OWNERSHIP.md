@@ -15,7 +15,7 @@
 > a different part of IFA's results: **where values go** (stores, returns,
 > call targets, per contour), which no language so far has read.
 >
-> **Status: M3 done (2026-12-04).** Own is a language
+> **Status: M4 done (2026-12-04).** Own is a language
 > ([`examples/langs/own.lang`](../examples/langs/own.lang), zero Own-specific
 > C++): its grammar, the move checker (branches, loops, fields moved out and
 > put back), `replace`, `copy` by reflection, and borrows: never stored or
@@ -23,10 +23,13 @@
 > conflicts with a borrow still in use (rule 4), and each argument against
 > its parameter's inferred mode (rule 5), with a note at the callee's store
 > or call that made the mode. Closures move or lend each capture by their
-> own inferred mode for it. LSP hover and the explorer show each function's
-> modes per contour. `stack`, `buffer`, `apply`, `tree` and `higher_order`
-> run; their twins' mistakes are each reported (§10, M1–M3). M4 (drops,
-> the oracle, AOT and the LSP, a guide) is next.
+> own inferred mode for it. A type may declare a `drop`, run exactly once
+> when its owner's scope ends; `OWN_ORACLE=1` checks that at run time.
+> LSP hover and the explorer show each function's modes per contour.
+> `stack`, `buffer`, `apply`, `tree`, `higher_order` and `files` run the
+> same under the JIT, AOT and the oracle; their twins' mistakes are each
+> reported, in the LSP too (§10, M1–M4). The guide is [OWN.md](OWN.md).
+> M5 (borrows in results, implicit borrows) is a stretch.
 
 ---
 
@@ -298,8 +301,8 @@ primitive that walks a function and reports states, still driven by
 | rule 3 (second-class borrows) | keep mode (W1) on a borrowed argument; the checker for stores and results | M2 (done) |
 | modes through higher-order calls and closures | W1 per contour (M0: works without W2) | M3 (done) |
 | closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 (done) |
-| drops, resource types | W4 | M4 |
-| dynamic oracle | W7 | M4 |
+| drops, resource types | W4 | M4 (done) |
+| dynamic oracle | W7 | M4 (done, for drops) |
 | borrows in results; implicit borrows | W8 | M5 (stretch) |
 
 ---
@@ -335,7 +338,7 @@ the strictest, so an error in any contour is reported. What is lost is
 which contour; M2's messages can name the caller's function value when
 the modes differ.
 
-**W4. Drops** (M4). An analysis-stage rewrite that inserts `drop(x)` where
+**W4. Drops** (done in M4: see §10, M4). An analysis-stage rewrite that inserts `drop(x)` where
 an owner's scope ends unmoved, on every path (the end of a block, of each
 `if` and `match` arm; the core has no `return`). A type's `drop`
 declaration is a guest function. A callee that keeps an argument drops
@@ -361,7 +364,8 @@ node clicked. The record has a `param_mode` table (function, contour,
 parameter, mode, reason, site). Only functions with a parameter that may
 hold a record are shown; a parameter that can't is shown without a mode.
 
-**W7. A dynamic oracle** (M4). A second lowering of the same core
+**W7. A dynamic oracle** (done in M4 for drops; moves and borrows not
+yet: see §10, M4). A second lowering of the same core
 primitives (`own_move`, `own_ref`, `own_mut`, drops) to run-time checked
 operations: every object gets a state word (owned, moved, borrowed
 shared n times, borrowed mutably), and a violation traps with the source
@@ -391,7 +395,7 @@ general analysis or syntax queries any language can read.
 | **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text. **Done** (FO-10–FO-20; with `&`/`&mut` and M0's mode checks too, so §2.1 runs as written) |
 | **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes. **Done** (FO-21–FO-27) |
 | **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page). **Done** (FO-28–FO-33; the explorer's source page and hover show `apply`'s two contours) |
-| **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names |
+| **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names. **Done** (FO-34–FO-44; no stdlib: Own's interface is its `provide` list) |
 | **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&` |
 
 Each milestone ends with its friction-log entries written (§10).
@@ -736,9 +740,97 @@ A capture that is itself a borrow is lent on (or, kept, an error).
 function values (no single function: no modes, so no use-once check
 there), closures capturing closures that borrow, and drops (M4).
 
+### M4: drops and the oracle (2026-12-04)
+
+[`files.own`](../examples/own/files.own): a `File` with a `drop`, opened
+and closed through moves into and out of functions, a `Log` that owns one,
+an assignment that closes the old value, an argument dropped after the
+call, `drop(f)`, a list of files, and `match` by value and by borrow. Its
+twin [`files_bad.own`](../examples/own/files_bad.own) has 4 mistakes. All
+six programs give the same output under the JIT, AOT (`langwb build`) and
+the oracle, with and without it; the LSP reports the twins' errors and
+hover shows `discard(f: keep)`. `--print-interface examples/langs/own`
+lists only Own's names (now with `drop`).
+
+**Drops (W4).** A `drop T(fields) { body }` declaration is a function
+`__drop_T`. Where drops go is the checker's to say, since only it knows
+what moved; it marks the node (`syntax_annotate`) and the analysis stage
+writes the drop: at the end of a `let`'s scope for an owner not moved
+(`analysis_form_macro let_items`), before an assignment for the old value
+(`assign_e`), after a call for an owned argument to a read or write
+parameter (`hook analysis_app`, rule 5). `drop(x)` is glue written per
+value set, as `copy` is: the type's `drop`, then its fields'. A match's
+scrutinee is not dropped when an arm binds its owned fields (they are).
+
+**The oracle (W7)**, with `OWN_ORACLE=1` at compile time: a state per value
+of a type with a `drop`, in a general runtime side table (live when made,
+dropped once); a second drop, a field read after the drop, or a value live
+when `main` returns traps with a message. It found three gaps in programs
+the checker accepts (FO-40, FO-41), and finds a sabotaged drop pass at
+once (a double drop when moved values are dropped; values never dropped
+when scopes drop nothing).
+
+**Friction.**
+
+- **FO-34. A check can't leave a note.** Checks run on the analysis stage's
+  first tree and can't rewrite it; `syntax_set_property` returns a copy.
+  *Fixed* (general): `syntax_annotate(n, k, v)` sets the property on the
+  node, and analysis macros and hooks read it (clones keep properties).
+- **FO-35. Compile-time code can't see the program's declarations.**
+  `syntax_identifier_kind` needs a lexical environment, which checks,
+  analysis macros and hooks don't have, so the checker couldn't ask whether
+  `File` has a `drop`. *Fixed* (general): a per-compilation compile-time
+  store (`compile_time_set`/`compile_time_get`) the declaration's macro
+  writes.
+- **FO-36. Naming the program from a language's analysis macro.** An
+  unhygienic identifier takes the macro call's scopes; `own_drop`'s call
+  was written by Own's `drop` macro, so the glue's `__drop_File` was
+  unbound. *Fixed* (general): `syntax_identifier_like(n, name)` (Racket's
+  `datum->syntax`), with a node the program wrote.
+- **FO-37. A primitive that keeps.** `fn discard(f) { drop(f) }` read `f`
+  to the mode pass, so its caller would drop `f` again. *Fixed*
+  (general): `transfer_keeps(k)`. The expanded glue only reads, so it keeps
+  its argument through `own_kept` until the last hook erases it; and the
+  LSP's hover read the analysis after the hooks, so the inspection now
+  keeps the modes of the analysis before them.
+- **FO-38. A function's value was not a move.** The checker walked a body's
+  last value as a use, so `fn open(n) { let f = File(n); f }` would drop `f`
+  before returning it. *Fixed:* a body's value (and a block's last
+  expression in a moving position) is moved. This also makes returning a
+  parameter's field a move out of it, which rule 2 then reports.
+- **FO-39. No drop flags.** A value with a drop moved on one path of an
+  `if` and not the other is an error ("drop it on the other"), not a flag
+  checked at run time, as Rust's is.
+- **FO-40. Closures are not dropped.** A closure that keeps a `File` owns
+  it; when the closure is not called, the file is never closed.
+  [`files_gap.own`](../examples/own/files_gap.own) is accepted, and the
+  oracle traps on it. *Fix (M5):* a closure value's drop is its kept
+  captures' drops.
+- **FO-41. Discarded values and fields set.** `open("t");` as a statement,
+  and `b.f = open("new")` (the old field value), are not dropped; the
+  oracle reports both as never dropped. *Fix:* the checker marks a
+  statement's owned value and a `set_field`, as it does an assignment.
+- **FO-42. Order of declarations.** Helpers may call each other in any
+  order, but a hook or macro sees only the helpers declared before it, so
+  the call-drop hook had to move below the checker it uses.
+- **FO-43. The oracle covers drops, not moves or borrows.** Moves and
+  borrows are a property of variables, not objects, and there is no hook
+  on a variable's use, so checking them at run time needs a per-variable
+  state written into every use. The drop oracle checks rule 1 through
+  values with drops (a use after a move into a drop is a use after the
+  drop).
+- **FO-44. Small things.** A reason names the primitive
+  (`passes it to 'own_kept'`); a trap under the JIT is "evaluation failed"
+  (exit 1) where AOT exits 70.
+
 ---
 
-## 11. Revised Plan (after M0, 2026-12-03; M1–M3, 2026-12-04)
+## 11. Revised Plan (after M0, 2026-12-03; M1–M4, 2026-12-04)
+
+After M4: M5 (W8) is the stretch. Before it, FO-40 and FO-41 (closures,
+statements and fields that drop) close the gaps the oracle found, and
+extending the oracle to moves (FO-43) would test rule 1 directly. Caching
+compiled checks across runs would cut the checker's cost (§10, M3).
 
 After M3: M4 as planned (drops, the oracle, AOT and the LSP, the
 interface, a guide). The oracle (W7) is the next check on rules 3 and 4,

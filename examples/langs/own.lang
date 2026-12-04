@@ -16,7 +16,9 @@
 #     at the callee's store or call that made a parameter's mode.
 # M3: closures: making one moves or lends each capture by the closure's own
 #     mode for it; a closure that borrows is a borrow (rule 3), and one that
-#     keeps a capture is used up by a call. Drops are M4.
+#     keeps a capture is used up by a call.
+# M4: drops: `drop T(..) { .. }`, run once when an owner's scope ends; and
+#     the oracle (`OWN_ORACLE=1`), which checks the drops at run time.
 #
 # The helpers, macros and the checker come first, in minilang syntax; the
 # grammar after them replaces minilang's, so the rules after it are Own.
@@ -33,6 +35,8 @@ analysis_macro own_mut => syntax_argument(syntax_form(), 0);
 
 for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c);
 for_syntax quote => fn(s) => cat3("\"", s, "\"");
+# The oracle (W7, below) is on: `OWN_ORACLE=1` when the program is compiled.
+for_syntax own_oracle => fn(u) => string_equal(compile_time_environment("OWN_ORACLE"), "1");
 
 # ---------------------------------------------------------------------------
 # `match e { Pat => e, ... }`, lowered as MLite lowers `case`:
@@ -78,7 +82,14 @@ form_macro match_e =>
 
 # `fn main() { ... }` is defined and called: the program's value is main's.
 form_macro main_item =>
-  syntax_template("expr", "{ fn main() { $1 } main() }", syntax_child(syntax_form(), 4));
+  if own_oracle(0) then
+    syntax_template("expr", "{ fn main() { $1 } let __r__ = main(); own_leaks(); __r__ }", syntax_child(syntax_form(), 4))
+  else syntax_template("expr", "{ fn main() { $1 } main() }", syntax_child(syntax_form(), 4));
+# The oracle: no value with a drop is live when `main` returns.
+macro own_leaks =>
+  syntax_parse("expr", cat3("if own_rt_count(1) != 0 { println(string_concat(string_concat(\"own oracle: \", ",
+                            "int64_to_string(own_rt_count(1))), \" value(s) with a drop never dropped\")); ",
+                            "own_rt_exit(70); 0 } else { 0 }"));
 
 # `replace(place, v)`: the place's value, with `v` put in its place.
 #   replace(x, v)    => { let __t__ = x; x = v; __t__ }
@@ -217,6 +228,157 @@ analysis_macro own_copy =>
   else e;
 
 # ---------------------------------------------------------------------------
+# Drops (W4, M4). An owner not moved by the end of its scope is dropped:
+# its type's `drop` declaration runs (`drop File(fd) { close(fd) }`, a
+# function `__drop_File`), then its fields' drops, as Rust's drop glue. The
+# glue is written per value set from the analysis, as `copy` is (above),
+# and only for sets that reach a type with a `drop`: other values are the
+# collector's. The checker decides where drops go (it knows what moved) and
+# marks the place (`syntax_annotate`); the analysis stage writes them:
+#   - a `let`'s owner at the end of its scope (`let_items`, below);
+#   - the old value of `x = e` (`assign_e`);
+#   - an owned argument to a parameter that reads or writes it, after the
+#     call (rule 5; `hook analysis_app`);
+#   - `drop(x)`, which moves `x` (`own_drop`, a primitive that keeps it).
+prim own_drop transfer => { transfer_keeps(0); transfer_result_int64() };
+
+# The oracle (W7): `OWN_ORACLE=1` when a program is compiled checks the
+# drops at run time, by a state per value of a type with a `drop` (the
+# runtime's object side table): a value is live when it is made, and
+# dropped once; dropping it again, using a field of it after its drop, or a
+# value still live when `main` returns is a trap, with where. A trap in a
+# program the checker accepted is a bug in the checker or the drops.
+prim own_rt_state c_call "_CG_wb_object_state";
+prim own_rt_set_state c_call "_CG_wb_set_object_state";
+prim own_rt_count c_call "_CG_wb_count_object_states";
+prim own_rt_exit c_call "exit" (int64) -> void;
+for_syntax own_trap => fn(what, at) =>
+  cat3(cat3("{ println(", quote(cat3("own oracle: ", what, cat3(" (", at, ")"))), "); own_rt_exit(70); 0 }"), "", "");
+macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_form(), 0));
+# `drop(x)` expanded still keeps `x` to the analysis (so a function that
+# drops its parameter keeps it in every round); the last hook erases it.
+prim own_kept transfer => { transfer_keeps(0); transfer_result_argument(0) };
+
+for_syntax own_dkey => fn(set) => string_concat("__own_drop_", own_sanitize(set, 0, ""));
+for_syntax own_dhole => fn(t) => cat3("__dropfn_", own_ctor_of(t), "__");
+# A `drop` declaration registers its constructor (`compile_time_set`).
+for_syntax own_has_user_drop => fn(t) => compile_time_get(cat3("own_drop:", own_ctor_of(t), "")) != 0;
+# Does a value of `set` need dropping: a type with a `drop`, or a field that
+# holds one. `seen`: the sets on the way (a recursive type).
+for_syntax own_set_needs_drop => fn(set, seen) =>
+  if string_length(set) == 0 then false
+  else if own_has_word(seen, own_dkey(set), " ") then false
+  else own_types_need_drop(set, own_add_word(seen, own_dkey(set), " "));
+for_syntax own_types_need_drop => fn(ts, seen) =>
+  if string_length(ts) == 0 then false
+  else
+    let t = own_first(ts, " ") in
+    if own_has_user_drop(t) then true
+    else if own_fields_need_drop(t, 0, seen) then true
+    else own_types_need_drop(own_rest(ts, " "), seen);
+for_syntax own_fields_need_drop => fn(t, k, seen) =>
+  if k >= analysis_record_field_count(t) then false
+  else
+    let f = own_field_set(t, k, 0, "") in
+    if (if own_all_records(f) then own_set_needs_drop(f, seen) else false) then true
+    else own_fields_need_drop(t, k + 1, seen);
+# A value node `e` that needs dropping.
+for_syntax own_droppable => fn(e) =>
+  let set = own_node_set(e, 0, "") in
+  if own_all_records(set) then own_set_needs_drop(set, "") else false;
+
+# The glue: a function per set, nested as copy's are.
+for_syntax own_dfields => fn(t, k, n) =>
+  if k >= n then ""
+  else
+    let f = own_field_set(t, k, 0, "") in
+    let rest = own_dfields(t, k + 1, n) in
+    if (if own_all_records(f) then own_set_needs_drop(f, "") else false) then
+      cat3(cat3(own_dkey(f), "(variant_field(__v__, ", quote(own_ctor_of(t))),
+           cat3(", ", int64_to_string(k), ")); "), rest)
+    else rest;
+for_syntax own_dctor => fn(t) =>
+  let n = analysis_record_field_count(t) in
+  cat3(cat3("{ ", if own_has_user_drop(t) then own_duser(t) else "", ""),
+       own_dfields(t, 0, if n < 0 then 0 else n), "0 }");
+for_syntax own_duser => fn(t) =>
+  if own_oracle(0) then
+    cat3(cat3("if own_rt_state(__v__) == 2 ", own_trap(cat3("a ", own_ctor_of(t), " dropped twice"), "its drop"), " else { 0 }; "),
+         cat3(own_dhole(t), "(__v__); ", ""), "own_rt_set_state(__v__, 2); ")
+  else cat3(own_dhole(t), "(__v__); ", "");
+for_syntax own_ddispatch => fn(set) =>
+  let t = own_first(set, " ") in
+  if string_length(own_rest(set, " ")) == 0 then own_dctor(t)
+  else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(analysis_record_field_count(t)), ") ")),
+            own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"));
+for_syntax own_dchildren => fn(sets) =>
+  if string_length(sets) == 0 then ""
+  else
+    let set = own_first(sets, "|") in
+    let rest = own_dchildren(own_rest(sets, "|")) in
+    if own_set_needs_drop(set, "") then own_join(set, rest) else rest;
+for_syntax own_dgen => fn(set, outer) =>
+  let inner = own_add_word(outer, own_dkey(set), " ") in
+  cat3(cat3("fn ", own_dkey(set), "(__v__) { "),
+       own_dgen_children(own_dchildren(own_set_children(set, "")), inner),
+       cat3(own_ddispatch(set), " }", ""));
+for_syntax own_dgen_children => fn(sets, outer) =>
+  if string_length(sets) == 0 then ""
+  else
+    let set = own_first(sets, "|") in
+    if own_has_word(outer, own_dkey(set), " ") then own_dgen_children(own_rest(sets, "|"), outer)
+    else cat3(own_dgen(set, outer), " ", own_dgen_children(own_rest(sets, "|"), own_add_word(outer, own_dkey(set), " ")));
+# The glue's text for a value of node `e`'s set, applied to the variable
+# named `arg` ("" when nothing needs dropping).
+for_syntax own_drop_text => fn(e, arg) =>
+  let set = own_node_set(e, 0, "") in
+  if (if own_all_records(set) then own_set_needs_drop(set, "") else false) then
+    cat3(cat3("{ ", own_dgen(set, ""), " "), own_dkey(set), cat3("(", arg, "); 0 }"))
+  else "";
+# The `drop` declarations are the program's: named as `ctx` (a node it
+# wrote) would name them.
+for_syntax own_bind_drops => fn(t, types, ctx) =>
+  if string_length(types) == 0 then t
+  else
+    let ty = own_first(types, " ") in
+    own_bind_drops(if own_has_user_drop(ty)
+                   then syntax_replace(t, own_dhole(ty), syntax_identifier_like(ctx, cat3("__drop_", own_ctor_of(ty), "")))
+                   else t,
+                   own_rest(types, " "), ctx);
+for_syntax own_reach_of => fn(e) => own_reach(own_node_set(e, 0, ""), "");
+
+analysis_macro own_drop =>
+  let e = syntax_argument(syntax_form(), 0) in
+  let text = own_drop_text(e, "__arg__") in
+  if string_length(text) == 0 then syntax_template("expr", "{ $1; 0 }", e)
+  else own_bind_drops(syntax_replace(syntax_parse("expr", text), "__arg__", syntax_template("expr", "own_kept($1)", e)),
+                      own_reach_of(e), e);
+
+# `drop File(fd) { body }` is `fn __drop_File(__m__) { let fd = ...; body }`.
+form_macro drop_item =>
+  let c = syntax_form() in
+  let ctor = syntax_text(syntax_child(c, 1)) in
+  let body = syntax_child(c, syntax_child_count(c) - 1) in
+  let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
+  compile_time_set(cat3("own_drop:", ctor, ""), 1);
+  syntax_replace(syntax_template("stmt", "fn __dropname__(__m__) { $1 }", own_bind_vars(vs, ctor, 0, body)),
+                 "__dropname__", syntax_unhygienic_identifier(cat3("__drop_", ctor, "")))
+  };
+
+# A `let` the checker marked: `{ let x = e; let r = { body }; drop(x); r }`.
+analysis_form_macro let_items =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_drop") == 0 then n
+  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }",
+                       syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"));
+# `x = e` the checker marked: the old value is dropped once `e` is made.
+analysis_form_macro assign_e =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_drop") == 0 then n
+  else syntax_template("expr", "{ let __n__ = $2; own_drop($1); $1 = __n__ }",
+                       syntax_core_child(n, "lhs"), syntax_core_child(n, "rhs"));
+
+# ---------------------------------------------------------------------------
 # The checker (docs/STEP17_OWNERSHIP.md §4), a `check` on each function body.
 #
 # Its state is a flat list of entries of seven: the identifier; the field
@@ -294,6 +456,7 @@ for_syntax own_why => fn(e) =>
             else if k == 0 - 4 then own_once_reason(own_nth(e, 3))
             else "" in
   if string_length(why) > 0 then why
+  else if (if k >= 0 then own_call_of(own_nth(e, 3), "own_drop") else false) then "dropped here"
   else if own_nth(e, 1) == 0 then "moved here" else "moved out here";
 # Where the note goes: the callee's store, return or call that made it keep
 # the value (W1), or else the move itself.
@@ -309,6 +472,8 @@ for_syntax own_why_at => fn(e) =>
 for_syntax own_report => fn(n, e, how) =>
   let site = own_nth(e, 2) in
   let what = if own_nth(e, 4) == 0 - 4 then cat3(own_q(own_place(e)), " was used up by a call", "")
+             else if (if own_nth(e, 4) >= 0 then own_call_of(own_nth(e, 3), "own_drop") else false)
+             then cat3(own_q(own_place(e)), " was dropped", "")
              else if own_nth(e, 1) == 0
              then cat3(own_q(own_place(e)), " was moved into ", own_into(e))
              else cat3(own_q(own_place(e)), " was moved out", "") in
@@ -476,11 +641,19 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     else if own_owned(u) then own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3)) else m
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
-    own_append(own_consume(syntax_core_child(u, "then"), into, k, m),
-               own_consume(syntax_core_child(u, "else"), into, k, m))
+    let a = own_consume(syntax_core_child(u, "then"), into, k, m) in
+    let b = own_consume(syntax_core_child(u, "else"), into, k, m) in {
+      own_paths(a, b, m);
+      own_append(a, b)
+    }
   else if syntax_core_form_is(u, "let") then
     own_let(u, moved, true, into, k)
+  else if syntax_core_form_is(u, "seq") then own_consume_seq(u, 0, into, k, moved)
   else own_walk(u, moved);
+# A sequence's last value is its value; the others are only walked.
+for_syntax own_consume_seq => fn(u, i, into, k, moved) =>
+  if i + 1 >= syntax_child_count(u) then own_consume(syntax_child(u, i), into, k, moved)
+  else own_consume_seq(u, i + 1, into, k, own_walk(syntax_child(u, i), moved));
 
 # A local's scope ends: a field moved out of it and not put back is an error.
 for_syntax own_scope_end => fn(id, moved) =>
@@ -518,8 +691,56 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
              (let lam = own_unwrap(rhs) in own_closure_borrows(id, lam, 0, own_capture_count(lam), moved, m0))
            else m0 in
   let body = syntax_core_child(n, "body") in
-  let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
-  own_scope_end(id, m2);
+  let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in {
+    if own_drops_at_end(id, rhs, body, m1, m2) then syntax_annotate(n, "own_drop", 1) else 0;
+    own_scope_end(id, m2)
+  };
+# Drops (W4): `id`, bound to `rhs`, is dropped at its scope's end if it owns
+# a value that needs it and was not moved (a match's `__m__` is not dropped
+# when an arm binds its owned fields: they are, at theirs).
+for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
+  if own_is_borrow_local(m1, id) then false
+  else if own_is_lambda(rhs) then false
+  else if own_projects_borrow(rhs, m1) then false
+  else if is_nil(own_find(m2, id, 0)) == 0 then false
+  else if own_droppable(rhs) == false then false
+  else if string_equal(syntax_text(id), "__m__") then own_binds_owned_fields(body) == false
+  else true;
+# A field of a borrow (a `match &e` arm's binding): borrowed, not owned.
+for_syntax own_projects_borrow => fn(rhs, moved) =>
+  let u = own_unwrap(rhs) in
+  if own_call_of(u, "variant_field") then
+    (let o = own_unwrap(syntax_argument(u, 0)) in
+     if syntax_is_identifier(o) then own_is_borrow_local(moved, o) else false)
+  else if own_is_var_field(u) then own_is_borrow_local(moved, own_unwrap(syntax_core_child(u, "obj")))
+  else false;
+for_syntax own_binds_owned_fields => fn(n) =>
+  if syntax_core_form_is(n, "let") then
+    (if (if own_call_of(syntax_core_child(n, "rhs"), "variant_field") then own_owned(syntax_core_child(n, "rhs")) else false)
+     then true else own_binds_owned_fields(syntax_core_child(n, "body")))
+  else own_binds_owned_fields_from(n, 0);
+for_syntax own_binds_owned_fields_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then false
+  else if own_binds_owned_fields(syntax_child(n, i)) then true
+  else own_binds_owned_fields_from(n, i + 1);
+# An `if` whose branches move a value that needs dropping on one path but
+# not the other: there is no drop flag, so the program says which.
+for_syntax own_one_path => fn(a, b, before) =>
+  if is_nil(a) != 0 then 0
+  else {
+    if own_nth(a, 1) != 0 then 0
+    else if own_is_borrow_entry(a) then 0
+    else if is_nil(own_find(before, own_nth(a, 0), 0)) == 0 then 0
+    else if is_nil(own_find(b, own_nth(a, 0), 0)) == 0 then 0
+    else if string_equal(string_slice(syntax_text(own_nth(a, 0)), 0, 2), "__") then 0
+    else if own_droppable(own_nth(a, 0)) then
+      syntax_error(own_nth(a, 2),
+        cat3(cat3(own_q(syntax_text(own_nth(a, 0))), " is moved on this path but not on the other, and it has a drop: ", ""),
+             cat3("drop it on the other (drop(", syntax_text(own_nth(a, 0)), "))"), ""))
+    else 0;
+    own_one_path(own_skip(a), b, before)
+  };
+for_syntax own_paths => fn(a, b, before) => { own_one_path(a, b, before); own_one_path(b, a, before); 0 };
 
 for_syntax own_walk_children => fn(n, i, moved) =>
   if i >= syntax_child_count(n) then moved
@@ -555,7 +776,10 @@ for_syntax own_is_constructor_call => fn(call) =>
   else false;
 for_syntax own_arg => fn(call, i, a, moved) =>
   let mode = analysis_param_mode(call, i) in
-  if own_is_borrow_arg(a, moved) then {
+  if own_call_of(call, "own_drop") then
+    (if own_is_borrow_arg(a, moved) then { syntax_error(a, "drop needs an owned value, not a borrow"); moved }
+     else own_consume(a, call, i, moved))
+  else if own_is_borrow_arg(a, moved) then {
     let shared = if own_is_lend(a) then own_call_of(a, "own_ref") else own_borrow_kind(a, moved) == 0 in
     if own_is_constructor_call(call) then own_store_error(a, "in a new object")
     else if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
@@ -565,7 +789,13 @@ for_syntax own_arg => fn(call, i, a, moved) =>
     else if own_is_lambda(a) then own_walk(own_unwrap(a), moved)
     else own_borrow_use(own_unwrap(a), moved)
   }
-  else if mode >= 0 then own_consume(a, call, i, moved)
+  else if mode >= 0 then {
+    # Rule 5: an owned argument to a parameter that doesn't keep it is
+    # dropped after the call (W4).
+    if (if mode <= 1 then (if own_is_constructor_call(call) then false else own_droppable(a)) else false)
+    then syntax_annotate(a, "own_drop", 1) else 0;
+    own_consume(a, call, i, moved)
+  }
   else if own_is_constructor_call(call) then own_consume(a, call, i, moved)
   else own_walk(a, moved);
 # The place a lend lends: it must not be moved (a use), but lending it is
@@ -786,7 +1016,11 @@ for_syntax own_walk => fn(n, moved) =>
   }
   else if syntax_core_form_is(n, "if") then
     let m = own_walk(syntax_core_child(n, "test"), moved) in
-    own_append(own_walk(syntax_core_child(n, "then"), m), own_walk(syntax_core_child(n, "else"), m))
+    let a = own_walk(syntax_core_child(n, "then"), m) in
+    let b = own_walk(syntax_core_child(n, "else"), m) in {
+      own_paths(a, b, m);
+      own_append(a, b)
+    }
   else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
   else if syntax_core_form_is(n, "letrec") then own_walk(syntax_core_child(n, "body"), moved)
   else if own_is_var_field(n) then
@@ -808,10 +1042,15 @@ for_syntax own_walk => fn(n, moved) =>
     let id = own_unwrap(syntax_core_child(n, "lhs")) in
     let old = own_find(moved, id, 0) in
     let borrow = own_is_borrow_local(moved, id) in
-    let m = own_remove_var(own_consume(rhs, id, 0 - 1, moved), id) in
+    let mc = own_consume(rhs, id, 0 - 1, moved) in
+    let m = own_remove_var(mc, id) in {
+    if (if borrow then false else if is_nil(old) == 0 then false else if is_nil(own_find(mc, id, 0)) == 0 then false
+        else if own_is_lend(rhs) then false else if own_droppable(id) then true else own_droppable(rhs))
+    then syntax_annotate(n, "own_drop", 1) else 0;
     if own_is_lend(rhs) then own_lend_local(id, rhs, m)
     else if borrow then own_borrow(id, own_nth(old, 3), own_nth(old, 4), m)
     else own_touch(m, id, 0, id, n, 4)
+    }
   else if syntax_core_form_is(n, "while") then
     let m1 = own_walk(syntax_core_child(n, "test"), moved) in
     let m2 = own_walk(syntax_core_child(n, "body"), m1) in
@@ -865,8 +1104,70 @@ for_syntax own_result => fn(n, borrows) =>
 check core lambda =>
   let body = syntax_core_child(syntax_form(), "body") in {
     own_result(body, []);
-    own_fields_left(own_walk(body, []))
+    own_fields_left(own_consume(body, syntax_form(), 0 - 5, []))
   };
+
+# ---------------------------------------------------------------------------
+# Drops after calls, and the oracle's hooks (they use the checker's helpers).
+# A call with arguments the checker marked (owned, to a parameter that
+# doesn't keep them): each argument in order, the call, then their drops.
+# The oracle: a value of a type with a `drop` is live when it is made.
+for_syntax own_born => fn(c) =>
+  if own_oracle(0) == false then c
+  else if own_is_constructor_call(c) == false then c
+  else if own_has_user_drop(analysis_type_name(c, 0)) == false then c
+  else syntax_template("expr", "{ let __o__ = $1; own_rt_set_state(__o__, 1); __o__ }", c);
+for_syntax own_droppable_user => fn(e) => own_any_user_drop(own_node_set(e, 0, ""));
+for_syntax own_any_user_drop => fn(ts) =>
+  if string_length(ts) == 0 then false
+  else if own_has_user_drop(own_first(ts, " ")) then true
+  else own_any_user_drop(own_rest(ts, " "));
+# ... and none of its fields is read after its drop.
+hook analysis_field =>
+  let n = syntax_form() in
+  if own_oracle(0) == false then n
+  else if own_droppable_user(syntax_core_child(n, "obj")) == false then n
+  else
+    syntax_replace(
+      syntax_parse("expr", cat3(cat3("{ let __o__ = __obj__; if own_rt_state(__o__) == 2 ",
+                                     own_trap(cat3("a field of a dropped value read: ", own_q(syntax_text(n)), ""),
+                                              syntax_location(n)), " else { 0 }; "),
+                                cat3("__o__.", syntax_text(syntax_core_child(n, "field")), " }"), "")),
+      "__obj__", syntax_core_child(n, "obj"));
+for_syntax own_arg_name => fn(i) => cat3("__a", int64_to_string(i), "__");
+for_syntax own_arg_hole => fn(i) => cat3("__A", int64_to_string(i), "__");
+for_syntax own_any_marked => fn(c, i) =>
+  if i >= syntax_argument_count(c) then false
+  else if syntax_property(syntax_argument(c, i), "own_drop") != 0 then true
+  else own_any_marked(c, i + 1);
+for_syntax own_call_lets => fn(c, i) =>
+  if i >= syntax_argument_count(c) then ""
+  else cat3(cat3("let ", own_arg_name(i), " = "), own_arg_hole(i), cat3("; ", own_call_lets(c, i + 1), ""));
+for_syntax own_call_args => fn(c, i) =>
+  if i >= syntax_argument_count(c) then ""
+  else cat3(if i == 0 then "" else ", ", own_arg_name(i), own_call_args(c, i + 1));
+for_syntax own_call_drops => fn(c, i) =>
+  if i >= syntax_argument_count(c) then ""
+  else
+    let a = syntax_argument(c, i) in
+    let d = if syntax_property(a, "own_drop") != 0 then own_drop_text(a, own_arg_name(i)) else "" in
+    cat3(d, if string_length(d) > 0 then "; " else "", own_call_drops(c, i + 1));
+for_syntax own_call_fill => fn(t, c, i) =>
+  if i >= syntax_argument_count(c) then t
+  else own_call_fill(syntax_replace(t, own_arg_hole(i), syntax_argument(c, i)), c, i + 1);
+for_syntax own_call_reach => fn(t, c, i) =>
+  if i >= syntax_argument_count(c) then t
+  else own_call_reach(if syntax_property(syntax_argument(c, i), "own_drop") != 0
+                      then own_bind_drops(t, own_reach_of(syntax_argument(c, i)), syntax_argument(c, i)) else t, c, i + 1);
+hook analysis_app =>
+  if own_call_of(syntax_form(), "own_kept") then syntax_argument(syntax_form(), 0) else
+  let c = own_born(syntax_form()) in
+  if syntax_core_form_is(c, "app") == false then c
+  else if own_any_marked(c, 0) == false then c
+  else
+    let text = cat3(cat3("{ ", own_call_lets(c, 0), "let __r__ = __F__("),
+                    own_call_args(c, 0), cat3("); ", own_call_drops(c, 0), "__r__ }")) in
+    own_call_reach(own_call_fill(syntax_replace(syntax_parse("expr", text), "__F__", syntax_core_child(c, "fn")), c, 0), c, 0);
 
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
@@ -875,8 +1176,11 @@ grammar {
   reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not';
   stmt := 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs                        core(define, bind=1, rhs=2)
         | main_item                                                    core(passthrough)
+        | drop_item                                                    core(passthrough)
         | expr                                                         core(passthrough);
   main_item : 'fn' 'main' '(' ')' block;
+  drop_item : 'drop' "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')' block
+            | 'drop' "[A-Z][a-zA-Z0-9_]*" block;
   fn_rhs : '(' params? ')' block                                       core(lambda, bind=1, body=3);
   expr := if_e                                                         core(passthrough)
         | if1_e                                                        core(passthrough)
@@ -884,7 +1188,7 @@ grammar {
         | match_e                                                      core(passthrough)
         | block                                                        core(passthrough)
         | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
-        | "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                  right(0)  core(assign, lhs=0, rhs=2)
+        | assign_e                                                     core(passthrough)
         | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr    right(0)  core(set_field, obj=0, field=2, rhs=4)
         | expr eq_op expr                                              core(binop, lhs=0, op=1, rhs=2)
         | expr rel_op expr                                             core(binop, lhs=0, op=1, rhs=2)
@@ -915,11 +1219,13 @@ grammar {
   block  : '{' bitems '}'                                              core(paren, inner=1)
          | empty_block                                                 core(passthrough);
   empty_block : '{' '}';
-  bitems : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' bitems         core(let, bind=1, rhs=3, body=5)
+  assign_e : "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                 right(0)  core(assign, lhs=0, rhs=2);
+  bitems : let_items                                                   core(passthrough)
          | 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs bitems                core(letrec, bind=1, rhs=2, body=3)
          | bseq                                                        core(seq, inner=0)
          | expr                                                        core(passthrough)
          | blast                                                       core(seq, inner=0);
+  let_items : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' bitems   core(let, bind=1, rhs=3, body=5);
   bseq   : expr ';' bitems | blocky bitems;
   blast  : expr ';';
   blocky : if_e | if1_e | while_e | match_e | block;
@@ -956,5 +1262,5 @@ provide print, println, true, false,
         string_concat as str_concat, string_length as str_len,
         string_slice as str_slice, string_equal as str_eq,
         int64_to_string as int_to_str,
-        copy, replace;
+        copy, replace, drop;
 allow declarations import, export, type;

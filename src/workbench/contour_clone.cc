@@ -1851,6 +1851,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
 bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,
                                       syntax::ScopeAllocator &scopes, const EvalOptions &opts,
                                       syntax::SyntaxObj **out_final) {
+  pre_hook_param_modes_.clear();
   if (find_first_amb(stx0)) {
     stx0 = resolve_ambs_tier3(stx0, &prims_, compilation_, &scopes);
     if (!stx0) return false;
@@ -2097,6 +2098,10 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           }
         }
         if (!analyzed) return false;
+        pre_hook_param_modes_.clear();
+        for (const auto &[id, a] : attrs.all()) {
+          if (!a.param_modes.empty()) pre_hook_param_modes_[id] = a.param_modes;
+        }
       }
       r1.final = true;
       final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
@@ -2131,6 +2136,7 @@ bool Workbench::run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::Dynamic
     }
     ifa_bridge::ScopedAnalysisPurpose purpose("inspect");
     bool analyzed = ifa_bridge::analyze_syntax(final_stx, &prims_, &out_inspect->attrs);
+    for (auto &[id, modes] : pre_hook_param_modes_) out_inspect->attrs.set_param_modes(id, modes);
     if (compilation_ && compilation_->recorder) {
       compilation_->recorder->analysis_attrs(*compilation_, compilation_->last_run(), out_inspect->attrs);
     }

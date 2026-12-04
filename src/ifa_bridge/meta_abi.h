@@ -43,6 +43,14 @@ struct MetaSession {
 };
 
 // RAII guard installing a MetaSession as the active Phase-1 session (supports nesting).
+// A compilation's compile-time store (`compile_time_set`/`_get`).
+struct ScopedCompileTimeStore {
+  ScopedCompileTimeStore();
+  ~ScopedCompileTimeStore();
+  ScopedCompileTimeStore(const ScopedCompileTimeStore &) = delete;
+  ScopedCompileTimeStore &operator=(const ScopedCompileTimeStore &) = delete;
+};
+
 class ScopedMetaSession {
  public:
   explicit ScopedMetaSession(MetaSession *session);

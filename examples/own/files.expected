@@ -1,0 +1,25 @@
+open a
+a
+open log
+  > one
+  > two
+open a.1
+close a.1
+open a2
+close a
+open tmp
+close tmp
+open x
+open y
+x
+open p
+open q
+close q
+took p
+end of main
+close p
+close x
+close y
+close log
+close a2
+0
