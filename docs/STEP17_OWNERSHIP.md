@@ -713,7 +713,8 @@ A capture that is itself a borrow is lent on (or, kept, an error).
 - **FO-29. Captures and parameters, told apart by counting.** The closure's
   function has its captures first, then its parameters; the checker counts
   the identifiers in the lambda's parameter list to know where captures
-  end. *Fix (later):* a query for the number of captures.
+  end. *Fixed (after M4):* `analysis_function_capture_count(f)`, for a
+  lambda or a name bound to a closure.
 - **FO-30. A closure never called has no analysis.** Its function has no
   contour (no modes), and a closure whose value is dead has no attributes
   at all, so the checker can't see its captures: storing such a closure
@@ -802,14 +803,24 @@ when scopes drop nothing).
   `if` and not the other is an error ("drop it on the other"), not a flag
   checked at run time, as Rust's is.
 - **FO-40. Closures are not dropped.** A closure that keeps a `File` owns
-  it; when the closure is not called, the file is never closed.
+  it; when the closure was not called, the file was never closed.
+  *Fixed (after M4):* a closure's drop is its kept captures' drops, named
+  by the variables it moved them out of (`syntax_identifier_like`): at the
+  end of its `let` unless it was used up or moved, and at `drop(c)`. A
+  closure that keeps a value with a drop moves when passed, as an owner
+  does, and one used up on one path only is an error, as a value moved on
+  one path is (FO-39). The oracle found a double drop on the way (a closure
+  passed to a function that calls it was dropped again by its `let`).
+  *Still open:* a record that holds such a closure can't drop it (its glue
+  can't reach into a closure object):
   [`files_gap.own`](../examples/own/files_gap.own) is accepted, and the
-  oracle traps on it. *Fix (M5):* a closure value's drop is its kept
-  captures' drops.
+  oracle traps on it. A closure that is never called is not analyzed (FO-30),
+  so its captures are lent, and their owners drop them: once, but late.
 - **FO-41. Discarded values and fields set.** `open("t");` as a statement,
-  and `b.f = open("new")` (the old field value), are not dropped; the
-  oracle reports both as never dropped. *Fix:* the checker marks a
-  statement's owned value and a `set_field`, as it does an assignment.
+  and `b.f = open("new")` (the old field value), were not dropped; the
+  oracle reported both. *Fixed (after M4):* the checker marks a statement's
+  call whose value has a drop (`hook analysis_app` drops it), and a field
+  store whose old value was not moved out (`analysis_form_macro setf_e`).
 - **FO-42. Order of declarations.** Helpers may call each other in any
   order, but a hook or macro sees only the helpers declared before it, so
   the call-drop hook had to move below the checker it uses.
@@ -827,9 +838,9 @@ when scopes drop nothing).
 
 ## 11. Revised Plan (after M0, 2026-12-03; M1–M4, 2026-12-04)
 
-After M4: M5 (W8) is the stretch. Before it, FO-40 and FO-41 (closures,
-statements and fields that drop) close the gaps the oracle found, and
-extending the oracle to moves (FO-43) would test rule 1 directly. Caching
+After M4: FO-40 and FO-41 are fixed (closures, statements and fields
+drop), except closures held by records. M5 (W8) is the stretch; extending
+the oracle to moves (FO-43) would test rule 1 directly first. Caching
 compiled checks across runs would cut the checker's cost (§10, M3).
 
 After M3: M4 as planned (drops, the oracle, AOT and the LSP, the

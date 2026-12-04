@@ -84,6 +84,9 @@ struct NodeAttr {
   // each contour's parameter modes (hover and the explorer show them).
   std::string fn_name;
   std::vector<ParamModeAttr> param_modes;
+  // Step 17 (FO-29): how many of its first parameters are a closure's
+  // captures (0 for a function that captures nothing; -1 not a function).
+  int fn_captures = -1;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -189,6 +192,7 @@ class AnalysisAttrs {
       cached.arg_mode_reasons = c.arg_mode_reasons;
       cached.arg_mode_sites = c.arg_mode_sites;
       cached.fn_name = raw->fn_name;
+      cached.fn_captures = raw->fn_captures;
       cached.param_modes = raw->param_modes;
       cached.contour_count = 1;
       cached.contours.clear();

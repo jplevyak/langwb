@@ -713,6 +713,13 @@ extern "C" int64_t _CG_attr_fn_param_count(int64_t h) {
   for (const auto &pm : a->param_modes) n = std::max<int64_t>(n, pm.param + 1);
   return n;
 }
+// How many of a function value's first parameters are a closure's captures
+// (Step 17, FO-29); -1 when `h` is not one function.
+extern "C" int64_t _CG_attr_fn_capture_count(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_function_capture_count")) return -1;
+  const auto *a = fn_attr(h);
+  return a ? a->fn_captures : -1;
+}
 extern "C" const char *_CG_attr_fn_param_name(int64_t h, int64_t i) {
   if (syntax_stage_reads_analysis("analysis_function_param_name")) return gc_string("");
   const auto *pm = fn_param(h, i);
@@ -1592,6 +1599,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_param_mode", true);
   reg_i64("attr_param_mode_site", true);
   reg_i64("attr_fn_param_count", true);
+  reg_i64("attr_fn_capture_count", true);
   reg_i64("attr_fn_param_mode", true);
   reg_i64("attr_fn_param_mode_site", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{

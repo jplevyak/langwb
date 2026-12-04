@@ -1,18 +1,21 @@
 #lang own
 # files_gap.own — a gap the oracle finds (docs/STEP17_OWNERSHIP.md, FO-40):
-# a closure that keeps a File owns it, but closures are not dropped yet, so
-# when this one is never called the File is never closed. The checker
-# accepts the program; under OWN_ORACLE=1 it traps at the end of main.
+# a closure that keeps a File owns it, and a record that holds the closure
+# owns both; but a record's drop can't reach into a closure, so when the
+# closure is not called the File is never closed. The checker accepts the
+# program; under OWN_ORACLE=1 it traps at the end of main.
 
 type File = File(name);
+type Holder = Holder(f);
 drop File(name) { println(str_concat("close ", name)) }
 
 fn open(name) { File(name) }
 fn discard(f) { drop(f) }
+fn run(h) { let g = h.f; g(0) }
 
 fn main() {
-  let f = open("kept");
-  let later = |y| discard(f);            # f moves into the closure
-  if 1 == 2 { later(0) } else { 0 };     # ... which is not called
+  let f = open("held");
+  let h = Holder(|y| discard(f));        # f moves into the closure
+  if 1 == 2 { run(h) } else { 0 };       # ... which is not called
   0
 }

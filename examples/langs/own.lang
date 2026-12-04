@@ -347,13 +347,6 @@ for_syntax own_bind_drops => fn(t, types, ctx) =>
                    own_rest(types, " "), ctx);
 for_syntax own_reach_of => fn(e) => own_reach(own_node_set(e, 0, ""), "");
 
-analysis_macro own_drop =>
-  let e = syntax_argument(syntax_form(), 0) in
-  let text = own_drop_text(e, "__arg__") in
-  if string_length(text) == 0 then syntax_template("expr", "{ $1; 0 }", e)
-  else own_bind_drops(syntax_replace(syntax_parse("expr", text), "__arg__", syntax_template("expr", "own_kept($1)", e)),
-                      own_reach_of(e), e);
-
 # `drop File(fd) { body }` is `fn __drop_File(__m__) { let fd = ...; body }`.
 form_macro drop_item =>
   let c = syntax_form() in
@@ -632,6 +625,9 @@ for_syntax own_consume => fn(e, into, k, moved) =>
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
      else if own_owned(u) then own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
+     # A closure that keeps a value with a drop moves too (FO-40): it
+     # owns what it keeps.
+     else if own_closure_droppable(u, moved) then own_entry(u, 0, u, into, k, own_use(u, moved))
      else own_use(u, moved))
   else if own_is_var_field(u) then
     let id = own_unwrap(syntax_core_child(u, "obj")) in
@@ -653,7 +649,18 @@ for_syntax own_consume => fn(e, into, k, moved) =>
 # A sequence's last value is its value; the others are only walked.
 for_syntax own_consume_seq => fn(u, i, into, k, moved) =>
   if i + 1 >= syntax_child_count(u) then own_consume(syntax_child(u, i), into, k, moved)
-  else own_consume_seq(u, i + 1, into, k, own_walk(syntax_child(u, i), moved));
+  else own_consume_seq(u, i + 1, into, k, own_stmt(syntax_child(u, i), moved));
+for_syntax own_walk_seq => fn(u, i, moved) =>
+  if i + 1 >= syntax_child_count(u) then own_walk(syntax_child(u, i), moved)
+  else own_walk_seq(u, i + 1, own_stmt(syntax_child(u, i), moved));
+# A statement: a call whose value is thrown away drops it (FO-41).
+for_syntax own_stmt => fn(n, moved) =>
+  let u = own_unwrap(n) in {
+    if syntax_core_form_is(u, "app") then
+      (if own_call_of(u, "own_drop") then 0 else if own_droppable(u) then syntax_annotate(u, "own_drop_result", 1) else 0)
+    else 0;
+    own_walk(n, moved)
+  };
 
 # A local's scope ends: a field moved out of it and not put back is an error.
 for_syntax own_scope_end => fn(id, moved) =>
@@ -700,12 +707,48 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
 # when an arm binds its owned fields: they are, at theirs).
 for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
   if own_is_borrow_local(m1, id) then false
-  else if own_is_lambda(rhs) then false
+  else if own_is_lambda(rhs) then
+    (if is_nil(own_find(m2, id, 0)) == 0 then false
+     # Its drop is its captures', by their variables: not once it is
+     # assigned another value.
+     else if own_assigns(body, id) then false
+     else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
   else if own_projects_borrow(rhs, m1) then false
   else if is_nil(own_find(m2, id, 0)) == 0 then false
   else if own_droppable(rhs) == false then false
   else if string_equal(syntax_text(id), "__m__") then own_binds_owned_fields(body) == false
   else true;
+for_syntax own_assigns => fn(n, id) =>
+  if syntax_core_form_is(n, "assign") then
+    (if syntax_free_identifiers_equal(own_unwrap(syntax_core_child(n, "lhs")), id) then true
+     else own_assigns(syntax_core_child(n, "rhs"), id))
+  else own_assigns_from(n, 0, id);
+for_syntax own_assigns_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then false
+  else if own_assigns(syntax_child(n, i), id) then true
+  else own_assigns_from(n, i + 1, id);
+# A closure that keeps a capture with a drop needs dropping (FO-40).
+for_syntax own_keeps_droppable => fn(lam, i, n) =>
+  if i >= n then false
+  else if (if analysis_function_param_mode(lam, i) == 2
+           then (let u = own_capture_at(lam, i) in if u == 0 then false else own_droppable(u)) else false) then true
+  else own_keeps_droppable(lam, i + 1, n);
+# The same for a local bound to one: its kept captures were moved into
+# it (entries `k` -3 in `moved`, by name).
+for_syntax own_closure_droppable => fn(x, moved) =>
+  let n = analysis_function_capture_count(x) in
+  if n <= 0 then false else own_kept_droppable(x, 0, n, moved);
+for_syntax own_kept_droppable => fn(x, i, n, moved) =>
+  if i >= n then false
+  else if (if analysis_function_param_mode(x, i) == 2
+           then own_moved_into_closure_droppable(moved, analysis_function_param_name(x, i)) else false) then true
+  else own_kept_droppable(x, i + 1, n, moved);
+for_syntax own_moved_into_closure_droppable => fn(l, name) =>
+  if is_nil(l) != 0 then false
+  else if (if own_nth(l, 4) == 0 - 3 then string_equal(syntax_text(own_nth(l, 0)), name) else false)
+  then own_droppable(own_nth(l, 0))
+  else own_moved_into_closure_droppable(own_skip(l), name);
+
 # A field of a borrow (a `match &e` arm's binding): borrowed, not owned.
 for_syntax own_projects_borrow => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in
@@ -733,9 +776,11 @@ for_syntax own_one_path => fn(a, b, before) =>
     else if is_nil(own_find(before, own_nth(a, 0), 0)) == 0 then 0
     else if is_nil(own_find(b, own_nth(a, 0), 0)) == 0 then 0
     else if string_equal(string_slice(syntax_text(own_nth(a, 0)), 0, 2), "__") then 0
-    else if own_droppable(own_nth(a, 0)) then
+    else if (if own_droppable(own_nth(a, 0)) then true else own_closure_droppable(own_nth(a, 0), before)) then
       syntax_error(own_nth(a, 2),
-        cat3(cat3(own_q(syntax_text(own_nth(a, 0))), " is moved on this path but not on the other, and it has a drop: ", ""),
+        cat3(cat3(own_q(syntax_text(own_nth(a, 0))),
+                  if own_nth(a, 4) == 0 - 4 then " is used up on this path but not on the other, and it keeps a value with a drop: "
+                  else " is moved on this path but not on the other, and it has a drop: ", ""),
              cat3("drop it on the other (drop(", syntax_text(own_nth(a, 0)), "))"), ""))
     else 0;
     own_one_path(own_skip(a), b, before)
@@ -874,8 +919,11 @@ for_syntax own_count_ids => fn(n) =>
 for_syntax own_count_ids_from => fn(n, i) =>
   if i >= syntax_child_count(n) then 0 else own_count_ids(syntax_child(n, i)) + own_count_ids_from(n, i + 1);
 for_syntax own_capture_count => fn(lam) =>
-  let total = analysis_function_param_count(lam) in
-  if total < 0 then 0 else total - own_count_ids(syntax_core_child(lam, "bind"));
+  let n = analysis_function_capture_count(lam) in
+  if n >= 0 then n
+  else
+    let total = analysis_function_param_count(lam) in
+    if total < 0 then 0 else total - own_count_ids(syntax_core_child(lam, "bind"));
 for_syntax own_param_index => fn(f, name, i) =>
   if i >= analysis_function_param_count(f) then 0 - 1
   else if string_equal(analysis_function_param_name(f, i), name) then i
@@ -1023,6 +1071,7 @@ for_syntax own_walk => fn(n, moved) =>
     }
   else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
   else if syntax_core_form_is(n, "letrec") then own_walk(syntax_core_child(n, "body"), moved)
+  else if syntax_core_form_is(n, "seq") then own_walk_seq(n, 0, moved)
   else if own_is_var_field(n) then
     own_use_field(own_unwrap(syntax_core_child(n, "obj")), syntax_core_child(n, "field"), n, moved)
   else if syntax_core_form_is(n, "field") then own_walk(syntax_core_child(n, "obj"), moved)
@@ -1030,12 +1079,17 @@ for_syntax own_walk => fn(n, moved) =>
     let rhs = syntax_core_child(n, "rhs") in {
     if own_is_borrow_arg(rhs, moved) then own_store_error(rhs, "in a field") else 0;
     let m = own_consume(rhs, n, 0 - 2, moved) in
-    let o = own_unwrap(syntax_core_child(n, "obj")) in
+    let o = own_unwrap(syntax_core_child(n, "obj")) in {
+    if (if own_droppable(rhs) == false then false
+        else if syntax_is_identifier(o) then is_nil(own_find(m, o, syntax_core_child(n, "field"))) != 0
+        else true)
+    then syntax_annotate(n, "own_drop", 1) else 0;
     if syntax_is_identifier(o) then
       (let e = own_find(m, o, 0) in
        if (if is_nil(e) != 0 then false else own_is_borrow_entry(e) == false) then own_use(o, m)
        else own_touch(own_remove(m, o, syntax_core_child(n, "field")), o, syntax_core_child(n, "field"), o, n, 4))
     else own_walk(o, m)
+    }
   }
   else if syntax_core_form_is(n, "assign") then
     let rhs = syntax_core_child(n, "rhs") in
@@ -1109,6 +1163,39 @@ check core lambda =>
 
 # ---------------------------------------------------------------------------
 # Drops after calls, and the oracle's hooks (they use the checker's helpers).
+# A closure's drop is its kept captures' (FO-40): each, named where the
+# closure is, is the variable the closure moved it out of.
+for_syntax own_drop_closure => fn(e, i, n) =>
+  if i >= n then syntax_template("expr", "{ $1; 0 }", e)
+  else if analysis_function_param_mode(e, i) != 2 then own_drop_closure(e, i + 1, n)
+  else syntax_template("expr", "{ own_drop($1); $2 }",
+                       syntax_identifier_like(e, analysis_function_param_name(e, i)), own_drop_closure(e, i + 1, n));
+
+analysis_macro own_drop =>
+  let e = syntax_argument(syntax_form(), 0) in
+  if analysis_function_capture_count(own_unwrap(e)) > 0
+  then own_drop_closure(own_unwrap(e), 0, analysis_function_capture_count(own_unwrap(e)))
+  else
+  let text = own_drop_text(e, "__arg__") in
+  if string_length(text) == 0 then syntax_template("expr", "{ $1; 0 }", e)
+  else own_bind_drops(syntax_replace(syntax_parse("expr", text), "__arg__", syntax_template("expr", "own_kept($1)", e)),
+                      own_reach_of(e), e);
+
+
+# `o.f = e` the checker marked: the old value is dropped once `e` is made.
+analysis_form_macro setf_e =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_drop") == 0 then n
+  else
+    let f = syntax_text(syntax_core_child(n, "field")) in
+    # The object's local is named as the program would, so the drop's glue
+    # can name the program's `drop` declarations through it.
+    syntax_replace(syntax_replace(syntax_replace(
+      syntax_parse("expr", cat3("{ let __O__ = __obj__; let __n__ = __rhs__; own_drop(__O__.", f,
+                                cat3("); __O__.", f, " = __n__ }"))),
+      "__O__", syntax_identifier_like(syntax_core_child(n, "obj"), "__own_obj__")),
+      "__obj__", syntax_core_child(n, "obj")), "__rhs__", syntax_core_child(n, "rhs"));
+
 # A call with arguments the checker marked (owned, to a parameter that
 # doesn't keep them): each argument in order, the call, then their drops.
 # The oracle: a value of a type with a `drop` is live when it is made.
@@ -1159,15 +1246,24 @@ for_syntax own_call_reach => fn(t, c, i) =>
   if i >= syntax_argument_count(c) then t
   else own_call_reach(if syntax_property(syntax_argument(c, i), "own_drop") != 0
                       then own_bind_drops(t, own_reach_of(syntax_argument(c, i)), syntax_argument(c, i)) else t, c, i + 1);
-hook analysis_app =>
-  if own_call_of(syntax_form(), "own_kept") then syntax_argument(syntax_form(), 0) else
-  let c = own_born(syntax_form()) in
+# A call whose value a statement throws away: `{ let r = call; drop(r); 0 }`.
+for_syntax own_drop_result => fn(orig, c) =>
+  if syntax_property(orig, "own_drop_result") == 0 then c
+  else
+    let text = own_drop_text(orig, "__s__") in
+    if string_length(text) == 0 then c
+    else own_bind_drops(syntax_replace(syntax_parse("expr", cat3("{ let __s__ = __call__; ", text, "; 0 }")),
+                                       "__call__", c), own_reach_of(orig), orig);
+for_syntax own_app_drops => fn(c) =>
   if syntax_core_form_is(c, "app") == false then c
   else if own_any_marked(c, 0) == false then c
   else
     let text = cat3(cat3("{ ", own_call_lets(c, 0), "let __r__ = __F__("),
                     own_call_args(c, 0), cat3("); ", own_call_drops(c, 0), "__r__ }")) in
     own_call_reach(own_call_fill(syntax_replace(syntax_parse("expr", text), "__F__", syntax_core_child(c, "fn")), c, 0), c, 0);
+hook analysis_app =>
+  if own_call_of(syntax_form(), "own_kept") then syntax_argument(syntax_form(), 0) else
+  own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form())));
 
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
@@ -1189,7 +1285,7 @@ grammar {
         | block                                                        core(passthrough)
         | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
         | assign_e                                                     core(passthrough)
-        | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr    right(0)  core(set_field, obj=0, field=2, rhs=4)
+        | setf_e                                                       core(passthrough)
         | expr eq_op expr                                              core(binop, lhs=0, op=1, rhs=2)
         | expr rel_op expr                                             core(binop, lhs=0, op=1, rhs=2)
         | expr add_op expr                                             core(binop, lhs=0, op=1, rhs=2)
@@ -1220,6 +1316,7 @@ grammar {
          | empty_block                                                 core(passthrough);
   empty_block : '{' '}';
   assign_e : "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                 right(0)  core(assign, lhs=0, rhs=2);
+  setf_e : field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr         right(0)  core(set_field, obj=0, field=2, rhs=4);
   bitems : let_items                                                   core(passthrough)
          | 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs bitems                core(letrec, bind=1, rhs=2, body=3)
          | bseq                                                        core(seq, inner=0)

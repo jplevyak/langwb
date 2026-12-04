@@ -16,7 +16,17 @@ open p
 open q
 close q
 took p
+open thrown away
+close thrown away
+open in box
+open boxed
+close in box
+open captured
+close captured
+open kept
 end of main
+close kept
+close boxed
 close p
 close x
 close y

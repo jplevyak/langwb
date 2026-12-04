@@ -143,7 +143,10 @@ fn main() {
   dropped in the reverse of the order they were made.
 - `x = e` drops the old value of `x`, after `e` is made.
 - An owner passed to a parameter that only reads or writes it is dropped
-  after the call.
+  after the call, and a call's value thrown away (`open("t");`) at once.
+- `p.f = e` drops the old value of `p.f`, unless it was moved out first.
+- A closure that keeps a value with a drop owns it: the value is dropped
+  with the closure (at its scope's end) unless a call used the closure up.
 - A value's fields are dropped after it (a `Log` closes its `File`), and a
   list of files closes each one.
 - `drop(x)` drops `x` now: it moves `x`.
@@ -165,13 +168,14 @@ own oracle: 1 value(s) with a drop never dropped
 
 The checker accepts every program in `examples/own/`, and each runs the same
 under the oracle. A trap in an accepted program is a bug in Own (that one
-is a known gap: closures are not dropped yet).
+is a known gap: a record that holds a closure doesn't drop what the closure
+keeps).
 
 ### What Own leaves out
 
 No `unsafe`, no shared ownership or interior mutability, no threads, no
-borrows in results (a function can't return `&l.head`), no arrays. Closures
-are not dropped; a set of fields (`p.f = e`) doesn't drop the old value.
+borrows in results (a function can't return `&l.head`), no arrays. A
+record holding a closure doesn't drop what the closure keeps.
 
 ---
 
@@ -204,7 +208,8 @@ function on the analyzed program, so it sees the modes of every call.
 
 **Drops.** Only the checker knows what moved, and checks don't rewrite.
 So it marks the places that need a drop (`syntax_annotate`, which sets a
-property on the node itself): a `let`, an assignment, a call argument. The
+property on the node itself): a `let`, an assignment, a field store, a
+call argument, a statement's call. The
 analysis stage then rewrites them: an `analysis_form_macro` on the `let`
 and assignment productions inserts `drop(x)`, and `hook analysis_app` wraps
 a call whose arguments are dropped after it. `drop(x)` expands to glue

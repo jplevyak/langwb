@@ -2303,6 +2303,7 @@ constexpr Rename kRenames[] = {
     {"attr_param_mode_reason", "analysis_param_mode_reason", RenameKind::Meta},
     {"attr_param_mode_site", "analysis_param_mode_site", RenameKind::Meta},
     {"attr_fn_param_count", "analysis_function_param_count", RenameKind::Meta},
+    {"attr_fn_capture_count", "analysis_function_capture_count", RenameKind::Meta},
     {"attr_fn_param_name", "analysis_function_param_name", RenameKind::Meta},
     {"attr_fn_param_mode", "analysis_function_param_mode", RenameKind::Meta},
     {"attr_fn_param_mode_reason", "analysis_function_param_mode_reason", RenameKind::Meta},

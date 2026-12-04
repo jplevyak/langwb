@@ -4886,8 +4886,9 @@ _expect_file_error "s17_m4_use_after_keep" "examples/own/files_bad.own" "22:2: e
 _expect_file_error "s17_m4_drop_a_borrow" "examples/own/files_bad.own" "26:7: error: drop needs an owned value, not a borrow"
 _expect_file_error "s17_m4_one_path" "examples/own/files_bad.own" "31:19: error: 'f' is moved on this path but not on the other, and it has a drop"
 got="$( ("$LANGWB" examples/own/files_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
-if [[ "$got" == "4" ]]; then PASS=$((PASS + 1)); else
-  echo "FAIL [s17_m4_error_count]: expected 4 errors from files_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+_expect_file_error "s17_m4_closure_one_path" "examples/own/files_bad.own" "38:14: error: 'later' is used up on this path but not on the other, and it keeps a value with a drop"
+if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m4_error_count]: expected 5 errors from files_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
 # Every accepted Own program runs the same under the oracle, JIT and AOT.
 for prog in stack buffer apply tree higher_order files; do
   got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
@@ -4900,8 +4901,8 @@ for prog in files tree; do
      [[ "$("$AOT_TMP_DIR/s17_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s17_m4_aot_$prog]" >&2; FAIL=$((FAIL + 1)); fi
 done
-# The oracle finds a gap the checker has (a closure that keeps a File is
-# never dropped), and a trap fails the run.
+# The oracle finds a gap the drops have (a closure that keeps a File, held
+# by a record, is never dropped), and a trap fails the run.
 if "$LANGWB" examples/own/files_gap.own >/dev/null 2>&1; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_m4_gap_accepted]" >&2; FAIL=$((FAIL + 1)); fi
 got="$( (OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1 && echo ran-ok) || true)"
@@ -4909,10 +4910,10 @@ if [[ "$got" == *"own oracle: 1 value(s) with a drop never dropped"* && "$got" !
   PASS=$((PASS + 1)); else echo "FAIL [s17_m4_oracle_gap]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
-  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f))"
-_lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",17,4]]' \
+  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"
+_lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",19,4]]' \
   "$(printf '%s\n' 'DIAG ' "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
-    "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 18)")"
+    "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 20)")"
 # The general pieces, in minilang: a check's note for an analysis macro
 # (`syntax_annotate`), the compile-time store, and a primitive that keeps.
 _expect_stdout "s17_m4_annotate" '
@@ -4924,6 +4925,11 @@ _expect_stdout "s17_m4_compile_time_store" '
 macro remember => { compile_time_set("seen", 41); syntax_int64(0) };
 macro recall => syntax_int64(compile_time_get("seen") + 1);
 { remember(); println(recall()); 0 }' "$(printf '42\n0')"
+# A closure's captures, counted (FO-29): its first parameters.
+_expect_stdout "s17_m4_capture_count" '
+type B = B(v);
+check call keep => { let a = syntax_argument(syntax_form(), 0) in { println(analysis_function_capture_count(a)); println(analysis_function_param_count(a)) }; 0 };
+{ def keep = fn(f) => f(1); let bag = B(1) in let k = 2 in let c = fn(x) => bag.v + k + x in keep(c) }' "$(printf '2\n3\n4')"
 _expect_stdout "s17_m4_transfer_keeps" '
 type B = B(v);
 prim sink transfer => { transfer_keeps(0); transfer_result_int64() };

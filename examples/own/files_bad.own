@@ -32,10 +32,18 @@ fn one_branch(c) {
   0
 }
 
+fn used_on_one_path(c) {
+  let f = open("e");
+  let later = |y| drop(f);               # f moves into the closure
+  if c == 1 { later(0) } else { 0 };     # used up on one path only
+  0
+}
+
 fn main() {
   use_after_drop();
   use_after_keep();
   drop_a_borrow(open("d"));
   one_branch(1);
+  used_on_one_path(1);
   0
 }

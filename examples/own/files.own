@@ -1,12 +1,14 @@
 #lang own
 # files.own — a resource type with a `drop` (docs/STEP17_OWNERSHIP.md §3,
 # M4): each File is closed exactly once, when its owner's scope ends,
-# through moves into and out of functions. Nothing here closes by hand
-# except `discard`, which drops on purpose.
+# through moves into and out of functions, fields, statements and
+# closures. Nothing here closes by hand except `discard`, which drops on
+# purpose.
 
 type File = File(name);
 type Log  = Log(file, lines);
 type List = Nil | Cons(head, tail);
+type Box  = Box(f);
 
 drop File(name) { println(str_concat("close ", name)) }
 
@@ -17,6 +19,7 @@ fn reopen(f) { let g = open(str_concat(f.name, ".1")); g }   # f read
 fn keep_open(f) { Log(f, 0) }                 # f keep: the log owns it
 fn discard(f) { drop(f) }                     # f keep: dropped here
 fn first_name(l) { match &l { Nil => "none", Cons(h, t) => h.name } }
+fn call(g) { g(0) }                           # uses a closure up
 fn take_head(l) {                             # the rest of l closes here
   match l { Nil => open("none"), Cons(h, t) => h }
 }
@@ -35,6 +38,14 @@ fn main() {
   println(first_name(&files));                # lent: nothing closes
   let h = take_head(Cons(open("p"), Cons(open("q"), Nil)));   # q closes
   println(str_concat("took ", h.name));
+  open("thrown away");                        # closes at once
+  let box = Box(open("in box"));
+  box.f = open("boxed");                      # "in box" closes here
+  let c = open("captured");
+  let later = |y| discard(c);                 # c moves into the closure
+  call(later);                                # ... which call uses up
+  let k = open("kept");
+  let unused = |y| discard(k);                # never called: k closes at the end
   println("end of main");
-  0                                           # p, x and y, a2, log's
+  0                                           # kept, boxed, p, x, y, log's, a2
 }

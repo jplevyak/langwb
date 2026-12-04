@@ -2928,6 +2928,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   };
   std::vector<ContourAccum> contour_accums;
   std::set<Fun *> fn_vals;  // the functions the node's value may be
+  int fn_captures = -1;      // a closure's captured values (FO-29)
 
   auto collect_record_fields_into = [&](Sym *ty, std::vector<std::string> &dst,
                                         std::set<std::string> &seen) {
@@ -2972,10 +2973,14 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       saw_av = true;
       saw_any_value = true;
       for (CreationSet *cs : *av->out) {
-        if (cs && cs->sym && cs->sym->fun) fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
+        if (cs && cs->sym && cs->sym->fun) {
+          fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
+          fn_captures = std::max(fn_captures, 0);
+        }
         // A closure that captures is a partial application: its first slot
         // is the function (Step 17 M3).
         if (cs && cs->sym == sym_closure && cs->vars.n > 0 && cs->vars[0] && cs->vars[0]->out) {
+          fn_captures = std::max(fn_captures, cs->vars.n - 1);
           for (CreationSet *f : *cs->vars[0]->out) {
             if (f && f->sym && f->sym->fun) fn_vals.insert(f->sym->fun);
           }
@@ -3172,6 +3177,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   if (one_fn) {
     Fun *g = *fn_vals.begin();
     attr.fn_name = fun_shown(g, false);
+    attr.fn_captures = fn_captures;
     std::vector<EntrySet *> family;
     for (Fun *h : pdb->fa->funs) {
       if (h && h->sym && ast_node(h->sym->ast) == fn_at) {
