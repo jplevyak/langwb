@@ -15,17 +15,18 @@
 > a different part of IFA's results: **where values go** (stores, returns,
 > call targets, per contour), which no language so far has read.
 >
-> **Status: M2 done (2026-12-04).** Own is a language
+> **Status: M3 done (2026-12-04).** Own is a language
 > ([`examples/langs/own.lang`](../examples/langs/own.lang), zero Own-specific
 > C++): its grammar, the move checker (branches, loops, fields moved out and
 > put back), `replace`, `copy` by reflection, and borrows: never stored or
 > returned (rule 3), no use of a place, nor a second lend of it, that
 > conflicts with a borrow still in use (rule 4), and each argument against
 > its parameter's inferred mode (rule 5), with a note at the callee's store
-> or call that made the mode. LSP hover and the explorer show each
-> function's modes per contour. `stack`, `buffer`, `apply` and `tree` run;
-> their twins' mistakes are each reported (§10, M1 and M2). M3 (closures)
-> is next.
+> or call that made the mode. Closures move or lend each capture by their
+> own inferred mode for it. LSP hover and the explorer show each function's
+> modes per contour. `stack`, `buffer`, `apply`, `tree` and `higher_order`
+> run; their twins' mistakes are each reported (§10, M1–M3). M4 (drops,
+> the oracle, AOT and the LSP, a guide) is next.
 
 ---
 
@@ -295,8 +296,8 @@ primitive that walks a function and reports states, still driven by
 | `&`, `&mut`, rule 4 | checker borrows | M2 (done) |
 | parameter modes | W1 | M2 (done) |
 | rule 3 (second-class borrows) | keep mode (W1) on a borrowed argument; the checker for stores and results | M2 (done) |
-| modes through higher-order calls and closures | W1 per contour (M0: works without W2) | M3 |
-| closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 |
+| modes through higher-order calls and closures | W1 per contour (M0: works without W2) | M3 (done) |
+| closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 (done) |
 | drops, resource types | W4 | M4 |
 | dynamic oracle | W7 | M4 |
 | borrows in results; implicit borrows | W8 | M5 (stretch) |
@@ -389,7 +390,7 @@ general analysis or syntax queries any language can read.
 | **M0** | A spike, 3 days at most: a C++ prototype of W1 behind an env var; a guest checker for moves in straight-line code and `if`; `stack.own`, `buffer.own` and `apply` written in minilang with the core primitives by hand | §10 answers: are IFA's modes precise enough on the three programs (no false keep or write)? Does the checker in guest code run in under 0.5 s on them? Does `apply` need W2? The plan is revised (§11). **Done** (FO-1–FO-9; the pass is not gated: it costs under 5 ms) |
 | **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text. **Done** (FO-10–FO-20; with `&`/`&mut` and M0's mode checks too, so §2.1 runs as written) |
 | **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes. **Done** (FO-21–FO-27) |
-| **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page) |
+| **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page). **Done** (FO-28–FO-33; the explorer's source page and hover show `apply`'s two contours) |
 | **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names |
 | **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&` |
 
@@ -676,9 +677,73 @@ borrows of places deeper than `x.f`, `match` arms binding borrows of a
 borrowed value's parts (`match &t { Node(k, v, l, r) => … }` binds `l`
 as an owner the checker does not tie to `t`), and drops.
 
+### M3: closures (2026-12-04)
+
+[`higher_order.own`](../examples/own/higher_order.own): `apply` and
+`map_in_place` with functions and closures that read, write or keep what
+they capture; a closure bound to a local and called twice; one that keeps a
+capture. Its twin [`higher_order_bad.own`](../examples/own/higher_order_bad.own)
+has 7 mistakes. `apply` keeps `x` in one contour (`|x| put(&mut bag, x)`)
+and reads it in another (`peek`): hover on `apply`, and the record's
+`param_mode` rows, show both.
+
+What the checker does now: a closure's captures are its function's first
+parameters, named like the variables (`analysis_function_param_*`; the
+closure's own parameters, counted in its syntax, follow). Making a closure
+is an action on each capture that holds a record, by the closure's mode for
+it: keep moves it in (a later use is a use after a move "into the closure
+at L:C", noted at what keeps it); write and read lend it, mutably or not.
+A closure bound to a local is a borrow of each place it lends, until its
+last use (rule 4 applies to them all), and a closure that lends is a borrow
+for rule 3: it can't be stored in a record or a field, returned, or passed
+to a parameter that keeps it. A call of a local closure that keeps a
+capture uses the closure up (Rust's `FnOnce`): a second call is an error.
+A capture that is itself a borrow is lent on (or, kept, an error).
+
+**Friction.**
+
+- **FO-28. A capturing closure is a partial application.** A lambda with
+  captures lowers to a `closure` object whose first slot is the function,
+  so W6 found no function for it, and hover and the queries saw nothing.
+  *Fixed* (general): the attribute follows the slot.
+- **FO-29. Captures and parameters, told apart by counting.** The closure's
+  function has its captures first, then its parameters; the checker counts
+  the identifiers in the lambda's parameter list to know where captures
+  end. *Fix (later):* a query for the number of captures.
+- **FO-30. A closure never called has no analysis.** Its function has no
+  contour (no modes), and a closure whose value is dead has no attributes
+  at all, so the checker can't see its captures: storing such a closure
+  that borrows is not reported. Harmless at run time (it never runs);
+  the twin calls its closures.
+- **FO-31. Only records were owned to the mode pass.** A function storing a
+  closure into a record didn't keep it. *Fixed:* a capturing closure counts
+  as owned (it holds its captures).
+- **FO-32. "Returns it" for a new object holding it.** `keep_it(x) {
+  Box(x) }` said it returns `x`, and a caller then treated the call's
+  result as `x` itself. *Fixed:* "returns a new object that holds it", and
+  a caller's result holds the argument rather than being it.
+- **FO-33. Which reason wins.** A mode keeps the first reason found at its
+  level, so the order contours are analyzed in picks it: `apply(keep_it,
+  &v)` is noted "apply returns a new object that holds it", not "passes it
+  to 'keep_it', which keeps it". Both are true. *Fix (later):* prefer the
+  reason nearest the parameter.
+- **The checker's cost.** At 960 lines, `own.lang`'s checker takes about
+  0.3 s more CPU to analyze and compile than M2's (it is compiled on each
+  run). *Fix (later):* cache compiled checks across runs, as grammar tables
+  are.
+
+**Not yet:** a closure passed through a parameter that IFA gives several
+function values (no single function: no modes, so no use-once check
+there), closures capturing closures that borrow, and drops (M4).
+
 ---
 
-## 11. Revised Plan (after M0, 2026-12-03; M1 and M2, 2026-12-04)
+## 11. Revised Plan (after M0, 2026-12-03; M1–M3, 2026-12-04)
+
+After M3: M4 as planned (drops, the oracle, AOT and the LSP, the
+interface, a guide). The oracle (W7) is the next check on rules 3 and 4,
+which are now the checker's largest part; caching compiled checks is worth
+doing first if M4's programs make the checker slower.
 
 After M2: M3 starts from W1's closure naming and the checker's actions:
 a closure's creation is an action on each capture (a lend or a move, by

@@ -2459,6 +2459,7 @@ enum ParamMode : int { PM_Read = 0, PM_Write = 1, PM_Keep = 2 };
 struct ParamModeInfo {
   int mode = PM_Read;
   bool returns = false;
+  bool returns_held = false;  // only inside a new object the result is
   std::string reason;
   // Step 17 M2: where: the store, return or call that made the mode.
   const syntax::SyntaxObj *site = nullptr;
@@ -2519,6 +2520,9 @@ void compute_param_modes(FA *fa) {
     if (!av || !av->out) return false;
     for (CreationSet *cs : *av->out) {
       if (cs && cs->sym && cs->sym->type_kind == Type_RECORD) return true;
+      // A closure that captures (a partial application) holds its
+      // captures: storing it keeps them (Step 17 M3).
+      if (cs && cs->sym == sym_closure) return true;
     }
     return false;
   };
@@ -2550,10 +2554,18 @@ void compute_param_modes(FA *fa) {
       modes[i].site = code_node(at);
       changed_modes = true;
     };
-    auto set_returns = [&](int i) {
-      if (i < 0 || static_cast<size_t>(i) >= modes.size() || modes[i].returns) return;
-      modes[i].returns = true;
-      changed_modes = true;
+    // `held`: the result is a new object that holds it, not it.
+    auto set_returns = [&](int i, bool held = false) {
+      if (i < 0 || static_cast<size_t>(i) >= modes.size()) return;
+      auto &m = modes[i];
+      if (!m.returns) {
+        m.returns = true;
+        m.returns_held = held;
+        changed_modes = true;
+      } else if (m.returns_held && !held) {
+        m.returns_held = false;
+        changed_modes = true;
+      }
     };
     // An IFA clone's PNodes are copies; its contour's call edges stay keyed
     // by the original's PNodes (`nmap`: original to clone).
@@ -2709,7 +2721,11 @@ void compute_param_modes(FA *fa) {
             Var *rv = pn->rvals[pn->rvals.n - 1];
             if (!owned(rv, es)) continue;
             Deriv r = get(rv);
-            each_bit(sunk_whole(r), [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
+            each_bit(r.whole, [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
+            each_bit(r.cwhole & ~r.whole, [&](int k) {
+              raise(k, PM_Keep, "returns a new object that holds it");
+              set_returns(k, true);
+            });
             each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "returns a part of it"); });
             note_moved(r, "returns its field '%s'");
             continue;
@@ -2744,7 +2760,10 @@ void compute_param_modes(FA *fa) {
             const ParamModeInfo *pm = mit != g_param_modes.end() && static_cast<size_t>(i) < mit->second.size()
                                           ? &mit->second[static_cast<size_t>(i)]
                                           : nullptr;
-            if (pm && pm->returns && res) add(res, av);
+            if (pm && pm->returns && res) {
+              if (pm->returns_held) add(res, Deriv{0, 0, true, sunk_whole(av), sunk_part(av), av.origin});
+              else add(res, av);
+            }
             if (!sinks || !pm || !owned(a->var, es)) continue;
             const std::string callee = fun_shown(g, true);
             if (pm->mode == PM_Keep) {
@@ -2925,6 +2944,13 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       saw_any_value = true;
       for (CreationSet *cs : *av->out) {
         if (cs && cs->sym && cs->sym->fun) fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
+        // A closure that captures is a partial application: its first slot
+        // is the function (Step 17 M3).
+        if (cs && cs->sym == sym_closure && cs->vars.n > 0 && cs->vars[0] && cs->vars[0]->out) {
+          for (CreationSet *f : *cs->vars[0]->out) {
+            if (f && f->sym && f->sym->fun) fn_vals.insert(f->sym->fun);
+          }
+        }
       }
       auto &ca = contour_accums[slot];
       // IFA's `live` is "needed at run time": a value folded to a constant,

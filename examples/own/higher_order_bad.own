@@ -1,0 +1,66 @@
+#lang own
+# higher_order_bad.own — higher_order.own's mistakes with closures, one per
+# function (tests/run_tests.sh, s17_m3_*).
+
+type List   = Nil | Cons(head, tail);
+type Box    = Box(v);
+type Bag    = Bag(items, n);
+type Holder = Holder(f);
+
+fn apply(f, x) { f(x) }
+fn put(b, x) { b.items = Cons(x, b.items); b.n = b.n + 1 }
+fn keep_it(x) { Box(x) }                                  # x keep
+fn store(h, f) { h.f = f; 0 }                             # f keep
+
+fn lend_to_keeper(v) {
+  apply(keep_it, &v)                     # keep_it keeps x
+}
+
+fn closure_in_record(bag) {
+  let h = Holder(|x| x + bag.n);         # a closure that borrows bag, stored
+  apply(h.f, 1)
+}
+
+fn closure_to_keeper(bag) {
+  let h = Holder(|x| x + 1);
+  store(&mut h, |x| x + bag.n);          # store keeps it
+  apply(h.f, 2)
+}
+
+fn use_after_capture(bag) {
+  let owned = Box(7);
+  let take = |y| put(&mut bag, owned);   # owned moves into the closure
+  take(0);
+  owned.v
+}
+
+fn use_while_captured(bag) {
+  let give = |x| put(&mut bag, x);       # borrows bag mutably
+  let n = bag.n;                         # give is used later
+  give(Box(1));
+  n
+}
+
+fn called_twice(bag) {
+  let owned = Box(8);
+  let take = |y| put(&mut bag, owned);
+  take(0);
+  take(1)                                # take was used up
+}
+
+fn make_adder(bag) {
+  |x| x + bag.n                          # returns a closure that borrows bag
+}
+
+fn main() {
+  let bag = Bag(Nil, 0);
+  lend_to_keeper(Box(1));
+  closure_in_record(&bag);
+  closure_to_keeper(&bag);
+  use_after_capture(&mut bag);
+  use_while_captured(&mut bag);
+  called_twice(&mut bag);
+  let add = make_adder(Bag(Nil, 0));
+  add(1);
+  0
+}

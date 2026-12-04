@@ -4844,6 +4844,41 @@ send(p, {"jsonrpc": "2.0", "id": 99, "method": "shutdown"}); recv(p)
 PYEOF
 then PASS=$((PASS + 1)); else echo "FAIL [s17_m2_hover_modes]" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 17, M3 (docs/STEP17_OWNERSHIP.md): closures. Making one moves or lends
+# each capture by the closure's own mode for it.
+_expect_file "s17_m3_higher_order" "examples/own/higher_order.own"
+_expect_file_error "s17_m3_lend_to_keeper" "examples/own/higher_order_bad.own" "16:17: error: needs an owned value, not a borrow"
+_expect_file_error "s17_m3_closure_stored" "examples/own/higher_order_bad.own" "20:17: error: a closure that borrows 'bag' can't be stored in a new object (rule 3)"
+_expect_file_error "s17_m3_closure_to_keeper" "examples/own/higher_order_bad.own" "13:19: note: store stores it into field 'f' of another object"
+_expect_file_error "s17_m3_moved_into_closure" "examples/own/higher_order_bad.own" "34:2: error: 'owned' was moved into the closure at 32:13"
+_expect_file_error "s17_m3_capture_reason" "examples/own/higher_order_bad.own" "32:17: note: the function at 32:13 passes it to 'put', which keeps it"
+_expect_file_error "s17_m3_use_while_captured" "examples/own/higher_order_bad.own" "39:10: error: can't use 'bag.n' while 'give' borrows 'bag' mutably (rule 4)"
+_expect_file_error "s17_m3_used_up" "examples/own/higher_order_bad.own" "48:2: error: 'take' was used up by a call at 47:2"
+_expect_file_error "s17_m3_closure_returned" "examples/own/higher_order_bad.own" "52:2: error: a closure that borrows 'bag' can't be returned (rule 3)"
+got="$( ("$LANGWB" examples/own/higher_order_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
+if [[ "$got" == "7" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m3_error_count]: expected 7 errors from higher_order_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+# The general pieces, in minilang: a function value's parameters, a
+# closure's captures first, with their modes and why.
+_expect_stdout "s17_m3_function_params" '
+type B = B(v);
+type L = Nil | Cons(head, tail);
+for_syntax show => fn(f, i) => if i >= analysis_function_param_count(f) then 0 else {
+  println(analysis_function_param_name(f, i)); println(analysis_function_param_mode(f, i));
+  println(analysis_function_param_mode_reason(f, i)); show(f, i + 1) };
+check call apply => { show(syntax_argument(syntax_form(), 0), 0); 0 };
+{
+  def apply = fn(f, x) => f(x);
+  let bag = B(Nil) in let k = 2 in
+  apply(fn(x) => { bag.v = Cons(x, bag.v); k }, B(1))
+}' "$(printf "bag\n1\nthe function at 11:8 stores into its field 'v'\nk\n0\n\nx\n2\nthe function at 11:8 stores it into field 'head' of a new object\n2")"
+# apply keeps x in one contour and reads it in another: the record and hover.
+rm -f "$AOT_TMP_DIR/s17_ho.db"
+"$LANGWB" explore --record "$AOT_TMP_DIR/s17_ho.db" examples/own/higher_order.own </dev/null >/dev/null 2>&1
+got="$("$LANGWB" explore --query "select group_concat(name || ':' || coalesce(mode, '-'), ' ') from (select distinct contour, param, name, mode from param_mode where function = 'apply' and run_id = (select max(run_id) from param_mode) order by contour, param)" "$AOT_TMP_DIR/s17_ho.db")"
+if [[ "$got" == "f:- x:read f:read x:keep" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m3_apply_contours]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

@@ -604,6 +604,65 @@ extern "C" int64_t _CG_attr_param_mode_site(int64_t h, int64_t k) {
   return site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(site)) : 0;
 }
 
+// Step 17 M3: what a function does with each of its parameters, by a node
+// whose value is the function (a lambda, or a name bound to one): the
+// count, names and modes (joined over its contours: the strictest), why,
+// and where. A closure's captures come first, as parameters named like
+// the captured variables (langwb passes them so).
+static const char *gc_string(const std::string &out);
+static const langwb::ifa_bridge::NodeAttr *fn_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->param_modes.empty()) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+// The contour-joined entry for parameter `i`: the one with the highest mode.
+static const langwb::ifa_bridge::ParamModeAttr *fn_param(int64_t h, int64_t i) {
+  const auto *a = fn_attr(h);
+  if (!a) return nullptr;
+  const langwb::ifa_bridge::ParamModeAttr *best = nullptr;
+  for (const auto &pm : a->param_modes) {
+    if (pm.param != i) continue;
+    if (!best || pm.mode > best->mode) best = &pm;
+  }
+  return best;
+}
+extern "C" int64_t _CG_attr_fn_param_count(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_function_param_count")) return -1;
+  const auto *a = fn_attr(h);
+  if (!a) return -1;
+  int64_t n = 0;
+  for (const auto &pm : a->param_modes) n = std::max<int64_t>(n, pm.param + 1);
+  return n;
+}
+extern "C" const char *_CG_attr_fn_param_name(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_function_param_name")) return gc_string("");
+  const auto *pm = fn_param(h, i);
+  return gc_string(pm ? pm->name : std::string());
+}
+extern "C" int64_t _CG_attr_fn_param_mode(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_function_param_mode")) return -1;
+  const auto *pm = fn_param(h, i);
+  return pm ? pm->mode : -1;
+}
+extern "C" const char *_CG_attr_fn_param_mode_reason(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_function_param_mode_reason")) return gc_string("");
+  const auto *a = fn_attr(h);
+  const auto *pm = fn_param(h, i);
+  return gc_string(a && pm && !pm->reason.empty() ? a->fn_name + " " + pm->reason : std::string());
+}
+extern "C" int64_t _CG_attr_fn_param_mode_site(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_function_param_mode_site")) return 0;
+  const auto *pm = fn_param(h, i);
+  return pm && pm->site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(pm->site)) : 0;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (syntax_stage_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -1408,7 +1467,8 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_type_field_count", true);
   reg_i64("attr_record_field_count", true);
   reg_i64("attr_record_field_type_count", true);
-  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name"}) {
+  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name",
+                           "attr_fn_param_name", "attr_fn_param_mode_reason"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =
                                     [](PNode *pn, EntrySet *es) {
@@ -1438,6 +1498,9 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_is_pure", true);
   reg_i64("attr_param_mode", true);
   reg_i64("attr_param_mode_site", true);
+  reg_i64("attr_fn_param_count", true);
+  reg_i64("attr_fn_param_mode", true);
+  reg_i64("attr_fn_param_mode_site", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
                                                   .transfer =
                                                       [](PNode *pn, EntrySet *es) {

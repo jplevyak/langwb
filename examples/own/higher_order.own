@@ -1,0 +1,49 @@
+#lang own
+# higher_order.own — closures (docs/STEP17_OWNERSHIP.md §3, M3): a closure
+# reads, writes or keeps what it captures, as the workbench infers; making
+# one lends or moves each capture by that mode. `apply` keeps its `x` in
+# one contour and only reads it in another (the explorer and hover show
+# both).
+
+type List = Nil | Cons(head, tail);
+type Box  = Box(v);
+type Bag  = Bag(items, n);
+
+fn apply(f, x) { f(x) }                                   # x: as f does
+fn put(b, x) { b.items = Cons(x, b.items); b.n = b.n + 1 }   # b write, x keep
+fn peek(x) { x.v }                                        # x read
+fn bump(x) { x.v = x.v + 1 }                              # x write
+
+fn map_in_place(l, f) {                                   # l: as f does
+  match &mut l { Nil => 0, Cons(h, t) => { f(&mut h); map_in_place(&mut t, f) } }
+}
+
+fn sum(l) { match &l { Nil => 0, Cons(h, t) => h.v + sum(&t) } }
+
+fn main() {
+  let bag = Bag(Nil, 0);
+  let b1 = Box(1);
+  let b2 = Box(2);
+  apply(|x| put(&mut bag, x), b1);       # the closure writes bag; b1 moves
+  println(apply(peek, &b2));             # 2: b2 is lent
+
+  let l = Cons(Box(1), Cons(Box(2), Nil));
+  map_in_place(&mut l, bump);            # 2, 3
+  let k = 10;
+  map_in_place(&mut l, |b| { b.v = b.v + k });          # 12, 13
+  let total = Box(0);
+  map_in_place(&mut l, |b| { total.v = total.v + b.v }); # writes total
+  println(sum(&l));                      # 25
+  println(total.v);                      # 25
+
+  let keeper = Bag(Nil, 0);
+  let give = |x| put(&mut keeper, x);    # borrows keeper mutably while used
+  give(Box(5));
+  give(Box(6));
+  println(keeper.n);                     # 2: give is no longer used
+
+  let owned = Box(7);
+  let take = |y| put(&mut bag, owned);   # keeps owned: it moves in
+  take(0);                               # once
+  bag.n                                  # 2
+}
