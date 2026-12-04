@@ -208,21 +208,20 @@ Dropping it twice, reading a field of it after its drop, or a value still
 live when `main` returns stops the program with a message:
 
 ```text
-$ OWN_ORACLE=1 ./langwb examples/own/files_gap.own
 own oracle: 1 value(s) with a drop never dropped
 ```
 
 The checker accepts every program in `examples/own/`, and each runs the same
-under the oracle. A trap in an accepted program is a bug in Own (that one
-is a known gap: a record that holds a closure doesn't drop what the closure
-keeps).
+under the oracle. A trap in an accepted program is a bug in Own; the oracle
+found the last one in `files_gap.own` (a record that held a closure didn't
+drop what the closure kept), now fixed.
 
 ### What Own leaves out
 
 No `unsafe`, no shared ownership or interior mutability, no threads, no
 arrays, no lifetimes beyond "a borrow of this parameter", and no borrow of
-a temporary (`root_ref(Map(Leaf, 0))`). A record holding a closure
-doesn't drop what the closure keeps. Memory is collected, not freed at a
+a temporary (`root_ref(Map(Leaf, 0))`). One record field can't hold
+closures of two different functions that keep values with a drop. Memory is collected, not freed at a
 drop.
 
 ---

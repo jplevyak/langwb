@@ -342,7 +342,7 @@ int g_for_syntax_depth = 0;
 std::optional<std::string> current_defining_module();
 
 bool is_special_callee(std::string_view name) {
-  return name == "__wb_is_variant" || name == "__wb_variant_field";
+  return name == "__wb_is_variant" || name == "__wb_variant_field" || name == "__wb_closure_capture";
 }
 
 // Written by the language: `id` carries one of its language scopes (a
@@ -833,7 +833,8 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           out.ref_to_binder[id->node_id] = *bound;
           if (!note_ref(*bound, id)) return false;
         } else if (std::string cname = callee_name(prims, id);
-                   cname == "__wb_is_variant" || cname == "__wb_variant_field") {
+                   cname == "__wb_is_variant" || cname == "__wb_variant_field" ||
+                   cname == "__wb_closure_capture") {
           // Built-in ADT match helpers lowered directly in lower_expr.
           if (cname == "__wb_is_variant" && prims && node->core.args >= 0 &&
               static_cast<size_t>(node->core.args) < node->children.size()) {
@@ -1681,6 +1682,22 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           Code *is_send = if1_send(if1, code, 4, 1, sym_primitive,
                                    if1_make_symbol(if1, "isinstance"), scrut, vit->second, res);
           attach_loc(is_send, node, res);
+          return record(res);
+        }
+        // Step 17 (FO-40): `closure_capture(c, k)`, a closure's k-th
+        // captured value (its slot k + 1; slot 0 is its function). `k` is
+        // a literal; a drop written for a closure reads what it keeps.
+        if (fn_name == "__wb_closure_capture" && arg_nodes.size() == 2) {
+          Sym *clo = lower_expr(arg_nodes[0], code, env, lctx);
+          if (!clo) return nullptr;
+          const syntax::SyntaxObj *in = arg_nodes[1];
+          while (in && !in->is_terminal && in->children.size() == 1) in = in->children[0];
+          long k = in ? std::strtol(in->text.c_str(), nullptr, 10) : 0;
+          Sym *res = new_local(lctx);
+          attach_loc(res, node);
+          Code *send = if1_send(if1, code, 4, 1, sym_primitive, if1_make_symbol(if1, "index_object"), clo,
+                                if1_const(if1, sym_int64, std::to_string(k + 1).c_str()), res);
+          attach_loc(send, node, res);
           return record(res);
         }
         if (fn_name == "__wb_variant_field" && arg_nodes.size() == 3) {
@@ -2852,6 +2869,23 @@ void compute_param_modes(FA *fa) {
               each_bit(av.whole | av.part, [&](int k) { raise(k, PM_Write, "passes it to " + callee + ", which writes it"); });
             }
           }
+          // Step 17 (FO-40): calling a closure whose function keeps one of
+          // its captures uses the closure up (Rust's FnOnce): the closure
+          // is kept. Its captures are the callee's first parameters, before
+          // the call's arguments.
+          if (sinks && mit != g_param_modes.end() && pn->rvals.n > 0 && pn->rvals[0] &&
+              owned(pn->rvals[0], es)) {
+            const int ncap = g->positional_arg_positions.n - pn->rvals.n;
+            for (int c = 1; c <= ncap && static_cast<size_t>(c) < mit->second.size(); ++c) {
+              if (mit->second[static_cast<size_t>(c)].mode != PM_Keep) continue;
+              Var *cv = g->args.get(g->positional_arg_positions[c]);
+              std::string cap = cv && cv->sym && cv->sym->name ? display_names_in(cv->sym->name) : "a capture";
+              Deriv fv = get(pn->rvals[0]);
+              each_bit(sunk_whole(fv), [&](int k) { raise(k, PM_Keep, "calls it, which uses it up: it keeps '" + cap + "'"); });
+              note_moved(fv, "calls its field '%s', which uses it up");
+              break;
+            }
+          }
         }
       }
     };
@@ -2979,6 +3013,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   std::vector<ContourAccum> contour_accums;
   std::set<Fun *> fn_vals;  // the functions the node's value may be
   int fn_captures = -1;      // a closure's captured values (FO-29)
+  std::set<std::string> closure_types;  // `closure:<function>` (FO-40)
 
   auto collect_record_fields_into = [&](Sym *ty, std::vector<std::string> &dst,
                                         std::set<std::string> &seen) {
@@ -3031,8 +3066,14 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         // is the function (Step 17 M3).
         if (cs && cs->sym == sym_closure && cs->vars.n > 0 && cs->vars[0] && cs->vars[0]->out) {
           fn_captures = std::max(fn_captures, cs->vars.n - 1);
+          bool named = false;
           for (CreationSet *f : *cs->vars[0]->out) {
             if (f && f->sym && f->sym->fun) fn_vals.insert(f->sym->fun);
+            if (!named && f && f->sym && f->sym->fun) {
+              named = true;
+              closure_types.insert(std::string("closure:") +
+                                   (f->sym->fun->sym && f->sym->fun->sym->name ? f->sym->fun->sym->name : "?"));
+            }
           }
         }
       }
@@ -3235,6 +3276,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     Fun *g = *fn_vals.begin();
     attr.fn_name = fun_shown(g, false);
     attr.fn_captures = fn_captures;
+    if (closure_types.size() == 1) attr.closure_type = *closure_types.begin();
     std::vector<EntrySet *> family;
     for (Fun *h : pdb->fa->funs) {
       if (h && h->sym && ast_node(h->sym->ast) == fn_at) {
@@ -4498,8 +4540,40 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       if (!cs || !cs->sym) return nullptr;
       return (cs->sym->type && cs->sym->type->name) ? cs->sym->type : cs->sym;
     };
+    // A closure that captures, by its function: `closure:<function>`.
+    auto closure_fun = [](CreationSet *cs) -> Fun * {
+      if (!cs || cs->sym != sym_closure || cs->vars.n < 1 || !cs->vars[0] || !cs->vars[0]->out) return nullptr;
+      for (CreationSet *f : *cs->vars[0]->out)
+        if (f && f->sym && f->sym->fun) return f->sym->fun;
+      return nullptr;
+    };
+    auto closure_name = [](Fun *g) {
+      return std::string("closure:") + (g->sym && g->sym->name ? g->sym->name : "?");
+    };
+    auto value_type_name = [&](CreationSet *cs) -> std::string {
+      if (Fun *g = closure_fun(cs)) return closure_name(g);
+      Sym *t = type_of(cs);
+      return t && t->name ? std::string(t->name) : std::string();
+    };
     std::map<std::string, std::vector<std::set<std::string>>> table;
+    std::map<std::string, std::vector<std::set<std::string>>> closures;
+    std::map<std::string, Fun *> closure_funs;
     for (CreationSet *cs : pdb->fa->css) {
+      if (Fun *g = closure_fun(cs)) {
+        std::string name = closure_name(g);
+        closure_funs[name] = g;
+        auto &row = closures[name];
+        if (row.size() + 1 < static_cast<size_t>(cs->vars.n)) row.resize(static_cast<size_t>(cs->vars.n) - 1);
+        for (int k = 1; k < cs->vars.n; ++k) {
+          AVar *cv = cs->vars[k];
+          if (!cv || !cv->out) continue;
+          for (int j = 0; j < cv->out->n; ++j) {
+            std::string n = value_type_name(cv->out->v[j]);
+            if (!n.empty()) row[static_cast<size_t>(k - 1)].insert(n);
+          }
+        }
+        continue;
+      }
       Sym *t = type_of(cs);
       if (!t || !t->name || t->type_kind != Type_RECORD) continue;
       std::vector<Sym *> fields;
@@ -4514,8 +4588,8 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
         if (!fv && static_cast<int>(k) < cs->vars.n) fv = cs->vars[static_cast<int>(k)];
         if (!fv || !fv->out) continue;
         for (int j = 0; j < fv->out->n; ++j) {
-          Sym *ft = type_of(fv->out->v[j]);
-          if (ft && ft->name) row[k].insert(ft->name);
+          std::string n = value_type_name(fv->out->v[j]);
+          if (!n.empty()) row[k].insert(n);
         }
       }
     }
@@ -4523,6 +4597,20 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       std::vector<std::vector<std::string>> out;
       for (auto &set : row) out.emplace_back(set.begin(), set.end());
       out_attrs->set_record_field_types(name, std::move(out));
+    }
+    // A capture's mode: the closure function's mode for that parameter
+    // (captures are its first parameters), joined over its contours.
+    for (auto &[name, row] : closures) {
+      AnalysisAttrs::ClosureCaptures cc;
+      for (auto &set : row) cc.types.emplace_back(set.begin(), set.end());
+      cc.modes.assign(row.size(), -1);
+      Fun *g = closure_funs[name];
+      for (auto &[es, pms] : g_param_modes) {
+        if (!es || !es->fun || es->fun->sym != g->sym) continue;
+        for (size_t k = 0; k < row.size() && k + 1 < pms.size(); ++k)
+          cc.modes[k] = std::max(cc.modes[k], pms[k + 1].mode);
+      }
+      out_attrs->set_closure_captures(name, std::move(cc));
     }
   }
 

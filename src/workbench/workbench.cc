@@ -1574,7 +1574,8 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       prims_.add_language_prefix(ids[0]->text);
     } else if (!is_prefix && ids.size() == 2) {
       std::string target(prims_.canonical(ids[0]->text));
-      if (!prims_.has(target) && target != "__wb_is_variant" && target != "__wb_variant_field") {
+      if (!prims_.has(target) && target != "__wb_is_variant" && target != "__wb_variant_field" &&
+          target != "__wb_closure_capture") {
         diag::emitf(diag::Severity::Error, "workbench", decl_range(ids[0]),
                     "'%s' is not a workbench primitive\n", ids[0]->text.c_str());
         return false;
@@ -2315,6 +2316,11 @@ constexpr Rename kRenames[] = {
     {"attr_record_field_count", "analysis_record_field_count", RenameKind::Meta},
     {"attr_record_field_type_count", "analysis_record_field_type_count", RenameKind::Meta},
     {"attr_record_field_type_name", "analysis_record_field_type_name", RenameKind::Meta},
+    {"attr_closure_capture_count", "analysis_closure_capture_count", RenameKind::Meta},
+    {"attr_closure_capture_type_count", "analysis_closure_capture_type_count", RenameKind::Meta},
+    {"attr_closure_capture_type_name", "analysis_closure_capture_type_name", RenameKind::Meta},
+    {"attr_closure_capture_mode", "analysis_closure_capture_mode", RenameKind::Meta},
+    {"attr_closure_type_name", "analysis_closure_type_name", RenameKind::Meta},
     {"attr_is_const_bool", "analysis_is_constant_bool", RenameKind::Predicate},
     {"attr_const_bool", "analysis_constant_bool", RenameKind::Predicate},
     {"fa_arg_is_const_bool", "transfer_argument_is_constant_bool", RenameKind::Predicate},
@@ -2359,6 +2365,7 @@ constexpr Rename kRenames[] = {
     {"wb_match_fail", "match_failure", RenameKind::Internal},
     {"__wb_is_variant", "variant_matches", RenameKind::Internal},
     {"__wb_variant_field", "variant_field", RenameKind::Internal},
+    {"__wb_closure_capture", "closure_capture", RenameKind::Internal},
 };
 
 // A predicate's bool-returning primitive: calls its C entry point
@@ -2420,7 +2427,7 @@ void register_primitive_names(ifa_bridge::PrimRegistry &prims) {
   // of the ADT helpers lower_expr matches by name.
   auto exists = [&](const char *name) {
     return prims.has(name) || std::string_view(name) == "__wb_is_variant" ||
-           std::string_view(name) == "__wb_variant_field";
+           std::string_view(name) == "__wb_variant_field" || std::string_view(name) == "__wb_closure_capture";
   };
   for (const Rename &r : kRenames) {
     const char *registered = r.kind == RenameKind::RunTime ? r.new_name : r.old_name;
@@ -3649,7 +3656,7 @@ void Workbench::install_module_view() {
   // module (`--repl`, an embedder's `apply_decl`).
   view->language_names = defined_names();
   for (const std::string &n : program_names_) view->language_names.erase(n);
-  for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field"}) {
+  for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field", "__wb_closure_capture"}) {
     view->language_names.insert(n);
   }
   language_syntax_exts_.clear();
@@ -3938,7 +3945,7 @@ bool Workbench::apply_provide(const parse::CstNode *d) {
   std::vector<const parse::CstNode *> items;
   collect_cst_sym(d, "provide_item", items);
   auto is_special = [](const std::string &n) {
-    return n == "__wb_is_variant" || n == "__wb_variant_field";
+    return n == "__wb_is_variant" || n == "__wb_variant_field" || n == "__wb_closure_capture";
   };
   for (const parse::CstNode *item : items) {
     std::vector<const parse::CstNode *> ids;

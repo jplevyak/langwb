@@ -91,6 +91,9 @@ struct NodeAttr {
   // Step 17 (FO-29): how many of its first parameters are a closure's
   // captures (0 for a function that captures nothing; -1 not a function).
   int fn_captures = -1;
+  // Step 17 (FO-40): a capturing closure's type, as a record field's types
+  // name it (`closure:<function>`; `analysis_closure_type_name`).
+  std::string closure_type;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -139,6 +142,19 @@ class AnalysisAttrs {
   const std::vector<std::vector<std::string>> *record_field_types(const std::string &type) const {
     auto it = record_field_types_.find(type);
     return it != record_field_types_.end() ? &it->second : nullptr;
+  }
+  // Step 17 (FO-40): for each closure type (`closure:<function>`, as a
+  // record field's types name it), what each capture may hold and the
+  // closure's mode for it (0 read, 1 write, 2 keep; -1 unknown), joined
+  // over the closures of that function (`analysis_closure_capture_*`).
+  struct ClosureCaptures {
+    std::vector<std::vector<std::string>> types;
+    std::vector<int> modes;
+  };
+  void set_closure_captures(std::string type, ClosureCaptures c) { closure_captures_[std::move(type)] = std::move(c); }
+  const ClosureCaptures *closure_captures(const std::string &type) const {
+    auto it = closure_captures_.find(type);
+    return it != closure_captures_.end() ? &it->second : nullptr;
   }
   void set_call_target_count(uint64_t call_node_id, int count) {
     call_target_counts_[call_node_id] = count;
@@ -198,6 +214,7 @@ class AnalysisAttrs {
       cached.arg_result_borrows = c.arg_result_borrows;
       cached.fn_name = raw->fn_name;
       cached.fn_captures = raw->fn_captures;
+      cached.closure_type = raw->closure_type;
       cached.param_modes = raw->param_modes;
       cached.contour_count = 1;
       cached.contours.clear();
@@ -310,6 +327,7 @@ class AnalysisAttrs {
   std::unordered_map<uint64_t, uint64_t> ref_to_binder_;
   std::unordered_map<uint64_t, int> call_target_counts_;
   std::unordered_map<std::string, std::vector<std::vector<std::string>>> record_field_types_;
+  std::unordered_map<std::string, ClosureCaptures> closure_captures_;
   mutable int active_contour_ = -1;
   mutable std::unordered_map<uint64_t, NodeAttr> active_overrides_;
   mutable std::unordered_map<uint64_t, NodeAttr> contour_views_;

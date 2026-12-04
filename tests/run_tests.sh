@@ -4905,13 +4905,12 @@ for prog in files tree; do
      [[ "$("$AOT_TMP_DIR/s17_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s17_m4_aot_$prog]" >&2; FAIL=$((FAIL + 1)); fi
 done
-# The oracle finds a gap the drops have (a closure that keeps a File, held
-# by a record, is never dropped), and a trap fails the run.
-if "$LANGWB" examples/own/files_gap.own >/dev/null 2>&1; then PASS=$((PASS + 1)); else
-  echo "FAIL [s17_m4_gap_accepted]" >&2; FAIL=$((FAIL + 1)); fi
-got="$( (OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1 && echo ran-ok) || true)"
-if [[ "$got" == *"own oracle: 1 value(s) with a drop never dropped"* && "$got" != *ran-ok* ]]; then
-  PASS=$((PASS + 1)); else echo "FAIL [s17_m4_oracle_gap]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# A record holding a closure drops what the closure keeps (FO-40, once a
+# gap the oracle found); calling it out of the record uses it up.
+_expect_file "s17_fo40_closure_in_record" "examples/own/files_gap.own"
+got="$(OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1)" || true
+if [[ "$got" == "$(cat examples/own/files_gap.expected)" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_fo40_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
   "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"

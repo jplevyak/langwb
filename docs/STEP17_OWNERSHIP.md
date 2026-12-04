@@ -816,10 +816,19 @@ when scopes drop nothing).
   does, and one used up on one path only is an error, as a value moved on
   one path is (FO-39). The oracle found a double drop on the way (a closure
   passed to a function that calls it was dropped again by its `let`).
-  *Still open:* a record that holds such a closure can't drop it (its glue
-  can't reach into a closure object):
-  [`files_gap.own`](../examples/own/files_gap.own) is accepted, and the
-  oracle traps on it. A closure that is never called is not analyzed (FO-30),
+  *Fixed (after M5):* a record that holds such a closure drops what it
+  keeps ([`files_gap.own`](../examples/own/files_gap.own), which the oracle
+  trapped on). The analysis names a capturing closure's type by its
+  function (`closure:<function>`, in a record field's types too) and
+  reports its captures (`analysis_closure_capture_count/type_count/
+  type_name/mode`); the glue drops each capture the closure keeps, read by
+  `closure_capture(c, k)`. Calling a closure whose function keeps a
+  capture uses it up (Rust's `FnOnce`), so `run(h)`, which calls the
+  closure out of `h`, keeps `h`. On the way, IFA's LLVM backend indexed a
+  closure as a list (a crash only the oracle reached: without it, the
+  captures folded to constants); it now loads the closure's slot.
+  *Not yet:* one field holding closures of two different functions (the
+  glue can't tell them apart). A closure that is never called is not analyzed (FO-30),
   so its captures are lent, and their owners drop them: once, but late.
 - **FO-41. Discarded values and fields set.** `open("t");` as a statement,
   and `b.f = open("new")` (the old field value), were not dropped; the
@@ -899,17 +908,16 @@ implicit lends as to written ones.
 - **FO-50. No `GC_FREE` at drops.** Freeing at a drop would be safe only
   if nothing else can still point at the value; the drop oracle checks
   drops, not moves or borrows (FO-43), and a closure that captures by
-  borrow (FO-30) or a record that holds a closure (FO-40) can still reach
-  it. The collector stays.
+  borrow (FO-30) can still reach it. The collector stays.
 
 ---
 
 ## 11. Revised Plan (after M0, 2026-12-03; M1–M5, 2026-12-04)
 
-After M5: Step 17 is complete. Two gaps remain: a record holding a
-closure doesn't drop what the closure keeps (FO-40), and the oracle checks
-drops, not moves or borrows (FO-43); closing FO-43 would also be what
-`GC_FREE` at drops needs (FO-50).
+After M5: Step 17 is complete. A record holding a closure now drops what
+the closure keeps (FO-40). One gap remains: the oracle checks drops, not
+moves or borrows (FO-43); closing it would also be what `GC_FREE` at drops
+needs (FO-50).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending

@@ -142,9 +142,15 @@ for_syntax own_ctor_of => fn(t) => own_after_colon(t, string_length(t));
 for_syntax own_key => fn(set) => string_concat("__own_copy_", own_sanitize(set, 0, ""));
 
 # The set of node `e`'s values; of field `k` of type `t`.
+# A capturing closure is named by its function (`closure:<function>`), so
+# its captures can be dropped (FO-40).
 for_syntax own_node_set => fn(e, i, acc) =>
   if i >= analysis_type_count(e) then acc
-  else own_node_set(e, i + 1, own_add_word(acc, analysis_type_name(e, i), " "));
+  else own_node_set(e, i + 1, own_add_word(acc, own_value_type(e, analysis_type_name(e, i)), " "));
+for_syntax own_value_type => fn(e, t) =>
+  if string_equal(t, "closure") then
+    (let c = analysis_closure_type_name(e) in if string_length(c) > 0 then c else t)
+  else t;
 for_syntax own_field_set => fn(t, k, j, acc) =>
   if j >= analysis_record_field_type_count(t, k) then acc
   else own_field_set(t, k, j + 1, own_add_word(acc, analysis_record_field_type_name(t, k, j), " "));
@@ -278,28 +284,66 @@ for_syntax own_types_need_drop => fn(ts, seen) =>
     else if own_fields_need_drop(t, 0, seen) then true
     else own_types_need_drop(own_rest(ts, " "), seen);
 for_syntax own_fields_need_drop => fn(t, k, seen) =>
-  if k >= analysis_record_field_count(t) then false
+  if k >= own_part_count(t) then false
   else
-    let f = own_field_set(t, k, 0, "") in
-    if (if own_all_records(f) then own_set_needs_drop(f, seen) else false) then true
+    let f = own_part_set(t, k) in
+    if (if own_drop_set_ok(f) then own_set_needs_drop(f, seen) else false) then true
     else own_fields_need_drop(t, k + 1, seen);
+# A closure held in a field (FO-40) is dropped as a record of the
+# captures it keeps (`analysis_closure_capture_*`; `closure_capture(c, k)`
+# reads one): its parts are those captures; one it only borrows is not
+# its to drop. A set the glue can take apart: records, or one closure
+# type (glue can't tell closures of different functions apart).
+for_syntax own_is_closure_type => fn(t) => analysis_closure_capture_count(t) >= 0;
+for_syntax own_part_count => fn(t) =>
+  if own_is_closure_type(t) then analysis_closure_capture_count(t) else analysis_record_field_count(t);
+for_syntax own_part_set => fn(t, k) =>
+  if own_is_closure_type(t) then
+    (if analysis_closure_capture_mode(t, k) == 2 then own_capture_set(t, k, 0, "") else "")
+  else own_field_set(t, k, 0, "");
+for_syntax own_capture_set => fn(t, k, j, acc) =>
+  if j >= analysis_closure_capture_type_count(t, k) then acc
+  else own_capture_set(t, k, j + 1, own_add_word(acc, analysis_closure_capture_type_name(t, k, j), " "));
+for_syntax own_drop_set_ok => fn(set) =>
+  if own_all_records(set) then true
+  else if string_length(set) == 0 then false
+  else if string_length(own_rest(set, " ")) == 0 then own_is_closure_type(set)
+  else false;
+for_syntax own_part_read => fn(t, k) =>
+  if own_is_closure_type(t) then cat3("closure_capture(__v__, ", int64_to_string(k), ")")
+  else cat3("variant_field(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(k), ")"));
+# The sets of `set`'s types' parts that may need dropping (`|`-separated).
+for_syntax own_dtype_children => fn(t, k, acc) =>
+  if k >= own_part_count(t) then acc
+  else
+    let f = own_part_set(t, k) in
+    own_dtype_children(t, k + 1, if own_drop_set_ok(f) then own_add_word(acc, f, "|") else acc);
+for_syntax own_dset_children => fn(set, acc) =>
+  if string_length(set) == 0 then acc
+  else own_dset_children(own_rest(set, " "), own_dtype_children(own_first(set, " "), 0, acc));
+for_syntax own_dreach => fn(sets, seen) =>
+  if string_length(sets) == 0 then seen
+  else
+    let set = own_first(sets, "|") in
+    if string_length(set) == 0 then own_dreach(own_rest(sets, "|"), seen)
+    else if string_equal(own_add_word_all(seen, set), seen) then own_dreach(own_rest(sets, "|"), seen)
+    else own_dreach(own_join(own_rest(sets, "|"), own_dset_children(set, "")), own_add_word_all(seen, set));
 # A value node `e` that needs dropping.
 for_syntax own_droppable => fn(e) =>
   let set = own_node_set(e, 0, "") in
-  if own_all_records(set) then own_set_needs_drop(set, "") else false;
+  if own_drop_set_ok(set) then own_set_needs_drop(set, "") else false;
 
 # The glue: a function per set, nested as copy's are.
 for_syntax own_dfields => fn(t, k, n) =>
   if k >= n then ""
   else
-    let f = own_field_set(t, k, 0, "") in
+    let f = own_part_set(t, k) in
     let rest = own_dfields(t, k + 1, n) in
-    if (if own_all_records(f) then own_set_needs_drop(f, "") else false) then
-      cat3(cat3(own_dkey(f), "(variant_field(__v__, ", quote(own_ctor_of(t))),
-           cat3(", ", int64_to_string(k), ")); "), rest)
+    if (if own_drop_set_ok(f) then own_set_needs_drop(f, "") else false) then
+      cat3(cat3(own_dkey(f), "(", own_part_read(t, k)), "); ", rest)
     else rest;
 for_syntax own_dctor => fn(t) =>
-  let n = analysis_record_field_count(t) in
+  let n = own_part_count(t) in
   cat3(cat3("{ ", if own_has_user_drop(t) then own_duser(t) else "", ""),
        own_dfields(t, 0, if n < 0 then 0 else n), "0 }");
 for_syntax own_duser => fn(t) =>
@@ -321,7 +365,7 @@ for_syntax own_dchildren => fn(sets) =>
 for_syntax own_dgen => fn(set, outer) =>
   let inner = own_add_word(outer, own_dkey(set), " ") in
   cat3(cat3("fn ", own_dkey(set), "(__v__) { "),
-       own_dgen_children(own_dchildren(own_set_children(set, "")), inner),
+       own_dgen_children(own_dchildren(own_dset_children(set, "")), inner),
        cat3(own_ddispatch(set), " }", ""));
 for_syntax own_dgen_children => fn(sets, outer) =>
   if string_length(sets) == 0 then ""
@@ -333,7 +377,7 @@ for_syntax own_dgen_children => fn(sets, outer) =>
 # named `arg` ("" when nothing needs dropping).
 for_syntax own_drop_text => fn(e, arg) =>
   let set = own_node_set(e, 0, "") in
-  if (if own_all_records(set) then own_set_needs_drop(set, "") else false) then
+  if (if own_drop_set_ok(set) then own_set_needs_drop(set, "") else false) then
     cat3(cat3("{ ", own_dgen(set, ""), " "), own_dkey(set), cat3("(", arg, "); 0 }"))
   else "";
 # The `drop` declarations are the program's: named as `ctx` (a node it
@@ -346,7 +390,7 @@ for_syntax own_bind_drops => fn(t, types, ctx) =>
                    then syntax_replace(t, own_dhole(ty), syntax_identifier_like(ctx, cat3("__drop_", own_ctor_of(ty), "")))
                    else t,
                    own_rest(types, " "), ctx);
-for_syntax own_reach_of => fn(e) => own_reach(own_node_set(e, 0, ""), "");
+for_syntax own_reach_of => fn(e) => own_dreach(own_node_set(e, 0, ""), "");
 
 # `drop File(fd) { body }` is `fn __drop_File(__m__) { let fd = ...; body }`.
 form_macro drop_item =>
@@ -612,7 +656,12 @@ for_syntax own_use_field => fn(id, f, u, moved) =>
     else { own_report(f, ef, ""); own_remove(moved, id, f) };
 
 # A value ownership moves: of a record type (records and variants).
-for_syntax own_owned => fn(e) => analysis_field_count(e) > 0;
+# A closure that keeps a value with a drop owns it, and so moves (FO-40).
+for_syntax own_owned => fn(e) =>
+  if analysis_field_count(e) > 0 then true
+  else
+    let c = analysis_closure_type_name(e) in
+    if string_length(c) == 0 then false else own_set_needs_drop(c, "");
 # A nullary constructor (`Nil`): a new value each time, not a variable.
 for_syntax own_is_constructor => fn(n) =>
   if analysis_type_count(n) == 1 then string_equal(syntax_text(own_unwrap(n)), own_ctor_of(analysis_type_name(n, 0)))

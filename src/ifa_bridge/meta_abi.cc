@@ -729,6 +729,13 @@ extern "C" int64_t _CG_attr_fn_capture_count(int64_t h) {
   const auto *a = fn_attr(h);
   return a ? a->fn_captures : -1;
 }
+// Step 17 (FO-40): a capturing closure value's type (`closure:<function>`,
+// for `analysis_closure_capture_*`), or "".
+extern "C" const char *_CG_attr_closure_type_name(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_closure_type_name")) return gc_string("");
+  const auto *a = fn_attr(h);
+  return gc_string(a ? a->closure_type : std::string());
+}
 extern "C" const char *_CG_attr_fn_param_name(int64_t h, int64_t i) {
   if (syntax_stage_reads_analysis("analysis_function_param_name")) return gc_string("");
   const auto *pm = fn_param(h, i);
@@ -918,6 +925,41 @@ extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k,
     }
   }
   return gc_string(out);
+}
+
+// Step 17 (FO-40): a closure type (`closure:<function>`, as a record
+// field's types name one): its captures, what each may hold, and the
+// closure's mode for each (`closure_capture(c, k)` reads one).
+static const langwb::ifa_bridge::AnalysisAttrs::ClosureCaptures *closure_of(const char *t) {
+  if (!t || !g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  return g_meta_session->macro_ctx->attrs()->closure_captures(t);
+}
+extern "C" int64_t _CG_attr_closure_capture_count(const char *t) {
+  if (syntax_stage_reads_analysis("analysis_closure_capture_count")) return -1;
+  const auto *c = closure_of(t);
+  return c ? static_cast<int64_t>(c->types.size()) : -1;
+}
+extern "C" int64_t _CG_attr_closure_capture_type_count(const char *t, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_closure_capture_type_count")) return 0;
+  const auto *c = closure_of(t);
+  if (!c || k < 0 || static_cast<size_t>(k) >= c->types.size()) return 0;
+  return static_cast<int64_t>(c->types[static_cast<size_t>(k)].size());
+}
+extern "C" const char *_CG_attr_closure_capture_type_name(const char *t, int64_t k, int64_t j) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_closure_capture_type_name")) {
+    const auto *c = closure_of(t);
+    if (c && k >= 0 && static_cast<size_t>(k) < c->types.size() && j >= 0 &&
+        static_cast<size_t>(j) < c->types[static_cast<size_t>(k)].size())
+      out = c->types[static_cast<size_t>(k)][static_cast<size_t>(j)];
+  }
+  return gc_string(out);
+}
+extern "C" int64_t _CG_attr_closure_capture_mode(const char *t, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_closure_capture_mode")) return -1;
+  const auto *c = closure_of(t);
+  if (!c || k < 0 || static_cast<size_t>(k) >= c->modes.size()) return -1;
+  return c->modes[static_cast<size_t>(k)];
 }
 
 extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
@@ -1586,7 +1628,10 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_type_field_count", true);
   reg_i64("attr_record_field_count", true);
   reg_i64("attr_record_field_type_count", true);
-  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name",
+  reg_i64("attr_closure_capture_count", true);
+  reg_i64("attr_closure_capture_type_count", true);
+  reg_i64("attr_closure_capture_mode", true);
+  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name",
                            "attr_fn_param_name", "attr_fn_param_mode_reason"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =
