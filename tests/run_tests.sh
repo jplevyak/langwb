@@ -4681,6 +4681,38 @@ else
   echo "FAIL [s16_record_float]: expected attr.constant 0.75 as a REAL" >&2
   FAIL=$((FAIL + 1))
 fi
+# Step 17, M0 (docs/STEP17_OWNERSHIP.md §10): parameter modes, and the
+# spike's guest move checker on its three programs and their bad twins.
+mkdir -p "$AOT_TMP_DIR/own_m0"
+for f in stack buffer apply stack_bad apply_bad; do
+  cat examples/own/m0/own_prims.ml examples/own/m0/own_check.ml "examples/own/m0/$f.ml" > "$AOT_TMP_DIR/own_m0/$f.ml"
+  [[ -e "examples/own/m0/$f.expected" ]] && cp "examples/own/m0/$f.expected" "$AOT_TMP_DIR/own_m0/$f.expected"
+done
+_expect_file "s17_m0_stack" "$AOT_TMP_DIR/own_m0/stack.ml"
+_expect_file "s17_m0_buffer" "$AOT_TMP_DIR/own_m0/buffer.ml"
+_expect_file "s17_m0_apply" "$AOT_TMP_DIR/own_m0/apply.ml"
+_expect_file_error "s17_m0_use_after_move" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "'p' is used after it was moved"
+_expect_file_error "s17_m0_ref_to_writer" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "needs own_mut, not own_ref: push stores into its field 'items'"
+_expect_file_error "s17_m0_ref_to_keeper" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "needs an owned value, not a borrow: push stores it into field 'head' of a new object"
+_expect_file_error "s17_m0_moved_in_branch" "$AOT_TMP_DIR/own_m0/stack_bad.ml" "'r' is used after it was moved"
+_expect_file_error "s17_m0_keep_per_contour" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "apply2 passes it to 'put', which keeps it"
+_expect_file_error "s17_m0_write_per_contour" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "each passes it to 'bump', which writes it"
+_expect_file_error "s17_m0_closure_keeps" "$AOT_TMP_DIR/own_m0/apply_bad.ml" "function passes it to 'put', which keeps it"
+# The query itself, in minilang: write, keep, and a part taken out without
+# putting one back (keep) or put back (write).
+_expect_stdout "s17_m0_param_modes" '
+type L = Nil | Cons(head, tail);
+type S = S(items);
+check call push => { println(analysis_param_mode(syntax_form(), 0)); println(analysis_param_mode(syntax_form(), 1)); 0 };
+check call first => { println(analysis_param_mode(syntax_form(), 0)); 0 };
+check call pop => { println(analysis_param_mode(syntax_form(), 0)); println(analysis_param_mode_reason(syntax_form(), 0)); 0 };
+{
+  def push = fn(s, x) => s.items = Cons(x, s.items);
+  def first = fn(l) => match l { Nil => S(Nil), Cons(h, t) => h };
+  def pop = fn(s) => let t = s.items in { s.items = Nil; match t { Nil => S(Nil), Cons(h, r) => { s.items = r; h } } };
+  let s = S(Nil) in { push(s, S(Nil)); first(Cons(S(Nil), Nil)); pop(s); 0 }
+}' "$(printf '1\n2\n2\n1\npop stores into its field %s\n0' "'items'")"
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

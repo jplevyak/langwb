@@ -508,6 +508,8 @@ being expanded), unless it says otherwise.
 | `analysis_call_target_is(c, f)` | `f`'s value is one function, and `c` may reach it |
 | `analysis_is_live(e)` | some value of `e` is used. Constants, functions, literals and plain references count as used |
 | `analysis_is_pure(c)` | every function `c` may reach is pure (no effect; no store into an object it did not create; no assignment of another scope's variable; no read of changing state), or `c` calls a `pure` primitive |
+| `analysis_param_mode(c, k)` | what the functions call `c` may reach do with argument `k`, as ownership sees it: `0` read, `1` write (stores into it, or moves a part out and puts one back), `2` keep (stores, returns or keeps it, or takes it apart); `-1` unknown. Only record and variant values count. A prototype ([STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md) §10) |
+| `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"` |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)
@@ -562,6 +564,7 @@ else a language binds itself, with `prim … c_call`.
 | `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
 | `LANGWB_RECORD_TRACE=<file>` | Write a text trace of the stages (modules, forms, trees, runs, clone decisions); the golden tests use it. |
 | `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
+| `LANGWB_DEBUG_MODES=1` | Print each contour's parameter modes and their reasons, and the pass's time (`analysis_param_mode`, §7.2). |
 | `LANGWB_DUMP_IF1=1` | Dump the generated IF1 and IFA's verbose diagnostics. |
 | `LANGWB_TRACE=1` | Print each smoke test as it runs. |
 | `GC_INITIAL_HEAP_SIZE` | The garbage collector's initial heap. |

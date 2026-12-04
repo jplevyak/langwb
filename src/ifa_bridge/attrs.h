@@ -20,6 +20,8 @@ struct ContourAttr {
   bool live = false;  // Step 14 A2: some value of the node is used
   std::vector<std::string> call_targets;  // Step 14 A1 (see NodeAttr)
   bool impure_call = false;               // Step 14 A4 (see NodeAttr)
+  std::vector<int> arg_modes;             // Step 17 M0 (see NodeAttr)
+  std::vector<std::string> arg_mode_reasons;
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;
 };
@@ -54,6 +56,11 @@ struct NodeAttr {
   // it may reach (or the primitive) is pure.
   bool pure_known = false;
   bool pure = false;
+  // Step 17 M0 (a prototype of W1): for a call, what the functions it may
+  // reach do with each argument (0 read, 1 write, 2 keep; -1 unknown),
+  // joined over targets and contours, and why (`compute_param_modes`).
+  std::vector<int> arg_modes;
+  std::vector<std::string> arg_mode_reasons;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;
@@ -137,6 +144,8 @@ class AnalysisAttrs {
       cached.call_targets = c.call_targets;
       cached.pure_known = raw->pure_known;
       cached.pure = raw->pure_known && !c.impure_call;
+      cached.arg_modes = c.arg_modes;
+      cached.arg_mode_reasons = c.arg_mode_reasons;
       cached.contour_count = 1;
       cached.contours.clear();
       return &cached;

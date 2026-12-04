@@ -553,6 +553,47 @@ extern "C" int64_t _CG_attr_is_pure(int64_t h) {
   return 0;
 }
 
+// Parameter modes (Step 17 M0, a prototype of W1): what the functions call
+// `h` may reach do with its argument `k` (0 read, 1 write, 2 keep), joined
+// over targets (and contours, outside a contour view); -1 when unknown (not
+// a call, not analyzed, or the argument is not of a record type anywhere).
+static const langwb::ifa_bridge::NodeAttr *call_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) {
+    return nullptr;
+  }
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->arg_modes.empty()) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+
+extern "C" int64_t _CG_attr_param_mode(int64_t h, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_param_mode")) return -1;
+  const auto *a = call_attr(h);
+  if (!a || k < 0 || static_cast<size_t>(k) >= a->arg_modes.size()) return -1;
+  return a->arg_modes[static_cast<size_t>(k)];
+}
+
+// Why argument `k` has its mode: "push stores it into field 'items' ...", or "".
+extern "C" const char *_CG_attr_param_mode_reason(int64_t h, int64_t k) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_param_mode_reason")) {
+    const auto *a = call_attr(h);
+    if (a && k >= 0 && static_cast<size_t>(k) < a->arg_mode_reasons.size()) {
+      out = a->arg_mode_reasons[static_cast<size_t>(k)];
+    }
+  }
+  char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(out.size() + 1));
+  std::memcpy(buf, out.data(), out.size());
+  buf[out.size()] = '\0';
+  return buf;
+}
+
 // float64 constants (Step 16, M0): `analysis_is_constant_float64`, ...
 extern "C" int64_t _CG_attr_is_const_f64(int64_t h) {
   if (syntax_stage_reads_analysis("analysis_is_constant_float64")) return 0;
@@ -1232,6 +1273,15 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_call_target_is", true);
   reg_i64("attr_is_live", true);
   reg_i64("attr_is_pure", true);
+  reg_i64("attr_param_mode", true);
+  reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
+                                                  .transfer =
+                                                      [](PNode *pn, EntrySet *es) {
+                                                        prim_emit_result(pn, es, make_abstract_type(sym_string));
+                                                      },
+                                                  .is_functional = true,
+                                                  .is_visible = true,
+                                              });
   reg_i64("attr_is_const_bool", true);
   reg_i64("attr_const_bool", true);
   reg_i64("fa_arg_is_const_bool", true);

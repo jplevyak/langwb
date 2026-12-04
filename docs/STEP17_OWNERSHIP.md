@@ -12,12 +12,13 @@
 >
 > MLite showed the workbench can host a conventional language; Calc showed
 > that IFA's types and constants can decide syntax and check units. Own uses
-> a different part of IFA's results: **where values go** (escape, stores,
-> call targets), which no language so far has read.
+> a different part of IFA's results: **where values go** (stores, returns,
+> call targets, per contour), which no language so far has read.
 >
-> **Status: proposed (2026-12-03).** Nothing is built. §1 is what the
-> workbench has today, §6 the work Own needs, §7 the milestones; M0 is a
-> spike whose answers may change §2–§6.
+> **Status: M0 done (2026-12-03).** The spike answered its three questions
+> (§10): the modes are precise on the three programs, the guest checker
+> costs about 0.17 s whatever the program's size, and `apply` needs no IFA
+> change. §11 is the plan as revised; M1 is next.
 
 ---
 
@@ -44,8 +45,7 @@ only lends it. Rust needs a signature and a trait bound to say that.
 | Feature | Its job in Own |
 |---|---|
 | IFA types, per contour | Copy or move: numbers, booleans and strings are copied, records and variants are moved. No `Copy` trait; a generic function moves in one contour and copies in another. |
-| IFA escape (`ifa/analysis/escape.cc`) | **Keep**: a parameter whose value is stored into the heap, returned or captured needs an owned argument, never a borrowed one. |
-| IFA stores (the purity pass, `compute_purity`) | **Write**: a parameter whose objects are stored into needs a mutable borrow or an owned argument. |
+| IFA's per-contour values and stores (`compute_param_modes`, next to the purity pass) | **Keep**: a parameter whose value is stored into any object, returned or passed on to a keeper needs an owned argument. **Write**: a parameter whose objects are stored into needs a mutable borrow or an owned argument. (IFA's own escape analysis answers a different question: §1.) |
 | IFA call targets and contours | Modes through higher-order functions, closures and records of functions. |
 | `check` (analysis stage) | The move and borrow checker: a flow-sensitive walk of each function, written in guest code, reading the modes. |
 | Analysis macros, reflection | `copy(x)` written per type from `analysis_field_*` (as `sum_fields` does). |
@@ -59,20 +59,16 @@ is deliberate. Calc exercised them; Own exercises the analysis.
 
 ## 1. What the Workbench Has Today
 
-From reading the code (not yet measured; M0 measures):
+As planned, then as M0 found (§10):
 
-- **Escape.** `compute_escape` (`ifa/analysis/escape.cc`, ESCAPE_PLAN
-  Phases 1–6, done) gives each `AVar` a two-point lattice (`ES_NoEscape`,
-  `ES_Escape`) and each function `Fun::arg_escapes` per formal,
-  inter-procedurally. Fresh allocations start unescaped; a store into
-  the heap, a return or an unknown call escapes them. langwb does not
-  read it yet.
-- **Escape is joined per function, not per contour.** ESCAPE_PLAN's
-  Phase 4 note: `project_to_fun` joins per-formal escape across a
-  function's entry sets and feeds the join back, so two contours of one
-  function always agree. `ES_FN::equivalent` (`ifa/analysis/clone.cc`)
-  would split on divergence, but it never fires. For Own this means
-  `apply(f, x)` keeps `x` in every contour if it keeps it in one: W2.
+- **Escape is not keep.** `compute_escape` (`ifa/analysis/escape.cc`)
+  gives each `AVar` a two-point lattice, but it asks whether a value
+  outlives the frame that *allocated* it: a value stored into an object
+  that doesn't escape doesn't escape either. So `push(s, x)` storing `x`
+  into the caller's `s` leaves `x` unescaped, while ownership must call
+  it kept. Escape is also joined per function, not per contour
+  (ESCAPE_PLAN's Phase 4 note). M0 does not use it: keep and write come
+  from a langwb pass over IFA's per-contour values (W1).
 - **Stores and points-to.** `compute_purity` (`src/ifa_bridge/bridge.cc`)
   already maps a variable to the `CreationSet`s (allocation sites) it may
   hold (`object_avars`), finds stores into objects (`is_store`), and
@@ -81,7 +77,7 @@ From reading the code (not yet measured; M0 measures):
   reachable from a parameter?
 - **Checks per call site.** A `check` that needs a value constant in some
   calls of a function copies the function per call site and runs again
-  (REFERENCE_MANUAL §5.6). Own needs the same for modes (W3).
+  (REFERENCE_MANUAL §5.6). M0 found modes need no such copies (W3, dropped).
 - **Mutable records, ADTs, closures, `while`.** The core has them
   (`p.x = e`, `x = e`). No arrays: Own's buffers are linked structures or
   records (§9).
@@ -180,9 +176,13 @@ the value itself.
    are errors.
 5. **Parameter modes are inferred.** Each parameter of each contour is
    **read**, **write** or **keep** (a lattice, read < write < keep):
-   - keep: a value reachable from it is stored into the heap, returned, or
-     captured by an escaping closure (IFA escape);
-   - write: an object reachable from it is stored into (IFA stores);
+   - keep: its value is stored into any object (a new one too), returned,
+     assigned to another scope's variable, or passed to a keeping
+     parameter; or a part of it (a value loaded from its fields) is moved
+     out of a field the function never stores into (it takes the
+     parameter apart);
+   - write: an object reachable from it is stored into, or a part of it is
+     moved out of a field the function also stores into (`replace`);
    - read: otherwise.
 
    A call checks each argument against its parameter's mode: a keep
@@ -285,8 +285,8 @@ primitive that walks a function and reports states, still driven by
 | `&`, `&mut`, rule 4 | checker borrows | M2 |
 | parameter modes | W1 | M2 |
 | rule 3 (second-class borrows) | keep mode (W1) on a borrowed argument | M2 |
-| modes through higher-order calls and closures | W2, call targets | M3 |
-| a function checked per mode contour | W3 | M3 |
+| modes through higher-order calls and closures | W1 per contour (M0: works without W2) | M3 |
+| closure creation as a borrow of its captures | the checker; captures are the closure's parameters to W1 | M3 |
 | drops, resource types | W4 | M4 |
 | dynamic oracle | W7 | M4 |
 | borrows in results; implicit borrows | W8 | M5 (stretch) |
@@ -297,46 +297,50 @@ primitive that walks a function and reports states, still driven by
 
 Each item gets a minilang-only test, as Steps 11 and 16's did.
 
-**W1. Parameter modes** (M2; prototyped in M0).
-`analysis_param_mode(c, k)`: `"read"`, `"write"` or `"keep"` for
-argument `k` of call `c` in the current contour, joined over the call's
-targets; `analysis_param_mode_reason(c, k)`: the node that made it (the
-store, the return, the capture), for messages. Keep comes from IFA's
-escape (`AVar::escape` on the formal); write from a store into a
-`CreationSet` reachable from the formal through fields, by the callee or
-a function it calls, computed the way `compute_purity` computes rule 2,
-to a fixed point over the call graph. Closures: the same for captured
-variables, as `analysis_capture_mode(f, name)`.
+**W1. Parameter modes** (prototyped in M0; finished in M2).
+`analysis_param_mode(c, k)` (`0` read, `1` write, `2` keep, `-1`
+unknown) for argument `k` of call `c`, joined over the call's targets and
+contours; `analysis_param_mode_reason(c, k)` says why, as text. Built in
+M0 as `compute_param_modes` (`src/ifa_bridge/bridge.cc`), a pass after
+each analysis: per contour, which variables may be a parameter (an
+alias), a part of one (loaded from its fields, with the field), or a new
+object (and what it holds); then the places values go (stores, returns,
+calls) raise the parameter's mode, to a fixed point over contours. Under
+5 ms on the largest examples. M2 adds the reason's location (a node, not
+text) and names closures by where they are written. Closures need no
+query of their own: a captured variable is a parameter of the closure's
+function (M0: `bag=write` for `fn(x) => put(own_mut(bag), x)`).
 
-**W2. Escape per contour** (M3; IFA). Preserve per-entry-set escape
-instead of joining it per function (`project_to_fun`), so `apply(f, x)`
-keeps `x` only in the contours where `f` keeps it. ESCAPE_PLAN's
-Phase 4 note names the two ways: context-sensitive escape, or not
-joining for callee lookups. This is an `ifa/` change (an `ifa/issues/`
-entry first), and the first IFA change any language has needed since
-Calc's `same_constant`. If it is too costly, Own falls back to joining
-(sound, but `apply` keeps in every contour) and the friction log says
-so.
+**W2. Escape per contour** (dropped). M0 found IFA already analyzes
+`apply2(f, a, x)` and `each(l, f)` once per `f`, and W1's modes are per
+contour, so `apply2(put, …)` keeps `x` and `apply2(show, …)` reads it
+with no IFA change. A call whose `f` IFA merges (functions chosen at run
+time) gets the join, which is conservative.
 
-**W3. Checks per mode contour** (M3). When a function's parameter has
-different modes in different contours, `check` must see each contour's
-body separately, as it does for constants today (copy per call site,
-at most two rounds). Possibly free once W2 makes the contours differ;
-M0 checks whether `check`'s copying keys on anything but constants.
+**W3. Checks per mode contour** (dropped as a correctness item). A call
+inside a function with several contours gets the join of their modes,
+the strictest, so an error in any contour is reported. What is lost is
+which contour; M2's messages can name the caller's function value when
+the modes differ.
 
 **W4. Drops** (M4). An analysis-stage rewrite that inserts `drop(x)` where
 an owner's scope ends unmoved, on every path (the end of a block, of each
 `if` and `match` arm; the core has no `return`). A type's `drop`
 declaration is a guest function. A callee that keeps an argument drops
 it, a caller that lent it doesn't:
-ownership-polymorphic functions need a clone per mode (W2/W3). Stretch:
+ownership-polymorphic functions may need a clone per mode. Stretch:
 `drop` frees the object (`GC_FREE`) when IFA's escape says no other
 reference exists, and the explorer measures the heap saved.
 
-**W5. Phase-1 data structures** (M1, expected friction). The checker
-keeps a map from places to states; guest phase-1 code has `cons` lists
-and records. A small association list may do for functions of tens of
-places; M0 measures. If not, a `for_syntax`-visible map primitive.
+**W5. Phase-1 data structures** (M1, if needed). M0's checker keeps an
+association list of moved variables and was fast enough (§10); a map
+primitive only if M1's places (field chains) make the lists long.
+
+**W9. Core slots by name** (M1). The checker finds a `let`'s right-hand
+side as `syntax_child(n, 3)` and its body as `syntax_child(n, 5)`:
+positions in minilang's grammar, which Own's grammar will change.
+`syntax_core_child(n, "rhs")` would read the core form's slot (§6.2 of
+the reference manual) whatever the grammar.
 
 **W6. Showing modes** (M2). The explorer's interface page and the LSP's
 hover show each parameter's mode and reason. The record gets a
@@ -359,8 +363,8 @@ treating the result as a borrow of argument `k`. (b) Implicit borrows: no
 before it (Swift, Mojo and Lobster's choice), with the modes deciding
 `&` vs `&mut`.
 
-**C++ policy** (as Step 16 §7): no Own-specific C++. W1–W3 and W6 are
-general analysis attributes any language can read; W2 is an IFA change.
+**C++ policy** (as Step 16 §7): no Own-specific C++. W1, W6 and W9 are
+general analysis or syntax queries any language can read.
 
 ---
 
@@ -368,10 +372,10 @@ general analysis attributes any language can read; W2 is an IFA change.
 
 | | Scope | Done when |
 |---|---|---|
-| **M0** | A spike, 3 days at most: a C++ prototype of W1 behind an env var; a guest checker for moves in straight-line code and `if`; `stack.own`, `buffer.own` and `apply` written in minilang with the core primitives by hand | §10 answers: are IFA's modes precise enough on the three programs (no false keep or write)? Does the checker in guest code run in under 0.5 s on them? Does `apply` need W2? The plan is revised (§11) |
+| **M0** | A spike, 3 days at most: a C++ prototype of W1 behind an env var; a guest checker for moves in straight-line code and `if`; `stack.own`, `buffer.own` and `apply` written in minilang with the core primitives by hand | §10 answers: are IFA's modes precise enough on the three programs (no false keep or write)? Does the checker in guest code run in under 0.5 s on them? Does `apply` need W2? The plan is revised (§11). **Done** (FO-1–FO-9; the pass is not gated: it costs under 5 ms) |
 | **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text |
 | **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes |
-| **M3** | W2, W3, closures | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page) |
+| **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page) |
 | **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names |
 | **M5** | stretch: W8 (a), then (b); `GC_FREE` at drops | the twins pass with (b)'s programs written without `&` |
 
@@ -404,11 +408,12 @@ Each milestone ends with its friction-log entries written (§10).
 
 ## 9. Open Questions
 
-1. **Is IFA's escape precise enough?** Escape is flow-insensitive: a
-   value stored into the heap on one path escapes on all. That is sound
-   for keep, but may make a function keep a parameter it only keeps
-   sometimes, and the caller can't lend it. M0 counts false keeps on the
-   target programs.
+1. **Are the modes precise enough?** **Answered in M0:** on the three
+   programs, every mode matched what the programs' comments (and §2.1)
+   predict, after FO-1–FO-4. The pass is flow-insensitive, like
+   IFA: a function that keeps a parameter on one path keeps it on all,
+   and a field stored into anywhere counts as put back (the checker must
+   check the order: rule 2, M1).
 2. **Write through what?** "Reachable from a parameter through fields"
    needs IFA's field `AVar`s followed from the formal's `CreationSet`s; a
    list or tree makes that the whole structure, which is right. A
@@ -427,9 +432,9 @@ Each milestone ends with its friction-log entries written (§10).
    rule 3 stops a closure holding a borrow from escaping.
 5. **Errors across modules.** A mode error's reason may be in an imported
    module; the message should name it there (Step 12.5's prefixes).
-6. **Clone counts.** Modes multiply contours (type × mode). W2's per-contour
-   escape adds clones; ESCAPE_PLAN plans a per-function clone budget
-   (8); M0 checks whether it exists and whether Own needs a knob for it.
+6. **Clone counts.** **Answered in M0:** modes add no contours: they are
+   computed on the contours IFA makes for types and function values.
+   Drops (W4) may need clones per mode; revisit then.
 
 ---
 
@@ -437,10 +442,93 @@ Each milestone ends with its friction-log entries written (§10).
 
 Same format as [STEP11_DOGFOOD_LANG.md §7](STEP11_DOGFOOD_LANG.md):
 each entry names the friction, the workaround, and the fix (or why
-there is none). Empty until M0.
+there is none).
+
+### M0: the spike (2026-12-03)
+
+The programs are in [`examples/own/m0/`](../examples/own/m0/), written in
+minilang with Own's core primitives by hand: `own_prims.ml` (`own_ref`,
+`own_mut`, `own_move` as type-only prims the analysis stage erases, zero
+C++), `own_check.ml` (the checker), and `stack`, `buffer`, `apply` with
+`stack_bad` and `apply_bad`. To run one: `cat examples/own/m0/own_prims.ml
+examples/own/m0/own_check.ml examples/own/m0/stack.ml > /tmp/s.ml &&
+./langwb /tmp/s.ml`; `LANGWB_DEBUG_MODES=1` prints every contour's modes.
+`tests/run_tests.sh` runs them (`s17_m0_*`).
+
+**The answers.**
+
+1. **Precise enough.** Every parameter of the three programs got the
+   mode their comments (and §2.1) predict, and both bad twins report every marked
+   mistake and nothing else (7 errors). Per call site: `apply2(put, …)`
+   keeps `x` and `apply2(show, …)` reads it; `each(l, bump)` writes `l`
+   and `each(l, peek)` reads it.
+2. **Fast enough.** The checker adds about 0.17 s to each program (0.35–0.38 s
+   in all, under the 0.5 s budget), and the same on a generated 400-line
+   program: the cost is compiling the checker's helpers, not checking.
+   The mode pass takes under 5 ms on every example (37 contours for
+   MLite's `expr_eval`).
+3. **No W2.** IFA already makes a contour of `apply2` and `each` per
+   function passed in, and the modes are per contour.
+
+**Friction.**
+
+- **FO-1. IFA's escape analysis is not ownership's keep.** It asks whether
+  a value outlives the frame that made it, so a value stored into a
+  caller's object stays unescaped. *Fix:* `compute_param_modes`, a langwb
+  pass over IFA's per-contour values (W1).
+- **FO-2. Aliases, parts and new objects differ.** A first version marked
+  `push`'s `s` as kept (it stores `s.items` into a new `Cons`) and `pop`'s
+  too (it returns a value loaded from `s`). *Fix:* track, per variable,
+  the parameters it may be, the parameters it may be a part of (with the
+  field), and the parameters a new object holds; a part moved out of a
+  field the function stores into is a write (`replace`), otherwise keep.
+- **FO-3. IFA's clones keep the original's call edges and phi lists.** In
+  a contour IFA cloned, `es->fun`'s nodes are copies, but the contour's
+  call edges are keyed by the original's nodes, and the function-level
+  `fa_phi_PNodes` / `fa_phy_PNodes` lists are empty (each node's own
+  `phi` / `phy` are copied). So `each`'s second contour saw no calls and
+  no flow through `match`. *Fix:* look edges up through `nmap` inverted,
+  walk each node's `phi` / `phy`, and match a call's arguments by
+  position when the Var differs. Any langwb pass over clones needs the
+  same; `extract_sym_attr` had half of it.
+- **FO-4. `make_AVar` crashes on a variable the contour can't see.** A
+  node list can hold another nesting level's variables, and `make_AVar`
+  indexes the contour's display without a bound (MLite's `expr_eval`
+  crashed). *Fix:* check the depth first and count such a variable as
+  unknown.
+- **FO-5. Phase-1 minilang.** No `nil` (`[]`), `is_nil` returns `int64`,
+  no `&&` / `||` (nested `if`s), no zero-parameter `fn`. Known; small.
+- **FO-6. Core slots by position.** The checker reads a `let`'s parts as
+  children 3 and 5 of minilang's grammar. *Fix (M1):* W9.
+- **FO-7. Messages.** Reasons name IFA's function (`push`, after
+  `display_names_in`; a closure is "function"), give no location, and
+  keep the first reason found at the highest mode. *Fix (M2):* the reason
+  as a node, and closures named where they are written.
+- **FO-8. A borrowed parameter must be lent on explicitly.** Passing `dst`
+  on to `append` moves it, so `move_all` writes `append(own_mut(dst),
+  h)`. That is Own's rule (`&mut dst` in the surface syntax), not a
+  workaround, but the checker must know a local bound to a borrow never
+  moves (M0 marks such locals).
+- **FO-9. Markers cost nothing.** `prim own_ref transfer =>
+  transfer_result_argument(0)` plus `analysis_macro own_ref =>
+  syntax_argument(syntax_form(), 0)` types the marker for IFA, leaves it
+  for the checks, and erases it before code generation, with no C++.
+
+**What M0's checker does not do** (M1–M3): field moves and rule 2's order,
+loops (a `while` body is walked once), borrows and rule 4, closure
+captures, and copies.
 
 ---
 
-## 11. Revised Plan
+## 11. Revised Plan (after M0, 2026-12-03)
 
-Written after M0.
+- **W1 stays a langwb pass**, not IFA escape; it is built (prototype).
+  M2 finishes it: reasons as nodes, explorer and hover (W6).
+- **W2 and W3 are dropped**: per-contour modes come from IFA's existing
+  contours; a join over merged contours is conservative.
+- **W9 is added** for M1: core slots by name, so the checker doesn't
+  depend on the grammar's positions.
+- **M1 starts from `own_check.ml`**: move it into `examples/langs/own.lang`
+  with Own's grammar, then add loops (walk a `while` body twice), field
+  moves with rule 2's order, `replace` and `copy`.
+- The milestones' order is otherwise unchanged; M3 shrinks to closures.

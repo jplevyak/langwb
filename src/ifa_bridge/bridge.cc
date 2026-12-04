@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -2428,6 +2429,325 @@ void compute_purity(FA *fa) {
   }
 }
 
+// Parameter modes (Step 17 M0, a prototype of W1; docs/STEP17_OWNERSHIP.md).
+// For each contour (EntrySet) of each function, what it does with each
+// positional parameter's value, as ownership sees it:
+//  - keep (2): the value itself (an alias of the parameter) is stored into
+//    an object other than the parameter's own, returned, assigned to a
+//    variable of another scope, or passed to a parameter that keeps it;
+//  - write (1): an object reachable from the parameter is stored into, or
+//    a part of it (a value loaded from its fields) is moved somewhere
+//    (stored, returned, kept): a move out of a structure the caller lent;
+//  - read (0): otherwise.
+// Only values of record types (records and ADT variants) count: numbers,
+// strings and functions are copied. `returns` says the parameter's value
+// may be in the result, so a caller treats the call's result as derived
+// from that argument. Flow-insensitive within a function (as IFA is);
+// computed per EntrySet, to a fixed point over the call graph.
+enum ParamMode : int { PM_Read = 0, PM_Write = 1, PM_Keep = 2 };
+struct ParamModeInfo {
+  int mode = PM_Read;
+  bool returns = false;
+  std::string reason;
+};
+std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
+
+void compute_param_modes(FA *fa) {
+  g_param_modes.clear();
+  if (!fa) return;
+  const bool debug = std::getenv("LANGWB_DEBUG_MODES") != nullptr;
+  std::vector<EntrySet *> all;
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (EntrySet *es : f->ess) {
+      if (!es || !es->fun) continue;
+      all.push_back(es);
+      g_param_modes[es].resize(static_cast<size_t>(es->fun->positional_arg_positions.n));
+    }
+  }
+  // A value of a record type in this contour (one that ownership moves).
+  auto owned = [](Var *v, EntrySet *es) {
+    if (!v || !v->sym || v->sym->is_constant) return false;
+    // make_AVar finds a variable of an enclosing function through the
+    // contour's display; one this contour can't see (a node list can hold
+    // another nesting level's variables) is not counted.
+    const int depth = v->sym->nesting_depth;
+    if (depth && depth != es->fun->sym->nesting_depth + 1 && es->display.n < depth) return false;
+    AVar *av = make_AVar(v, es);
+    if (!av || !av->out) return false;
+    for (CreationSet *cs : *av->out) {
+      if (cs && cs->sym && cs->sym->type_kind == Type_RECORD) return true;
+    }
+    return false;
+  };
+  // Which parameters a variable's value may be (`whole`), may be a part of
+  // (`part`), and whether it may be an object this contour made (`fresh`);
+  // for a fresh object, which parameters (or their parts) it may hold
+  // (`cwhole`, `cpart`), so a value stored into it and the object sunk later
+  // count as that value sunk.
+  struct Deriv {
+    uint64_t whole = 0, part = 0;
+    bool fresh = false;
+    uint64_t cwhole = 0, cpart = 0;
+    // For a part: the parameter and its field it came out of.
+    std::set<std::pair<int, std::string>> origin;
+  };
+  auto bit = [](int i) { return i < 64 ? (uint64_t{1} << i) : uint64_t{0}; };
+  auto name_of = [](Sym *s) { return s && s->name ? std::string(s->name) : std::string("?"); };
+
+  auto analyze = [&](EntrySet *es) {
+    Fun *f = es->fun;
+    auto &modes = g_param_modes[es];
+    bool changed_modes = false;
+    auto raise = [&](int i, int m, std::string why) {
+      if (i < 0 || static_cast<size_t>(i) >= modes.size() || modes[i].mode >= m) return;
+      modes[i].mode = m;
+      modes[i].reason = std::move(why);
+      changed_modes = true;
+    };
+    auto set_returns = [&](int i) {
+      if (i < 0 || static_cast<size_t>(i) >= modes.size() || modes[i].returns) return;
+      modes[i].returns = true;
+      changed_modes = true;
+    };
+    // An IFA clone's PNodes are copies; its contour's call edges stay keyed
+    // by the original's PNodes (`nmap`: original to clone).
+    std::unordered_map<PNode *, PNode *> orig_of;
+    if (f->nmap) {
+      for (int i = 0; i < f->nmap->n; ++i) {
+        if (f->nmap->v[i].key && f->nmap->v[i].value) orig_of[f->nmap->v[i].value] = f->nmap->v[i].key;
+      }
+    }
+    auto edges_at = [&](PNode *pn) -> Vec<AEdge *> * {
+      if (Vec<AEdge *> *e = es->out_edge_map.get(pn)) return e;
+      auto it = orig_of.find(pn);
+      return it == orig_of.end() ? nullptr : es->out_edge_map.get(it->second);
+    };
+    std::unordered_map<Var *, Deriv> d;
+    for (int i = 0; i < f->positional_arg_positions.n; ++i) {
+      Var *fv = f->args.get(f->positional_arg_positions[i]);
+      if (!fv) continue;
+      d[fv].whole |= bit(i);
+    }
+    auto get = [&](Var *v) {
+      auto it = d.find(v);
+      return it == d.end() ? Deriv{} : it->second;
+    };
+    bool grew = false;
+    auto add = [&](Var *v, Deriv x) {
+      if (!v) return;
+      Deriv &cur = d[v];
+      Deriv nx{cur.whole | x.whole, cur.part | x.part, cur.fresh || x.fresh, cur.cwhole | x.cwhole,
+               cur.cpart | x.cpart, cur.origin};
+      nx.origin.insert(x.origin.begin(), x.origin.end());
+      if (nx.whole != cur.whole || nx.part != cur.part || nx.fresh != cur.fresh || nx.cwhole != cur.cwhole ||
+          nx.cpart != cur.cpart || nx.origin.size() != cur.origin.size()) {
+        cur = nx;
+        grew = true;
+      }
+    };
+    auto join = [](Deriv a, const Deriv &b) {
+      Deriv r{a.whole | b.whole, a.part | b.part, a.fresh || b.fresh, a.cwhole | b.cwhole, a.cpart | b.cpart, a.origin};
+      r.origin.insert(b.origin.begin(), b.origin.end());
+      return r;
+    };
+    // Parts moved out (by parameter and field, with why) and fields stored
+    // into, to tell a move out that puts a value back (write) from one that
+    // doesn't (keep: the function takes the parameter apart).
+    std::map<std::pair<int, std::string>, std::string> moved_out;
+    std::set<std::pair<int, std::string>> stored;
+    auto note_moved = [&](const Deriv &x, const std::string &why) {
+      for (const auto &o : x.origin) moved_out.emplace(o, why);
+    };
+    // What sinking a value sinks: the value, and what a fresh one holds.
+    auto sunk_whole = [](const Deriv &x) { return x.whole | x.cwhole; };
+    auto sunk_part = [](const Deriv &x) { return x.part | x.cpart; };
+    auto each_bit = [](uint64_t m, auto &&fn) {
+      for (int i = 0; m; ++i, m >>= 1) if (m & 1) fn(i);
+    };
+    auto is_local = [&](Var *v) { return v && v->sym && (!v->sym->in || v->sym->in == f->sym); };
+    // One pass over the function: propagate derivations; when `sinks`, also
+    // raise modes at the places a value goes.
+    auto pass = [&](bool sinks) {
+      // SSU merges (phi: every rval into the lval) and splits (phy: the rval
+      // into every lval) at branches, hung off each node (a clone copies
+      // them there, but not into `fa_phi_PNodes` / `fa_phy_PNodes`).
+      for (PNode *p0 : f->fa_all_PNodes) {
+        if (!p0) continue;
+        for (PNode *pn : p0->phi) {
+          if (!pn || !pn->lvals.n) continue;
+          for (Var *rv : pn->rvals) if (rv) add(pn->lvals[0], get(rv));
+        }
+        for (PNode *pn : p0->phy) {
+          if (!pn || !pn->rvals.n || !pn->rvals[0]) continue;
+          Deriv r = get(pn->rvals[0]);
+          for (Var *lv : pn->lvals) if (lv) add(lv, r);
+        }
+      }
+      for (PNode *pn : f->fa_all_PNodes) {
+        if (!pn) continue;
+        const bool is_move = !pn->code || pn->code->kind == Code_MOVE;
+        if (is_move) {
+          // A MOVE pairs lvals with rvals; a phi merges every rval into its lval.
+          const bool merge = pn->lvals.n == 1 && pn->rvals.n > 1;
+          for (int i = 0; i < pn->rvals.n && (merge || i < pn->lvals.n); ++i) {
+            Var *lv = pn->lvals[merge ? 0 : i], *rv = pn->rvals[i];
+            if (!lv || !rv) continue;
+            Deriv r = get(rv);
+            if (sinks && !is_local(lv) && owned(rv, es)) {
+              each_bit(sunk_whole(r), [&](int k) { raise(k, PM_Keep, "assigns it to '" + name_of(lv->sym) + "'"); });
+              each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "assigns a part of it to '" + name_of(lv->sym) + "'"); });
+              note_moved(r, "assigns its field '%s' to '" + name_of(lv->sym) + "'");
+            }
+            add(lv, r);
+          }
+          continue;
+        }
+        if (pn->code->kind != Code_SEND) continue;
+        if (pn->prim) {
+          const int idx = pn->prim->index;
+          if (idx == P_prim_new || idx == P_prim_make) {
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true});
+            continue;
+          }
+          if (idx == P_prim_period || idx == P_prim_index_object) {
+            if (pn->rvals.n > 1 && pn->lvals.n && pn->lvals[0]) {
+              Deriv s = get(pn->rvals[1]);
+              // A part of a parameter's object, or what a fresh object holds.
+              Deriv ld{s.cwhole, s.whole | s.part | s.cpart, s.fresh && !s.cwhole && !s.cpart, 0, 0, s.origin};
+              if (pn->rvals.n >= 4 && pn->rvals[3] && pn->rvals[3]->sym) {
+                each_bit(s.whole, [&](int k) { ld.origin.emplace(k, name_of(pn->rvals[3]->sym)); });
+              }
+              add(pn->lvals[0], ld);
+            }
+            continue;
+          }
+          if (idx == P_prim_setter || idx == P_prim_set_index_object) {
+            if (pn->rvals.n < 3) continue;
+            Var *self = pn->rvals[1];
+            Var *val = pn->rvals[pn->rvals.n - 1];
+            std::string fld = pn->rvals.n >= 5 ? name_of(pn->rvals[3]->sym) : std::string("a field");
+            Deriv s = get(self), v = get(val);
+            const uint64_t s_params = s.whole | s.part;
+            const bool fresh_only = s.fresh && !s_params;
+            if (fresh_only) {
+              {
+                Deriv held{0, 0, true, 0, 0, {}};
+                if (owned(val, es)) held = Deriv{0, 0, true, sunk_whole(v), sunk_part(v), v.origin};
+                add(self, held);  // the new object holds the value
+              }
+              // A parameter's value stored into any object, a new one too, is
+              // owned by that object from then on (a part is checked where the
+              // object goes).
+              if (sinks && owned(val, es)) {
+                each_bit(v.whole, [&](int k) { raise(k, PM_Keep, "stores it into field '" + fld + "' of a new object"); });
+              }
+              continue;
+            }
+            if (!sinks) continue;
+            each_bit(s_params, [&](int k) { raise(k, PM_Write, "stores into its field '" + fld + "'"); });
+            each_bit(s.whole, [&](int k) { stored.emplace(k, fld); });
+            if (owned(val, es)) {
+              each_bit(sunk_whole(v), [&](int k) {
+                if (s_params & bit(k)) raise(k, PM_Write, "stores it into its own field '" + fld + "'");
+                else raise(k, PM_Keep, "stores it into field '" + fld + "' of another object");
+              });
+              each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into field '" + fld + "'"); });
+              note_moved(v, "stores its field '%s' into field '" + fld + "'");
+            }
+            continue;
+          }
+          if (idx == P_prim_reply) {
+            if (!sinks || pn->rvals.n < 1) continue;
+            Var *rv = pn->rvals[pn->rvals.n - 1];
+            if (!owned(rv, es)) continue;
+            Deriv r = get(rv);
+            each_bit(sunk_whole(r), [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
+            each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "returns a part of it"); });
+            note_moved(r, "returns its field '%s'");
+            continue;
+          }
+          // Any other primitive (`own_ref`, `own_mut`, arithmetic, ...): its
+          // result may be any of its arguments.
+          if (pn->lvals.n && pn->lvals[0]) {
+            Deriv u;
+            for (Var *rv : pn->rvals) if (rv) u = join(u, get(rv));
+            add(pn->lvals[0], u);
+          }
+          continue;
+        }
+        // A call of a function: each callee contour's modes, by position.
+        Var *res = pn->lvals.n ? pn->lvals[0] : nullptr;
+        if (res) add(res, Deriv{0, 0, true});  // a result is the caller's to own
+        Vec<AEdge *> *edges = edges_at(pn);
+        if (!edges) continue;
+        for (AEdge *e : *edges) {
+          if (!e || !e->to || !e->to->fun) continue;
+          Fun *g = e->to->fun;
+          auto mit = g_param_modes.find(e->to);
+          for (int i = 0; i < g->positional_arg_positions.n; ++i) {
+            AVar *a = e->args.get(g->positional_arg_positions[i]);
+            if (!a || !a->var) continue;
+            Deriv av = get(a->var);
+            const ParamModeInfo *pm = mit != g_param_modes.end() && static_cast<size_t>(i) < mit->second.size()
+                                          ? &mit->second[static_cast<size_t>(i)]
+                                          : nullptr;
+            if (pm && pm->returns && res) add(res, av);
+            if (!sinks || !pm || !owned(a->var, es)) continue;
+            std::string callee = name_of(g->sym);
+            if (pm->mode == PM_Keep) {
+              each_bit(sunk_whole(av), [&](int k) { raise(k, PM_Keep, "passes it to '" + callee + "', which keeps it"); });
+              note_moved(av, "passes its field '%s' to '" + callee + "', which keeps it");
+              each_bit(sunk_part(av), [&](int k) { raise(k, PM_Write, "passes a part of it to '" + callee + "', which keeps it"); });
+            } else if (pm->mode == PM_Write) {
+              each_bit(av.whole | av.part, [&](int k) { raise(k, PM_Write, "passes it to '" + callee + "', which writes it"); });
+            }
+          }
+        }
+      }
+    };
+    for (int iter = 0; iter < 32; ++iter) {
+      grew = false;
+      pass(false);
+      if (!grew) break;
+    }
+    pass(true);
+    // A part moved out of a field the function never stores into: the
+    // parameter is taken apart, which only its owner may do.
+    for (const auto &[o, why] : moved_out) {
+      if (stored.count(o)) continue;
+      std::string w = why;
+      if (auto at = w.find("%s"); at != std::string::npos) w.replace(at, 2, o.second);
+      raise(o.first, PM_Keep, w + " and puts nothing back");
+    }
+    return changed_modes;
+  };
+  const auto started = std::chrono::steady_clock::now();
+  int rounds = 0;
+  for (bool changed = true; changed && rounds < 32; ++rounds) {
+    changed = false;
+    for (EntrySet *es : all) changed = analyze(es) || changed;
+  }
+  if (debug) {
+    for (EntrySet *es : all) {
+      Fun *f = es->fun;
+      std::fprintf(stderr, "modes %s es%d:", name_of(f->sym).c_str(), es->id);
+      const auto &modes = g_param_modes[es];
+      for (size_t i = 0; i < modes.size(); ++i) {
+        Var *fv = f->args.get(f->positional_arg_positions[static_cast<int>(i)]);
+        static const char *names[] = {"read", "write", "keep"};
+        std::fprintf(stderr, " %s=%s%s%s%s", fv ? name_of(fv->sym).c_str() : "?", names[modes[i].mode],
+                     modes[i].returns ? "+returns" : "", modes[i].reason.empty() ? "" : " (",
+                     modes[i].reason.empty() ? "" : (modes[i].reason + ")").c_str());
+      }
+      std::fprintf(stderr, "\n");
+    }
+    const double ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    std::fprintf(stderr, "modes: %d rounds, %zu contours, %.2f ms\n", rounds, all.size(), ms);
+  }
+}
+
 NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields = nullptr) {
   NodeAttr attr;
   if (!s) return attr;
@@ -2489,6 +2809,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   bool any_pure_call = false, any_impure_call = false;  // Step 14 A4
   struct ContourAccum {
     bool impure_call = false;
+    std::vector<int> arg_modes;  // Step 17 M0
+    std::vector<std::string> arg_mode_reasons;
     bool live = false;
     std::set<std::string> targets;
     bool saw_value = false;
@@ -2580,6 +2902,37 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         if (!e->to || !e->to->fun || !e->to->fun->sym || !e->to->fun->sym->name) continue;
         ca.targets.insert(e->to->fun->sym->name);
         targets.insert(e->to->fun->sym->name);
+        // Step 17 M0: the callee contour's parameter modes, by the call's
+        // argument index (the call's rvals are the function, then the args).
+        if (auto mit = g_param_modes.find(e->to); mit != g_param_modes.end()) {
+          Fun *g = e->to->fun;
+          for (int i = 0; i < g->positional_arg_positions.n && static_cast<size_t>(i) < mit->second.size(); ++i) {
+            AVar *a = e->args.get(g->positional_arg_positions[i]);
+            if (!a || !a->var) continue;
+            // By Var; in an IFA clone the edge keeps the original's PNode
+            // while the AVar names the clone's Var, so then by position
+            // (the call's operands line up with the callee's positions).
+            int j = -1;
+            for (int r = 1; r < e->pnode->rvals.n; ++r) if (e->pnode->rvals[r] == a->var) j = r;
+            if (j < 0 && i > 0 && e->pnode->rvals.n == g->positional_arg_positions.n) j = i;
+            if (j > 0) {
+              const auto &pm = mit->second[static_cast<size_t>(i)];
+              auto note = [&](std::vector<int> &modes, std::vector<std::string> &why) {
+                const size_t k = static_cast<size_t>(j - 1);
+                if (modes.size() <= k) {
+                  modes.resize(k + 1, -1);
+                  why.resize(k + 1);
+                }
+                if (pm.mode > modes[k]) {
+                  modes[k] = pm.mode;
+                  why[k] = pm.reason.empty() ? std::string() : display_names_in(std::string(g->sym->name) + " " + pm.reason);
+                }
+              };
+              note(ca.arg_modes, ca.arg_mode_reasons);
+              note(attr.arg_modes, attr.arg_mode_reasons);
+            }
+          }
+        }
         if (g_impure_funs.count(e->to->fun)) {
           ca.impure_call = true;
           any_impure_call = true;
@@ -2694,6 +3047,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     out_ca.is_monomorphic = (out_ca.type_names.size() == 1);
     out_ca.live = ca.live;
     out_ca.impure_call = ca.impure_call;
+    out_ca.arg_modes = ca.arg_modes;
+    out_ca.arg_mode_reasons = ca.arg_mode_reasons;
     out_ca.call_targets.assign(ca.targets.begin(), ca.targets.end());
     if (ca.saw_value && ca.has_const && ca.all_same_const) {
       out_ca.has_const_i64 = true;
@@ -3872,6 +4227,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
     return false;
   }
   compute_purity(pdb->fa);
+  compute_param_modes(pdb->fa);
 
   for (const auto &[ref_id, binder_node] : resolved.ref_to_binder) {
     if (binder_node) out_attrs->set_ref_binder(ref_id, binder_node->node_id);

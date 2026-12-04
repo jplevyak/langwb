@@ -2284,6 +2284,8 @@ constexpr Rename kRenames[] = {
     {"attr_call_target_is", "analysis_call_target_is", RenameKind::Predicate},
     {"attr_is_live", "analysis_is_live", RenameKind::Predicate},
     {"attr_is_pure", "analysis_is_pure", RenameKind::Predicate},
+    {"attr_param_mode", "analysis_param_mode", RenameKind::Meta},
+    {"attr_param_mode_reason", "analysis_param_mode_reason", RenameKind::Meta},
     {"attr_is_const_bool", "analysis_is_constant_bool", RenameKind::Predicate},
     {"attr_const_bool", "analysis_constant_bool", RenameKind::Predicate},
     {"fa_arg_is_const_bool", "transfer_argument_is_constant_bool", RenameKind::Predicate},
