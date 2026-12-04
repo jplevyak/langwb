@@ -5,7 +5,7 @@
 - **[DParser](dparser/)** — scannerless GLR parsing with in-memory grammar compilation and binary table linking (`mkdparse_from_string` → `write_binary_tables_to_string` → `read_binary_tables_from_string`).
 - **[IFA](ifa/)** — whole-program iterative flow analysis, type-directed cloning/monomorphisation, optimization, and C / LLVM / ORCv2 LLJIT code generation.
 
-To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](docs/TUTORIAL.md), which builds MLite in seven steps. For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–13), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
+To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](docs/TUTORIAL.md), which builds MLite in nine steps. Every command, declaration, core form, compile-time function, primitive and environment variable is listed in the reference manual, [docs/REFERENCE_MANUAL.md](docs/REFERENCE_MANUAL.md). For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–13), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
 
 ---
 
@@ -33,7 +33,7 @@ To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](doc
 - **A Language's Interface** ([docs/STEP15_LANGUAGE_INTERFACE.md](docs/STEP15_LANGUAGE_INTERFACE.md))
   - A `.lang` decides what its programs can name (`provide println, string_concat as concat, inherited;`) and declare (`allow declarations import, export, type;`), while its own macros, checks and templates keep the whole workbench. A hidden name is an ordinary unbound identifier; a disallowed declaration's words go back to the language's grammar.
   - Primitives have full-word names (`syntax_form`, `analysis_constant_int64`, `transfer_result_int64`, `string_concat`), predicates return `bool`, and the compile-time API is an error outside the bodies it can run in. The older `stx_*` / `attr_*` / `fa_*` / `str_*` names and DParser's `$left N` modifiers in `grammar` rules are no longer accepted (an old name's error says what it became); `tools/rename_primitives.sh` rewrites them.
-- **The Compilation Explorer** ([docs/EXPLORER.md](docs/EXPLORER.md), reference [docs/EXPLORER_REFERENCE.md](docs/EXPLORER_REFERENCE.md))
+- **The Compilation Explorer** ([docs/EXPLORER.md](docs/EXPLORER.md): a guide and its reference)
   - `langwb explore <file>` records one evaluation in a SQLite file and serves pages over it: a macro stepper with hygiene scopes, parse trees with the parser's precedence decisions and `Amb` resolution, every IFA run (each opening IFA's own explorer), Stage-1 rewrites and clone decisions, and the language's interface. `--export` writes static pages; `--query` runs read-only SQL.
 
 ---
@@ -85,7 +85,7 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 ./langwb --lsp
 
 # Record a compilation and browse it: parses, macro steps, IFA runs, Stage 1, interface
-# (guide: docs/EXPLORER.md; reference: docs/EXPLORER_REFERENCE.md)
+# (guide and reference: docs/EXPLORER.md)
 ./langwb explore examples/minilang/contour_spec.ml
 
 # List the names programs in a language see (its `provide` interface)
@@ -116,6 +116,7 @@ disables it.
 ### Debug Environment Variables
 - `LANGWB_TRACE=1` — print each smoke test case as it runs
 - `LANGWB_DUMP_IF1=1` — dump generated IF1 and verbose IFA diagnostics
+- The rest (`LANGWB_IFA_RUNS`, `LANGWB_DEBUG_PURITY`, …) are listed in [docs/REFERENCE_MANUAL.md §9](docs/REFERENCE_MANUAL.md#9-environment-variables).
 
 ---
 
@@ -216,7 +217,6 @@ $ ./langwb build examples/mlite/aot_cli.mlite -o aot_cli && ./aot_cli   # standa
 ```
 MLite (the Step 11 dogfood language, [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md)) replaces minilang's grammar and adds `val`/`var`/`fun`/`fn`, `let ... in ... end`, `case ... of ... end`, `while`/`for`/`do`/`unless`, `|>`, `and`/`or`/`not`, a Stage-1 `fast_pow`, `check call safe_div`/`assert`, C prims, a `module_begin` hook, and `using syntax power in { a ** b }`, with a multi-file stdlib under `examples/mlite/std/`. Its programs see only what it provides and declare only `import`, `export`, `type` and `syntax_rule`. [docs/TUTORIAL.md](docs/TUTORIAL.md) builds the same language step by step (`examples/tutorial/`).
 
-
 ### 7. Calc: math notation, where juxtaposition is a product or a call ([`examples/langs/calc.lang`](examples/langs/calc.lang), [`examples/calc/`](examples/calc/))
 ```text
 #lang calc
@@ -226,6 +226,7 @@ dsq2(x) = 2x;
 println(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
 ```
 Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`); `^` with a small constant exponent is multiplied out by Stage 1, and is libm's `pow` otherwise; `sum(i, 1, n, body)` is written out when its bounds are known ([`poly.calc`](examples/calc/poly.calc)). Units are ordinary values from [`std/units.calc`](examples/calc/std/units.calc): `9.81 m / s^2` is a quantity, `println(t)` prints `2.019275109384609 s`, and adding seconds to metres per second fails at compile time with `cannot add s and m/s` ([`kinematics.calc`](examples/calc/kinematics.calc)). Vectors and matrices are records from [`std/vec.calc`](examples/calc/std/vec.calc): `2 v` scales, `R v` rotates, and adding a 2-D vector to a 3-D one fails at compile time ([`vectors.calc`](examples/calc/vectors.calc)). `./langwb explore examples/calc/kinematics.calc` shows each juxtaposition and the probe that settled it. **[docs/CALC.md](docs/CALC.md)** is the guide: writing Calc, and how its `.lang` works.
+
 ---
 
 ## Status & Limitations
@@ -255,12 +256,12 @@ langwb/
 ├── Makefile
 ├── README.md
 ├── docs/
-│   ├── TUTORIAL.md            # Build a language: MLite in seven steps
+│   ├── TUTORIAL.md            # Build a language: MLite in nine steps
+│   ├── REFERENCE_MANUAL.md    # Reference: commands, declarations, core forms, compile-time API, primitives
 │   ├── SKETCH.md              # Architecture & resolved design decisions
 │   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–13)
 │   ├── STEP11_DOGFOOD_LANG.md # Step 11 dogfood language (MLite) & friction log
-│   ├── EXPLORER.md            # Guide to `langwb explore`, the compilation explorer
-│   ├── EXPLORER_REFERENCE.md  # Its reference manual: options, pages, record schema
+│   ├── EXPLORER.md            # `langwb explore`, the compilation explorer: guide and reference (options, pages, record schema)
 │   ├── STEP13_EXPLORER.md     # Step 13 design: the compilation record and explorer
 │   ├── STEP14_ANALYSIS_ATTRIBUTES.md # Step 14 proposal: call targets, liveness, frequency, purity; Meta-ABI gaps
 │   ├── STEP15_LANGUAGE_INTERFACE.md # Step 15 proposal: what a language's programs can name and declare

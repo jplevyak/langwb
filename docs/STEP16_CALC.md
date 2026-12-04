@@ -952,7 +952,7 @@ unaffected unless it opts in.
 | M0.6 | **Transfer queries.** `fa_arg_is_const_f64`, `fa_arg_const_f64`, `fa_emit_const_f64` and `fa_emit_f64`, exposed as `transfer_argument_is_constant_float64`, `transfer_argument_constant_float64`, `transfer_result_constant_float64` and `transfer_result_float64`. With M0.4, a libm primitive can fold constants (`sqrt(4.0)` is the constant `2.0`). | `meta_abi.cc`, `workbench.cc` | S |
 | M0.7 | **The record and the tools.** The explorer's `attr.constant` holds a float (SQLite columns are dynamically typed). Each consumer shows floats: the explorer's Source view, `--dump-attrs` and LSP hover. | `sqlite_recorder.cc`, `src/explore/site/app.js`, `lsp.cc` | S |
 | M0.8 | **W10, `same_constant`.** Done ahead of M0 (§4.3). | — | — |
-| M0.9 | **Docs.** README *Known limits* and the tutorial's primitive table; `EXPLORER_REFERENCE.md` §8 (`constant`); Step 15's name list (the new `analysis_*` / `transfer_*` names). | docs | S |
+| M0.9 | **Docs.** README *Known limits* and the tutorial's primitive table; `EXPLORER.md` reference §8 (`constant`); Step 15's name list (the new `analysis_*` / `transfer_*` names). | docs | S |
 
 **Tests**:
 

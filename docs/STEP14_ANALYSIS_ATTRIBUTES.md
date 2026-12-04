@@ -251,7 +251,7 @@ variable), measured and then removed.
 | **M1** | Building syntax: B1, B2, B3 | `calc.lang` and `mlite.lang` use them: `splice2`, `qrec`, `bind2`, `case_fold`, `field_value` and MLite's right-recursive `pat_vars` are gone; both languages' tests and goldens unchanged; line counts recorded. **Done** (§5.1) |
 | **M2** | Constants and signatures: C1, C2 | `assert(2 < 1, "…")` is a compile-time error in MLite (new test); `exit_with` is declared `-> void`; AOT unchanged. **Done** (§5.2) |
 | **M3** | Checks per contour: C3, narrowed (§4.1, S5) | `h(0) + h(5)` with `check call safe_div` fails at compile time, at `h(0)`; the old "missed" test is inverted; `expr_eval.mlite` compiles within 10% of today's time. **Done** (§5.3) |
-| **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in EXPLORER_REFERENCE's attribute table, and a use in Calc or MLite. **Done**, except a use of A1 (§5.4) |
+| **M4** | Call targets and liveness: A1, A2 (A3 dropped, §4.1) | each has a Meta-ABI query, a test per contour, an entry in the attribute table of EXPLORER.md's reference, and a use in Calc or MLite. **Done**, except a use of A1 (§5.4) |
 | **M5** | Purity: A4, with S3's "own objects" rule | `analysis_is_pure`, tests for each rule (effectful primitive, store to an argument, store to an own object, a call of an impure function), and Calc shares a repeated pure call (e.g. `norm(v)` twice). **Done** (§5.5) |
 
 Each milestone keeps `make test` and `tests/golden.sh` passing, adds its

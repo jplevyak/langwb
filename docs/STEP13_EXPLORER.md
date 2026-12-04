@@ -11,8 +11,7 @@
 > for questions like issue 214's "why does this edge oscillate".
 >
 > **Status: done (M0–M5, §7); decisions in §6.** Using it:
-> [EXPLORER.md](EXPLORER.md) (guide) and
-> [EXPLORER_REFERENCE.md](EXPLORER_REFERENCE.md) (reference manual).
+> [EXPLORER.md](EXPLORER.md) (a guide, then the reference).
 
 ---
 

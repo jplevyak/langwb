@@ -1,0 +1,575 @@
+# langwb Reference Manual
+
+This manual lists what langwb provides: its commands, the core language,
+the declarations a `.lang` file (or a program) can make, the compile-time
+API, the run-time primitives, and the environment variables. It says what
+each thing is and where it applies; the [tutorial](TUTORIAL.md) shows how
+to use them together, by building MLite.
+
+The other guides:
+- [TUTORIAL.md](TUTORIAL.md): build a language in nine steps.
+- [EXPLORER.md](EXPLORER.md): `langwb explore`, the compilation explorer
+  (a guide, then its reference: modes, pages, and the record's tables).
+- [CALC.md](CALC.md): Calc, and how its `.lang` works.
+- [SKETCH.md](SKETCH.md): the architecture and its design decisions.
+
+Contents:
+1. [The pipeline](#1-the-pipeline)
+2. [Command line](#2-command-line)
+3. [Files, languages and modules](#3-files-languages-and-modules)
+4. [The core language](#4-the-core-language)
+5. [Declarations](#5-declarations)
+6. [Grammar rules](#6-grammar-rules)
+7. [The compile-time API](#7-the-compile-time-api)
+8. [Run-time primitives](#8-run-time-primitives)
+9. [Environment variables](#9-environment-variables)
+10. [Limits](#10-limits)
+
+---
+
+## 1. The pipeline
+
+One evaluation runs these stages, in order:
+
+| Stage | What happens | Language code that runs |
+|---|---|---|
+| **Parse** | DParser (scannerless GLR) parses with the current grammar. An ambiguity is an `Amb` node, resolved in three tiers: the parser's priorities, then dropping readings whose macros fail (Tier 2), then asking IFA which reading type-checks (Tier 3). | `grammar` rules |
+| **Stage 0** | Hygienic expansion (sets of scopes) of macros and hooks. Sees syntax only. | `macro`, `form_macro`, `syntax_rule`, `hook`, `for_syntax` helpers |
+| **Analysis** | IFA analyzes the expanded program: types, constants, record layouts, call targets, liveness, purity, per contour (each specialized copy of a function). | `prim … transfer` bodies |
+| **Checks** | Each `check` runs on the matching nodes and may reject the program. A check's demand can split functions per call site and run again. | `check` |
+| **Stage 1** | Rewrites by analysis results, in rounds, with an analysis between rounds; then the Stage-1 hooks. | `stage1_macro`, `stage1_form_macro`, `hook stage1_*` |
+| **Code generation** | A final analysis, then LLVM: run in-process (LLJIT) or written as a native binary (`langwb build`). | none |
+
+**Phases.** Phase 0 is the program (and `comptime(...)`); phase 1 is
+compile-time code, the bodies of the declarations in the right-hand column.
+Each part of the compile-time API can run only in some bodies (§7); outside
+them it is an error. There is no phase 2.
+
+---
+
+## 2. Command line
+
+```text
+langwb [--bare] (-e <expr> | <file>) [--dump-cst] [--dump-expanded] [--dump-attrs]
+langwb build <file> [-o <out>] [--emit-llvm] [--bare]
+langwb explore …                     (see EXPLORER.md)
+langwb --print-interface <lang>
+langwb --repl
+langwb --lsp
+langwb --smoke
+```
+
+| Command or flag | Effect |
+|---|---|
+| `langwb <file>` | Compile and run a program in the JIT, and print its value. |
+| `-e <expr>` | The program is `<expr>`. It may start with a `#lang` line (`-e $'#lang calc\n2x'`). |
+| `--bare` | Start from a bare workbench: no grammar and no minilang library, only the run-time primitives and the compile-time API. The program's `#lang` (such as `examples/langs/prelude.lang`) defines the whole language. |
+| `--dump-cst` | Print the parse tree (DParser's concrete syntax tree). |
+| `--dump-expanded` | Print the Stage-0-expanded syntax, with each node's scope set. |
+| `--dump-attrs` | Print the analysis results per node: types, constants, record fields, contour counts. Forces the Stage-1 analysis even when nothing reads it. |
+| `build <file> -o <out>` | Compile to a standalone native executable, linked with the runtime (`liblangwb_rt.a`). It prints what the JIT would. |
+| `build … --emit-llvm` | Write LLVM IR to `<out>` instead. |
+| `explore` | Record one evaluation and serve or export pages over it ([EXPLORER.md](EXPLORER.md)). |
+| `--print-interface <lang>` | List the names programs in `<lang>` see: each name, its kind, and where it comes from (§5.10). |
+| `--repl` | Read-eval-print loop (below). |
+| `--lsp` | Language server on stdio (JSON-RPC 2.0): diagnostics, hover (inferred types and constants), go-to-definition, for any language. |
+| `--smoke` | Run the built-in smoke tests. |
+
+**REPL commands.** `<expr>` evaluates and prints `=> <value>`; `:cst
+<expr>`, `:expand <expr>` and `:attrs <expr>` print what the three `--dump-*`
+flags print; `:quit` (or `:q`) exits.
+
+**Diagnostics** are `file:line:col: error: message`, with `note:` lines for
+the macro expansion (`in expansion of '*'`) or the call site (`called from
+here`, `in the copy for this call`) that led to them. An error in an
+imported module is prefixed with its path.
+
+---
+
+## 3. Files, languages and modules
+
+**`#lang <name>`** as a program's first line selects its language: the
+file `<name>.lang`, looked up in this order:
+1. the program's directory, and its `langs/`;
+2. the working directory: `.`, `langs/`, `examples/langs/`;
+3. each directory in `LANGWB_LANG_PATH` (`:`-separated);
+4. `langs/` and `examples/langs/` next to the `langwb` executable.
+
+`<name>` may be a path (`#lang examples/tutorial/step8`). A `.lang` file may
+itself start with `#lang`, building on another language; that one is looked
+up next to it first. Without `#lang`, a program is in minilang (§4).
+
+**A `.lang` file** holds declarations only (§5): its grammar, macros,
+checks, hooks, primitives, and interface. It is loaded once per evaluation
+and is never restricted by `allow declarations`.
+
+**Modules.** `import "path";` loads another file of the same language,
+relative to the importing file first. A module's top-level expressions run
+once, when it is first imported. It exports what it lists (`export f, g;`,
+`export Option;` for a type and its constructors, `export grammar;` for its
+syntax). Each module has its own hygiene scope.
+
+**Grammar cache.** Compiled grammar tables are cached in
+`$XDG_CACHE_HOME/langwb/grammars` (or `~/.cache/langwb/grammars`), one file
+per grammar, and rebuilt when `langwb` is.
+
+---
+
+## 4. The core language
+
+Minilang is the language a program without `#lang` is written in, and the
+base every `.lang` builds on: its core forms are what every grammar lowers
+to (§6.2).
+
+### 4.1 Syntax
+
+| Form | Meaning |
+|---|---|
+| `let x = e in body` | Binding. |
+| `rec f = fn(…) => … in body` | Recursive binding. |
+| `fn(a, b) => e` | Function (a closure). |
+| `f(a, b)`, `f()` | Call. |
+| `if c then a else b` | Conditional. |
+| `while c do e` | Loop. |
+| `x = e` | Assignment to a local variable. |
+| `p.x = e` | Assignment to a record field. The left side is a `field_lhs`: a name, `( e )`, a field chain or a call. |
+| `{ x: 1, y: 2 }`, `p.x` | Record, field access. |
+| `{ def f = e; …; e }` | Block: definitions (mutually recursive) and expressions, separated by `;`; its value is the last one's. |
+| `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` | Operators, lowest first in four levels (`==` `!=`; comparisons; `+` `-`; `*` `/`), all left-associative. |
+| `42`, `1.5`, `2.5e-1`, `1e3`, `"text"`, `true`, `false` | Literals. A float needs a digit on both sides of `.`. |
+| `using syntax E in { … }` | The block is parsed with the syntax extension `E` (§5.8). |
+| `comptime(e)` | `e` is compiled and run at compile time; its value is a constant. |
+
+Minilang's own syntax extensions add `unless c then a else b`, the
+anaphoric `aif c then a else b` (binds `it`), lists `[1, 2]`, `match e {
+pat => e, … }` (patterns: integers, `[]`, `[h | t]`, records `{ x, y: z }`,
+constructors `C(a, b)`, names), and grammar-checked quasiquote ``
+`[expr| … ,(x) … ] ``.
+
+### 4.2 Values and types
+
+`int64`, `float64` (mixing with `int64` in arithmetic and `==`), `bool`,
+`string`, lists (run-time tagged), records, ADT variants (`type`, §5.9),
+and functions. There are no type annotations: IFA infers every type, and
+a program that cannot type-check is rejected at compile time. The value
+of a program prints as the README's *Status & Limitations* describes
+(`0.30000000000000004`, `[1, "two"]`, `{x: 1}`, `Some(3)`, `<fn>`).
+
+### 4.3 Minilang's library
+
+`clamp`, `runtime_val` (a value the analysis cannot see through: for
+tests), `cons`, `nil`, `head`, `head_str`, `head_bool`, `head_tag`,
+`head_list`, `tail`, `is_nil`, `list_len`, `c_call`, and the macros
+`pow_opt`, `if_const`, `sum_fields`, `with_tmp`, `comptime`. These belong to
+minilang: a language with an explicit interface (§5.10) shows them only if
+it provides them, and `--bare` starts without them.
+
+---
+
+## 5. Declarations
+
+A declaration ends with `;`. Most can appear in a `.lang` file or in a
+program; `provide`, `allow declarations` and `use primitive` are `.lang`
+only, and a language's `allow declarations` decides which a program may use
+(§5.11). A body (`=> e`) is parsed when the declaration is read, and
+compiled when it is first needed.
+
+| Declaration | Section |
+|---|---|
+| `grammar` | §6 |
+| `prim` | §5.1 |
+| `macro`, `form_macro`, `stage1_macro`, `stage1_form_macro` | §5.2 |
+| `syntax_rule` | §5.3 |
+| `for_syntax` | §5.4 |
+| `hook` | §5.5 |
+| `check` | §5.6 |
+| `syntax_ext` | §5.8 |
+| `type` | §5.9 |
+| `import`, `export` | §3 |
+| `provide`, `use primitive` | §5.10 |
+| `allow declarations` | §5.11 |
+
+### 5.1 `prim`: primitives
+
+```text
+prim name [pure] c_call "c_symbol" [signature];
+prim name [pure] c_call "c_symbol" [signature] transfer => e;
+prim name [pure] transfer => e;
+```
+
+- `c_call "sym"` calls the C function `sym`.
+- A **signature** `(float64, int64) -> float64` gives the C types; the
+  types are `int64`, `float64`, `string`, `bool` (C's `bool`), and `void`
+  as a result only (the call is then a statement and has no value). The
+  call's arguments are checked and converted, and its result has the
+  declared type. Without a signature, arguments pass as they are and the
+  result is an `int64`.
+- A **transfer** body tells IFA what a call returns, using the transfer API
+  (§7.3); it must be monotonic (debug builds check this). It may fold a call
+  with constant arguments to a constant.
+- **Without `c_call`**, a `prim` is a type only: it types the calls of a
+  `stage1_macro` of the same name until Stage 1 replaces them. A call left
+  in place is an error.
+- **`pure`**: a call's value depends only on its arguments and it has no
+  effect, so `analysis_is_pure` may count it as pure (§7.2). Without it, a
+  `prim` is assumed to have effects.
+
+### 5.2 Procedural macros
+
+```text
+macro name => e;              # Stage 0, a call `name(…)`
+form_macro name => e;         # Stage 0, a node of the grammar production `name`
+stage1_macro name => e;       # Stage 1, a call `name(…)`
+stage1_form_macro name => e;  # Stage 1, a node of production `name`
+```
+
+The body runs at compile time and returns syntax: `syntax_form()` is the
+call or node being expanded, and the syntax API (§7.1) builds the result.
+Macros are hygienic: a name the template introduces cannot capture the
+program's, and a free name in the template refers to the declaring
+module's definitions (or to the language's primitives), whatever the use
+site binds. `syntax_unhygienic_identifier` opts out. A lexical binding
+shadows a call macro of the same name.
+
+A Stage-1 macro can also read the analysis (§7.2). Stage 1 runs in rounds:
+a call whose arguments another macro just wrote waits for the next round,
+and `analysis_is_final_round()` says whether this is the last one.
+
+`syntax_template(nt, "text", a, …)` is a call macro of the workbench: it
+parses `"text"` (a string literal) from non-terminal `nt` and fills its
+holes `$1` … `$9` with the arguments.
+
+### 5.3 `syntax_rule`: template macros
+
+```text
+syntax_rule name($a:expr, $b:expr) => template;
+syntax_rule form production(_, $c:expr, _, $body:block, _) => template;
+```
+
+A pattern and a template. Without `form`, it is a call macro `name(…)`;
+with `form`, it rewrites nodes of the production `production`, one slot per
+element of the production's right-hand side (`_` for an element that is
+not used). A slot's class (`expr`, `ident`, `int`, or a non-terminal of the
+grammar) must match. The last slot may be variadic (`$xs...`, or `$xs <sep>
+...` with a separator). The template is written in the language's own
+syntax, or as a string.
+
+### 5.4 `for_syntax`: compile-time helpers
+
+```text
+for_syntax name => e;
+```
+
+Binds `name` for compile-time code: every macro, check, hook and transfer
+body (and other helpers) can use it. Helpers can call each other in any
+order (they may be mutually recursive). A helper whose value is a function
+is usually written `for_syntax f => fn(a, b) => …;`.
+
+### 5.5 `hook`: interposing on core forms
+
+```text
+hook kind => e;
+```
+
+| Kind | Runs on |
+|---|---|
+| `module_begin` | each module's whole body (to add a prelude or wrap it) |
+| `datum` | each literal |
+| `app` | each call |
+| `field` | each field access |
+| `record` | each record literal |
+| `stage1_datum`, `stage1_app`, `stage1_field`, `stage1_record` | the same, after Stage 1's final round, with the analysis available |
+
+`syntax_form()` is the node; the body returns its replacement (or the
+node itself).
+
+### 5.6 `check`: static checks
+
+```text
+check call name => e;     # each call of `name`
+check core kind => e;     # each core form of a kind (§6.2), e.g. `check core binop`
+check name => e;          # either
+```
+
+A check runs after the analysis, on the expanded program, and rejects it
+with `syntax_error(node, "message")`; its value is otherwise ignored. It can
+read the analysis (§7.2). When a check needs a value that is constant in
+some calls of a function but merged with others, the function is copied
+per call site and the checks run again (at most two rounds), so a check
+sees each call's own constants.
+
+### 5.7 Interface of a check, macro or hook body
+
+In every phase-1 body: `syntax_form()` is the node; the syntax API (§7.1)
+is available; `syntax_error(n, msg)` reports at `n`'s location. Stage-1
+macros, checks and Stage-1 hooks also have the analysis API (§7.2).
+Transfer bodies have only the transfer API (§7.3).
+
+### 5.8 `syntax_ext`: scoped syntax
+
+```text
+syntax_ext power {
+  grammar expr += expr '**' expr right(6) …;
+  syntax_rule form pow_e($a:expr, _, $b:expr) => fast_pow($a, $b);
+};
+```
+
+Declares a named syntax extension: grammar rules and the Stage-0 macros
+that expand them (not `stage1_*` macros or `prim`s). It is compiled once
+and applies only inside `using syntax power in { … }`.
+
+### 5.9 `type`: algebraic data types
+
+```text
+type Option = None | Some(val);
+```
+
+Each variant is a constructor; one with fields is called like a function
+(`Some(3)`), a nullary one is written bare (`None`). Variant values are
+records with a hidden tag: their fields can be read and assigned. Matching
+is done by the language (minilang's `match`, MLite's `case`), with the
+lowering primitives `variant_matches`, `variant_field` and
+`match_failure`. A constructor pattern lists every field; patterns are one
+level deep. Comparing with `==` works when one side can only be a nullary
+constructor.
+
+### 5.10 `provide`: what programs see (`.lang` only)
+
+```text
+provide println, string_concat as concat;
+provide Option;          # a type: all its constructors
+provide inherited;       # the parent language's interface
+provide none;            # nothing
+```
+
+A language without `provide` passes on its parent's interface (minilang's:
+every run-time primitive and minilang's library). A language with
+`provide` has an explicit interface: the listed names and, with
+`inherited`, its parent's. A name may be a primitive, a macro, a type, a
+syntax extension, or a `prim` the language declares; `as` renames it for
+programs only. A name a program cannot see is an ordinary unbound
+identifier. The language's own macros, checks and templates always see
+everything.
+
+`use primitive print as emit;` lets language code write `emit` for the
+primitive `print` (for a grammar that reserves `print`); `use primitive
+prefix wb_;` does so for every primitive (`wb_print`, `wb_syntax_form`).
+Both are additive.
+
+`langwb --print-interface <lang>` lists the interface; the explorer's
+*Interface* page shows it with each name's phase.
+
+### 5.11 `allow declarations`: what programs may declare (`.lang` only)
+
+```text
+allow declarations import, export, type, syntax_rule;
+allow declarations inherited;
+allow declarations none;
+```
+
+The kinds are `import`, `export`, `type`, `syntax_rule`, `macro`,
+`form_macro`, `stage1_macro`, `stage1_form_macro`, `for_syntax`, `check`,
+`grammar`, `syntax_ext`, `hook` and `prim`. Without the declaration a
+language passes on its parent's set, and minilang allows every kind. A
+declaration a program may not use is not recognized at all: its words go
+back to the language's grammar (so `check` can be an ordinary identifier).
+
+---
+
+## 6. Grammar rules
+
+### 6.1 Syntax
+
+```text
+grammar expr += expr '+' expr left(3) core(binop, lhs=0, op=1, rhs=2);
+grammar int_lit : "[0-9]+" core(datum);
+grammar {
+  reserve 'if', 'then', 'else';
+  stmt : 'val' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr core(define, bind=1, rhs=3, const);
+  expr += stmt_list;
+};
+```
+
+The rules are DParser's `.g` syntax:
+
+- `nt : …` defines a new non-terminal, `nt += …` adds alternatives to an
+  existing one, `nt := …` replaces it.
+- `'word'` is a literal token, `"regex"` a regular expression, `( … )` a
+  group, and `*`, `+`, `?` repeat.
+- **Associativity and priority** follow an alternative: `left(N)`,
+  `right(N)`, `nonassoc(N)`, `binary_left(N)`, `binary_right(N)`,
+  `unary_left(N)`, `unary_right(N)`, `op_left(N)`, `op_right(N)`,
+  `unary_op_left(N)`, `unary_op_right(N)`. A higher `N` binds tighter.
+- `reserve 'w', …;` makes words keywords, so an identifier regex does not
+  match them.
+- `core(…)` (§6.2) says what the alternative lowers to. An alternative
+  without one is a node a macro (`form_macro`, `syntax_rule form`) must
+  rewrite.
+
+`grammar_add_rule(production, rhs, modifier)` adds a rule from compile-time
+code; in a program it needs `grammar` in `allow declarations`.
+
+### 6.2 Core forms
+
+`core(kind, slot=index, …)` maps the alternative's elements (counted from
+0) to the core form's slots:
+
+| Kind | Slots | Form |
+|---|---|---|
+| `let` | `bind`, `rhs`, `body` | `let x = rhs in body` |
+| `letrec` | `bind`, `rhs`, `body` | the binder is visible in `rhs` too |
+| `lambda` | `bind` (the parameters), `body` | a function |
+| `if` | `test`, `then_b`, `else_b` | conditional |
+| `app` | `fn`, `args` | call |
+| `binop` | `lhs`, `op`, `rhs` | binary operator (`op` is the operator token) |
+| `paren` | `inner` | parenthesized expression |
+| `record` | `fields` | record literal |
+| `field` | `obj`, `field` | field access |
+| `datum` | none | number literal |
+| `string` | none | string literal |
+| `ident` | none | identifier |
+| `passthrough` | `inner` (default 0) | a transparent wrapper |
+| `seq` | `inner` | a block of statements |
+| `define` | `bind`, `rhs` | a definition inside a `seq` |
+| `assign` | `lhs`, `rhs` | assignment to a local |
+| `set_field` | `obj`, `field`, `rhs` | assignment to a field |
+| `while` | `test`, `body` | loop |
+| `using_syntax` | `bind`, `body` | a `using syntax` region |
+
+Flags:
+- `const` (on `define`, `let`, `letrec`): the binder cannot be assigned.
+- `exclusive` (on `passthrough`, on every alternative of an ambiguity): the
+  language promises at most one reading type-checks, so Tier 3 can decide
+  many ambiguities with one analysis ([CALC.md](CALC.md) §1).
+
+`syntax_core_form_is(n, "kind")` tests a node's core kind, and `check core
+kind` checks every node of a kind.
+
+---
+
+## 7. The compile-time API
+
+Names are full words; a predicate returns `bool`. A syntax handle `n` is a
+node; an index `i` counts from 0. Calling a function outside the bodies its
+phase allows is an error (*reads analysis results*, *outside a transfer
+function*).
+
+### 7.1 Syntax (every phase-1 body)
+
+| Function | Returns |
+|---|---|
+| `syntax_form()` | the node being expanded, checked or hooked |
+| `syntax_argument(n, i)`, `syntax_argument_count(n)` | a call's `i`-th argument; how many |
+| `syntax_child(n, i)`, `syntax_child_count(n)` | a node's `i`-th child; how many |
+| `syntax_children(n)` | the children, as a `cons` list |
+| `syntax_children_named(n, p)` | the nodes of production `p` under `n`, as a `cons` list |
+| `syntax_text(n)` | the node's source text |
+| `syntax_text_is(n, s)` | the text is `s` |
+| `syntax_production_is(n, p)` | the node is of production `p` |
+| `syntax_core_form_is(n, k)` | the node is the core form `k` (§6.2) |
+| `syntax_is_identifier(n)` | the node is an identifier |
+| `syntax_identifier_kind(n)` | what a name is bound to: `"bound"`, `"macro"`, `"primitive"` or `""` |
+| `syntax_parse(nt, text)` | `text` parsed from non-terminal `nt` |
+| `syntax_template(nt, "text", a, …)` | `text` parsed, holes `$1`…`$9` filled (a macro, §5.2) |
+| `syntax_replace(t, ph, n)` | `t` with the placeholder identifier `ph` replaced by `n` |
+| `syntax_int64(v)`, `syntax_float64(v)` | a number literal |
+| `syntax_call(f, args)` | a call (core `app`); `args` is a tuple or one argument |
+| `syntax_unhygienic_identifier(name)` | an identifier that binds and refers at the use site |
+| `syntax_copy_location(dst, src)` | `dst`, located at `src` (for diagnostics) |
+| `syntax_describe(n, what)` | a description of `n` for messages |
+| `syntax_error(n, msg)` | reports `msg` at `n` |
+| `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros |
+| `syntax_expand(n)` | `n`, expanded now (local expansion) |
+| `syntax_same_scopes(a, b)` | the two have the same scope set |
+| `syntax_bound_identifiers_equal(a, b)` | Racket's `bound-identifier=?`: one would bind the other |
+| `syntax_free_identifiers_equal(a, b)` | Racket's `free-identifier=?`: both refer to the same binding |
+| `grammar_add_rule(prod, rhs, mod)` | adds a grammar rule (§6.1) |
+
+### 7.2 Analysis (Stage-1 macros, checks, Stage-1 hooks, and helpers they call)
+
+Each answers for the node in the current contour (the copy of a function
+being expanded), unless it says otherwise.
+
+| Function | Returns |
+|---|---|
+| `analysis_is_constant_int64(e)`, `analysis_constant_int64(e)` | `e` is one `int64` constant; its value |
+| `analysis_is_constant_float64(e)`, `analysis_constant_float64(e)` | the same for `float64` |
+| `analysis_is_constant_bool(e)`, `analysis_constant_bool(e)` | the same for `bool` |
+| `analysis_has_type(e, t)` | `e` has exactly one type, `t` (`"int64"`, `"float64"`, `"string"`, …) |
+| `analysis_is_monomorphic(e)` | `e` has one type |
+| `analysis_has_field(e, f)` | `e` may be a record with field `f` |
+| `analysis_field_count(e)`, `analysis_field_name(e, i)` | the record's fields |
+| `analysis_field_is_constant_int64(e, f)`, `analysis_field_constant_int64(e, f)` | field `f` is one `int64` constant in every record `e` may be |
+| `analysis_contour_count(e)` | how many contours the node has (merged over all copies) |
+| `analysis_contour_is_constant_int64(e, i)`, `analysis_contour_constant_int64(e, i)` | the same as above, in contour `i` |
+| `analysis_contour_is_constant_float64(e, i)`, `analysis_contour_constant_float64(e, i)` | |
+| `analysis_contour_field_count(e, i)` | |
+| `analysis_call_target_count(c)` | how many functions call `c` may reach (primitives not counted) |
+| `analysis_call_target_is(c, f)` | `f`'s value is one function, and `c` may reach it |
+| `analysis_is_live(e)` | some value of `e` is used. Constants, functions, literals and plain references count as used |
+| `analysis_is_pure(c)` | every function `c` may reach is pure (no effect; no store into an object it did not create; no assignment of another scope's variable; no read of changing state), or `c` calls a `pure` primitive |
+| `analysis_is_final_round()` | this is Stage 1's last round |
+
+### 7.3 Transfer (`prim … transfer` bodies)
+
+Arguments are numbered from 0.
+
+| Function | Effect |
+|---|---|
+| `transfer_argument_count()` | the call's argument count |
+| `transfer_argument_is_known(k)` | the analysis has reached argument `k` (results only grow, so wait for it) |
+| `transfer_argument_is_constant_int64(k)`, `transfer_argument_constant_int64(k)` | argument `k` is one `int64` constant; its value |
+| `transfer_argument_is_constant_float64(k)`, `transfer_argument_constant_float64(k)` | |
+| `transfer_argument_is_constant_bool(k)`, `transfer_argument_constant_bool(k)` | |
+| `transfer_argument_is_number(k)`, `transfer_argument_is_int64(k)` | argument `k` is a number; an `int64` |
+| `transfer_argument_has_field(k, f)` | argument `k` may be a record with field `f` |
+| `transfer_argument_error(k)` | reports argument `k` as a type error |
+| `transfer_result_int64()`, `transfer_result_float64()`, `transfer_result_bool()` | the result has that type |
+| `transfer_result_constant_int64(v)`, `transfer_result_constant_float64(v)`, `transfer_result_constant_bool(b)` | the result is that constant |
+| `transfer_result_argument(k)` | the result is argument `k`'s value |
+| `transfer_result_field(k, f)` | the result is field `f` of argument `k` |
+| `transfer_result_operator(op)` | the result is what the core operator `op` (`"+"`, `"*"`, …) gives on the arguments |
+
+---
+
+## 8. Run-time primitives
+
+Programs see these if their language provides them (minilang provides
+all of them).
+
+| Primitive | |
+|---|---|
+| `print(x)`, `println(x)` | print a value (`println` adds a newline) |
+| `string_concat(a, b)`, `string_length(s)`, `string_equal(a, b)`, `string_slice(s, i, j)` | strings (`string_slice` clamps its bounds) |
+| `int64_to_string(n)`, `string_to_int64(s)` | conversions (`string_to_int64` reads a leading integer, else `0`) |
+| `same_constant(a, b, v)` | `v`, and a type error unless the analysis finds `a` and `b` the same `int64` constant |
+| `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
+| `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9) |
+
+Minilang's library (§4.3) adds the list and demo primitives. Everything
+else a language binds itself, with `prim … c_call`.
+
+---
+
+## 9. Environment variables
+
+| Variable | Effect |
+|---|---|
+| `LANGWB_LANG_PATH` | `:`-separated directories searched for `#lang` files (§3). |
+| `LANGWB_GRAMMAR_CACHE` | The grammar cache's directory; `off` disables it. |
+| `LANGWB_LSP_TIMEOUT_MS` | How long the language server lets one evaluation run (default 10000). |
+| `LANGWB_IFA_RUNS=1` | One line per IFA run on stderr (number, purpose, outcome, passes, time), and totals at exit. |
+| `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
+| `LANGWB_RECORD_TRACE=<file>` | Write a text trace of the stages (modules, forms, trees, runs, clone decisions); the golden tests use it. |
+| `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
+| `LANGWB_DUMP_IF1=1` | Dump the generated IF1 and IFA's verbose diagnostics. |
+| `LANGWB_TRACE=1` | Print each smoke test as it runs. |
+| `GC_INITIAL_HEAP_SIZE` | The garbage collector's initial heap. |
+
+---
+
+## 10. Limits
+
+The README's *Status & Limitations* lists what the guest language does not
+do yet (nested patterns, floats in lists, …) and the rules to know.
+[ROADMAP.md](ROADMAP.md) lists what is planned and what is deferred.

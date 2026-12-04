@@ -797,9 +797,8 @@ form|neg_e|rewrote|1
 hook|module_begin|rewrote|1
 ```
 
-[EXPLORER.md](EXPLORER.md) is a guide to the pages, and
-[EXPLORER_REFERENCE.md](EXPLORER_REFERENCE.md) the reference manual (every
-option, page, table and column).
+[EXPLORER.md](EXPLORER.md) is a guide to the pages, followed by its
+reference (every option, page, table and column).
 
 ---
 

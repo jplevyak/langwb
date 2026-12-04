@@ -6,11 +6,29 @@ it added, every IFA run and what it inferred, what Stage 1 rewrote and
 cloned, and what the program's language let it name. It then serves pages
 over that record, the workbench's counterpart to Racket's macro stepper.
 
-This guide shows how to use it. The
-[reference manual](EXPLORER_REFERENCE.md) lists every option, page, table
-and column.
+Part 1 is a guide: a quick start, two walkthroughs and recipes. Part 2 is
+the reference: every mode, option, page, table and column, and the
+explorer's limits. The design and its history are in
+[STEP13_EXPLORER.md](STEP13_EXPLORER.md); the rest of langwb is in the
+[reference manual](REFERENCE_MANUAL.md).
+
+Contents:
+- **Part 1: Guide.** [Quick start](#quick-start) ·
+  [`contour_spec.ml`](#a-walkthrough-contour_specml) ·
+  [`kinematics.calc`](#a-walkthrough-calcs-kinematicscalc) ·
+  [Recipes](#recipes) · [How it fits together](#how-it-fits-together)
+- **Part 2: Reference.** [1. Synopsis](#1-synopsis) · [2. Modes](#2-modes) ·
+  [3. Options](#3-options) · [4. Files written](#4-files-written) ·
+  [5. Exit status and output](#5-exit-status-and-output) ·
+  [6. The pages](#6-the-pages) · [7. Vocabulary](#7-vocabulary) ·
+  [8. The record](#8-the-record) · [9. Querying](#9-querying) ·
+  [10. Related environment variables](#10-related-environment-variables) ·
+  [11. Cost](#11-cost) · [12. Limits](#12-limits) ·
+  [13. Troubleshooting](#13-troubleshooting)
 
 ---
+
+# Part 1: Guide
 
 ## Quick start
 
@@ -281,7 +299,7 @@ artifact; anyone can open `index.html`, or query `record.db`.
 ## How it fits together
 
 - **The record** is one SQLite file per evaluation. Its tables are listed in
-  the [reference manual §8](EXPLORER_REFERENCE.md#8-the-record); tests and
+  [§8 The record](#8-the-record); tests and
   agents query it with `--query`.
 - **The pages** are a small app (`src/explore/site/`) that loads data
   files the server generates from the record on demand
@@ -291,3 +309,643 @@ artifact; anyone can open `index.html`, or query `record.db`.
   result. Without it, an evaluation pays one pointer test per hook.
 - **Design and history**: [STEP13_EXPLORER.md](STEP13_EXPLORER.md); the
   interface view: [STEP15_LANGUAGE_INTERFACE.md §11](STEP15_LANGUAGE_INTERFACE.md).
+
+---
+
+# Part 2: Reference
+
+The explorer records everything one evaluation did, from parsing to code
+generation, in a SQLite file (a *compilation record*), and shows it as web
+pages.
+
+## 1. Synopsis
+
+```text
+langwb explore [--port N] [--bare] (-e <expr> | <program>)
+langwb explore --record <db> [--bare] (-e <expr> | <program>)
+langwb explore --export <dir> (-e <expr> | <program> | <record>)
+langwb explore --serve [--port N] <record>
+langwb explore --query '<SQL>' <record>
+```
+
+`explore` must be the first argument. `<program>` is any file `langwb` can
+evaluate (`.ml`, `.mlite`, or anything with a `#lang` header). `<record>` is
+a compilation record written by an earlier `explore`.
+
+## 2. Modes
+
+| Command | Evaluates | Writes a record | Then |
+|---|---|---|---|
+| `explore <program>` | yes | `<program>.explore.db` | serves its pages |
+| `explore -e <expr>` | yes | `explore.db` in the current directory | serves its pages |
+| `explore --record <db> <program>` | yes | `<db>` | nothing: records only |
+| `explore --export <dir> <program>` | yes | `<dir>/record.db` | writes the pages under `<dir>` |
+| `explore --export <dir> <record>` | no | no | writes the pages under `<dir>` |
+| `explore --serve <record>` | no | no | serves its pages |
+| `explore <record>` | no | no | serves its pages |
+| `explore --query '<SQL>' <record>` | no | no | prints the rows |
+
+- **A record is recognized by its contents**, not its name: any file that
+  starts with SQLite's header is served or exported rather than evaluated.
+  `--serve <file>` always means an existing record; a file that isn't one
+  is an error, not a program to evaluate.
+- **A record is written afresh.** Recording into a path that already
+  exists replaces the file.
+- **A failed evaluation is recorded and served anyway**: a type error, a
+  macro that failed, a form that didn't parse. The record says how far the
+  evaluation got.
+- **`--record` and `--serve` together** record into the given file, then
+  serve it.
+
+## 3. Options
+
+| Option | Meaning |
+|---|---|
+| `-e <expr>` | Evaluate `<expr>` instead of a file. Its module's path is empty and pages show it as `<input>`. |
+| `--record <db>` | Record into `<db>`. Without `--serve` or `--export`, stop after recording. |
+| `--export <dir>` | Write the pages as static files under `<dir>` (created if needed). |
+| `--serve` | Serve the pages of an existing record (or, with `--record`, of the new one). |
+| `--port N` | Serve on `127.0.0.1:N`. Default `8417`; `0` picks a free port. |
+| `--query '<SQL>'` | Run read-only SQL on a record and print the rows. |
+| `--bare` | Evaluate on the bare workbench (no minilang library), as `langwb --bare` does. |
+
+Other evaluation options (`--dump-cst`, `--dump-attrs`, …) are not part of
+`explore`; use them on a plain `langwb` command.
+
+## 4. Files written
+
+**The record** is one SQLite file, written in a single transaction with no
+journal. It is complete when the command finishes, however the evaluation
+ended.
+
+**An export** has the record (when the command evaluated a program) and the
+pages:
+
+```text
+<dir>/
+  index.html  app.js  app.css   the app
+  record.db                     the record (only when explore evaluated the program)
+  data/meta.js                  the whole compilation: modules, runs, steps, scopes, …
+  data/module-<id>.js           one per module: source, forms, parse trees, choices, attributes
+  data/step-<id>.js             one per macro step: its before and after trees
+  data/interface-<id>.js        one per language interface: every name and what programs see
+  data/stage-stage0.js          the program after Stage 0
+  data/stage-final.js           the program after Stage 1, as analyzed and run
+  ifa/run-<id>.html             one per analysis run: IFA's own explorer page
+```
+
+Data files are scripts (`lwData("<name>", <json>)`) rather than JSON, so an
+export works from `file://` without a server. Pages load each data file the
+first time they need it. Open `<dir>/index.html` in a browser, or publish the
+directory as a CI artifact.
+
+## 5. Exit status and output
+
+- **Evaluating** modes print the program's result (or its diagnostics) as
+  `langwb` would, then serve or export. Recording doesn't change the result
+  or the diagnostics (`tests/golden.sh` checks this).
+- **`--record` alone** exits 1 when the evaluation failed, 0 otherwise.
+- **Serving** prints `langwb explore: http://127.0.0.1:<port>/ (Ctrl-C to
+  stop)` and runs until interrupted. Serving and exporting exit 1 when the
+  record can't be opened or the port can't be bound.
+- **Exporting** prints `langwb explore: wrote <n> files to <dir> (open
+  <dir>/index.html)`.
+- **`--query`** prints one line per row, columns separated by `|`, NULL as
+  an empty string (as the `sqlite3` shell does), and exits 1 on an SQL
+  error. The record is opened read-only, so a write fails with `attempt to
+  write a readonly database`.
+
+The server listens on `127.0.0.1` only, answers `GET` requests only, and
+sends `Cache-Control: no-store`.
+
+## 6. The pages
+
+The header names the program; the tabs are the pages below. Every page has a
+URL fragment, so a link can point at a module, a step, a form or a run.
+
+| Page | Fragment |
+|---|---|
+| Overview | `#overview` |
+| Source | `#source/<module>` |
+| Macro steps | `#steps/<step>` |
+| Parse | `#parse/<module>/<form>` |
+| Analysis runs | `#runs/<run>` |
+| Stage 1 | `#stage1` |
+| Interface | `#interface/<interface>` |
+
+### Overview
+
+The command, the result (`ok` / `failed`), when it was recorded, and the
+counts of modules, macro steps, analysis runs, clone decisions and ambiguity
+rows. Then every module (its file and full path, its `#lang`, form count, and
+the modules it imports; `cached` when an earlier evaluation in the same
+process loaded it) and every diagnostic.
+
+### Source
+
+One module's source, with a module selector. Lines with a diagnostic have a
+red bar.
+
+- **Click in the source** to select the smallest parsed node at that
+  position. The panel shows:
+  - the node's symbol, kind, text, span, scopes (colored chips; hover for
+    the scope's kind) and ids;
+  - **Where it went**: each later occurrence of the same syntax object: in
+    which macro step's trees, in the Stage-0 program, in the final
+    program. "Only in the parse" means Stage 0 rewrote it away;
+  - **What IFA found**: for each analysis run that produced attributes for
+    it, its types (and whether they are monomorphic), its constant, its
+    record fields, its contour count, and the binder a reference resolves
+    to;
+  - **In the language's interface**: for an identifier the program does
+    not bind itself, the entry of the name in its language's interface:
+    what it is, the language's name and the primitive it stands for, and
+    where it is defined. A hidden name says so.
+- **With nothing selected**, the panel lists the module's forms (index,
+  kind, position, first line), and the grammar rules its declarations added,
+  cleared or reserved.
+- **A `.lang` module** underlines the workbench's own names
+  (`syntax_child`, `string_concat`, …); hover one to see what it is and when
+  it can run ("workbench primitive, compile time: syntax").
+- **A cached module** has no source in the record (see Overview).
+
+### Macro steps
+
+The macro stepper. A list of every step on the left (indented when a macro
+ran it through `syntax_expand`; `[1]` marks Stage 1; badges show
+outcomes other than `rewrote`), the call before the step in the middle, and
+its rewrite on the right. Previous / next buttons walk the steps in order.
+
+- The toolbar names the macro, its kind and phase, its outcome, where the
+  call is, its intro scope (outlined chip) and its definition scope.
+- In the rewrite, **highlighted nodes carry the step's intro scope**: the
+  macro's template introduced them. `↖` marks a node the step introduced.
+- A `declined` step returned its input, and expansion went on into the
+  children; a `failed` step has no rewrite.
+- Steps run while this one expanded are linked at the bottom.
+
+### Parse
+
+One form's parse tree (statements and expressions; declarations have none),
+chosen by module and form. A form with an ambiguity is chosen first, and the
+selector counts each form's `Amb` nodes.
+
+- **The parser's own decisions** (Tier 1): each precedence, associativity,
+  greediness or height decision DParser made while parsing the form,
+  explained ("Did not build `expr '-' expr` over `1 - 2 - 3`: its right
+  operand would be `expr '-' expr`, which has the same priority on the wrong
+  side for its associativity").
+- **Ambiguities**: each `Amb` node of the form with, per alternative, the
+  tier that settled it (2: expansion, 3: an IFA probe), the outcome, the
+  reason, and the probe's run.
+
+### Analysis runs
+
+Every IFA run of the evaluation, in order: its purpose (§7), outcome, number
+of FA passes, time, the module that defined what it compiled, a link to
+IFA's own explorer for the run (functions, AVars, contours, types, splits,
+each pass, the generated IR), and the IR's size. `(all shown)` marks a run
+that failed before liveness was computed, so its page counts everything as
+live.
+
+### Stage 1
+
+- **Contour-cloning decisions**: each function Stage 1 considered cloning,
+  the strategy, the outcome (`cloned`, or `declined` with the reason), its
+  call sites, groups and redirected calls, the value tuples or contours and
+  the clones' names, and the run whose attributes it used.
+- **Stage-1 rewrites**: every phase-1 macro step.
+- **The program as analyzed**: the final tree, after Stage 1.
+
+### Interface
+
+What programs in a language see (Step 15, `provide` and `allow
+declarations`). With several languages in one evaluation, a selector picks
+one; modules in the same language share an interface.
+
+- **Names**: an explicit interface (with the counts of visible and hidden
+  names), or none (every name of the language and the workbench, except any
+  withheld).
+- **Declarations**: those the language allows, or every declaration.
+- **Modules**: the program modules written in the language.
+- **Visible names**: what a program writes; what it is (kind, the
+  language's name when renamed, `→` the registered primitive when it is an
+  alias); its phase; and where it is defined.
+- **Hidden from programs** (collapsed): names the language or the workbench
+  defines that programs can't use. The language's own code still uses them.
+- The filter box matches any of the name columns and the kind.
+
+## 7. Vocabulary
+
+### Stages and phases
+
+- **Stage 0**: macro expansion before analysis (phase 0 steps).
+- **Stage 1**: macros that read IFA's results, and contour cloning (phase 1
+  steps). Stage 1 alternates with analysis for up to four rounds.
+- **Final**: the program after Stage 1, which is analyzed and run.
+- [SKETCH.md §4.4](SKETCH.md) defines phase, stage and round.
+
+### Node stages (`node.stage`)
+
+| Stage | Tree |
+|---|---|
+| `parsed` | a form as parsed, before any expansion (one tree per statement or expression) |
+| `step` | a macro step's before or after tree (`step_id` says which step) |
+| `stage0` | the whole program after Stage 0 |
+| `final` | the whole program after Stage 1 |
+
+### Form kinds (`form.kind`)
+
+`lang` (the module's `#lang` line), `import`, `decl` (a declaration), `stmt`,
+`expr`.
+
+### Macro steps
+
+| Column | Values |
+|---|---|
+| `kind` | `macro` (a call macro), `form` (a form macro), `hook` (`datum`, `app`, `field`, `record`, `module_begin`; Stage 1's run after its final round), `region` (a `using syntax … in { }` body; `macro` is the extension) |
+| `outcome` | `rewrote`, `declined` (returned its input; expansion continues in the children), `failed` |
+| `phase` | 0 (Stage 0) or 1 (Stage 1) |
+
+### Scope kinds (`scope.kind`)
+
+`module`, `lang` (a language's own names), `macro-intro` (a macro step's
+introduction scope), `let`, `letrec`, `fn`, `block`, `clone` (a Stage-1
+clone), `meta`, `other`.
+
+### Analysis run purposes (`analysis_run.purpose`)
+
+| Purpose | Why IFA ran |
+|---|---|
+| `macro-jit <name>`, `form-macro-jit <name>` | compiling a guest macro the first time it is called |
+| `stage1-macro-jit <name>`, `stage1-form-macro-jit <name>` | the same, for a Stage-1 macro |
+| `hook-jit <kind>` | compiling a `.lang` hook |
+| `check-jit <name>` | compiling a `check call` |
+| `prim-transfer <name>` | compiling a `prim`'s `transfer` function |
+| `comptime` | evaluating a `comptime(…)` |
+| `stage0` | analyzing the Stage-0 program for Stage 1 |
+| `clone-round <n>` | re-analyzing after round *n* of contour cloning |
+| `check-split-round <n>` | re-analyzing after a check asked for a constant it could not see and the functions that can make it one were split (Step 14 C3); the checks run again |
+| `stage1-round <n>` | re-analyzing after Stage-1 round *n* rewrote calls that other Stage-1 calls read (W4: they waited for it) |
+| `stage1-hooks` | analyzing the program after Stage 1's final round, for its `hook stage1_*` hooks (Calc's unit erasure) |
+| `amb-probe <amb>:<alt>` | a Tier-3 probe of one alternative of an `Amb` node |
+| `amb-batch <round>:<n>` | a Tier-3 analysis deciding many `exclusive` `Amb` nodes at once; its `amb_resolution` rows name the readings it ruled out and those it chose |
+| `inspect` | the attributes `--dump-attrs` and the LSP ask for |
+| `final` | the evaluation itself (JIT) |
+| `aot` | `langwb build` |
+
+Run `outcome` is `ok`, `failed`, or `pass-cap` (IFA stopped at its pass limit).
+
+### Ambiguity resolution (`amb_resolution`)
+
+| Tier | Where | Outcomes |
+|---|---|---|
+| 1 | inside DParser, before an `Amb` node exists | recorded in `parse_choice`, not here |
+| 2 | Stage-0 expansion: alternatives that fail to expand are pruned, identical ones merged | `survived`, `failed` (with its first error), `duplicate` |
+| 3 | an IFA probe per remaining alternative, or a batch of `exclusive` ones | `valid`, `invalid` (with the type error), `unreached` (an `exclusive` ambiguity in code the program never reaches, such as a library function it does not call: never analyzed or compiled, so its first reading stands) |
+
+### Tier-1 decisions (`parse_choice.kind`)
+
+| Kind | Meaning |
+|---|---|
+| `rule-priority` | a derivation not made: its first or last child's rule priority or associativity may not appear there (`child` is `left` / `right`) |
+| `operator-priority` | a reduction not made: it violates an operator's priority |
+| `deep-priority` | of two derivations of a span, the one with lower priorities lost |
+| `greediness` | of two, the less greedy lost |
+| `height` | of two, the deeper tree lost |
+| `stack-priority` | a parse with a lower-priority operator on top was dropped |
+
+### Clone decisions (`clone_decision`)
+
+`strategy` is `value-split-{let,record,def}` (one clone per tuple of
+constant or type arguments, `keys`) or `contour-{let,record,def}` (one clone
+per IFA contour), or `amb-call-site` (Tier 3 cloned a function per call
+site because an ambiguity in it had no reading valid for every call; Step
+16 W5). `outcome` is `cloned` or `declined`; `reason` says why
+not (no constant tuple, one tuple for every call site, contours that expand
+alike, a contour that failed to expand, no call site reaching a single
+group).
+
+### Interface names (`interface_name`)
+
+| Column | Values |
+|---|---|
+| `kind` | `primitive`, `macro`, `syntax extension`, `literal` (`true` / `false`), `constructor of <T>` |
+| `phase` | for a primitive: `run time`, `syntax` (macro, check, hook and `for_syntax` bodies), `analysis` (Stage-1 macro and check bodies), `transfer` (`prim … transfer` bodies) |
+| `origin` | the defining `.lang`'s path (the last `.lang` to declare the name), `minilang` (minilang's library), or NULL (the workbench) |
+
+## 8. The record
+
+Schema version 0 (`meta.schema_version`). Ids are local to the record. A
+column described as JSON holds a JSON array as text. "NULL" in a description
+means the column is NULL in that case.
+
+### Joining
+
+- `module.id` is referenced as `module_id` everywhere, and as
+  `imported_id` / `importer_id`.
+- A **node row is one occurrence** of a syntax object in one recorded tree
+  (`occ_id`). The same syntax object (`syntax_id`, its `SyntaxObj::node_id`)
+  can occur in several trees: in the parse, in a step, after Stage 0. Join
+  on `syntax_id` to follow it; `attr` and `amb_resolution` use it.
+- Scopes: `node_scope` joins `node.occ_id` to `scope.id`.
+- Runs: `attr.run_id`, `analysis_pass.run_id`, `amb_resolution.probe_run_id`
+  and `clone_decision.probe_run_id` are `analysis_run.id`.
+- Interfaces: `module_interface` joins `module.id` to `interface.id`, and
+  `interface_name.interface_id` to `interface.id`.
+
+### Tables
+
+**`meta`** (`key`, `value`): `schema_version`, `argv` (the command line),
+`started` (UTC, ISO 8601), `result` (`ok` / `failed`).
+
+**`module`**: one row per module the evaluation read: the entry (id 0), its
+imports, and each `.lang` it loaded.
+
+| Column | |
+|---|---|
+| `id` | 0 is the entry module, then modules in the order they were first read |
+| `path` | the file (canonical for imports and `.lang`s); empty for `-e` |
+| `lang` | the module's `#lang`; for a `.lang`, its parent language |
+| `scope_id` | the module's scope; NULL for a `.lang` |
+| `cached` | 1 for a `.lang` an earlier evaluation in the same process loaded: no source or forms |
+| `cache_key` | a hash of its text, `#lang` snapshot and imports' keys (recorded, not yet used) |
+
+**`module_import`** (`importer_id`, `imported_id`, `seq`): import edges in
+order; a module imported twice has two importers.
+
+**`source`** (`module_id`, `text`): each module's text.
+
+**`form`**: each top-level form of each module, in order.
+
+| Column | |
+|---|---|
+| `form_index` | 0-based within the module |
+| `kind` | §7 |
+| `line`, `col` | where it starts (1-based line, 0-based column) |
+| `text` | its text |
+| `parsed_occ` | the root of its `parsed` tree (statements and expressions) |
+| `amb_count` | `Amb` nodes in its parse |
+| `imported_id` | for `import` and `lang`: the module it names |
+
+**`grammar_rule`** (`module_id`, `form_index`, `op`, `production`, `rhs`):
+what each declaration did to the grammar: `op` is `add` (`rhs` is the rule),
+`clear`, or `reserve` (`rhs` is the word).
+
+**`parse_choice`**: Tier-1 decisions, one per distinct decision while
+parsing a recorded form (including `using syntax` bodies).
+
+| Column | |
+|---|---|
+| `module_id`, `form_index` | the form |
+| `kind` | §7 |
+| `kept`, `kept_rule`, `kept_index` | the production that won (for `rule-priority`: the child that could not appear there), its rule text and index |
+| `dropped`, `dropped_rule`, `dropped_index` | the derivation not made, or that lost |
+| `kept_priority`, `dropped_priority` | the priorities that decided |
+| `child` | `left` / `right`, for `rule-priority` |
+| `line`, `col`, `end_line`, `end_col`, `text` | the span, in the module's coordinates |
+
+**`node`**: every recorded tree, node by node.
+
+| Column | |
+|---|---|
+| `occ_id` | this occurrence |
+| `syntax_id` | the syntax object |
+| `stage`, `step_id` | §7; `step_id` only for `step` trees |
+| `module_id` | for `parsed` and `step` trees |
+| `kind` | the core form (`binop`, `call`, `lambda`, `let`, `amb`, …), or `terminal` |
+| `symbol` | the grammar symbol |
+| `text` | terminals only |
+| `file`, `line`, `col`, `end_line`, `end_col` | source location |
+| `parent_occ`, `child_index` | the tree; NULL parent at a root |
+| `derived_from_occ` | for a node a macro step introduced: the step's call |
+| `origin_macro` | the macro whose template produced it |
+
+**`node_scope`** (`occ_id`, `scope_id`): each node occurrence's scope set.
+
+**`scope`** (`id`, `kind`, `step_id`): every scope the evaluation allocated;
+`step_id` is the macro step that allocated an intro scope.
+
+**`expansion_step`**: every macro and hook step, in order.
+
+| Column | |
+|---|---|
+| `id`, `phase`, `kind`, `macro`, `outcome` | §7 |
+| `before_occ`, `after_occ` | the call's tree and its rewrite (NULL unless `rewrote`) |
+| `intro_scope`, `def_scope` | the step's introduction scope and the macro's definition scope |
+| `parent_step` | the step whose macro ran this one (`syntax_expand`), else NULL |
+| `module_id` | the module being expanded |
+
+**`amb_resolution`** (`amb_syntax_id`, `tier`, `alt_index`, `outcome`,
+`reason`, `probe_run_id`): Tiers 2 and 3 (§7). `amb_syntax_id` is the `Amb`
+node's `syntax_id`; `alt_index` is 0-based; `reason` and `probe_run_id` are
+for Tier 3.
+
+**`analysis_run`**: every IFA run, in order.
+
+| Column | |
+|---|---|
+| `id`, `purpose`, `outcome` | §7 |
+| `passes`, `ms` | FA passes and wall time |
+| `module_id` | the module that defined what it compiled (a `.lang`'s macros and hooks stay the `.lang`'s); NULL for whole-program runs |
+| `liveness_computed` | 0: the run failed before liveness, so everything recorded counts as live |
+| `summary_json` | IFA's explorer document without its passes |
+| `codegen` | the LLVM IR generated from the run |
+
+**`analysis_pass`** (`run_id`, `pass`, `summary_only`, `keyframe`,
+`summary_json`, `delta_json`): one row per FA pass of every run. Passes are
+IFA's `delta-v1` encoding: only what changed, unless `keyframe`;
+`summary_only` passes keep counts and events only. Every pass of every run is
+kept.
+
+**`attr`** (`run_id`, `syntax_id`, `types`, `constant`, `monomorphic`,
+`fields`, `contours`, `binder`, `live`, `targets`): IFA's attributes for
+each analyzed node, for the runs Stage 1 and the checks read (`stage0`,
+`clone-round <n>`, `stage1-round <n>`, `check-split-round <n>`) and
+`inspect`. `types` and `fields` are JSON; `constant` is an `int64`
+constant, a `float64` constant (a REAL, `typeof(constant) = 'real'`) or
+NULL; `binder` is the `syntax_id` of the binding a reference resolves to.
+`live` (Step 14) is 1 when some value of the node is used, 0 when none is
+(`analysis_is_live`), NULL for a node IFA tracks no value for (a literal,
+a plain reference); `targets` (Step 14) is, for a call, the JSON list of
+the functions it may reach, by IFA's function names (the names a function
+value has in `types`; `analysis_call_target_count`,
+`analysis_call_target_is`), else NULL. The page shows them as **used**
+and **calls**.
+
+**`clone_decision`** (`id`, `strategy`, `function`, `call_sites`, `groups`,
+`redirected`, `outcome`, `reason`, `keys`, `clone_names`, `probe_run_id`):
+§7. `keys` and `clone_names` are JSON.
+
+**`diagnostic`** (`id`, `severity`, `code`, `file`, `line`, `col`,
+`end_line`, `end_col`, `message`, `notes`): every diagnostic, as reported.
+`notes` is JSON.
+
+**`interface`** (`id`, `language`, `explicit_names`, `explicit_decls`,
+`allowed_decls`): one per distinct language interface. `language` is the
+`.lang`'s name, `minilang` for the default workbench, or empty for the bare
+one; `explicit_names` is 1 with a `provide`; `explicit_decls` is 1 with
+`allow declarations`, and `allowed_decls` (JSON) lists them.
+
+**`interface_name`** (`interface_id`, `name`, `visible`, `canonical`,
+`kind`, `phase`, `origin`): every name the language and the workbench define
+when a program module starts. `name` is the language's name for it;
+`visible` is what programs write, or NULL when it is hidden from them;
+`canonical` is the registered primitive an alias stands for, else NULL.
+`kind`, `phase`, `origin`: §7.
+
+**`module_interface`** (`module_id`, `interface_id`): the interface each
+program module sees. A single expression (no `#lang`, no declarations) is
+module 0 and sees its workbench's.
+
+Indexes: `node (syntax_id)`, `node (parent_occ)`, `node (stage, step_id)`,
+`node_scope (occ_id)`, `node_scope (scope_id)`, `attr (syntax_id, run_id)`,
+`analysis_pass (run_id, pass)`.
+
+## 9. Querying
+
+`langwb explore --query` runs one or more statements, read-only; the
+`sqlite3` shell works on a record too. The examples use
+`examples/minilang/contour_spec.ml` recorded into `cs.db`:
+
+```bash
+./langwb explore --record cs.db examples/minilang/contour_spec.ml
+```
+
+**The analysis runs:**
+
+```bash
+$ ./langwb explore --query "select id, purpose, outcome, passes from analysis_run" cs.db
+0|stage0|ok|3
+1|clone-round 1|ok|2
+2|final|ok|2
+```
+
+**What Stage 1 cloned:**
+
+```bash
+$ ./langwb explore --query "select function, strategy, outcome, keys from clone_decision" cs.db
+sum_rec|contour-let|cloned|[]
+sum_rec|value-split-let|cloned|["T:record { x, y };","T:record { a, b };"]
+pow2|value-split-let|cloned|["C:3;","C:4;","C:1;"]
+```
+
+**Macro steps by macro and outcome:**
+
+```sql
+select phase, kind, macro, outcome, count(*) from expansion_step
+group by phase, kind, macro, outcome;
+```
+
+**What a macro step introduced** (nodes carrying its intro scope):
+
+```sql
+select n.symbol, n.text from expansion_step s
+join node n on n.occ_id in (select occ_id from node where stage = 'step' and step_id = s.id)
+join node_scope ns on ns.occ_id = n.occ_id and ns.scope_id = s.intro_scope
+where s.id = 1;
+```
+
+**Where one parsed node went** (every occurrence of its syntax object):
+
+```sql
+select n.stage, n.step_id, n.occ_id from node p
+join node n on n.syntax_id = p.syntax_id
+where p.stage = 'parsed' and p.text = 'pow2' and p.line = 9 order by n.occ_id;
+```
+
+**IFA's types for an identifier, per run:**
+
+```sql
+select a.run_id, a.types, a.constant, a.contours from attr a
+join node n on n.syntax_id = a.syntax_id and n.stage = 'parsed'
+where n.text = 'p' order by a.run_id;
+```
+
+**How the parser grouped an expression** (Tier 1):
+
+```bash
+$ ./langwb explore --record pc.db -e '1 - 2 - 3 * 4'
+$ ./langwb explore --query "select kind, child, text from parse_choice" pc.db
+rule-priority|right|1 - 2 - 3
+rule-priority|left|1 - 2 - 3 * 4
+rule-priority|left|2 - 3 * 4
+rule-priority|right|1 - 2 - 3 * 4
+```
+
+**A failed evaluation:**
+
+```sql
+select severity, line, col, message from diagnostic;
+select id, purpose, outcome, liveness_computed from analysis_run;
+```
+
+**What a language hides, by phase:**
+
+```sql
+select coalesce(phase, kind), count(*) from interface_name
+where visible is null group by 1;
+```
+
+**The names a language renames:**
+
+```sql
+select visible, name from interface_name where visible != name;
+```
+
+**Comparing two records** (`attach` works on the read-only connection):
+
+```sql
+attach 'other.db' as b;
+select purpose, passes from analysis_run except select purpose, passes from b.analysis_run;
+```
+
+## 10. Related environment variables
+
+These work on any `langwb` evaluation, without a record:
+
+| Variable | Effect |
+|---|---|
+| `LANGWB_IFA_RUNS=1` | Prints a line per IFA run to stderr (`ifa-run <n> <label> ok\|failed passes=<p> ms=<t>`) and, at exit, the collector's totals. |
+| `LANGWB_IFA_RUNS_JSON=<dir>` | Also writes each run's IFA explorer data to `<dir>/run-<n>.json`. |
+| `LANGWB_RECORD_TRACE=<file>` | Writes a text trace of the stages (modules, forms, trees, runs, clone decisions) to `<file>`; the goldens use it. Ignored while recording into a database. |
+
+## 11. Cost
+
+Recording costs up to about 12% of an evaluation, and every pass of every
+run is kept: `wordcount.mlite`'s record is about 5 MB, `expr_eval.mlite`'s
+about 7 MB (measurements in [STEP13_EXPLORER.md](STEP13_EXPLORER.md) §7). A
+recorded evaluation always runs the Stage-0 analysis, so its record can show
+one more `stage0` run than `LANGWB_IFA_RUNS=1` reports for the same program.
+
+## 12. Limits
+
+- **One evaluation per record.** Two versions of a program or a `.lang` are
+  two records; there is no diff page yet (`attach` in §9 compares them).
+- **IFA's data stays in IFA's JSON** (`summary_json`, `analysis_pass`), not
+  in tables; IFA's page renders it.
+- **IFA's call-graph view loads cytoscape and elkjs from a CDN.** Offline it
+  shows a fallback; its other views and every langwb page work.
+- **The editor doesn't read the record.** The LSP keeps its own index, and
+  editor and explorer don't link to each other yet.
+- **Rule text in Tier-1 decisions** is DParser's (`expr '-' expr $left 3`),
+  not the `.lang`'s `left(3)` spelling.
+- **The `.lang` name marking is lexical** (Source page): a local binding
+  that shadows a workbench name is still underlined.
+- **Steps outside the evaluation's expansion** aren't recorded: the
+  expansions that compile a macro's own body or a `comptime` use their own
+  scope allocator. Their IFA runs are recorded.
+- **Cached `.lang`s** have no source in the record: in one process (an
+  embedder, the LSP) only the first evaluation that loads a language records
+  it. The CLI starts a fresh process, so its records always have them.
+
+## 13. Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| `cannot listen on port 8417` | Another server has the port: pass `--port 0` or another port. |
+| `not a database` with `--serve` | The file isn't a record; drop `--serve` to evaluate it. |
+| `attempt to write a readonly database` | `--query` is read-only; copy the record and use `sqlite3` to change it. |
+| A page says `cannot load data/<name>.js` | An export is incomplete, or a module, step or interface id in the URL doesn't exist. |
+| The Source page shows no tree for a form | Declarations have no parse tree; only statements and expressions do. |
+| A node has "No attributes recorded" | Attributes are kept for the runs Stage 1 reads (`stage0`, `clone-round <n>`, `stage1-round <n>`) and `inspect`, and only for what IFA analyzed there: not every node of the parse (a callee naming a primitive, code Stage 0 rewrote away) has a counterpart. |
