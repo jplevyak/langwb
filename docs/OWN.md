@@ -236,13 +236,13 @@ were found.
 ### What Own leaves out
 
 No `unsafe`, no shared ownership or interior mutability, no threads, no
-arrays, no lifetimes beyond "a borrow of this parameter", and no borrow of
-a temporary (`root_ref(Map(Leaf, 0))`). One record field can't hold
+arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
+lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
+whose borrow the call returns (`inner(&make("t"))`, or a bare
+`root_ref(Map(Leaf, 0))`) is an error, where Rust would keep it to the
+statement's end: bind it to a local first. One record field can't hold
 closures of two different functions that keep values with a drop. Memory
 is collected, not freed at a drop.
-
-A known gap (the oracle finds it): a temporary lent to a call
-(`name_of(&lookup(&m, 2))`) is never dropped; bind it to a local first.
 
 ---
 

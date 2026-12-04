@@ -4932,10 +4932,9 @@ if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_match_error_count]: expected 5 errors from match_borrow_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
 # Every constructor given a silent drop: the oracle then tracks every record
 # value, and the checker must reject the program or the oracle find
-# nothing. (tree.own is not here yet: a temporary `&lookup(..)` leaks,
-# FO-49.)
+# nothing.
 mkdir -p "$AOT_TMP_DIR/drop_everything"
-for prog in apply higher_order match_borrow; do
+for prog in apply higher_order match_borrow tree; do
   python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
   got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
   if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
@@ -4974,6 +4973,30 @@ for oracle in 0 1; do
   if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_fo52_fo53_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
+# A lent temporary (`&make("t1")`, owned by no variable) is dropped after
+# the call; one whose borrow the call returns is an error (FO-49).
+mkdir -p "$AOT_TMP_DIR/temporary"
+cat > "$AOT_TMP_DIR/temporary/tmp.own" <<'OWN'
+#lang own
+type Box = Box(v);
+type Entry = Entry(name);
+drop Entry(name) { println(str_concat("drop ", name)) }
+fn make(n) { Box(Entry(n)) }
+fn name_in(b) { b.v.name }
+fn inner(b) { &b.v }
+fn main() {
+  println(name_in(&make("t1")));
+  0
+}
+OWN
+for oracle in 0 1; do
+  got="$(OWN_ORACLE=$oracle "$LANGWB" "$AOT_TMP_DIR/temporary/tmp.own" 2>&1)" || true
+  if [[ "$got" == "$(printf 'drop t1\nt1\n0')" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo49_temporary_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+sed 's|  println(name_in(&make("t1")));|  let e = inner(\&make("t2"));|' "$AOT_TMP_DIR/temporary/tmp.own" > "$AOT_TMP_DIR/temporary/tmp_bad.own"
+_expect_file_error "s17_fo49_temporary_outlived" "$AOT_TMP_DIR/temporary/tmp_bad.own" \
+  "9:16: error: a borrow of a temporary: 'inner' returns a borrow of it, which would outlive it: bind it to a local first"
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
   "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"

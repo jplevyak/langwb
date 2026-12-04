@@ -943,7 +943,7 @@ implicit lends as to written ones.
   `quote` escapes, and such a read is named by its field.
   `apply`, `higher_order` and `match_borrow` now run clean with every type
   dropped; `stack`, `buffer` and `files` are rejected (they take lists
-  apart); `tree` still leaks a temporary (FO-49).
+  apart); `tree` leaked a temporary (FO-49, now fixed: it runs clean).
 - **FO-52. Setting a variant's field doesn't drop the old value.** `l.tail
   = Nil` on a `Cons` (or `n.val = v` on a tree `Node`) left the old value
   live; on a plain record (`b.f = e`) it was dropped. The checker decided
@@ -958,7 +958,16 @@ implicit lends as to written ones.
   assign_e` / `setf_e` write `{ x = e; 0 }`, at the syntax stage, so the
   modes see it: `e` is now "keep", not "keep+returns").
 - **FO-49, again.** A temporary lent to a call (`name_of(&lookup(&m, 2))`)
-  is accepted, and never dropped.
+  was accepted, and never dropped. *Fixed:* `&e` of a value no variable
+  owns is dropped after the call, as an owned argument to a parameter that
+  doesn't keep it is (rule 5); if the call's result borrows it, it is an
+  error ("a borrow of a temporary: … bind it to a local first"). Rust
+  keeps a temporary to the end of its statement instead; Own drops it
+  sooner, which is sound because nothing borrows it past the call. Two
+  general snags: the hook erases `&` before it writes the call's drops, so
+  the temporary itself carries the mark; and the drop glue names the
+  program's `drop` through an identifier the program wrote, which a
+  temporary's first one may not be (`__c_lookup_1`, a check's copy).
 
 ---
 
@@ -967,9 +976,11 @@ implicit lends as to written ones.
 After M5: Step 17 is complete. A record holding a closure now drops what
 the closure keeps (FO-40); matches on borrows bind borrows (FO-24); and the
 oracle, with every type dropped, checks every program (FO-51), which found
-FO-52 and FO-53, now fixed. Open: FO-49's temporaries, which that oracle
-run still finds in `tree.own`; and the oracle checks drops, not moves or
-borrows (FO-43), which is also what `GC_FREE` at drops needs (FO-50).
+FO-52, FO-53 and FO-49's temporaries, now fixed: every program runs clean
+with every type dropped, or is rejected. Open: the oracle checks drops,
+not moves or borrows (FO-43), which is also what `GC_FREE` at drops needs
+(FO-50); and temporaries live only to the end of their call, not their
+statement.
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending
