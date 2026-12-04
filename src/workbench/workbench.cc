@@ -994,6 +994,13 @@ std::string single_line_snippet(std::string_view sv, size_t max_len = 60) {
   return out;
 }
 
+// Step 17 M1: a top-level form that ends with `}` (Own's `fn f(x) { … }`)
+// needs no `;` after it.
+bool ends_with_close_brace(std::string_view form) {
+  while (!form.empty() && std::isspace(static_cast<unsigned char>(form.back()))) form.remove_suffix(1);
+  return !form.empty() && form.back() == '}';
+}
+
 void advance_pos(std::string_view chunk, int &line, int &col) {
   for (char c : chunk) {
     if (c == '\n') {
@@ -2262,6 +2269,9 @@ constexpr Rename kRenames[] = {
     {"stx_copy_loc", "syntax_copy_location", RenameKind::Meta},
     {"stx_describe", "syntax_describe", RenameKind::Meta},
     {"stx_error", "syntax_error", RenameKind::Meta},
+    {"stx_error_note", "syntax_error_note", RenameKind::Meta},
+    {"stx_core_child", "syntax_core_child", RenameKind::Meta},
+    {"stx_location", "syntax_location", RenameKind::Meta},
     {"stx_set_prop", "syntax_set_property", RenameKind::Meta},
     {"stx_get_prop", "syntax_property", RenameKind::Meta},
     {"stx_has_prop", "syntax_has_property", RenameKind::Predicate},
@@ -2286,6 +2296,12 @@ constexpr Rename kRenames[] = {
     {"attr_is_pure", "analysis_is_pure", RenameKind::Predicate},
     {"attr_param_mode", "analysis_param_mode", RenameKind::Meta},
     {"attr_param_mode_reason", "analysis_param_mode_reason", RenameKind::Meta},
+    {"attr_type_count", "analysis_type_count", RenameKind::Meta},
+    {"attr_type_name", "analysis_type_name", RenameKind::Meta},
+    {"attr_type_field_count", "analysis_type_field_count", RenameKind::Meta},
+    {"attr_record_field_count", "analysis_record_field_count", RenameKind::Meta},
+    {"attr_record_field_type_count", "analysis_record_field_type_count", RenameKind::Meta},
+    {"attr_record_field_type_name", "analysis_record_field_type_name", RenameKind::Meta},
     {"attr_is_const_bool", "analysis_is_constant_bool", RenameKind::Predicate},
     {"attr_const_bool", "analysis_constant_bool", RenameKind::Predicate},
     {"fa_arg_is_const_bool", "transfer_argument_is_constant_bool", RenameKind::Predicate},
@@ -4973,7 +4989,7 @@ bool Workbench::import_module_file(
     if (!rest.empty() && rest.front() == ';') {
       advance_line_col(rest.substr(0, 1), cur_line, cur_col);
       rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
-    } else if (!rest.empty()) {
+    } else if (!rest.empty() && !ends_with_close_brace(form_rest.substr(0, consumed))) {
       report_top_level_form_error(*gram, form_rest, form_line, form_col, mod_wb.cur_file_);
       mod_wb.note_disallowed_declaration(form_rest,
                                          diag::SourceRange{mod_wb.cur_file_, form_line, form_col});
@@ -5350,7 +5366,17 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       auto gram = session.compiled_grammar();
       if (!gram) return false;
       if (imported_stmts.empty() && own_stmts.empty()) {
-        if (find_decl_terminator(rest) == std::string_view::npos || gram->parse_check(rest)) {
+        bool single = find_decl_terminator(rest) == std::string_view::npos || gram->parse_check(rest);
+        if (single && !gram->parse_check(rest)) {
+          // No `;`, and not one expression: forms that end with `}` (Own's
+          // `fn f(x) { … }`) need no `;` between them (Step 17 M1).
+          size_t c = 0;
+          if (gram->parse_prefix(rest, &c, "stmt", /*quiet=*/true) && c > 0 &&
+              ends_with_close_brace(rest.substr(0, c))) {
+            single = false;
+          }
+        }
+        if (single) {
           return session.eval_single_expr(rest, out_i64, out_value, opts, out_info, aot_ll_path,
                                           out_inspect, cur_line - 1, cur_col, &scopes, mod_scope);
         }
@@ -5390,7 +5416,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       if (!rest.empty() && rest.front() == ';') {
         advance_line_col(rest.substr(0, 1), cur_line, cur_col);
         rest = skip_ws_tracking(rest.substr(1), cur_line, cur_col);
-      } else if (!rest.empty()) {
+      } else if (!rest.empty() && !ends_with_close_brace(form_rest.substr(0, consumed))) {
         report_top_level_form_error(*gram, form_rest, form_line, form_col, nullptr);
         session.note_disallowed_declaration(form_rest,
                                             diag::SourceRange{nullptr, form_line, form_col});

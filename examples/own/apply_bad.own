@@ -1,0 +1,26 @@
+#lang own
+# apply_bad.own — apply.own with the mode errors per call site.
+
+type List = Nil | Cons(head, tail);
+type Bag  = Bag(items, n);
+type Box  = Box(v);
+
+fn put(b, x) { b.items = Cons(x, b.items); b.n = b.n + 1 }
+fn show(b, x) { b.n + x.v }
+fn apply2(f, a, x) { f(a, x) }
+fn bump(x) { x.v = x.v + 1 }
+fn peek(x) { x.v }
+fn each(l, f) {
+  match l { Nil => 0, Cons(h, t) => { f(&mut h); each(&mut t, f) } }
+}
+
+fn main() {
+  let bag = Bag(Nil, 0);
+  let b1 = Box(1);
+  let b2 = Box(2);
+  apply2(put, &mut bag, &b1);              # error: put keeps x
+  println(apply2(show, &bag, &b2));
+  each(&bag.items, bump);                  # error: bump writes
+  println(each(&bag.items, peek));
+  bag.n
+}

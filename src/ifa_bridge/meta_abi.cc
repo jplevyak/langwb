@@ -632,6 +632,137 @@ extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
   return 0;
 }
 
+// A GC copy of `out`, for the string-returning queries.
+static const char *gc_string(const std::string &out) {
+  char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(out.size() + 1));
+  std::memcpy(buf, out.data(), out.size());
+  buf[out.size()] = '\0';
+  return buf;
+}
+
+// Step 17 M1 (W9): the child in a core form's slot (`syntax_core_child(n,
+// "rhs")`), whatever position the language's grammar puts it at; 0 when the
+// node has no such slot.
+extern "C" int64_t _CG_stx_core_child(int64_t h, const char *slot) {
+  if (!g_meta_session || !slot) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) return 0;
+  const auto &c = stx->core;
+  const std::string_view sv(slot);
+  int idx = -1;
+  if (sv == "bind") idx = c.bind;
+  else if (sv == "rhs") idx = c.rhs;
+  else if (sv == "body") idx = c.body;
+  else if (sv == "test") idx = c.test;
+  else if (sv == "then" || sv == "then_b") idx = c.then_b;
+  else if (sv == "else" || sv == "else_b") idx = c.else_b;
+  else if (sv == "fn") idx = c.fn;
+  else if (sv == "args") idx = c.args;
+  else if (sv == "lhs") idx = c.lhs;
+  else if (sv == "op") idx = c.op;
+  else if (sv == "inner") idx = c.inner;
+  else if (sv == "fields") idx = c.fields;
+  else if (sv == "obj") idx = c.obj;
+  else if (sv == "field") idx = c.field;
+  if (idx < 0 || static_cast<size_t>(idx) >= stx->children.size()) return 0;
+  return g_meta_session->intern(stx->children[static_cast<size_t>(idx)]);
+}
+
+// Step 17 M1: "line:column" of a node, as diagnostics print it.
+extern "C" const char *_CG_stx_location(int64_t h) {
+  std::string out;
+  if (g_meta_session) {
+    if (auto *stx = g_meta_session->lookup(h); stx && stx->line > 0) {
+      out = std::to_string(stx->line) + ":" + std::to_string(stx->col);
+    }
+  }
+  return gc_string(out);
+}
+
+// Step 17 M1: an error at `h` with a note at `at` (`syntax_error_note`).
+extern "C" int64_t _CG_stx_error_note(int64_t h, const char *msg, int64_t at, const char *note) {
+  if (!g_meta_session) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) stx = g_meta_session->call_site;
+  auto *nstx = g_meta_session->lookup(at);
+  {
+    langwb::diag::Builder b(langwb::diag::Severity::Error, "check", langwb::syntax::range_of(stx),
+                            stx ? stx->node_id : 0);
+    b.printf("%s", msg ? msg : "static check failed");
+    if (note && *note) {
+      langwb::diag::Diagnostic n;
+      n.severity = langwb::diag::Severity::Note;
+      n.code = "check";
+      n.range = langwb::syntax::range_of(nstx);
+      n.message = note;
+      b.note(std::move(n));
+    }
+    if (stx) {
+      for (langwb::diag::Diagnostic &n : langwb::syntax::expansion_notes(stx)) b.note(std::move(n));
+    }
+  }
+  g_meta_session->had_error = true;
+  return 0;
+}
+
+// Step 17 M1: the types a node's values may have (`analysis_type_count`,
+// `analysis_type_name`), and a record type's field count
+// (`analysis_type_field_count`: an ADT variant `List::Cons` has 2).
+static const langwb::ifa_bridge::NodeAttr *attr_of(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  return g_meta_session->macro_ctx->attrs()->get(g_meta_session->lookup(h));
+}
+extern "C" int64_t _CG_attr_type_count(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_type_count")) return 0;
+  const auto *a = attr_of(h);
+  return a ? static_cast<int64_t>(a->type_names.size()) : 0;
+}
+extern "C" const char *_CG_attr_type_name(int64_t h, int64_t i) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_type_name")) {
+    const auto *a = attr_of(h);
+    if (a && i >= 0 && static_cast<size_t>(i) < a->type_names.size()) out = a->type_names[static_cast<size_t>(i)];
+  }
+  return gc_string(out);
+}
+extern "C" int64_t _CG_attr_type_field_count(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_type_field_count")) return -1;
+  const auto *a = attr_of(h);
+  if (!a || i < 0 || static_cast<size_t>(i) >= a->type_field_counts.size()) return -1;
+  return a->type_field_counts[static_cast<size_t>(i)];
+}
+
+// Step 17 M1: a record type's fields, across the program, by type name:
+// `analysis_record_field_count("List::Cons")` is 2 (-1 for a type that is
+// not a record), and field k may hold `analysis_record_field_type_name(t,
+// k, j)` for j below `analysis_record_field_type_count(t, k)`.
+static const std::vector<std::vector<std::string>> *record_fields_of(const char *t) {
+  if (!t || !g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  return g_meta_session->macro_ctx->attrs()->record_field_types(t);
+}
+extern "C" int64_t _CG_attr_record_field_count(const char *t) {
+  if (syntax_stage_reads_analysis("analysis_record_field_count")) return -1;
+  const auto *r = record_fields_of(t);
+  return r ? static_cast<int64_t>(r->size()) : -1;
+}
+extern "C" int64_t _CG_attr_record_field_type_count(const char *t, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_record_field_type_count")) return 0;
+  const auto *r = record_fields_of(t);
+  if (!r || k < 0 || static_cast<size_t>(k) >= r->size()) return 0;
+  return static_cast<int64_t>((*r)[static_cast<size_t>(k)].size());
+}
+extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k, int64_t j) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_record_field_type_name")) {
+    const auto *r = record_fields_of(t);
+    if (r && k >= 0 && static_cast<size_t>(k) < r->size() && j >= 0 &&
+        static_cast<size_t>(j) < (*r)[static_cast<size_t>(k)].size()) {
+      out = (*r)[static_cast<size_t>(k)][static_cast<size_t>(j)];
+    }
+  }
+  return gc_string(out);
+}
+
 extern "C" int64_t _CG_attr_is_type(int64_t h, const char *tname) {
   if (syntax_stage_reads_analysis("analysis_has_type")) return 0;
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs() ||
@@ -1255,6 +1386,22 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_bound_id_eq", true);
   reg_i64("stx_free_id_eq", true);
   reg_i64("stx_error", false);
+  reg_i64("stx_error_note", false);
+  reg_i64("stx_core_child", true);
+  reg_i64("attr_type_count", true);
+  reg_i64("attr_type_field_count", true);
+  reg_i64("attr_record_field_count", true);
+  reg_i64("attr_record_field_type_count", true);
+  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name"}) {
+    reg.register_prim(name, PrimitiveHandler{
+                                .transfer =
+                                    [](PNode *pn, EntrySet *es) {
+                                      prim_emit_result(pn, es, make_abstract_type(sym_string));
+                                    },
+                                .is_functional = true,
+                                .is_visible = true,
+                            });
+  }
   reg_i64("attr_is_const_i64", true);
   reg_i64("attr_const_i64", true);
   reg_i64("attr_is_type", true);

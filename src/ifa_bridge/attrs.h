@@ -37,6 +37,9 @@ struct NodeAttr {
   double const_f64 = 0.0;
   std::vector<std::string> type_names;
   std::vector<std::string> field_names;  // populated when inferred type is a Type_RECORD
+  // Step 17 M1: per `type_names` entry, its field count when it is a record
+  // type (an ADT variant: `List::Cons` 2, `List::Nil` 0), else -1.
+  std::vector<int> type_field_counts;
   // Step 16 M3: a record field whose value is one int64 constant in every
   // record the node may hold (`analysis_field_constant_int64`); a field that
   // is not is absent.
@@ -100,6 +103,16 @@ class AnalysisAttrs {
     auto it = ref_to_binder_.find(ref_node_id);
     return it != ref_to_binder_.end() ? it->second : 0;
   }
+  // Step 17 M1: for each record type (by IFA name, `List::Cons`), the type
+  // names each of its fields may hold, across the program
+  // (`analysis_record_field_*`).
+  void set_record_field_types(std::string type, std::vector<std::vector<std::string>> fields) {
+    record_field_types_[std::move(type)] = std::move(fields);
+  }
+  const std::vector<std::vector<std::string>> *record_field_types(const std::string &type) const {
+    auto it = record_field_types_.find(type);
+    return it != record_field_types_.end() ? &it->second : nullptr;
+  }
   void set_call_target_count(uint64_t call_node_id, int count) {
     call_target_counts_[call_node_id] = count;
   }
@@ -138,6 +151,14 @@ class AnalysisAttrs {
       cached.has_const_f64 = c.has_const_f64;
       cached.const_f64 = c.const_f64;
       cached.type_names = c.type_names;
+      cached.type_field_counts.clear();
+      for (const std::string &t : c.type_names) {
+        int n = -1;
+        for (size_t k = 0; k < raw->type_names.size() && k < raw->type_field_counts.size(); ++k) {
+          if (raw->type_names[k] == t) n = raw->type_field_counts[k];
+        }
+        cached.type_field_counts.push_back(n);
+      }
       cached.field_names = c.field_names;
       cached.live_known = raw->live_known;
       cached.live = c.live;
@@ -251,6 +272,7 @@ class AnalysisAttrs {
   std::unordered_map<uint64_t, FnContourInfo> fn_infos_;
   std::unordered_map<uint64_t, uint64_t> ref_to_binder_;
   std::unordered_map<uint64_t, int> call_target_counts_;
+  std::unordered_map<std::string, std::vector<std::vector<std::string>>> record_field_types_;
   mutable int active_contour_ = -1;
   mutable std::unordered_map<uint64_t, NodeAttr> active_overrides_;
   mutable std::unordered_map<uint64_t, NodeAttr> contour_views_;

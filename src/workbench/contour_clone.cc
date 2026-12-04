@@ -1809,8 +1809,11 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     }
   }
 
+  // Every check runs, so a program's mistakes are all reported, not only
+  // the first one's (Step 17 M1: one per function of a bad twin).
+  bool ok = true;
   if (node->core.kind != parse::CoreFormKind::None) {
-    if (!run_for_key(parse::core_form_name(node->core.kind), /*is_core_match=*/true)) return false;
+    if (!run_for_key(parse::core_form_name(node->core.kind), /*is_core_match=*/true)) ok = false;
   }
   if (node->core.kind == parse::CoreFormKind::App && node->core.fn >= 0 &&
       static_cast<size_t>(node->core.fn) < node->children.size()) {
@@ -1833,16 +1836,16 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
       if (const ifa_bridge::ModuleView *view = prims_.view_for(fn_node->scopes)) {
         if (auto it = view->provided.find(key); it != view->provided.end()) key = it->second;
       }
-      if (!run_for_key(key, /*is_core_match=*/false)) return false;
+      if (!run_for_key(key, /*is_core_match=*/false)) ok = false;
     }
   }
   for (syntax::SyntaxObj *c : node->children) {
     if (c && !c->is_terminal) {
       checking_clone_calls_ = c == clone_rhs ? clone_calls : outer_clone;
-      if (!run_static_checks(c, gram, scopes, attrs, param_binders)) return false;
+      if (!run_static_checks(c, gram, scopes, attrs, param_binders)) ok = false;
     }
   }
-  return true;
+  return ok;
 }
 
 bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,

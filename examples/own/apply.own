@@ -1,0 +1,27 @@
+#lang own
+# apply.own — higher-order calls: a parameter's mode follows the function
+# passed in, per call site (docs/STEP17_OWNERSHIP.md §10, M0's answer 3).
+
+type List = Nil | Cons(head, tail);
+type Bag  = Bag(items, n);
+type Box  = Box(v);
+
+fn put(b, x) { b.items = Cons(x, b.items); b.n = b.n + 1 }   # b write, x keep
+fn show(b, x) { b.n + x.v }                                   # b read, x read
+fn apply2(f, a, x) { f(a, x) }                                # a, x: as f does
+fn bump(x) { x.v = x.v + 1 }                                  # x write
+fn peek(x) { x.v }                                            # x read
+fn each(l, f) {                                               # l: as f does
+  match l { Nil => 0, Cons(h, t) => { f(&mut h); each(&mut t, f) } }
+}
+
+fn main() {
+  let bag = Bag(Nil, 0);
+  let b1 = Box(1);
+  let b2 = Box(2);
+  apply2(put, &mut bag, b1);               # x kept here: b1 moves
+  println(apply2(show, &bag, &b2));        # x read here: b2 lent
+  each(&mut bag.items, bump);              # l written here
+  println(each(&bag.items, peek));         # l read here
+  bag.n
+}

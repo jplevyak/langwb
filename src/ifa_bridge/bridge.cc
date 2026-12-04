@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <map>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -294,7 +295,10 @@ void collect_call_args(const syntax::SyntaxObj *node,
     }
     return;
   }
-  if (node->symbol == "expr") {
+  // An argument is an `expr`, or what a macro put in its place: a node of
+  // another production with a core form, or a lone token (Step 17 M1).
+  if (node->symbol == "expr" || node->core.kind != parse::CoreFormKind::None ||
+      (node->is_terminal && node->text != ",")) {
     out.push_back(node);
     return;
   }
@@ -1099,6 +1103,13 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
     if ((tok.size() >= 2 && tok.front() == '"' && tok.back() == '"') ||
         (!tok.empty() && tok[0] >= '0' && tok[0] <= '9')) {
       return true;
+    }
+    // An identifier (`syntax_unhygienic_identifier`'s) resolves as a core
+    // `ident` does: a binding, a primitive, `true`, a nullary constructor
+    // (Step 17 M1: `copy` writes `Nil`). Lowering then sees an `ident`.
+    if (!tok.empty() && (std::isalpha(static_cast<unsigned char>(tok[0])) || tok[0] == '_')) {
+      const_cast<syntax::SyntaxObj *>(node)->core = parse::CoreRuleMeta{.kind = CoreFormKind::Ident};
+      return resolve_node(node, env, prims, out, lambda_depth);
     }
     if (auto bound = env.resolve(tok, node->scopes)) {
       out.ref_to_binder[node->node_id] = *bound;
@@ -2785,6 +2796,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   if (!top) return attr;
 
   std::set<std::string> types;
+  std::map<std::string, int> type_arity;  // Step 17 M1: a record type's field count
   std::vector<std::string> fields;
   std::set<std::string> seen_fields;
   std::map<std::string, std::pair<bool, int64_t>> field_consts;  // name -> (constant?, value)
@@ -2992,12 +3004,17 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
           collect_record_fields_into(cs->sym->type, fields, seen_fields);
           collect_record_fields_into(cs->sym, ca.fields, ca.seen_fields);
           collect_record_fields_into(cs->sym->type, ca.fields, ca.seen_fields);
-          if (cs->sym->type && cs->sym->type->name) {
-            types.insert(cs->sym->type->name);
-            ca.types.insert(cs->sym->type->name);
-          } else if (cs->sym->name) {
-            types.insert(cs->sym->name);
-            ca.types.insert(cs->sym->name);
+          Sym *ts = (cs->sym->type && cs->sym->type->name) ? cs->sym->type : cs->sym;
+          if (ts->name) {
+            types.insert(ts->name);
+            ca.types.insert(ts->name);
+            if (ts->type_kind == Type_RECORD && !type_arity.count(ts->name)) {
+              int n = 0;
+              for (int k = 0; k < ts->has.n; ++k) {
+                if (ts->has[k] && !(ts->has[k]->name && std::string_view(ts->has[k]->name) == "_tag")) ++n;
+              }
+              type_arity[ts->name] = n;
+            }
           }
         }
       }
@@ -3061,7 +3078,11 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     attr.contours.push_back(std::move(out_ca));
   }
 
-  for (const auto &t : types) attr.type_names.push_back(t);
+  for (const auto &t : types) {
+    attr.type_names.push_back(t);
+    auto it = type_arity.find(t);
+    attr.type_field_counts.push_back(it == type_arity.end() ? -1 : it->second);
+  }
   attr.field_names = std::move(fields);
   for (const auto &[fname, st] : field_consts) {
     if (st.first) attr.field_const_i64.emplace_back(fname, st.second);
@@ -4236,6 +4257,40 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   Fun *top = if1->top ? if1->top->fun : nullptr;
   for (const auto &[node_id, sym] : node_syms) {
     out_attrs->set(node_id, extract_sym_attr(sym, top, &record_fields));
+  }
+
+  // Step 17 M1: what each record type's fields may hold, by type name.
+  {
+    auto type_of = [](CreationSet *cs) -> Sym * {
+      if (!cs || !cs->sym) return nullptr;
+      return (cs->sym->type && cs->sym->type->name) ? cs->sym->type : cs->sym;
+    };
+    std::map<std::string, std::vector<std::set<std::string>>> table;
+    for (CreationSet *cs : pdb->fa->css) {
+      Sym *t = type_of(cs);
+      if (!t || !t->name || t->type_kind != Type_RECORD) continue;
+      std::vector<Sym *> fields;
+      for (int k = 0; k < t->has.n; ++k) {
+        Sym *f = t->has[k];
+        if (f && !(f->name && std::string_view(f->name) == "_tag")) fields.push_back(f);
+      }
+      auto &row = table[t->name];
+      if (row.size() < fields.size()) row.resize(fields.size());
+      for (size_t k = 0; k < fields.size(); ++k) {
+        AVar *fv = fields[k]->name ? cs->var_map.get(fields[k]->name) : nullptr;
+        if (!fv && static_cast<int>(k) < cs->vars.n) fv = cs->vars[static_cast<int>(k)];
+        if (!fv || !fv->out) continue;
+        for (int j = 0; j < fv->out->n; ++j) {
+          Sym *ft = type_of(fv->out->v[j]);
+          if (ft && ft->name) row[k].insert(ft->name);
+        }
+      }
+    }
+    for (auto &[name, row] : table) {
+      std::vector<std::vector<std::string>> out;
+      for (auto &set : row) out.emplace_back(set.begin(), set.end());
+      out_attrs->set_record_field_types(name, std::move(out));
+    }
   }
 
   // Count distinct target functions (by canonical source Sym name, so IFA-cloned

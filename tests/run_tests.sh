@@ -4713,6 +4713,53 @@ check call pop => { println(analysis_param_mode(syntax_form(), 0)); println(anal
   let s = S(Nil) in { push(s, S(Nil)); first(Cons(S(Nil), Nil)); pop(s); 0 }
 }' "$(printf '1\n2\n2\n1\npop stores into its field %s\n0' "'items'")"
 
+# Step 17, M1 (docs/STEP17_OWNERSHIP.md): Own, examples/langs/own.lang.
+_expect_file "s17_m1_stack" "examples/own/stack.own"
+_expect_file "s17_m1_buffer" "examples/own/buffer.own"
+_expect_file "s17_m1_apply" "examples/own/apply.own"
+_expect_file_error "s17_m1_use_after_move" "examples/own/stack_bad.own" "19:2: error: 'p' was moved into 'push' at 18:15"
+_expect_file_error "s17_m1_move_reason" "examples/own/stack_bad.own" "18:15: note: push stores it into field 'head' of a new object"
+_expect_file_error "s17_m1_shared_to_writer" "examples/own/stack_bad.own" "error: needs &mut, not &: push stores into its field 'items'"
+_expect_file_error "s17_m1_borrow_to_keeper" "examples/own/stack_bad.own" "error: needs an owned value, not a borrow: push stores it into field 'head'"
+_expect_file_error "s17_m1_moved_in_branch" "examples/own/stack_bad.own" "error: 'r' was moved into 't' at 33:28"
+_expect_file_error "s17_m1_field_not_put_back" "examples/own/stack_bad.own" "error: 's.items' is moved out and never put back"
+_expect_file_error "s17_m1_whole_after_field" "examples/own/stack_bad.own" "error: 's.items' was moved out, and not put back, at 43:14"
+_expect_file_error "s17_m1_moved_in_loop" "examples/own/stack_bad.own" "error: 'p' was moved into 'push' in an earlier iteration of the loop"
+_expect_file_error "s17_m1_keep_per_call" "examples/own/apply_bad.own" "error: needs an owned value, not a borrow: apply2 passes it to 'put', which keeps it"
+_expect_file_error "s17_m1_write_per_call" "examples/own/apply_bad.own" "error: needs &mut, not &: each passes it to 'bump', which writes it"
+# Each mistake is reported, not only the first check's (7 errors in all).
+got="$( ("$LANGWB" examples/own/stack_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
+if [[ "$got" == "7" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_m1_all_checks_run]: expected 7 errors from stack_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
+# The general pieces, in minilang. W9: a core form's slots by name; a node's
+# location; the types a node's values may have, and a record type's fields.
+_expect_stdout "s17_m1_core_slots" '
+type L = Nil | Cons(head, tail);
+type P = P(x, y);
+for_syntax types => fn(e, i) => if i >= analysis_type_count(e) then 0 else {
+  println(analysis_type_name(e, i)); println(analysis_type_field_count(e, i)); types(e, i + 1) };
+check call show => {
+  let a = syntax_argument(syntax_form(), 0) in { types(a, 0); println(syntax_location(a)) };
+  println(syntax_text(syntax_core_child(syntax_argument(syntax_form(), 1), "rhs")));
+  println(syntax_text(syntax_core_child(syntax_argument(syntax_form(), 1), "body")));
+  println(analysis_record_field_count("L::Cons"));
+  println(analysis_record_field_type_name("L::Cons", 0, 0));
+  println(analysis_record_field_type_count("L::Cons", 1));
+  println(analysis_record_field_count("int64"));
+  0 };
+{
+  def show = fn(a, b) => 0;
+  let l = if runtime_val(1) == 1 then Nil else Cons(P(1, 2), Nil) in
+  show(l, let z = 5 in z)
+}' "$(printf 'L::Cons\n2\nL::Nil\n0\n18:7\n5\nz\n2\nP::P\n1\n-1\n0')"
+# An error with a note elsewhere.
+printf 'check call f => { syntax_error_note(syntax_argument(syntax_form(), 0), "the error", syntax_form(), "the note"); 0 };\n{ def f = fn(x) => x; f(1) }\n' > "$AOT_TMP_DIR/s17_note.ml"
+_expect_file_error "s17_m1_error_note" "$AOT_TMP_DIR/s17_note.ml" "2:22: note: the note"
+# A top-level form that ends with `}` needs no `;`.
+_expect_eval "s17_m1_brace_ends_form" 'def g = 1;
+def f = fn(x) => { x + g }
+f(2)' 3
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

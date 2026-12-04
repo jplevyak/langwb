@@ -48,7 +48,10 @@ void collect_args_rec(syntax::SyntaxObj *node, std::vector<syntax::SyntaxObj *> 
     }
     return;
   }
-  if (node->symbol == "expr") {
+  // An argument is an `expr`, or what a macro put in its place: a node of
+  // another production with a core form, or a lone token (Step 17 M1).
+  if (node->symbol == "expr" || node->core.kind != parse::CoreFormKind::None ||
+      (node->is_terminal && node->text != ",")) {
     out.push_back(node);
     return;
   }

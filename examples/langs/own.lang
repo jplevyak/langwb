@@ -1,0 +1,597 @@
+# own.lang — Own, a small language with affine ownership and borrowing but
+# no type or ownership declarations, written with zero C++.
+#
+# Step 17 (docs/STEP17_OWNERSHIP.md). Records and variants have one owner;
+# passing one moves it unless the call lends it (`&x` shared, `&mut x`
+# mutable); a field moves out only to be put back. What a function does with
+# each parameter (read, write or keep) is inferred from the whole program,
+# per contour (`analysis_param_mode`), and the checker below, a `check` on
+# every function body, rejects programs that break the rules.
+#
+# M1: the grammar; moves, use after move, branches and loops; fields moved
+#     out and put back (rule 2); `replace`; `copy` by reflection; and the M0
+#     mode checks for `&` and `&mut` at calls. Borrow conflicts (rule 4),
+#     closures and drops are M2-M4.
+#
+# The helpers, macros and the checker come first, in minilang syntax; the
+# grammar after them replaces minilang's, so the rules after it are Own.
+
+# ---------------------------------------------------------------------------
+# The core primitives. To IFA each is its argument (a type-only prim); the
+# checks read them; the analysis stage's last rewrite erases them.
+prim own_ref transfer => transfer_result_argument(0);
+prim own_mut transfer => transfer_result_argument(0);
+prim copy transfer => transfer_result_argument(0);
+analysis_macro own_ref => syntax_argument(syntax_form(), 0);
+analysis_macro own_mut => syntax_argument(syntax_form(), 0);
+
+for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c);
+for_syntax quote => fn(s) => cat3("\"", s, "\"");
+
+# ---------------------------------------------------------------------------
+# `match e { Pat => e, ... }`, lowered as MLite lowers `case`:
+#   { let __m__ = e; if variant_matches(__m__, "C", n, "C(..)") { ... } else ... }
+for_syntax own_pat_vars => fn(p) => syntax_children_named(syntax_child(p, 2), "pat_var");
+for_syntax own_shown_vars => fn(vs) =>
+  if is_nil(tail(vs)) != 0 then syntax_text(head(vs))
+  else cat3(syntax_text(head(vs)), ", ", own_shown_vars(tail(vs)));
+for_syntax own_bind_vars => fn(vs, ctor, i, acc) =>
+  if is_nil(vs) != 0 then acc
+  else
+    let v = syntax_child(head(vs), 0) in
+    own_bind_vars(tail(vs), ctor, i + 1,
+      if syntax_text_is(v, "_") then acc
+      else syntax_template("expr", "{ let $1 = variant_field(__m__, $2, $3); $4 }",
+                           v, syntax_parse("expr", quote(ctor)), syntax_int64(i), acc));
+for_syntax own_arm_lower => fn(arm, acc) =>
+  let p = syntax_child(syntax_child(arm, 0), 0) in
+  let body = syntax_child(arm, 2) in
+  if syntax_production_is(p, "pat_int") then
+    syntax_template("expr", "if __m__ == $1 { $2 } else { $3 }",
+                    syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
+  else if syntax_production_is(p, "pat_var") then
+    (if syntax_text_is(syntax_child(p, 0), "_") then body
+     else syntax_template("expr", "{ let $1 = __m__; $2 }", syntax_child(p, 0), body))
+  else if syntax_production_is(p, "pat_ctor") then
+    syntax_template("expr", "if variant_matches(__m__, $1, 0) { $2 } else { $3 }",
+                    syntax_parse("expr", quote(syntax_text(syntax_child(p, 0)))), body, acc)
+  else
+    let ctor = syntax_text(syntax_child(p, 0)) in
+    let vs = own_pat_vars(p) in
+    syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) { $4 } else { $5 }",
+                    syntax_parse("expr", quote(ctor)), syntax_int64(list_len(vs)),
+                    syntax_parse("expr", quote(cat3(ctor, "(", cat3(own_shown_vars(vs), ")", "")))),
+                    own_bind_vars(vs, ctor, 0, body), acc);
+for_syntax own_arms_lower => fn(arms) =>
+  if is_nil(arms) != 0 then syntax_parse("expr", "match_failure()")
+  else own_arm_lower(head(arms), own_arms_lower(tail(arms)));
+form_macro match_e =>
+  let c = syntax_form() in
+  syntax_template("expr", "{ let __m__ = $1; $2 }", syntax_child(c, 1),
+                  own_arms_lower(syntax_children_named(syntax_child(c, 3), "own_arm")));
+
+# `fn main() { ... }` is defined and called: the program's value is main's.
+form_macro main_item =>
+  syntax_template("expr", "{ fn main() { $1 } main() }", syntax_child(syntax_form(), 4));
+
+# `replace(place, v)`: the place's value, with `v` put in its place.
+#   replace(x, v)    => { let __t__ = x; x = v; __t__ }
+#   replace(o.f, v)  => { let __t__ = o.f; o.f = v; __t__ }
+macro replace =>
+  let c = syntax_form() in
+  let p = syntax_argument(c, 0) in
+  let v = syntax_argument(c, 1) in
+  if syntax_core_form_is(p, "field") then
+    syntax_replace(syntax_replace(syntax_replace(
+      syntax_parse("expr", cat3("{ let __t__ = __p__; __o__.", syntax_text(syntax_core_child(p, "field")),
+                                " = __v__; __t__ }")),
+      "__p__", p), "__o__", syntax_core_child(p, "obj")), "__v__", v)
+  else syntax_template("expr", "{ let __t__ = $1; $1 = $2; __t__ }", p, v);
+
+# ---------------------------------------------------------------------------
+# `copy(e)`: a deep copy, written per type from the analysis. The values `e`
+# may hold were made by a set of constructors (`analysis_type_name`:
+# `List::Cons`, `List::Nil`), and each constructor's fields hold values of
+# other sets (`analysis_record_field_type_name`). The macro writes, in one
+# expansion, a local recursive copy function per set it reaches, each
+# nested in the one that needs it (so it can call its ancestors: a
+# recursive type calls itself), and calls the outermost on `e`. A field of
+# numbers or strings is shared, not copied: they are values.
+#
+# A set is a string of type names separated by spaces.
+for_syntax own_index => fn(s, sub, i) =>
+  if i + string_length(sub) > string_length(s) then 0 - 1
+  else if string_equal(string_slice(s, i, i + string_length(sub)), sub) then i
+  else own_index(s, sub, i + 1);
+for_syntax own_has_word => fn(s, w, sep) => own_index(cat3(sep, s, sep), cat3(sep, w, sep), 0) >= 0;
+for_syntax own_add_word => fn(s, w, sep) =>
+  if own_has_word(s, w, sep) then s else if string_length(s) == 0 then w else cat3(s, sep, w);
+for_syntax own_first => fn(s, sep) =>
+  let i = own_index(s, sep, 0) in if i < 0 then s else string_slice(s, 0, i);
+for_syntax own_rest => fn(s, sep) =>
+  let i = own_index(s, sep, 0) in if i < 0 then "" else string_slice(s, i + 1, string_length(s));
+for_syntax own_sanitize => fn(s, i, acc) =>
+  if i >= string_length(s) then acc
+  else
+    let ch = string_slice(s, i, i + 1) in
+    own_sanitize(s, i + 1, string_concat(acc, if string_equal(ch, ":") then "_"
+                                              else if string_equal(ch, " ") then "_" else ch));
+for_syntax own_after_colon => fn(s, i) =>
+  if i <= 0 then s
+  else if string_equal(string_slice(s, i - 1, i), ":") then string_slice(s, i, string_length(s))
+  else own_after_colon(s, i - 1);
+for_syntax own_ctor_of => fn(t) => own_after_colon(t, string_length(t));
+for_syntax own_key => fn(set) => string_concat("__own_copy_", own_sanitize(set, 0, ""));
+
+# The set of node `e`'s values; of field `k` of type `t`.
+for_syntax own_node_set => fn(e, i, acc) =>
+  if i >= analysis_type_count(e) then acc
+  else own_node_set(e, i + 1, own_add_word(acc, analysis_type_name(e, i), " "));
+for_syntax own_field_set => fn(t, k, j, acc) =>
+  if j >= analysis_record_field_type_count(t, k) then acc
+  else own_field_set(t, k, j + 1, own_add_word(acc, analysis_record_field_type_name(t, k, j), " "));
+# Every type in the set is a record (a set of numbers is copied as is).
+for_syntax own_all_records => fn(set) =>
+  if string_length(set) == 0 then false
+  else if analysis_record_field_count(own_first(set, " ")) < 0 then false
+  else if string_length(own_rest(set, " ")) == 0 then true
+  else own_all_records(own_rest(set, " "));
+
+# The sets the fields of `set`'s types hold, as a `|`-separated string.
+for_syntax own_type_children => fn(t, k, acc) =>
+  if k >= analysis_record_field_count(t) then acc
+  else
+    let f = own_field_set(t, k, 0, "") in
+    own_type_children(t, k + 1, if own_all_records(f) then own_add_word(acc, f, "|") else acc);
+for_syntax own_set_children => fn(set, acc) =>
+  if string_length(set) == 0 then acc
+  else own_set_children(own_rest(set, " "), own_type_children(own_first(set, " "), 0, acc));
+# Every type reached from `set`, for the constructor names to bind.
+for_syntax own_reach => fn(sets, seen) =>
+  if string_length(sets) == 0 then seen
+  else
+    let set = own_first(sets, "|") in
+    if string_length(set) == 0 then own_reach(own_rest(sets, "|"), seen)
+    else if string_equal(own_add_word_all(seen, set), seen) then own_reach(own_rest(sets, "|"), seen)
+    else own_reach(own_join(own_rest(sets, "|"), own_set_children(set, "")), own_add_word_all(seen, set));
+for_syntax own_join => fn(a, b) =>
+  if string_length(a) == 0 then b else if string_length(b) == 0 then a else cat3(a, "|", b);
+for_syntax own_add_word_all => fn(seen, set) =>
+  if string_length(set) == 0 then seen
+  else own_add_word_all(own_add_word(seen, own_first(set, " "), " "), own_rest(set, " "));
+
+# Constructor `t`'s copy: `C(K(variant_field(__v__, "C", 0)), ...)`.
+for_syntax own_copy_args => fn(t, k, n) =>
+  if k >= n then ""
+  else
+    let f = own_field_set(t, k, 0, "") in
+    let field = cat3("variant_field(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(k), ")")) in
+    cat3(if k == 0 then "" else ", ",
+         if own_all_records(f) then cat3(own_key(f), "(", cat3(field, ")", "")) else field,
+         own_copy_args(t, k + 1, n));
+for_syntax own_ctor_hole => fn(t) => cat3("__ctor_", own_ctor_of(t), "__");
+for_syntax own_copy_ctor => fn(t) =>
+  let n = analysis_record_field_count(t) in
+  if n == 0 then own_ctor_hole(t)
+  else cat3(own_ctor_hole(t), "(", cat3(own_copy_args(t, 0, n), ")", ""));
+for_syntax own_dispatch => fn(set) =>
+  let t = own_first(set, " ") in
+  if string_length(own_rest(set, " ")) == 0 then own_copy_ctor(t)
+  else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(analysis_record_field_count(t)), ") { ")),
+            own_copy_ctor(t), cat3(" } else { ", own_dispatch(own_rest(set, " ")), " }"));
+# The copy function for `set`, with those of its fields' sets that `outer`
+# (the keys of enclosing ones) does not have nested in it.
+for_syntax own_gen => fn(set, outer) =>
+  let inner = own_add_word(outer, own_key(set), " ") in
+  cat3(cat3("fn ", own_key(set), "(__v__) { "),
+       own_gen_children(own_set_children(set, ""), inner),
+       cat3(own_dispatch(set), " }", ""));
+for_syntax own_gen_children => fn(sets, outer) =>
+  if string_length(sets) == 0 then ""
+  else
+    let set = own_first(sets, "|") in
+    if own_has_word(outer, own_key(set), " ") then own_gen_children(own_rest(sets, "|"), outer)
+    else cat3(own_gen(set, outer), " ", own_gen_children(own_rest(sets, "|"), own_add_word(outer, own_key(set), " ")));
+for_syntax own_bind_ctors => fn(t, types) =>
+  if string_length(types) == 0 then t
+  else
+    let ty = own_first(types, " ") in
+    own_bind_ctors(syntax_replace(t, own_ctor_hole(ty), syntax_unhygienic_identifier(own_ctor_of(ty))),
+                   own_rest(types, " "));
+analysis_macro copy =>
+  let e = syntax_argument(syntax_form(), 0) in
+  let set = own_node_set(e, 0, "") in
+  if string_length(set) == 0 then syntax_form()
+  else if own_all_records(set) then
+    own_bind_ctors(
+      syntax_replace(syntax_parse("expr", cat3("{ ", own_gen(set, ""), cat3(" ", own_key(set), "(__arg__) }"))),
+                     "__arg__", e),
+      own_reach(set, ""))
+  else e;
+
+# ---------------------------------------------------------------------------
+# The checker (docs/STEP17_OWNERSHIP.md §4), a `check` on each function body.
+#
+# Its state is a flat list of entries of five: the identifier; the field
+# (its name node, or 0 for the whole variable); where it was moved (or -1
+# for a local bound to a borrow, which never moves); what it was moved into
+# (a call, a binder, or a field assignment); and the argument index (-1 a
+# binder, -2 a field assignment).
+
+for_syntax own_entry => fn(id, f, site, into, k, l) =>
+  cons(id, cons(f, cons(site, cons(into, cons(k, l)))));
+for_syntax own_skip => fn(l) => tail(tail(tail(tail(tail(l)))));
+for_syntax own_nth => fn(l, k) => if k == 0 then head(l) else own_nth(tail(l), k - 1);
+for_syntax own_append => fn(a, b) =>
+  if is_nil(a) != 0 then b
+  else own_entry(own_nth(a, 0), own_nth(a, 1), own_nth(a, 2), own_nth(a, 3), own_nth(a, 4),
+                 own_append(own_skip(a), b));
+
+for_syntax own_same_field => fn(a, b) =>
+  if a == 0 then b == 0 else if b == 0 then false else string_equal(syntax_text(a), syntax_text(b));
+for_syntax own_is_id => fn(l, id) => syntax_free_identifiers_equal(own_nth(l, 0), id);
+# The entry for (id, f), as the list from it on; [] if none.
+for_syntax own_find => fn(l, id, f) =>
+  if is_nil(l) != 0 then l
+  else if own_is_id(l, id) then (if own_same_field(own_nth(l, 1), f) then l else own_find(own_skip(l), id, f))
+  else own_find(own_skip(l), id, f);
+# The first entry for a field of `id` that was moved (not a borrow).
+for_syntax own_find_field => fn(l, id) =>
+  if is_nil(l) != 0 then l
+  else if own_is_id(l, id) then
+    (if own_nth(l, 1) == 0 then own_find_field(own_skip(l), id)
+     else if own_nth(l, 2) == 0 - 1 then own_find_field(own_skip(l), id)
+     else l)
+  else own_find_field(own_skip(l), id);
+for_syntax own_remove => fn(l, id, f) =>
+  if is_nil(l) != 0 then l
+  else if own_is_id(l, id) then
+    (if own_same_field(own_nth(l, 1), f) then own_remove(own_skip(l), id, f)
+     else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
+                    own_remove(own_skip(l), id, f)))
+  else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
+                 own_remove(own_skip(l), id, f));
+for_syntax own_remove_var => fn(l, id) =>
+  if is_nil(l) != 0 then l
+  else if own_is_id(l, id) then own_remove_var(own_skip(l), id)
+  else own_entry(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4),
+                 own_remove_var(own_skip(l), id));
+for_syntax own_is_borrow_local => fn(moved, id) =>
+  let e = own_find(moved, id, 0) in
+  if is_nil(e) != 0 then false else own_nth(e, 2) == 0 - 1;
+
+# Messages.
+for_syntax own_q => fn(s) => cat3("'", s, "'");
+for_syntax own_place => fn(e) =>
+  if own_nth(e, 1) == 0 then syntax_text(own_nth(e, 0))
+  else cat3(syntax_text(own_nth(e, 0)), ".", syntax_text(own_nth(e, 1)));
+for_syntax own_into => fn(e) =>
+  let into = own_nth(e, 3) in
+  let k = own_nth(e, 4) in
+  if k >= 0 then own_q(syntax_text(syntax_core_child(into, "fn")))
+  else if k == 0 - 2 then
+    own_q(cat3(syntax_text(syntax_core_child(into, "obj")), ".", syntax_text(syntax_core_child(into, "field"))))
+  else if string_equal(syntax_text(into), "__m__") then "a match"
+  else if string_equal(syntax_text(into), "__t__") then "a replace"
+  else own_q(syntax_text(into));
+for_syntax own_why => fn(e) =>
+  let k = own_nth(e, 4) in
+  let why = if k >= 0 then analysis_param_mode_reason(own_nth(e, 3), k) else "" in
+  if string_length(why) > 0 then why
+  else if own_nth(e, 1) == 0 then "moved here" else "moved out here";
+# A use of a moved place `e` at `n`.
+for_syntax own_report => fn(n, e, how) =>
+  let site = own_nth(e, 2) in
+  let what = if own_nth(e, 1) == 0
+             then cat3(own_q(own_place(e)), " was moved into ", own_into(e))
+             else cat3(own_q(own_place(e)), " was moved out", "") in
+  syntax_error_note(n, cat3(what, how, cat3(" at ", syntax_location(site), "")), site, own_why(e));
+
+# A use (not a move) of variable `id`: an error if it, or a field of it, was
+# moved. The entry is dropped, so a mistake is reported once.
+for_syntax own_use => fn(id, moved) =>
+  let e = own_find(moved, id, 0) in
+  if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then {
+    own_report(id, e, "");
+    own_remove_var(moved, id)
+  } else
+    let ef = own_find_field(moved, id) in
+    if is_nil(ef) != 0 then moved
+    else {
+      own_report(id, ef, ", and not put back,");
+      own_remove(moved, id, own_nth(ef, 1))
+    };
+# A use of field `f` of variable `id`: only the variable and that field.
+for_syntax own_use_field => fn(id, f, moved) =>
+  let e = own_find(moved, id, 0) in
+  if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then {
+    own_report(id, e, "");
+    own_remove_var(moved, id)
+  } else
+    let ef = own_find(moved, id, f) in
+    if is_nil(ef) != 0 then moved
+    else { own_report(f, ef, ""); own_remove(moved, id, f) };
+
+# Single-child wrappers (passthrough, paren) are transparent.
+for_syntax own_unwrap => fn(n) =>
+  if syntax_core_form_is(n, "paren") then own_unwrap(syntax_core_child(n, "inner"))
+  else if syntax_is_identifier(n) then n
+  else if syntax_child_count(n) == 1 then own_unwrap(syntax_child(n, 0))
+  else n;
+for_syntax own_call_of => fn(n, name) =>
+  let u = own_unwrap(n) in
+  if syntax_core_form_is(u, "app") then string_equal(syntax_text(syntax_core_child(u, "fn")), name) else false;
+for_syntax own_is_lend => fn(n) => if own_call_of(n, "own_ref") then true else own_call_of(n, "own_mut");
+# A value ownership moves: of a record type (records and variants).
+for_syntax own_owned => fn(e) => analysis_field_count(e) > 0;
+# A nullary constructor (`Nil`): a new value each time, not a variable.
+for_syntax own_is_constructor => fn(n) =>
+  if analysis_type_count(n) == 1 then string_equal(syntax_text(own_unwrap(n)), own_ctor_of(analysis_type_name(n, 0)))
+  else false;
+# A field `x.f` of a variable.
+for_syntax own_is_var_field => fn(u) =>
+  if syntax_core_form_is(u, "field") then syntax_is_identifier(own_unwrap(syntax_core_child(u, "obj")))
+  else false;
+
+# `e` in a moving position: into `into` (argument `k`, or a binder).
+for_syntax own_consume => fn(e, into, k, moved) =>
+  let u = own_unwrap(e) in
+  if syntax_is_identifier(u) then
+    (if own_is_borrow_local(moved, u) then moved
+     else if own_is_constructor(u) then moved
+     else if own_is_constructor(e) then moved
+     else if own_owned(u) then own_entry(u, 0, u, into, k, own_use(u, moved))
+     else own_use(u, moved))
+  else if own_is_var_field(u) then
+    let id = own_unwrap(syntax_core_child(u, "obj")) in
+    let f = syntax_core_child(u, "field") in
+    let m = own_use_field(id, f, moved) in
+    if own_is_borrow_local(moved, id) then m
+    else if own_owned(u) then own_entry(id, f, u, into, k, m) else m
+  else if syntax_core_form_is(u, "if") then
+    let m = own_walk(syntax_core_child(u, "test"), moved) in
+    own_append(own_consume(syntax_core_child(u, "then"), into, k, m),
+               own_consume(syntax_core_child(u, "else"), into, k, m))
+  else if syntax_core_form_is(u, "let") then
+    own_let(u, moved, true, into, k)
+  else own_walk(u, moved);
+
+# A local's scope ends: a field moved out of it and not put back is an error.
+for_syntax own_scope_end => fn(id, moved) =>
+  let ef = own_find_field(moved, id) in
+  if is_nil(ef) != 0 then own_remove_var(moved, id)
+  else {
+    syntax_error_note(own_nth(ef, 2), cat3(own_q(own_place(ef)), " is moved out and never put back", ""),
+                      id, "the owner's scope");
+    own_scope_end(id, own_remove(moved, id, own_nth(ef, 1)))
+  };
+for_syntax own_let => fn(n, moved, consume, into, k) =>
+  let id = own_unwrap(syntax_core_child(n, "bind")) in
+  let rhs = syntax_core_child(n, "rhs") in
+  let m0 = own_consume(rhs, id, 0 - 1, moved) in
+  let m1 = if own_is_lend(rhs) then own_entry(id, 0, 0 - 1, 0, 0 - 1, m0) else m0 in
+  let body = syntax_core_child(n, "body") in
+  let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
+  own_scope_end(id, m2);
+
+for_syntax own_walk_children => fn(n, i, moved) =>
+  if i >= syntax_child_count(n) then moved
+  else own_walk_children(n, i + 1, own_walk(syntax_child(n, i), moved));
+for_syntax own_walk_args => fn(call, i, moved) =>
+  if i >= syntax_argument_count(call) then moved
+  else own_walk_args(call, i + 1, own_arg(call, i, syntax_argument(call, i), moved));
+
+# Argument `i` of `call`, against its parameter's mode (rule 5): a borrow
+# can't go to a parameter that keeps it, nor a shared one to one that
+# writes it. An owned argument moves into a function or a constructor;
+# one to a primitive is only read.
+for_syntax own_mode_error => fn(call, i, a, what) =>
+  syntax_error(a, cat3(what, ": ", analysis_param_mode_reason(call, i)));
+# A constructor call: its value is one variant, named like the callee.
+for_syntax own_is_constructor_call => fn(call) =>
+  let f = own_unwrap(syntax_core_child(call, "fn")) in
+  if syntax_is_identifier(f) then
+    (if analysis_type_count(call) == 1 then string_equal(syntax_text(f), own_ctor_of(analysis_type_name(call, 0)))
+     else false)
+  else false;
+for_syntax own_arg => fn(call, i, a, moved) =>
+  let mode = analysis_param_mode(call, i) in
+  if own_is_lend(a) then {
+    let shared = own_call_of(a, "own_ref") in
+    if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
+    else if (if mode == 1 then shared else false) then own_mode_error(call, i, a, "needs &mut, not &")
+    else 0;
+    own_walk(syntax_argument(own_unwrap(a), 0), moved)
+  }
+  else if mode >= 0 then own_consume(a, call, i, moved)
+  else if own_is_constructor_call(call) then own_consume(a, call, i, moved)
+  else own_walk(a, moved);
+
+# A loop's second look: `carried` are the places the body moved and did not
+# put back; using one before assigning it is a use after a move in an
+# earlier iteration.
+for_syntax own_loop => fn(n, carried) =>
+  if is_nil(carried) != 0 then carried
+  else if syntax_is_identifier(n) then
+    let e = own_find(carried, n, 0) in
+    let ef = own_find_field(carried, n) in
+    if is_nil(e) == 0 then { own_report(n, e, " in an earlier iteration of the loop,"); own_remove_var(carried, n) }
+    else if is_nil(ef) == 0 then { own_report(n, ef, " in an earlier iteration of the loop,"); own_remove_var(carried, n) }
+    else carried
+  else if syntax_core_form_is(n, "lambda") then carried
+  else if own_is_var_field(n) then
+    let id = own_unwrap(syntax_core_child(n, "obj")) in
+    let f = syntax_core_child(n, "field") in
+    let e = own_find(carried, id, 0) in
+    let ef = own_find(carried, id, f) in
+    if is_nil(e) == 0 then { own_report(id, e, " in an earlier iteration of the loop,"); own_remove_var(carried, id) }
+    else if is_nil(ef) == 0 then { own_report(f, ef, " in an earlier iteration of the loop,"); own_remove(carried, id, f) }
+    else carried
+  else if syntax_core_form_is(n, "field") then own_loop(syntax_core_child(n, "obj"), carried)
+  else if syntax_core_form_is(n, "assign") then
+    own_remove_var(own_loop(syntax_core_child(n, "rhs"), carried), own_unwrap(syntax_core_child(n, "lhs")))
+  else if syntax_core_form_is(n, "set_field") then
+    let c = own_loop(syntax_core_child(n, "rhs"), carried) in
+    let o = own_unwrap(syntax_core_child(n, "obj")) in
+    if syntax_is_identifier(o) then own_remove(c, o, syntax_core_child(n, "field")) else own_loop(o, c)
+  else if syntax_core_form_is(n, "let") then
+    own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "rhs"), carried))
+  else if syntax_core_form_is(n, "letrec") then own_loop(syntax_core_child(n, "body"), carried)
+  else if syntax_core_form_is(n, "if") then
+    let c = own_loop(syntax_core_child(n, "test"), carried) in
+    own_append(own_loop(syntax_core_child(n, "then"), c), own_loop(syntax_core_child(n, "else"), c))
+  else own_loop_children(n, 0, carried);
+for_syntax own_loop_children => fn(n, i, carried) =>
+  if i >= syntax_child_count(n) then carried
+  else own_loop_children(n, i + 1, own_loop(syntax_child(n, i), carried));
+# The entries of `after` that are not in `before` (moved in the loop).
+for_syntax own_new_moves => fn(after, before) =>
+  if is_nil(after) != 0 then after
+  else
+    let rest = own_new_moves(own_skip(after), before) in
+    if own_nth(after, 2) == 0 - 1 then rest
+    else if is_nil(own_find(before, own_nth(after, 0), own_nth(after, 1))) == 0 then rest
+    else own_entry(own_nth(after, 0), own_nth(after, 1), own_nth(after, 2), own_nth(after, 3),
+                   own_nth(after, 4), rest);
+
+for_syntax own_walk => fn(n, moved) =>
+  if syntax_is_identifier(n) then own_use(n, moved)
+  else if syntax_core_form_is(n, "lambda") then moved
+  else if syntax_core_form_is(n, "app") then
+    own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, moved))
+  else if syntax_core_form_is(n, "if") then
+    let m = own_walk(syntax_core_child(n, "test"), moved) in
+    own_append(own_walk(syntax_core_child(n, "then"), m), own_walk(syntax_core_child(n, "else"), m))
+  else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
+  else if syntax_core_form_is(n, "letrec") then own_walk(syntax_core_child(n, "body"), moved)
+  else if own_is_var_field(n) then
+    own_use_field(own_unwrap(syntax_core_child(n, "obj")), syntax_core_child(n, "field"), moved)
+  else if syntax_core_form_is(n, "field") then own_walk(syntax_core_child(n, "obj"), moved)
+  else if syntax_core_form_is(n, "set_field") then
+    let m = own_consume(syntax_core_child(n, "rhs"), n, 0 - 2, moved) in
+    let o = own_unwrap(syntax_core_child(n, "obj")) in
+    if syntax_is_identifier(o) then
+      (let e = own_find(m, o, 0) in
+       if (if is_nil(e) != 0 then false else own_nth(e, 2) != 0 - 1) then own_use(o, m)
+       else own_remove(m, o, syntax_core_child(n, "field")))
+    else own_walk(o, m)
+  else if syntax_core_form_is(n, "assign") then
+    let rhs = syntax_core_child(n, "rhs") in
+    let id = own_unwrap(syntax_core_child(n, "lhs")) in
+    let borrow = own_is_borrow_local(moved, id) in
+    let m = own_remove_var(own_consume(rhs, id, 0 - 1, moved), id) in
+    if borrow then own_entry(id, 0, 0 - 1, 0, 0 - 1, m)
+    else if own_is_lend(rhs) then own_entry(id, 0, 0 - 1, 0, 0 - 1, m)
+    else m
+  else if syntax_core_form_is(n, "while") then
+    let m1 = own_walk(syntax_core_child(n, "test"), moved) in
+    let m2 = own_walk(syntax_core_child(n, "body"), m1) in
+    let carried = own_new_moves(m2, moved) in
+    let c = own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "test"), carried)) in
+    own_append(m2, moved)
+  else own_walk_children(n, 0, moved);
+
+# A parameter's field moved out and not put back by the function's end.
+for_syntax own_fields_left => fn(m) =>
+  if is_nil(m) != 0 then 0
+  else {
+    if own_nth(m, 1) == 0 then 0
+    else if own_nth(m, 2) == 0 - 1 then 0
+    else syntax_error_note(own_nth(m, 2), cat3(own_q(own_place(m)), " is moved out and never put back", ""),
+                           own_nth(m, 0), "a parameter: put a value back before the function returns");
+    own_fields_left(own_skip(m))
+  };
+
+check core lambda =>
+  own_fields_left(own_walk(syntax_core_child(syntax_form(), "body"), []));
+
+# ---------------------------------------------------------------------------
+# The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
+# and `stmt`, so every declaration after it is written in Own.
+grammar {
+  reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not';
+  stmt := 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs                        core(define, bind=1, rhs=2)
+        | main_item                                                    core(passthrough)
+        | expr                                                         core(passthrough);
+  main_item : 'fn' 'main' '(' ')' block;
+  fn_rhs : '(' params? ')' block                                       core(lambda, bind=1, body=3);
+  expr := if_e                                                         core(passthrough)
+        | if1_e                                                        core(passthrough)
+        | while_e                                                      core(passthrough)
+        | match_e                                                      core(passthrough)
+        | block                                                        core(passthrough)
+        | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
+        | "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr                  right(0)  core(assign, lhs=0, rhs=2)
+        | field_lhs '.' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr    right(0)  core(set_field, obj=0, field=2, rhs=4)
+        | expr eq_op expr                                              core(binop, lhs=0, op=1, rhs=2)
+        | expr rel_op expr                                             core(binop, lhs=0, op=1, rhs=2)
+        | expr add_op expr                                             core(binop, lhs=0, op=1, rhs=2)
+        | expr mul_op expr                                             core(binop, lhs=0, op=1, rhs=2)
+        | expr '(' args ')'                                  left(10)  core(app, fn=0, args=2)
+        | expr '(' ')'                                       left(10)  core(app, fn=0)
+        | expr '.' "[a-zA-Z_][a-zA-Z0-9_]*"                  left(10)  core(field, obj=0, field=2)
+        | '(' expr ')'                                                 core(paren, inner=1)
+        | "\"([^\"\\]|\\[^])*\""                                       core(string)
+        | "[0-9]+"                                                     core(datum)
+        | "[a-zA-Z_][a-zA-Z0-9_]*"                                     core(ident)
+        | ref_e core(passthrough) | mut_e core(passthrough)
+        | and_e core(passthrough) | or_e core(passthrough) | not_e core(passthrough);
+  eq_op  : '==' op_left(4) | '!=' op_left(4);
+  rel_op : '<' op_left(5) | '<=' op_left(5) | '>' op_left(5) | '>=' op_left(5);
+  add_op : '+' op_left(6) | '-' op_left(6);
+  mul_op : '*' op_left(7) | '/' op_left(7);
+  ref_e  : ref_op expr;   ref_op : '&' unary_op_right(8);
+  mut_e  : mut_op expr;   mut_op : '&mut' unary_op_right(8);
+  not_e  : not_op expr;   not_op : 'not' unary_op_right(8);
+  or_e   : expr or_op expr;   or_op  : 'or'  op_left(2);
+  and_e  : expr and_op expr;  and_op : 'and' op_left(3);
+
+  # A block: `let` scopes the rest of it; `e;` sequences; its value is the
+  # last expression's. `if`, `while`, `match` and blocks need no `;` after
+  # them.
+  block  : '{' bitems '}'                                              core(paren, inner=1)
+         | empty_block                                                 core(passthrough);
+  empty_block : '{' '}';
+  bitems : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' bitems         core(let, bind=1, rhs=3, body=5)
+         | 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs bitems                core(letrec, bind=1, rhs=2, body=3)
+         | bseq                                                        core(seq, inner=0)
+         | expr                                                        core(passthrough)
+         | blast                                                       core(seq, inner=0);
+  bseq   : expr ';' bitems | blocky bitems;
+  blast  : expr ';';
+  blocky : if_e | if1_e | while_e | match_e | block;
+
+  if_e    : 'if' expr block 'else' block                               core(if, test=1, then=2, else=4)
+          | 'if' expr block 'else' if_e                                core(if, test=1, then=2, else=4)
+          | 'if' expr block 'else' if1_e                               core(if, test=1, then=2, else=4);
+  if1_e   : 'if' expr block;
+  while_e : 'while' expr block                                         core(while, test=1, body=2);
+
+  match_e   : 'match' expr '{' own_arms '}' | 'match' expr '{' own_arms ',' '}';
+  own_arms  : own_arm | own_arm ',' own_arms | own_arm own_arms;
+  own_arm   : own_pat '=>' expr;
+  own_pat   : pat_int | pat_ctor | pat_ctor_app | pat_var;
+  pat_int   : "[0-9]+";
+  pat_ctor  : "[A-Z][a-zA-Z0-9_]*";
+  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
+  pat_vars  : pat_var (',' pat_var)*;
+  pat_var   : "[a-z_][a-zA-Z0-9_]*";
+};
+
+# Prefix and boolean operators, written in Own.
+syntax_rule form ref_e(_, $e:expr) => own_ref($e);
+syntax_rule form mut_e(_, $e:expr) => own_mut($e);
+syntax_rule form not_e(_, $e:expr) => if $e { false } else { true };
+syntax_rule form or_e($a:expr, _, $b:expr) => if $a { true } else { $b };
+syntax_rule form and_e($a:expr, _, $b:expr) => if $a { $b } else { false };
+syntax_rule form if1_e(_, $c:expr, $b:block) => if $c { $b } else { 0 };
+syntax_rule form empty_block(_, _) => 0;
+
+# ---------------------------------------------------------------------------
+# The interface: Own's programs see only these names, besides their own.
+provide print, println, true, false,
+        string_concat as str_concat, string_length as str_len,
+        string_slice as str_slice, string_equal as str_eq,
+        int64_to_string as int_to_str,
+        copy, replace;
+allow declarations import, export, type;

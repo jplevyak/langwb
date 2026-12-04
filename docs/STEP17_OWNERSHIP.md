@@ -15,10 +15,13 @@
 > a different part of IFA's results: **where values go** (stores, returns,
 > call targets, per contour), which no language so far has read.
 >
-> **Status: M0 done (2026-12-03).** The spike answered its three questions
-> (§10): the modes are precise on the three programs, the guest checker
-> costs about 0.17 s whatever the program's size, and `apply` needs no IFA
-> change. §11 is the plan as revised; M1 is next.
+> **Status: M1 done (2026-12-04).** Own is a language
+> ([`examples/langs/own.lang`](../examples/langs/own.lang), zero Own-specific
+> C++): its grammar, the move checker (branches, loops, fields moved out and
+> put back), `replace`, `copy` by reflection, and M0's mode checks at `&`
+> and `&mut`. `stack.own`, `buffer.own` and `apply.own` run; their twins'
+> mistakes are each reported (§10, M1). M0 (2026-12-03) answered the
+> spike's questions. M2 (borrow conflicts, rule 4; showing modes) is next.
 
 ---
 
@@ -124,9 +127,12 @@ fn main() {
 ```
 
 ```text
-stack.own:29:11: error: 'p' was moved into 'push' at 25:16
-stack.own:25:16: note: push keeps its argument 2: it stores it into 's.items' at 9:3
+stack.own:29:10: error: 'p' was moved into 'push' at 25:15
+stack.own:25:15: note: push stores it into field 'head' of a new object
 ```
+
+(The messages as M1 prints them for this program. The note is the
+mode's reason, from W1; it names the store, not yet its line: M2.)
 
 The inferred modes, shown by the LSP on hover and on the explorer's
 interface page:
@@ -373,7 +379,7 @@ general analysis or syntax queries any language can read.
 | | Scope | Done when |
 |---|---|---|
 | **M0** | A spike, 3 days at most: a C++ prototype of W1 behind an env var; a guest checker for moves in straight-line code and `if`; `stack.own`, `buffer.own` and `apply` written in minilang with the core primitives by hand | §10 answers: are IFA's modes precise enough on the three programs (no false keep or write)? Does the checker in guest code run in under 0.5 s on them? Does `apply` need W2? The plan is revised (§11). **Done** (FO-1–FO-9; the pass is not gated: it costs under 5 ms) |
-| **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text |
+| **M1** | the grammar; moves, copy, `replace`, rule 2; `copy(e)` by reflection; branches and loops in the checker; W5 if needed | `stack.own` without borrows runs; its twin's use-after-move errors match §2.1's text. **Done** (FO-10–FO-20; with `&`/`&mut` and M0's mode checks too, so §2.1 runs as written) |
 | **M2** | borrows, rules 3–5, W1, W6 | `stack.own`, `buffer.own`, `tree.own` and their twins pass; hover shows modes |
 | **M3** | closures: creating one borrows or moves its captures, by the closure's own modes | `higher_order.own` and its twin pass; `apply` moves in one contour and lends in another (checked in the explorer's interface page) |
 | **M4** | W4, W7, `files.own`, the interface, stdlib, AOT, LSP; a guide (`OWN.md`) | all target programs pass under the JIT, AOT, the LSP and the oracle; `--print-interface examples/langs/own` lists only Own's names |
@@ -520,7 +526,93 @@ captures, and copies.
 
 ---
 
-## 11. Revised Plan (after M0, 2026-12-03)
+### M1: the language (2026-12-04)
+
+[`examples/langs/own.lang`](../examples/langs/own.lang): the grammar
+(Rust-like: `fn`, blocks with `let …;`, `if`/`else if`, `while`, `match`,
+`&`, `&mut`, `and`/`or`/`not`), `match` lowered as MLite's `case` is,
+`replace`, `copy`, and the checker, 300 lines of guest code. The programs
+are [`examples/own/`](../examples/own/): `stack`, `buffer` and `apply`
+(M0's three, in Own) and the twins `stack_bad` (7 mistakes, one per
+function) and `apply_bad` (2). Each runs in 0.2–0.35 s. M0's spike stays
+in `examples/own/m0/`.
+
+What the checker does now: moves through `let`, calls (by the callee's
+mode), constructors, field assignments and both arms of an `if` (a move in
+either is a move after it); a field moved out (`let i = s.items`) must be
+put back (`s.items = …`) before the owner is used whole or its scope ends
+(rule 2); a `while` body is walked once, then once more for the places it
+moved and did not put back, which are errors where the next iteration uses
+them first; and at a call, `&`/`&mut` against the parameter's mode (M0).
+
+**Friction.**
+
+- **FO-10. A top-level `fn f(x) { … }` needed a `;` after it.** *Fixed*
+  (general): a top-level form that ends with `}` needs none, and a module
+  with no `;` at all is no longer taken for one expression when it starts
+  with such a form.
+- **FO-11. Only the first failing check was reported.** The traversal
+  stopped at the first function whose check failed, so `stack_bad.own`
+  showed one of its seven mistakes. *Fixed* (general): every check runs.
+- **FO-12. Grammar authoring.** `core(passthrough)` needs exactly one
+  child (a `{ … }` block is `core(paren, inner=1)`; a trailing `e;` is a
+  `seq` over a helper production, which `seq`'s statement collector
+  flattens); `if`'s slots are `then`/`else` (not the `then_b` the
+  reference manual's table said: fixed there); empty alternatives and
+  `','?` inside a group are not accepted (an optional separator is a
+  right-recursive list); and a `.lang` production may not be named like
+  one of minilang's extensions (`match_arm`). Each cost a bisection of the
+  grammar block, because the error is only "invalid declaration".
+  *Fix (later):* name the rule and the reason in that error.
+- **FO-13. Arguments a macro wrote were miscounted.** The argument
+  collector took only nodes of the production `expr`; a macro's output
+  spliced into an argument (a block, a call `syntax_call` made) was split
+  into its parts ("expected 2, got 3"). *Fixed* (general): a node with a
+  core form, or a lone token, is an argument too.
+- **FO-14. A spliced identifier could not be a constructor.**
+  `syntax_unhygienic_identifier("Nil")` in expression position resolved
+  only to bindings. *Fixed* (general): it resolves as an `ident` does.
+- **FO-15. Hygiene: macro-made syntax through a second expansion of the
+  same macro loses its bindings.** `copy` first wrote nested `copy(…)`
+  calls on fields; the second expansion flips the definition scope again,
+  so the first one's `variant_field` went unbound. *Workaround:* `copy`
+  writes every copy function it needs in one expansion. *Fix (later):* an
+  `ifa/`-independent change to how a macro's output is flipped; not needed
+  by Own now.
+- **FO-16. Reflection needed types by name.** To write the copy functions
+  at once, `copy` needs what each field of each variant may hold, not only
+  a node's. *Fixed* (general): `analysis_type_name(e, i)` (`List::Cons`),
+  `analysis_type_field_count`, and `analysis_record_field_*` by type name.
+- **FO-17. Telling a constructor from a variable or a primitive.**
+  `syntax_identifier_kind` says `""` for a constructor, a local function
+  and an internal primitive alike (and once `"bound"` for an unbound
+  generated name). *Workaround:* a constructor is a node whose one type is
+  `T::C` with `C` its text.
+- **FO-18. `syntax_text_is` compares a node's own token.** On a wrapper
+  node it is empty, so comparing an identifier's wrapper against `"Nil"`
+  was always false. *Workaround:* `string_equal(syntax_text(n), …)`;
+  the reference manual now says so.
+- **FO-19. Messages need locations and notes.** *Fixed* (general):
+  `syntax_location(n)` and `syntax_error_note(n, msg, m, note)`.
+- **FO-20. W9.** *Done:* `syntax_core_child(n, slot)`; the checker reads
+  no child positions, except `match`'s own productions.
+
+**Not yet:** borrow conflicts (rule 4: `f(&mut s, &s)`), a borrow kept
+past its use, closures (their captures), moves out of deeper places than
+`x.f`, drops, and copies of plain records (`{ x: 1 }`, which Own has no
+syntax for).
+
+---
+
+## 11. Revised Plan (after M0, 2026-12-03; M1, 2026-12-04)
+
+After M1: M2 starts from the checker's place entries (a variable, or a
+variable's field): a borrow becomes an entry with its kind and the local
+it is bound to, ending at that local's last use; rule 4 is a conflict
+between a new entry and a live one. W6 (modes on hover and in the
+explorer) and reasons with locations are M2's too.
+
+After M0:
 
 - **W1 stays a langwb pass**, not IFA escape; it is built (prototype).
   M2 finishes it: reasons as nodes, explorer and hover (W6).

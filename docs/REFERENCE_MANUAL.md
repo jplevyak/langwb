@@ -103,6 +103,10 @@ up next to it first. Without `#lang`, a program is in minilang (§4).
 checks, hooks, primitives, and interface. It is loaded once per evaluation
 and is never restricted by `allow declarations`.
 
+**Top-level forms** of a module (one with `#lang`, a declaration, or a
+`;`) are declarations and statements separated by `;`; a form that ends
+with `}` needs none after it (Own's `fn f(x) { … }`).
+
 **Modules.** `import "path";` loads another file of the same language,
 relative to the importing file first. A module's top-level expressions run
 once, when it is first imported. It exports what it lists (`export f, g;`,
@@ -292,7 +296,8 @@ check name => e;          # either
 ```
 
 A check runs after the analysis, on the expanded program, and rejects it
-with `syntax_error(node, "message")`; its value is otherwise ignored. It can
+with `syntax_error(node, "message")`; its value is otherwise ignored. Every
+check runs, so each mistake in a program is reported. It can
 read the analysis (§7.2). When a check needs a value that is constant in
 some calls of a function but merged with others, the function is copied
 per call site and the checks run again (at most two rounds), so a check
@@ -419,7 +424,7 @@ code; in a program it needs `grammar` in `allow declarations`.
 | `let` | `bind`, `rhs`, `body` | `let x = rhs in body` |
 | `letrec` | `bind`, `rhs`, `body` | the binder is visible in `rhs` too |
 | `lambda` | `bind` (the parameters), `body` | a function |
-| `if` | `test`, `then_b`, `else_b` | conditional |
+| `if` | `test`, `then`, `else` | conditional |
 | `app` | `fn`, `args` | call |
 | `binop` | `lhs`, `op`, `rhs` | binary operator (`op` is the operator token) |
 | `paren` | `inner` | parenthesized expression |
@@ -464,9 +469,10 @@ function*).
 | `syntax_children(n)` | the children, as a `cons` list |
 | `syntax_children_named(n, p)` | the nodes of production `p` under `n`, as a `cons` list |
 | `syntax_text(n)` | the node's source text |
-| `syntax_text_is(n, s)` | the text is `s` |
+| `syntax_text_is(n, s)` | the node's own token is `s` (a wrapper node has none: compare `syntax_text(n)` for those) |
 | `syntax_production_is(n, p)` | the node is of production `p` |
 | `syntax_core_form_is(n, k)` | the node is the core form `k` (§6.2) |
+| `syntax_core_child(n, slot)` | the child in a core form's slot (§6.2: `"rhs"`, `"body"`, `"test"`, `"then"`, `"else"`, `"fn"`, `"obj"`, `"field"`, …), wherever the grammar puts it; `0` if none |
 | `syntax_is_identifier(n)` | the node is an identifier |
 | `syntax_identifier_kind(n)` | what a name is bound to: `"bound"`, `"macro"`, `"primitive"` or `""` |
 | `syntax_parse(nt, text)` | `text` parsed from non-terminal `nt` |
@@ -478,6 +484,8 @@ function*).
 | `syntax_copy_location(dst, src)` | `dst`, located at `src` (for diagnostics) |
 | `syntax_describe(n, what)` | a description of `n` for messages |
 | `syntax_error(n, msg)` | reports `msg` at `n` |
+| `syntax_error_note(n, msg, m, note)` | reports `msg` at `n`, with `note` at `m` |
+| `syntax_location(n)` | `"line:column"`, as diagnostics print it |
 | `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros |
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
 | `syntax_same_scopes(a, b)` | the two have the same scope set |
@@ -499,6 +507,10 @@ being expanded), unless it says otherwise.
 | `analysis_is_monomorphic(e)` | `e` has one type |
 | `analysis_has_field(e, f)` | `e` may be a record with field `f` |
 | `analysis_field_count(e)`, `analysis_field_name(e, i)` | the record's fields |
+| `analysis_type_count(e)`, `analysis_type_name(e, i)` | the types `e`'s values may have; an ADT variant's is `Type::Constructor` (`"List::Cons"`) |
+| `analysis_type_field_count(e, i)` | type `i`'s field count when it is a record or variant, else `-1` |
+| `analysis_record_field_count(t)` | record type `t`'s field count (by name, across the program), `-1` if `t` is not a record |
+| `analysis_record_field_type_count(t, k)`, `analysis_record_field_type_name(t, k, j)` | the types field `k` of record type `t` may hold, across the program |
 | `analysis_field_is_constant_int64(e, f)`, `analysis_field_constant_int64(e, f)` | field `f` is one `int64` constant in every record `e` may be |
 | `analysis_contour_count(e)` | how many contours the node has (merged over all copies) |
 | `analysis_contour_is_constant_int64(e, i)`, `analysis_contour_constant_int64(e, i)` | the same as above, in contour `i` |
