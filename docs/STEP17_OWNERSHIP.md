@@ -943,14 +943,20 @@ implicit lends as to written ones.
   `quote` escapes, and such a read is named by its field.
   `apply`, `higher_order` and `match_borrow` now run clean with every type
   dropped; `stack`, `buffer` and `files` are rejected (they take lists
-  apart); `tree` still leaks (FO-49's temporaries, FO-52).
+  apart); `tree` still leaks a temporary (FO-49).
 - **FO-52. Setting a variant's field doesn't drop the old value.** `l.tail
-  = Nil` on a `Cons` (or `n.val = v` on a tree `Node`) leaves the old value
-  live; on a plain record (`b.f = e`) it is dropped. *Open.*
+  = Nil` on a `Cons` (or `n.val = v` on a tree `Node`) left the old value
+  live; on a plain record (`b.f = e`) it was dropped. The checker decided
+  by the new value's types (a `Nil` needs no drop), right for a record
+  only because old and new were alike. *Fixed:* also by what the field
+  may hold, from the object's types' declarations
+  (`analysis_record_field_name`, `own_old_field_droppable`).
 - **FO-53. An assignment's value is what it stored.** `fn set(b, e) { b.f
-  = e }` returns `e` ("keep+returns"), so `set(&mut b, x);` as a
-  statement drops the result, which `b.f` holds: a double drop. In Rust an
-  assignment's value is `()`. *Open:* Own should make it so.
+  = e }` returned `e` ("keep+returns"), so `set(&mut b, x);` as a
+  statement dropped the result, which `b.f` holds: a double drop. In Rust
+  an assignment's value is `()`. *Fixed:* in Own it is 0 (`form_macro
+  assign_e` / `setf_e` write `{ x = e; 0 }`, at the syntax stage, so the
+  modes see it: `e` is now "keep", not "keep+returns").
 - **FO-49, again.** A temporary lent to a call (`name_of(&lookup(&m, 2))`)
   is accepted, and never dropped.
 
@@ -960,10 +966,10 @@ implicit lends as to written ones.
 
 After M5: Step 17 is complete. A record holding a closure now drops what
 the closure keeps (FO-40); matches on borrows bind borrows (FO-24); and the
-oracle, with every type dropped, checks every program (FO-51). Open: FO-52,
-FO-53 and FO-49's temporaries, which that oracle run finds in `tree.own`;
-and the oracle checks drops, not moves or borrows (FO-43), which is also
-what `GC_FREE` at drops needs (FO-50).
+oracle, with every type dropped, checks every program (FO-51), which found
+FO-52 and FO-53, now fixed. Open: FO-49's temporaries, which that oracle
+run still finds in `tree.own`; and the oracle checks drops, not moves or
+borrows (FO-43), which is also what `GC_FREE` at drops needs (FO-50).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending

@@ -4932,8 +4932,8 @@ if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_match_error_count]: expected 5 errors from match_borrow_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
 # Every constructor given a silent drop: the oracle then tracks every record
 # value, and the checker must reject the program or the oracle find
-# nothing. (tree.own is not here yet: a temporary `&lookup(..)` and a
-# variant's field set leak, FO-49 and FO-52.)
+# nothing. (tree.own is not here yet: a temporary `&lookup(..)` leaks,
+# FO-49.)
 mkdir -p "$AOT_TMP_DIR/drop_everything"
 for prog in apply higher_order match_borrow; do
   python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
@@ -4946,6 +4946,33 @@ for prog in stack buffer files; do
   got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
   if [[ "$got" == *"which has a drop: take it apart by borrowing it"* && "$got" != *"own oracle"* ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s17_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# A field set drops the old value by what the field held, not what is
+# stored (FO-52: `l.tail = Nil` drops the old Cons); an assignment's value
+# is 0, so `set` returns nothing its caller would drop again (FO-53).
+mkdir -p "$AOT_TMP_DIR/field_set"
+cat > "$AOT_TMP_DIR/field_set/set.own" <<'OWN'
+#lang own
+type List  = Nil | Cons(head, tail);
+type Entry = Entry(name);
+type Box   = Box(f);
+drop Entry(name) { println(str_concat("drop ", name)) }
+fn set(b, e) { b.f = e }
+fn clear_rest(l) { l.tail = Nil }
+fn main() {
+  let b = Box(Entry("old"));
+  set(&mut b, Entry("new"));
+  let l = Cons(Entry("first"), Cons(Entry("second"), Nil));
+  clear_rest(&mut l);
+  println("end");
+  0
+}
+OWN
+for oracle in 0 1; do
+  got="$(OWN_ORACLE=$oracle "$LANGWB" "$AOT_TMP_DIR/field_set/set.own" 2>&1)" || true
+  want="$(printf 'drop old\ndrop second\nend\ndrop first\ndrop new\n0')"
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo52_fo53_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \

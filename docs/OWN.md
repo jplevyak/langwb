@@ -198,7 +198,10 @@ fn main() {
 - `x = e` drops the old value of `x`, after `e` is made.
 - An owner passed to a parameter that only reads or writes it is dropped
   after the call, and a call's value thrown away (`open("t");`) at once.
-- `p.f = e` drops the old value of `p.f`, unless it was moved out first.
+- `p.f = e` drops the old value of `p.f`, unless it was moved out first
+  (whatever it was: `l.tail = Nil` drops the old tail). An assignment's
+  value is 0, as Rust's is `()`: `fn set(b, e) { b.f = e }` returns
+  nothing that `b.f` owns.
 - A closure that keeps a value with a drop owns it: the value is dropped
   with the closure (at its scope's end) unless a call used the closure up.
 - A value's fields are dropped after it (a `Log` closes its `File`), and a
@@ -238,12 +241,8 @@ a temporary (`root_ref(Map(Leaf, 0))`). One record field can't hold
 closures of two different functions that keep values with a drop. Memory
 is collected, not freed at a drop.
 
-Known gaps (the oracle finds them): a temporary lent to a call
-(`name_of(&lookup(&m, 2))`) is never dropped; setting a variant's field
-(`l.tail = Nil` on a `Cons`) doesn't drop the old value; and a function
-whose last expression is an assignment (`fn set(b, e) { b.f = e }`)
-returns what it stored, so a caller that throws the value away drops it
-twice.
+A known gap (the oracle finds it): a temporary lent to a call
+(`name_of(&lookup(&m, 2))`) is never dropped; bind it to a local first.
 
 ---
 

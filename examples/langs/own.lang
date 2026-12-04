@@ -98,6 +98,19 @@ form_macro match_e =>
   syntax_template("expr", "{ let __m__ = $1; $2 }", syntax_child(c, 1),
                   own_arms_lower(syntax_children_named(syntax_child(c, 3), "own_arm")));
 
+# An assignment's value is 0, as Rust's is `()` (FO-53): `fn set(b, e) {
+# b.f = e }` returns 0, not `e`, which `b.f` now owns (a caller that threw
+# the result away dropped it). The wrapped assignment is marked, so it is
+# not wrapped again.
+form_macro assign_e =>
+  let n = syntax_form() in
+  if syntax_has_property(n, "own_unit") then n
+  else syntax_template("expr", "{ $1; 0 }", syntax_set_property(n, "own_unit", 1));
+form_macro setf_e =>
+  let n = syntax_form() in
+  if syntax_has_property(n, "own_unit") then n
+  else syntax_template("expr", "{ $1; 0 }", syntax_set_property(n, "own_unit", 1));
+
 # `fn main() { ... }` is defined and called: the program's value is main's.
 form_macro main_item =>
   if own_oracle(0) then
@@ -1244,6 +1257,23 @@ for_syntax own_new_moves => fn(after, before) =>
     else if is_nil(own_find(before, own_nth(after, 0), own_nth(after, 1))) == 0 then rest
     else own_copy_entry(after, rest);
 
+# Does field `f` of object `o` hold, before it is set, a value that needs
+# dropping (FO-52): by `o`'s types' declarations, not the new value's
+# (`l.tail = Nil` drops the old `Cons`).
+for_syntax own_old_field_droppable => fn(o, f, i) =>
+  if i >= analysis_type_count(o) then false
+  else
+    let t = analysis_type_name(o, i) in
+    let k = own_field_index(t, f, 0) in
+    if (if k < 0 then false
+        else (let set = own_field_set(t, k, 0, "") in
+              if own_drop_set_ok(set) then own_set_needs_drop(set, "") else false)) then true
+    else own_old_field_droppable(o, f, i + 1);
+for_syntax own_field_index => fn(t, f, k) =>
+  if k >= analysis_record_field_count(t) then 0 - 1
+  else if string_equal(analysis_record_field_name(t, k), f) then k
+  else own_field_index(t, f, k + 1);
+
 for_syntax own_walk => fn(n, moved) =>
   if syntax_is_identifier(n) then own_use(n, moved)
   else if syntax_core_form_is(n, "lambda") then own_closure_actions(n, 0, own_capture_count(n), moved)
@@ -1269,7 +1299,8 @@ for_syntax own_walk => fn(n, moved) =>
     if own_is_borrow_arg(rhs, moved) then own_store_error(rhs, "in a field") else 0;
     let m = own_consume(rhs, n, 0 - 2, moved) in
     let o = own_unwrap(syntax_core_child(n, "obj")) in {
-    if (if own_droppable(rhs) == false then false
+    if (if (if own_droppable(rhs) then true
+            else own_old_field_droppable(o, syntax_text(syntax_core_child(n, "field")), 0)) == false then false
         else if syntax_is_identifier(o) then is_nil(own_find(m, o, syntax_core_child(n, "field"))) != 0
         else true)
     then syntax_annotate(n, "own_drop", 1) else 0;
