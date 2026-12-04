@@ -4502,8 +4502,21 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
     return false;
   }
 
+  // The clang of the LLVM this binary links (LANGWB_CLANG): the .ll is that
+  // LLVM's text, which an older clang may not parse. $LANGWB_CLANG overrides;
+  // `clang` on PATH is the fallback.
+  std::string clang = "clang";
+  if (const char *env = std::getenv("LANGWB_CLANG"); env && *env) {
+    clang = env;
+  }
+#ifdef LANGWB_CLANG
+  else if (std::filesystem::exists(LANGWB_CLANG)) {
+    clang = LANGWB_CLANG;
+  }
+#endif
+
   std::vector<std::string> args = {
-      "clang",
+      clang,
       "-O2",
       "-Wno-override-module",
       ll_path,
@@ -4527,8 +4540,8 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
     return false;
   }
   if (pid == 0) {
-    ::execvp("clang", argv.data());
-    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "failed to exec clang\n");
+    ::execvp(clang.c_str(), argv.data());
+    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "failed to exec %s\n", clang.c_str());
     _exit(127);
   }
   int status = 0;

@@ -4512,13 +4512,13 @@ expect_file "calc_newton" "examples/calc/newton.calc"
 GC_DIR="$AOT_TMP_DIR/gcache"
 mkdir -p "$GC_DIR"
 got1="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
-n1=$(ls "$GC_DIR"/*.dpt 2>/dev/null | wc -l)
+n1=$(ls "$GC_DIR"/*.dpt 2>/dev/null | wc -l | tr -d ' ')
 for f in "$GC_DIR"/*.dpt; do printf 'not tables' > "$f"; done
 got2="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
 got3="$(LANGWB_GRAMMAR_CACHE="$GC_DIR" "$LANGWB" -e "$(printf '#lang calc\n2^10')" 2>&1)"
 mkdir -p "$AOT_TMP_DIR/gcache_off"
 got4="$(cd "$AOT_TMP_DIR/gcache_off" && HOME="$AOT_TMP_DIR/gcache_off" XDG_CACHE_HOME= LANGWB_GRAMMAR_CACHE=off "$LANGWB_ABS" -e 1 2>&1)"
-n4=$(find "$AOT_TMP_DIR/gcache_off" -name '*.dpt' | wc -l)
+n4=$(find "$AOT_TMP_DIR/gcache_off" -name '*.dpt' | wc -l | tr -d ' ')
 if [[ "$got1" == 1024 && "$got2" == 1024 && "$got3" == 1024 && "$n1" -ge 2 && "$got4" == 1 && "$n4" == 0 ]] \
    && ! grep -q 'not tables' "$GC_DIR"/*.dpt; then PASS=$((PASS + 1)); else
   echo "FAIL [grammar_table_cache]: got '$got1' '$got2' '$got3' '$got4', $n1 files, $n4 with off" >&2; FAIL=$((FAIL + 1)); fi
@@ -4654,9 +4654,12 @@ expect_error "s16_reached_still_ambiguous" "${S16_EXCL}let u = fn(q) => @q in u(
 # The budget (STEP16_CALC.md §12.3): 102 chained Calc juxtapositions in under 2 s.
 { echo '#lang calc'; echo 'a = 2;'; echo 'f(x) = x + 1;'; echo 'y1 = f a + a a + f(a);'
   for i in $(seq 2 34); do echo "y$i = f a + a a + f(y$((i-1)));"; done; echo 'y34'; } > "$AOT_TMP_DIR/calc_scale.calc"
-start=$(date +%s%N)
-got="$(timeout 20 "$LANGWB" "$AOT_TMP_DIR/calc_scale.calc" 2>&1)"
-ms=$(( ($(date +%s%N) - start) / 1000000 ))
+# Portable: macOS has no `timeout` (coreutils) and its `date` has no %N.
+if command -v timeout >/dev/null; then with_timeout() { timeout "$@"; }
+else with_timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }; fi
+start=${EPOCHREALTIME/[.,]/}
+got="$(with_timeout 20 "$LANGWB" "$AOT_TMP_DIR/calc_scale.calc" 2>&1)"
+ms=$(( (${EPOCHREALTIME/[.,]/} - start) / 1000 ))
 if [[ "$got" == "274" && "$ms" -lt 2000 ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [calc_probe_scale]: 102 ambiguities: got '$got' in ${ms} ms (want 274 in under 2000 ms)" >&2; FAIL=$((FAIL + 1)); fi
 

@@ -64,6 +64,9 @@ ifeq ($(USE_LLVM),1)
                       -D__STDC_LIMIT_MACROS
   LDFLAGS          += -rdynamic
   LIBS             += -L$(LLVM_LIBDIR) $(LLVM_LIBS)
+  # `langwb build` compiles the .ll this LLVM prints, so it needs the clang
+  # of the same LLVM: an older one (e.g. Xcode's) may not parse it.
+  CXXFLAGS         += -DLANGWB_CLANG="\"$(shell $(LLVM_CONFIG) --bindir)/clang\""
 endif
 
 # Sources ---------------------------------------------------------------------
