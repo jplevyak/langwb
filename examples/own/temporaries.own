@@ -1,7 +1,8 @@
 #lang own
 # temporaries.own — a temporary whose borrow a call returns lives to the end
 # of its statement, as in Rust (docs/STEP17_OWNERSHIP.md, FO-49): it is
-# bound first and dropped after. A borrow that outlives the statement (a
+# bound first and dropped after, and what the statement evaluates before
+# it is bound before it, in order. A borrow that outlives the statement (a
 # `let` of the borrow itself, a function's result) is still an error.
 
 type File = File(name);
@@ -14,13 +15,15 @@ fn inner(f) { &f }                       # its result borrows f
 fn val(b) { &b.v }                       # a borrow of a part
 fn both(a, b) { str_concat(a, b) }
 fn show(s) { println(s); 0 }
+fn log(s) { println(str_concat("log ", s)); s }
 
 fn main() {
   println(inner(&make("a")).name);       # a, then close a
   let n = inner(&make("b")).name;        # the name is copied out first
   show(n);
   inner(&make("c"));                     # a statement of its own
-  println(both(inner(&make("d")).name, inner(&make("e")).name));
+  println(both(inner(&make("d")).name, inner(&make("e")).name));   # e closes first
+  println(both(log("x"), inner(&make("j")).name));  # what runs before it still does
   println(val(&Box(make("f"))).name);    # a borrow of a part of one
   let k = { println("in block"); inner(&make("g")).name };
   show(k);

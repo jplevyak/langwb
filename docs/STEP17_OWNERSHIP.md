@@ -1114,10 +1114,16 @@ implicit lends as to written ones.
   The check marks it, and the statement (a `let`'s right side, or a
   block's statement) it ends with; the block's analysis macro writes
   `{ let __own_tK__ = T; let __v__ = S[T := __own_tK__]; own_drop(__own_tK__); __v__ }`.
-  Binding `T` first moves it ahead of what the statement computes before
-  it, so only pure calls (`analysis_is_pure`; Own's `&`, `&mut`, `copy`
-  and kept markers are now `pure` prims) and other such temporaries may
-  come first, and none under a branch; otherwise it is the old error. The
+  Binding `T` first would move it ahead of what the statement computes
+  before it; at first only pure calls (`analysis_is_pure`; Own's `&`,
+  `&mut`, `copy` and kept markers are now `pure` prims) could come first.
+  *Then:* every argument and operand to its left, on the way down to it,
+  is bound before it too (`own_tmp_pre`: bound, not dropped), in order of
+  evaluation, so nothing runs in another order and purity no longer
+  matters; temporaries drop in reverse order, as Rust's do (the first
+  version bound a statement's temporaries last-found first). The hooks
+  keep the marks on what they return (`own_keep_marks`). Still the old
+  error: a temporary under a branch. The
   hooks run over the tree before the analysis macros, post-order, so the
   rewrite finds `T` again by its mark: a new compile-time function,
   `syntax_replace_marked(t, key, v, n)`, replaces the nodes whose property

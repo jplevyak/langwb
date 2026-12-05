@@ -4,8 +4,11 @@ close b
 b
 close c
 de
-close d
 close e
+close d
+log x
+xj
+close j
 f
 close f
 in block

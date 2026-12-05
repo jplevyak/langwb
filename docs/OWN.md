@@ -271,8 +271,9 @@ arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
 lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
 whose borrow the call returns (`inner(&make("t")).name`) lives to the end
 of its statement, as in Rust
-([`temporaries.own`](../examples/own/temporaries.own)), if nothing with an
-effect runs before it and no branch decides whether it runs. A borrow
+([`temporaries.own`](../examples/own/temporaries.own)), unless a branch
+decides whether it runs; what the statement evaluates before it still
+runs first, and temporaries drop in the reverse of their order. A borrow
 that outlives the statement (`let r = inner(&make("t"))`) is an error:
 bind the temporary to a local first. One record field may hold
 closures of different functions only if they keep the same captures
