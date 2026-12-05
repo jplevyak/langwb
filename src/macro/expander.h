@@ -20,6 +20,7 @@ class GrammarDef;
 
 namespace langwb::ifa_bridge {
 class AnalysisAttrs;
+class PrimRegistry;
 }
 
 namespace langwb::macro {
@@ -118,6 +119,10 @@ using UsingSyntaxFn = std::function<syntax::SyntaxObj *(
 // lexical scope on binding forms).
 class MacroExpander {
  public:
+  // The registry of the program this expander expands: its constructors
+  // (FO-17). Set by the Workbench that owns the expander.
+  void set_program_prims(const ifa_bridge::PrimRegistry *p) { program_prims_ = p; }
+  const ifa_bridge::PrimRegistry *program_prims() const { return program_prims_; }
   // Matches any SyntaxObj whose grammar symbol == `symbol_name`.
   void register_form_macro(std::string symbol_name, MacroFn fn);
   bool has_form_macro(const std::string &symbol_name) const {
@@ -369,6 +374,7 @@ class MacroExpander {
   std::shared_ptr<const Interface> interface_;
   std::unordered_map<syntax::ScopeId, std::shared_ptr<const Interface>> module_interfaces_;
   std::vector<syntax::ScopeId> language_scopes_;
+  const ifa_bridge::PrimRegistry *program_prims_ = nullptr;
   // Call macros visible only to identifiers carrying `scope`: an imported
   // module's unexported macros, reachable from its exported macros' templates
   // (whose identifiers carry the module's scope) but not from importer code.

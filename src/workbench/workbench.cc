@@ -250,6 +250,8 @@ Workbench::Workbench()
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
   analysis_stage_.set_phase(1);
+  syntax_stage_.set_program_prims(&prims_);
+  analysis_stage_.set_program_prims(&prims_);
   init_decl_grammar();
   init_builtin_prims();
   init_default_minilang();
@@ -261,6 +263,8 @@ Workbench::Workbench(BareTag)
       stats_(std::make_shared<EvalStats>()),
       lang_search_paths_(default_lang_search_paths()) {
   analysis_stage_.set_phase(1);
+  syntax_stage_.set_program_prims(&prims_);
+  analysis_stage_.set_program_prims(&prims_);
   init_decl_grammar();
   init_builtin_prims();
   init_using_syntax_hook();
@@ -303,6 +307,9 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       name_origin_(parent.name_origin_),
       module_view_(parent.module_view_),
       module_macros_(parent.module_macros_) {
+  // Its stages expand its program: its constructors, not the parent's.
+  syntax_stage_.set_program_prims(&prims_);
+  analysis_stage_.set_program_prims(&prims_);
   init_using_syntax_hook();
 }
 

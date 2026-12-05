@@ -2535,6 +2535,10 @@ expect_eval "s14_helpers_mutually_recursive" \
 expect_eval "s14_helper_value_calls_function" \
   'for_syntax f => fn(n) => n * 2; for_syntax k => f(21); macro m => syntax_int64(k); m()' \
   "42"
+# FO-17: syntax_identifier_kind names a constructor.
+expect_eval "fo17_identifier_kind_constructor" \
+  'type Option = None | Some(val); macro k => syntax_parse("expr", string_concat(string_concat("\"", syntax_identifier_kind(syntax_argument(syntax_form(), 0))), "\"")); def f = fn(x) => x; string_concat(string_concat(k(Some), k(None)), k(f))' \
+  "\"constructorconstructorbound\""
 # FO-42: a macro's helpers are gathered at its first use, so one declared
 # below it counts; a helper redefined after a macro is not that macro's.
 expect_eval "fo42_macro_uses_later_helper" \
@@ -4887,6 +4891,9 @@ then PASS=$((PASS + 1)); else echo "FAIL [s17_m2_hover_modes]" >&2; FAIL=$((FAIL
 _expect_file "s17_m3_higher_order" "examples/own/higher_order.own"
 _expect_file_error "s17_m3_lend_to_keeper" "examples/own/higher_order_bad.own" "16:17: error: needs an owned value, not a borrow"
 _expect_file_error "s17_m3_closure_stored" "examples/own/higher_order_bad.own" "20:17: error: a closure that borrows 'bag' can't be stored in a new object (rule 3)"
+# FO-33: at one mode, the nearest reason: the call that keeps it, not the
+# new object the result is.
+_expect_file_error "fo33_nearest_reason" "examples/own/higher_order_bad.own" "10:17: note: apply passes it to 'keep_it', which keeps it"
 _expect_file_error "s17_m3_closure_to_keeper" "examples/own/higher_order_bad.own" "13:19: note: store stores it into field 'f' of another object"
 _expect_file_error "s17_m3_moved_into_closure" "examples/own/higher_order_bad.own" "34:2: error: 'owned' was moved into the closure at 32:13"
 _expect_file_error "s17_m3_capture_reason" "examples/own/higher_order_bad.own" "32:17: note: the function at 32:13 passes it to 'put', which keeps it"

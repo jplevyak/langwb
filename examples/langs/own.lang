@@ -763,8 +763,8 @@ for_syntax own_owned => fn(e) =>
     if string_length(c) == 0 then false else own_set_needs_drop(c, "");
 # A nullary constructor (`Nil`): a new value each time, not a variable.
 for_syntax own_is_constructor => fn(n) =>
-  if analysis_type_count(n) == 1 then string_equal(syntax_text(own_unwrap(n)), own_ctor_of(analysis_type_name(n, 0)))
-  else false;
+  let u = own_unwrap(n) in
+  if syntax_is_identifier(u) then string_equal(syntax_identifier_kind(u), "constructor") else false;
 
 # `e` in a moving position: into `into` (argument `k`, or a binder).
 for_syntax own_consume => fn(e, into, k, moved) =>
@@ -1037,11 +1037,7 @@ for_syntax own_mode_error => fn(call, i, a, what) =>
   syntax_error_note(a, what, if at != 0 then at else a, analysis_param_mode_reason(call, i));
 # A constructor call: its value is one variant, named like the callee.
 for_syntax own_is_constructor_call => fn(call) =>
-  let f = own_unwrap(syntax_core_child(call, "fn")) in
-  if syntax_is_identifier(f) then
-    (if analysis_type_count(call) == 1 then string_equal(syntax_text(f), own_ctor_of(analysis_type_name(call, 0)))
-     else false)
-  else false;
+  own_is_constructor(syntax_core_child(call, "fn"));
 for_syntax own_arg => fn(call, i, a, moved) =>
   let mode = analysis_param_mode(call, i) in
   if own_call_of(call, "own_drop") then

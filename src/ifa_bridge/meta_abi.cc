@@ -450,6 +450,14 @@ extern "C" const char *_CG_stx_identifier_kind(int64_t h) {
       langwb::syntax::SyntaxObj probe = *stx;
       if (ctx && ctx->def_scope()) probe.scopes.flip(ctx->def_scope());
       kind = g_meta_session->identifier_kind(&probe, ctx ? ctx->lexical_env() : nullptr);
+      // FO-17: a constructor the name's code can see, among the program's
+      // (the macro's own Workbench is its language's).
+      if (!*kind && ctx && ctx->expander()) {
+        if (const langwb::ifa_bridge::PrimRegistry *reg = ctx->expander()->program_prims()) {
+          if (const langwb::ifa_bridge::AdtVariant *v = reg->find_variant(probe.text); v && v->visible_to(probe.scopes))
+            kind = "constructor";
+        }
+      }
     }
   }
   size_t n = std::strlen(kind);

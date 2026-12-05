@@ -612,7 +612,10 @@ them first; and at a call, `&`/`&mut` against the parameter's mode (M0).
   `syntax_identifier_kind` says `""` for a constructor, a local function
   and an internal primitive alike (and once `"bound"` for an unbound
   generated name). *Workaround:* a constructor is a node whose one type is
-  `T::C` with `C` its text.
+  `T::C` with `C` its text. *Fixed (after M5, general):*
+  `syntax_identifier_kind` says `"constructor"` for a constructor the
+  name's code can see, looked up in the program's registry (each macro
+  expander points at its Workbench's); Own's checker uses it.
 - **FO-18. `syntax_text_is` compares a node's own token.** On a wrapper
   node it is empty, so comparing an identifier's wrapper against `"Nil"`
   was always false. *Workaround:* `string_equal(syntax_text(n), …)`;
@@ -764,7 +767,10 @@ A capture that is itself a borrow is lent on (or, kept, an error).
   level, so the order contours are analyzed in picks it: `apply(keep_it,
   &v)` is noted "apply returns a new object that holds it", not "passes it
   to 'keep_it', which keeps it". Both are true. *Fix (later):* prefer the
-  reason nearest the parameter.
+  reason nearest the parameter. *Fixed (after M5):* at one mode, a nearer
+  reason replaces one found first: "returns a new object that holds it"
+  ranks below a reason about the parameter itself, so the note is "apply
+  passes it to 'keep_it', which keeps it".
 - **The checker's cost.** At 960 lines, `own.lang`'s checker takes about
   0.3 s more CPU to analyze and compile than M2's (it is compiled on each
   run). *Fix (later):* cache compiled checks across runs, as grammar tables

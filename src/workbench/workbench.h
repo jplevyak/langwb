@@ -77,6 +77,10 @@ class Workbench {
   // Creates a bare Workbench with zero C++ grammar rules (only runtime prims
   // and Phase-1 Meta-ABI), intended to boot completely from `#lang prelude`.
   static Workbench create_bare();
+  // Its stages point at its own registry (FO-17): built in place, never
+  // copied or moved.
+  Workbench(const Workbench &) = delete;
+  Workbench(Workbench &&) = delete;
 
   parse::GrammarDef &grammar_def() { return grammar_def_; }
   parse::GrammarDef &decl_grammar() { return decl_grammar_; }

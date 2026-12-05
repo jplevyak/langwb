@@ -2504,6 +2504,9 @@ struct ParamModeInfo {
   // Step 17 M5 (W8 a): the result is a borrow of it: 1 shared, 2 mutable.
   int returns_borrow = 0;
   std::string reason;
+  // FO-33: how indirect the reason is (0: it is stored, passed or returned
+  // itself; 1: only inside the result): at one mode the nearest one wins.
+  int reason_rank = 0;
   // Step 17 M2: where: the store, return or call that made the mode.
   const syntax::SyntaxObj *site = nullptr;
   // It may hold a record (a value ownership moves); else its mode says
@@ -2622,10 +2625,22 @@ void compute_param_modes(FA *fa) {
     bool changed_modes = false;
     // The node being looked at, for a raised mode's site.
     PNode *at = nullptr;
-    auto raise = [&](int i, int m, std::string why) {
-      if (i < 0 || static_cast<size_t>(i) >= modes.size() || modes[i].mode >= m) return;
+    auto raise = [&](int i, int m, std::string why, int rank = 0) {
+      if (i < 0 || static_cast<size_t>(i) >= modes.size()) return;
+      if (modes[i].mode > m) return;
+      if (modes[i].mode == m) {
+        // FO-33: a nearer reason replaces one found first (the mode is the
+        // same, so the analysis needn't run again for it).
+        if (rank < modes[i].reason_rank) {
+          modes[i].reason = std::move(why);
+          modes[i].reason_rank = rank;
+          modes[i].site = code_node(at);
+        }
+        return;
+      }
       modes[i].mode = m;
       modes[i].reason = std::move(why);
+      modes[i].reason_rank = rank;
       modes[i].site = code_node(at);
       changed_modes = true;
     };
@@ -2814,7 +2829,7 @@ void compute_param_modes(FA *fa) {
             }
             each_bit(r.whole, [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
             each_bit(r.cwhole & ~r.whole, [&](int k) {
-              raise(k, PM_Keep, "returns a new object that holds it");
+              raise(k, PM_Keep, "returns a new object that holds it", 1);
               set_returns(k, true);
             });
             each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "returns a part of it"); });
