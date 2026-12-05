@@ -2539,6 +2539,24 @@ expect_eval "s14_helper_value_calls_function" \
 expect_eval "fo17_identifier_kind_constructor" \
   'type Option = None | Some(val); macro k => syntax_parse("expr", string_concat(string_concat("\"", syntax_identifier_kind(syntax_argument(syntax_form(), 0))), "\"")); def f = fn(x) => x; string_concat(string_concat(k(Some), k(None)), k(f))' \
   "\"constructorconstructorbound\""
+# FO-5: `&&` and `||` (below `==`, evaluating the right operand only when
+# the left doesn't decide), `fn()` with no parameters, and `is_empty`, a
+# bool `is_nil`, in programs and in compile-time code.
+expect_eval "fo5_and_or_precedence" 'if 1 == 2 || 2 == 2 && 3 == 4 then 1 else 0' "0"
+expect_eval "fo5_and_or_short_circuit" \
+  'let t = fn() => { println("ran"); true } in if false && t() then 1 else 2' "2"
+expect_eval "fo5_or_short_circuit" 'let t = fn() => { println("ran"); true } in if true || t() then 7 else 0' "7"
+expect_eval "fo5_and_evaluates_right" 'let t = fn() => { println("ran"); true } in if true && t() then 7 else 0' "$(printf 'ran\n7')"
+expect_error "fo5_and_operand_must_be_bool" 'if 1 && true then 1 else 0' \
+  "left operand of '&&' must be bool, got int64"
+expect_eval "fo5_zero_param_fn" 'let n = 5 in let g = fn() => n * 2 in g() + g()' "20"
+expect_eval "fo5_is_empty" 'let l = [4] in if is_empty([]) && is_empty(l) == false then head(l) else 0' "4"
+expect_eval "fo5_compile_time" \
+  'for_syntax k => fn() => 7; for_syntax len => fn(l) => if is_empty(l) then 0 else 1 + len(tail(l)); for_syntax ok => fn(a, b) => a > 0 && b > 0 || a == k(); macro m => syntax_int64(if ok(7, 0) && ok(1, 1) then len([1, 2, 3]) else 0); m()' \
+  "3"
+# FO-27: a name a `let` bound, used after the `;` that ends its body.
+expect_error "fo27_let_body_ends_at_semicolon" '{ let x = 1 in x; x + 1 }' \
+  "1:6: note: 'x' is bound here, but a 'let ... in' body ends at the first ';'"
 # FO-15: a macro that writes a call to itself: the nested expansion's
 # unhygienic names are the user's at the first call (here a `let`'s), not
 # the macro's, at the syntax stage and the analysis stage (a `.lang`).
@@ -3467,9 +3485,9 @@ S13="$AOT_TMP_DIR/s13"
 mkdir -p "$S13"
 fl20_check "s13_trace_failed_evaluation" "$(printf '%s\n' 'begin' \
   'module 0 <input> lang=- scope=1 source_bytes=42' \
-  '  form 0 stmt 1:0 parser-choices=1 cst=stmt/18 syntax_stage=stmt/18 "def f = fn(x) => x + 1"' \
+  '  form 0 stmt 1:0 parser-choices=1 cst=stmt/19 syntax_stage=stmt/19 "def f = fn(x) => x + 1"' \
   '  form 0 stmt 1:24 parser-choices=1 cst=stmt/29 syntax_stage=stmt/29 "f(2) + f({ a: 1 })"' \
-  'syntax_stage module/48' \
+  'syntax_stage module/49' \
   "diagnostic error type -:1:19 invalid operand to '+': record { a }" \
   'run 0 syntax_stage failed passes=3' \
   'end module 0 failed forms=2' \
@@ -3677,10 +3695,10 @@ fl20_check "s13_record_cache_keys" "$(printf '%s\n' 'entry.ml|changed' 'd_b.ml|s
 # derivation `$left N` priorities rule out is recorded with the child that
 # could not appear there.
 fl20_check "s13_record_parser_choices" "$(printf '%s\n' \
-  "rule-priority|expr '-' expr \$left 3|right|expr '-' expr \$left 3|1:0-1:9|1 - 2 - 3" \
-  "rule-priority|expr '*' expr \$left 4|left|expr '-' expr \$left 3|1:0-1:13|1 - 2 - 3 * 4" \
-  "rule-priority|expr '-' expr \$left 3|right|expr '-' expr \$left 3|1:0-1:13|1 - 2 - 3 * 4" \
-  "rule-priority|expr '*' expr \$left 4|left|expr '-' expr \$left 3|1:4-1:13|2 - 3 * 4")" \
+  "rule-priority|expr '-' expr \$left 5|right|expr '-' expr \$left 5|1:0-1:9|1 - 2 - 3" \
+  "rule-priority|expr '*' expr \$left 6|left|expr '-' expr \$left 5|1:0-1:13|1 - 2 - 3 * 4" \
+  "rule-priority|expr '-' expr \$left 5|right|expr '-' expr \$left 5|1:0-1:13|1 - 2 - 3 * 4" \
+  "rule-priority|expr '*' expr \$left 6|left|expr '-' expr \$left 5|1:4-1:13|2 - 3 * 4")" \
   s13_rq "$S13/choices.db" "select kind, dropped_rule, child, kept_rule, line || ':' || col || '-' || end_line || ':' || end_col, text
       from parse_choice order by col, end_col, dropped_rule" \
   -e '1 - 2 - 3 * 4'

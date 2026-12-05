@@ -129,9 +129,9 @@ to (§6.2).
 
 | Form | Meaning |
 |---|---|
-| `let x = e in body` | Binding. |
+| `let x = e in body` | Binding. `body` is one expression: it ends at the first `;`, so `let x = 1 in a; b` binds `x` in `a` only (write `let x = 1 in { a; b }`). |
 | `rec f = fn(…) => … in body` | Recursive binding. |
-| `fn(a, b) => e` | Function (a closure). |
+| `fn(a, b) => e`, `fn() => e` | Function (a closure). |
 | `f(a, b)`, `f()` | Call. |
 | `if c then a else b` | Conditional. |
 | `while c do e` | Loop. |
@@ -139,7 +139,7 @@ to (§6.2).
 | `p.x = e` | Assignment to a record field. The left side is a `field_lhs`: a name, `( e )`, a field chain or a call. |
 | `{ x: 1, y: 2 }`, `p.x` | Record, field access. |
 | `{ def f = e; …; e }` | Block: definitions (mutually recursive) and expressions, separated by `;`; its value is the last one's. |
-| `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` | Operators, lowest first in four levels (`==` `!=`; comparisons; `+` `-`; `*` `/`), all left-associative. |
+| `\|\|`, `&&`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` | Operators, lowest first in six levels (`\|\|`, priority 1; `&&`, 2; `==` `!=`, 3; comparisons, 4; `+` `-`, 5; `*` `/`, 6; then field access and calls, 7), all left-associative. `a && b` and `a \|\| b` evaluate `b` only when `a` doesn't decide the result; both operands are `bool`. |
 | `42`, `1.5`, `2.5e-1`, `1e3`, `"text"`, `true`, `false` | Literals. A float needs a digit on both sides of `.`. |
 | `using syntax E in { … }` | The block is parsed with the syntax extension `E` (§5.8). |
 | `comptime(e)` | `e` is compiled and run at compile time; its value is a constant. |
@@ -163,8 +163,9 @@ of a program prints as the README's *Status & Limitations* describes
 
 `clamp`, `runtime_val` (a value the analysis cannot see through: for
 tests), `cons`, `nil`, `head`, `head_str`, `head_bool`, `head_tag`,
-`head_list`, `tail`, `is_nil`, `list_len`, `c_call`, and the macros
-`pow_opt`, `if_const`, `sum_fields`, `with_tmp`, `comptime`. These belong to
+`head_list`, `tail`, `is_nil` (`1` for `[]`, else `0`), `list_len`,
+`c_call`, and the macros `is_empty` (`is_nil` as a `bool`), `pow_opt`,
+`if_const`, `sum_fields`, `with_tmp`, `comptime`. These belong to
 minilang: a language with an explicit interface (§5.10) shows them only if
 it provides them, and `--bare` starts without them.
 
@@ -327,7 +328,7 @@ Transfer bodies have only the transfer API (§7.3).
 
 ```text
 syntax_ext power {
-  grammar expr += expr '**' expr right(6) …;
+  grammar expr += expr '**' expr right(8) …;
   syntax_rule form pow_e($a:expr, _, $b:expr) => fast_pow($a, $b);
 };
 ```
@@ -399,7 +400,7 @@ back to the language's grammar (so `check` can be an ordinary identifier).
 ### 6.1 Syntax
 
 ```text
-grammar expr += expr '+' expr left(3) core(binop, lhs=0, op=1, rhs=2);
+grammar expr += expr '+' expr left(5) core(binop, lhs=0, op=1, rhs=2);
 grammar int_lit : "[0-9]+" core(datum);
 grammar {
   reserve 'if', 'then', 'else';

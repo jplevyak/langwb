@@ -522,6 +522,11 @@ examples/own/m0/own_check.ml examples/own/m0/stack.ml > /tmp/s.ml &&
   unknown.
 - **FO-5. Phase-1 minilang.** No `nil` (`[]`), `is_nil` returns `int64`,
   no `&&` / `||` (nested `if`s), no zero-parameter `fn`. Known; small.
+  *Fixed (after M5, general):* `a || b` and `a && b` (priorities 1 and 2,
+  below `==`, which moved up two with the rest), lowered as nested `if`s,
+  so `b` runs only when `a` doesn't decide and both are `bool`; `fn() =>
+  e`; and `is_empty(l)`, `is_nil` as a `bool`. They work in compile-time
+  code too. `is_nil` still returns `int64`, as existing code expects.
 - **FO-6. Core slots by position.** The checker reads a `let`'s parts as
   children 3 and 5 of minilang's grammar. *Fix (M1):* W9.
 - **FO-7. Messages.** Reasons name IFA's function (`push`, after
@@ -702,7 +707,10 @@ the callee's store, return or call that made the mode (W1's site).
   acc, f)`).
 - **FO-27. Minilang's `let … in a; b`** scopes the binder over `a` only
   (as before: FO-5's kind). Two checker functions failed with an unbound
-  identifier until their bodies were braced.
+  identifier until their bodies were braced. *After M5:* still the rule
+  (a `let`'s body is one expression), but the error now says so: a name
+  used after the `;` that ended its `let`'s body gets a note at the `let`
+  ("a 'let ... in' body ends at the first ';': brace it").
 
 **Not yet:** closures (their captures: M3), a borrow kept in a loop across
 iterations (a conflict is recorded only on borrows live at the action),

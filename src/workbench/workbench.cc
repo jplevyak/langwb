@@ -241,7 +241,7 @@ namespace {
 constexpr const char *kMinilangNames[] = {
     "clamp",  "runtime_val", "cons",     "nil",     "head",       "head_str", "head_bool",
     "head_tag", "head_list", "tail",     "is_nil",  "list_len",   "pow_opt",  "if_const",
-    "sum_fields", "c_call",  "with_tmp", "comptime",
+    "sum_fields", "c_call",  "with_tmp", "comptime", "is_empty",
 };
 }  // namespace
 
@@ -1843,7 +1843,7 @@ void Workbench::init_default_minilang() {
                         CoreRuleMeta{.kind = CoreFormKind::App, .fn = 0, .args = 2});
   grammar_def_.add_rule("field_lhs", "field_lhs '(' ')'", {},
                         CoreRuleMeta{.kind = CoreFormKind::App, .fn = 0});
-  grammar_def_.add_rule("expr", "'fn' '(' params ')' '=>' expr", "$right 0",
+  grammar_def_.add_rule("expr", "'fn' '(' params? ')' '=>' expr", "$right 0",
                         CoreRuleMeta{.kind = CoreFormKind::Lambda, .bind = 2, .body = 5});
   grammar_def_.add_rule("expr", "'using' 'syntax' \"[a-zA-Z_][a-zA-Z0-9_]*\" 'in' raw_block",
                         "$right 0",
@@ -1854,25 +1854,29 @@ void Workbench::init_default_minilang() {
   grammar_def_.add_rule("raw_atom", "'(' raw_text? ')'");
   grammar_def_.add_rule("raw_atom", R"d("\"([^\"\\]|\\[^])*\"")d");
   grammar_def_.add_rule("raw_atom", "\"[^(){}\\\"]+\"");
-  grammar_def_.add_rule("expr", "expr '==' expr", "$left 1", kBinOp);
-  grammar_def_.add_rule("expr", "expr '!=' expr", "$left 1", kBinOp);
-  grammar_def_.add_rule("expr", "expr '<' expr", "$left 2", kBinOp);
-  grammar_def_.add_rule("expr", "expr '<=' expr", "$left 2", kBinOp);
-  grammar_def_.add_rule("expr", "expr '>' expr", "$left 2", kBinOp);
-  grammar_def_.add_rule("expr", "expr '>=' expr", "$left 2", kBinOp);
-  grammar_def_.add_rule("expr", "expr '+' expr", "$left 3", kBinOp);
-  grammar_def_.add_rule("expr", "expr '-' expr", "$left 3", kBinOp);
-  grammar_def_.add_rule("expr", "expr '*' expr", "$left 4", kBinOp);
-  grammar_def_.add_rule("expr", "expr '/' expr", "$left 4", kBinOp);
-  grammar_def_.add_rule("expr", "expr '.' \"[a-zA-Z_][a-zA-Z0-9_]*\"", "$left 5",
+  // `a || b` and `a && b` (FO-5): below `==`; the lowering evaluates `b`
+  // only when `a` doesn't decide.
+  grammar_def_.add_rule("expr", "expr '||' expr", "$left 1", kBinOp);
+  grammar_def_.add_rule("expr", "expr '&&' expr", "$left 2", kBinOp);
+  grammar_def_.add_rule("expr", "expr '==' expr", "$left 3", kBinOp);
+  grammar_def_.add_rule("expr", "expr '!=' expr", "$left 3", kBinOp);
+  grammar_def_.add_rule("expr", "expr '<' expr", "$left 4", kBinOp);
+  grammar_def_.add_rule("expr", "expr '<=' expr", "$left 4", kBinOp);
+  grammar_def_.add_rule("expr", "expr '>' expr", "$left 4", kBinOp);
+  grammar_def_.add_rule("expr", "expr '>=' expr", "$left 4", kBinOp);
+  grammar_def_.add_rule("expr", "expr '+' expr", "$left 5", kBinOp);
+  grammar_def_.add_rule("expr", "expr '-' expr", "$left 5", kBinOp);
+  grammar_def_.add_rule("expr", "expr '*' expr", "$left 6", kBinOp);
+  grammar_def_.add_rule("expr", "expr '/' expr", "$left 6", kBinOp);
+  grammar_def_.add_rule("expr", "expr '.' \"[a-zA-Z_][a-zA-Z0-9_]*\"", "$left 7",
                         CoreRuleMeta{.kind = CoreFormKind::Field, .obj = 0, .field = 2});
   grammar_def_.add_rule("expr", "'{' fields '}'", {},
                         CoreRuleMeta{.kind = CoreFormKind::Record, .fields = 1});
   grammar_def_.add_rule("expr", "'{' stmts '}'", {},
                         CoreRuleMeta{.kind = CoreFormKind::Seq, .inner = 1});
-  grammar_def_.add_rule("expr", "expr '(' args ')'", "$left 5",
+  grammar_def_.add_rule("expr", "expr '(' args ')'", "$left 7",
                         CoreRuleMeta{.kind = CoreFormKind::App, .fn = 0, .args = 2});
-  grammar_def_.add_rule("expr", "expr '(' ')'", "$left 5",
+  grammar_def_.add_rule("expr", "expr '(' ')'", "$left 7",
                         CoreRuleMeta{.kind = CoreFormKind::App, .fn = 0});
   grammar_def_.add_rule("expr", "'(' expr ')'", {},
                         CoreRuleMeta{.kind = CoreFormKind::Paren, .inner = 1});
@@ -1932,6 +1936,13 @@ void Workbench::init_default_minilang() {
   grammar_def_.extend(ext);
 
   // Minilang-specific syntax macros (can also be defined in `prelude.lang`).
+  // `is_empty(l)`: `is_nil`'s test as a bool, for `if` and `&&` (FO-5).
+  syntax_stage_.register_call_macro("is_empty", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
+    if (call->children.size() < 3) return nullptr;
+    auto args = MacroExpander::collect_call_args(call->children[2]);
+    if (args.size() != 1) return nullptr;
+    return ctx.parse_template("expr", "is_nil(__l__) == 1", {{"__l__", args[0]}});
+  });
   syntax_stage_.register_call_macro("with_tmp", [](SyntaxObj *call, MacroContext &ctx) -> SyntaxObj * {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 2) return nullptr;

@@ -509,10 +509,21 @@ std::string visible_name_for(const PrimRegistry *prims, const syntax::SyntaxObj 
   return hidden_from_program(prims, view, target) ? std::string() : target;
 }
 
+// The binders of `let`s that ended at a `;` in the sequences being resolved
+// (FO-27): `let x = e in a; b` binds `x` in `a` only.
+std::vector<const syntax::SyntaxObj *> g_ended_lets;
+
 void report_unbound(const PrimRegistry *prims, const ResolveEnv &env, const syntax::SyntaxObj *id) {
   diag::Builder b(diag::Severity::Error, "resolve", syntax::range_of(id));
   b.printf("unbound identifier '%s'", id->text.c_str());
   print_origin_suffix(b, id);
+  for (auto it = g_ended_lets.rbegin(); it != g_ended_lets.rend(); ++it) {
+    if ((*it)->text != id->text) continue;
+    b.note(syntax::range_of(*it),
+           "'" + id->text + "' is bound here, but a 'let ... in' body ends at the first ';': "
+           "brace it ('let " + id->text + " = ... in { ...; ... }') to go on using '" + id->text + "'");
+    return;
+  }
   // A retired name (`stx_child`) or an internal spelling (`wb_eq`): name what
   // replaced it, as this code can write it.
   const std::string *now = prims ? prims->renamed_to(id->text) : nullptr;
@@ -975,6 +986,10 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
 
       // Pass 1: register all `Define` binders in block scope.
+      struct EndedLetsScope {
+        size_t n = g_ended_lets.size();
+        ~EndedLetsScope() { g_ended_lets.resize(n); }
+      } ended_lets_scope;
       ResolveEnv inner = env;
       for (const syntax::SyntaxObj *s : stmts) {
         const syntax::SyntaxObj *u = s;
@@ -1016,6 +1031,19 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           }
         } else {
           if (!resolve_node(u, inner, prims, out, lambda_depth)) return false;
+          // A `let` chain as a statement: its binders end here.
+          for (const syntax::SyntaxObj *l = u; l && l->core.kind == CoreFormKind::Let;) {
+            if (l->core.bind < 0 || static_cast<size_t>(l->core.bind) >= l->children.size()) break;
+            if (const syntax::SyntaxObj *binder =
+                    unwrap_ident_node(l->children[static_cast<size_t>(l->core.bind)])) {
+              g_ended_lets.push_back(binder);
+            }
+            if (l->core.body < 0 || static_cast<size_t>(l->core.body) >= l->children.size()) break;
+            l = l->children[static_cast<size_t>(l->core.body)];
+            while (l && l->core.kind == CoreFormKind::PassThrough && l->children.size() == 1) {
+              l = l->children[0];
+            }
+          }
         }
       }
       return true;
@@ -1209,9 +1237,9 @@ std::string role_desc(const syntax::SyntaxObj *construct, const std::string &wha
 // whose branch narrowing depends on the IF testing it directly.
 Sym *name_literal_condition(Sym *cond, Code **cond_code, const syntax::SyntaxObj *test_node,
                             const syntax::SyntaxObj *construct_node, const char *construct,
-                            LowerCtx &lctx) {
+                            LowerCtx &lctx, const char *what = "condition") {
   if (!cond || !cond->is_constant || cond->type == sym_bool) return cond;
-  std::string label = role_desc(construct_node, "condition", "of", "in", construct);
+  std::string label = role_desc(construct_node, what, "of", "in", construct);
   Sym *named = new_local(lctx, if1_cannonicalize_string(if1, label.c_str()));
   value_roles()[named] = ValueRole{label, "bool"};
   attach_loc(named, test_node);
@@ -1625,6 +1653,38 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
     }
 
     case CoreFormKind::BinOp: {
+      // `a && b` and `a || b` (FO-5) evaluate `b` only when `a` doesn't
+      // decide: `if a then (if b then true else false) else false`, so
+      // both are conditions (bool) and so is the result.
+      if (const syntax::SyntaxObj *opn = node->children[static_cast<size_t>(node->core.op)];
+          opn->text == "&&" || opn->text == "||") {
+        const bool is_and = opn->text == "&&";
+        const syntax::SyntaxObj *lhs_node = node->children[static_cast<size_t>(node->core.lhs)];
+        const syntax::SyntaxObj *rhs_node = node->children[static_cast<size_t>(node->core.rhs)];
+        auto cond = [&](const syntax::SyntaxObj *n, Code **c, const char *what) {
+          return name_literal_condition(lower_expr(n, c, env, lctx), c, n, node,
+                                        opn->text.c_str(), lctx, what);
+        };
+        Code *rhs_code = nullptr;
+        Sym *rhs = cond(rhs_node, &rhs_code, "right operand");
+        if (!rhs) return nullptr;
+        Sym *rhs_bool = new_local(lctx);
+        attach_loc(rhs_bool, node);
+        Code *inner = if1_if(if1, &rhs_code, nullptr, rhs, nullptr, sym_true, nullptr, sym_false,
+                             rhs_bool);
+        attach_loc(inner, node, rhs_bool);
+        Code *lhs_code = nullptr;
+        Sym *lhs = cond(lhs_node, &lhs_code, "left operand");
+        if (!lhs) return nullptr;
+        Sym *res = new_local(lctx);
+        attach_loc(res, node);
+        Code *outer = is_and ? if1_if(if1, code, lhs_code, lhs, rhs_code, rhs_bool, nullptr,
+                                      sym_false, res)
+                             : if1_if(if1, code, lhs_code, lhs, nullptr, sym_true, rhs_code,
+                                      rhs_bool, res);
+        attach_loc(outer, node, res);
+        return record(res);
+      }
       Sym *lhs = lower_expr(node->children[static_cast<size_t>(node->core.lhs)], code, env, lctx);
       Sym *rhs = lower_expr(node->children[static_cast<size_t>(node->core.rhs)], code, env, lctx);
       if (!lhs || !rhs) return nullptr;
@@ -4213,6 +4273,15 @@ bool guest_message(const ATypeViolation *v, const syntax::SyntaxObj *node, Guest
   // violation is IFA's bool check on the IF itself.
   if (PNode *pn = (v->send && v->send->var) ? v->send->var->def : nullptr;
       pn && pn->code && pn->code->kind == Code_IF) {
+    if (node->core.kind == parse::CoreFormKind::BinOp && node->core.op >= 0 &&
+        static_cast<size_t>(node->core.op) < node->children.size()) {
+      const std::string &op = node->children[static_cast<size_t>(node->core.op)]->text;
+      if (op == "&&" || op == "||") {
+        *out = GuestMessage{role_desc(node, "operand", "of", "in", op) + " must be bool", ", got ",
+                            got};
+        return true;
+      }
+    }
     const char *kw = node->core.kind == parse::CoreFormKind::While ? "while" : "if";
     *out = GuestMessage{role_desc(node, "condition", "of", "in", kw) + " must be bool", ", got ",
                         got};
