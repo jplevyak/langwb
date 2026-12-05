@@ -166,6 +166,7 @@ class AnalysisAttrs {
   struct ClosureCaptures {
     std::vector<std::vector<std::string>> types;
     std::vector<int> modes;
+    int64_t fn_id = 0;  // its function's node (`analysis_closure_function_id`)
   };
   void set_closure_captures(std::string type, ClosureCaptures c) { closure_captures_[std::move(type)] = std::move(c); }
   const ClosureCaptures *closure_captures(const std::string &type) const {

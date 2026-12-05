@@ -4955,6 +4955,16 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
         }
         continue;
       }
+      // A plain function (one that captures nothing) is, to a field's
+      // drop, a closure with no captures (FO-40): its id tells it apart.
+      if (cs->sym && cs->sym->fun) {
+        std::string name = value_type_name(cs);
+        if (!name.empty()) {
+          closures[name];
+          closure_funs[name] = cs->sym->fun;
+        }
+        continue;
+      }
       Sym *t = type_of(cs);
       if (!t || !t->name || t->type_kind != Type_RECORD) continue;
       std::vector<Sym *> fields;
@@ -4992,6 +5002,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       for (auto &set : row) cc.types.emplace_back(set.begin(), set.end());
       cc.modes.assign(row.size(), -1);
       Fun *g = closure_funs[name];
+      cc.fn_id = fun_origin_id(g);
       for (auto &[es, pms] : g_param_modes) {
         if (!es || !es->fun || es->fun->sym != g->sym) continue;
         for (size_t k = 0; k < row.size() && k + 1 < pms.size(); ++k)

@@ -956,7 +956,15 @@ when scopes drop nothing).
   else expanded before its other arguments were analyzed
   (`analysis_function_id(add(0))` saw nothing), and at the syntax stage
   every analysis query reads 0, so a macro writing `closure_is` must write
-  something neutral when the id is 0. Getting there fixed three general gaps. Parameter modes never saw a
+  something neutral when the id is 0. Step 3 is done: Own's glue for a
+  set of closure types that keep different captures is a chain of
+  `closure_is(__v__, id)` tests, each dropping that closure's kept
+  captures (`examples/own/callbacks_differ.own`, in every mode and AOT);
+  the error is left for a closure type whose function is unknown.
+  `analysis_closure_function_id(t)` gives a closure type's id; a plain
+  function in a field is a closure type with no captures (its name, as
+  the field's types give it), so the glue drops nothing for it and never
+  frees it (its value is the function's address). Getting there fixed three general gaps. Parameter modes never saw a
   closure hold its captures, so `fn make(f) { Holder(|y| discard(f)) }`
   had `f: read` and the caller dropped the file the closure still kept: a
   closure built in a function now holds the captures its function keeps,
@@ -1167,7 +1175,8 @@ temporary whose borrow a call returns lives to its statement's end
 (FO-49).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
-drop), except closures held by records. M5 (W8) is the stretch; extending
+drop), except closures held by records (since fixed, after M5: alike, or
+by `closure_is`). M5 (W8) is the stretch; extending
 the oracle to moves (FO-43) would test rule 1 directly first. Caching
 compiled checks across runs would cut the checker's cost (§10, M3).
 

@@ -1,0 +1,29 @@
+#lang own
+# callbacks_differ.own — one record field holding closures of functions
+# that keep different captures, or a plain function (FO-40). Dropping a
+# Callback asks which function its closure is (`closure_is`) and drops
+# what that one keeps: the file and the aux file, the file alone, or
+# nothing (a plain function keeps nothing).
+
+type File = File(name);
+type Callback = Callback(f);
+drop File(name) { println(str_concat("close ", name)) }
+
+fn discard(f) { drop(f) }
+fn fire(c) { match c { Callback(g) => g(10) } }
+
+fn make(f, e, n, k) {
+  if k == 0 { Callback(|y| { discard(f); discard(e); y + n }) }
+  else if k == 1 { drop(e); Callback(|y| { discard(f); y * n }) }
+  else { drop(f); drop(e); Callback(|y| y - 1) }
+}
+
+fn main() {
+  let i = 0;
+  while i < 6 {
+    let c = make(File("log"), File("aux"), i + 2, if i >= 3 { i - 3 } else { i });
+    if i >= 3 { println(fire(c)) } else { println("dropped"); drop(c); 0 };
+    i = i + 1
+  };
+  0
+}

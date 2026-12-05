@@ -1031,6 +1031,14 @@ extern "C" int64_t _CG_attr_closure_capture_count(const char *t) {
   const auto *c = closure_of(t);
   return c ? static_cast<int64_t>(c->types.size()) : -1;
 }
+// FO-40: the id of the node closure type `t`'s function is written at, as
+// `analysis_function_id` gives it (`closure_is` tests against it); 0 if
+// `t` is not a closure type.
+extern "C" int64_t _CG_attr_closure_fn_id(const char *t) {
+  if (syntax_stage_reads_analysis("analysis_closure_function_id")) return 0;
+  const auto *c = closure_of(t);
+  return c ? c->fn_id : 0;
+}
 extern "C" int64_t _CG_attr_closure_capture_type_count(const char *t, int64_t k) {
   if (syntax_stage_reads_analysis("analysis_closure_capture_type_count")) return 0;
   const auto *c = closure_of(t);
@@ -1732,6 +1740,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_record_field_type_count", true);
   reg_i64("attr_closure_capture_count", true);
   reg_i64("attr_fn_id", true);
+  reg_i64("attr_closure_fn_id", true);
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",

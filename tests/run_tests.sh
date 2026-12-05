@@ -5239,24 +5239,29 @@ sed 's|  println(name_in(&make("t1")));|  let e = inner(\&make("t2"));|' "$AOT_T
 _expect_file_error "s17_fo49_temporary_outlived" "$AOT_TMP_DIR/temporary/tmp_bad.own" \
   "9:16: error: a borrow of a temporary: 'inner' returns a borrow of it, which would outlive it: bind it to a local first"
 # FO-40: one field holding closures of different functions. They keep the
-# same captures, so they drop alike (with the oracle too); a value whose
-# closures keep different captures is an error.
+# same captures, so they drop alike (with the oracle too).
 for oracle in 0 1; do
   got="$(OWN_ORACLE=$oracle "$LANGWB" examples/own/callbacks.own 2>&1)" || true
   if [[ "$got" == "$(cat examples/own/callbacks.expected)" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_fo40_callbacks_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
-sed -e 's|  if k == 1 { Callback(\|y\| { discard(f); y + n }) }|  if k == 1 { Callback(\|y\| { discard(f); discard(e); y + n }) }|' \
-    -e 's|fn make(f, n, k) {|fn make(f, e, n, k) {|' \
-    -e 's|  else { Callback(\|y\| { discard(f); y \* n }) }|  else { drop(e); Callback(\|y\| { discard(f); y * n }) }|' \
-    -e 's|make(File("log"), i + 2, i)|make(File("log"), File("aux"), i + 2, i)|' \
-    examples/own/callbacks.own > "$AOT_TMP_DIR/callbacks_bad.own"
+# Closures that keep different captures, or a plain function, in one field:
+# the drop asks which function it is (`closure_is`). JIT, oracle, freed
+# and scribbled, AOT.
+_expect_file "s17_fo40_callbacks_differ" "examples/own/callbacks_differ.own"
+for mode in "OWN_ORACLE=1" "LANGWB_FREE_SCRIBBLE=1"; do
+  got="$(env $mode "$LANGWB" examples/own/callbacks_differ.own 2>&1)" || true
+  if [[ "$got" == "$(cat examples/own/callbacks_differ.expected)" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo40_callbacks_differ_$mode]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+rm -f "$AOT_TMP_DIR/s17_callbacks_differ"
+if "$LANGWB" build examples/own/callbacks_differ.own -o "$AOT_TMP_DIR/s17_callbacks_differ" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/s17_callbacks_differ" 2>&1)" == "$(cat examples/own/callbacks_differ.expected)" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s17_fo40_callbacks_differ_aot]" >&2; FAIL=$((FAIL + 1)); fi
 sed 's/fn fire(c) { match c { Callback(g) => g(10) } }/fn fire(c) { match c { Callback(g) => { g(10); g(10) } } }/' \
     examples/own/callbacks.own > "$AOT_TMP_DIR/callbacks_twice.own"
 _expect_file_error "s17_fo40_callbacks_used_up" "$AOT_TMP_DIR/callbacks_twice.own" \
   "13:47: error: 'g' was used up by a call at 13:40"
-_expect_file_error "s17_fo40_callbacks_disagree" "$AOT_TMP_DIR/callbacks_bad.own" \
-  "23:12: error: Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)"
 # Compiled meta modules are cached on disk (LANGWB_META_CACHE): a second
 # run compiles none and prints the same; a damaged entry is compiled again.
 MC="$AOT_TMP_DIR/meta_cache"

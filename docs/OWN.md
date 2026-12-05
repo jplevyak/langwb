@@ -276,8 +276,10 @@ decides whether it runs; what the statement evaluates before it still
 runs first, and temporaries drop in the reverse of their order. A borrow
 that outlives the statement (`let r = inner(&make("t"))`) is an error:
 bind the temporary to a local first. One record field may hold
-closures of different functions only if they keep the same captures
-(`callbacks.own`). A drop frees its value; values without a drop are
+closures of different functions, and plain functions: closures that keep
+the same captures drop alike (`callbacks.own`); otherwise the drop asks
+which function the closure is and drops what that one keeps
+(`callbacks_differ.own`). A drop frees its value; values without a drop are
 left to the collector. Own checks
 the code the program reaches: a function or closure nothing calls gets a
 warning ("Own can't fully check this: nothing calls it"), and its

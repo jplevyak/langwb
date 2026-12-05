@@ -328,10 +328,12 @@ for_syntax own_fields_need_drop => fn(t, k, seen) =>
 # A closure held in a field (FO-40) is dropped as a record of the
 # captures it keeps (`analysis_closure_capture_*`; `closure_capture(c, k)`
 # reads one): its parts are those captures; one it only borrows is not
-# its to drop. A set the glue can take apart: records, or closure types
-# whose functions keep the same captures (the glue can't tell closures of
-# different functions apart, so it drops them alike: each kept capture,
-# which may hold what that capture holds in any of them).
+# its to drop. A set the glue can take apart: records, or closure types.
+# Closures of functions that keep the same captures drop alike (each kept
+# capture, which may hold what that capture holds in any of them);
+# otherwise the glue asks which function the closure is (`closure_is`,
+# by `analysis_closure_function_id`) and drops that one's. A plain
+# function is a closure type with no captures: nothing to drop.
 for_syntax own_is_closure_type => fn(t) => analysis_closure_capture_count(t) >= 0;
 for_syntax own_part_count => fn(t) =>
   if own_is_closure_type(t) then analysis_closure_capture_count(t) else analysis_record_field_count(t);
@@ -345,8 +347,16 @@ for_syntax own_capture_set => fn(t, k, j, acc) =>
 for_syntax own_drop_set_ok => fn(set) =>
   if own_all_records(set) then true
   else if string_length(set) == 0 then false
-  else if own_all_closures(set) then own_closures_agree(set)
+  else if own_all_closures(set) then (if own_closures_agree(set) then true else own_closures_known(set))
   else false;
+# Closure types the glue can tell apart: each's function is known.
+for_syntax own_closures_known => fn(set) =>
+  if string_length(set) == 0 then true
+  else if analysis_closure_function_id(own_first(set, " ")) == 0 then false
+  else own_closures_known(own_rest(set, " "));
+# Closure types dropped alike: several, keeping the same captures.
+for_syntax own_closures_alike => fn(set) =>
+  if own_all_closures(set) then (if own_one_type(set) then false else own_closures_agree(set)) else false;
 for_syntax own_all_closures => fn(set) =>
   if string_length(set) == 0 then true
   else if own_is_closure_type(own_first(set, " ")) then own_all_closures(own_rest(set, " "))
@@ -378,7 +388,7 @@ for_syntax own_union_part => fn(set, k, acc) =>
 for_syntax own_set_undroppable => fn(set, seen) =>
   if string_length(set) == 0 then false
   else if own_has_word(seen, own_dkey(set), " ") then false
-  else if (if own_all_closures(set) then (if own_one_type(set) then false else own_closures_agree(set) == false) else false)
+  else if (if own_all_closures(set) then (if own_closures_agree(set) then false else own_closures_known(set) == false) else false)
   then own_types_need_drop(set, "")
   else own_parts_undroppable(set, own_add_word(seen, own_dkey(set), " "));
 for_syntax own_parts_undroppable => fn(ts, seen) =>
@@ -399,7 +409,7 @@ for_syntax own_dtype_children => fn(t, k, acc) =>
     let f = own_part_set(t, k) in
     own_dtype_children(t, k + 1, if own_drop_set_ok(f) then own_add_word(acc, f, "|") else acc);
 for_syntax own_dset_children => fn(set, acc) =>
-  if (if own_all_closures(set) then own_one_type(set) == false else false) then own_dunion_children(set, 0, own_max_parts(set, 0), acc)
+  if own_closures_alike(set) then own_dunion_children(set, 0, own_max_parts(set, 0), acc)
   else own_dset_children_each(set, acc);
 for_syntax own_dset_children_each => fn(set, acc) =>
   if string_length(set) == 0 then acc
@@ -434,7 +444,8 @@ for_syntax own_dctor => fn(t) =>
   let n = own_part_count(t) in
   cat3(cat3("{ ", if own_has_user_drop(t) then own_duser(t) else "", ""),
        own_dfields(t, 0, if n < 0 then 0 else n),
-       if own_frees(0) then "own_rt_free(__v__); 0 }" else "0 }");
+       # (A plain function, a closure type with no captures, is no memory.)
+       if (if own_frees(0) then n != 0 else false) then "own_rt_free(__v__); 0 }" else "0 }");
 for_syntax own_duser => fn(t) =>
   if own_oracle(0) then
     cat3(cat3("if own_rt_state(__v__) == 2 ", own_trap(cat3("a ", own_ctor_of(t), " dropped twice"), "its drop"), " else { 0 }; "),
@@ -452,7 +463,10 @@ for_syntax own_dclosures => fn(set, k, n) =>
 for_syntax own_ddispatch => fn(set) =>
   let t = own_first(set, " ") in
   if string_length(own_rest(set, " ")) == 0 then own_dctor(t)
-  else if own_all_closures(set) then cat3("{ ", own_dclosures(set, 0, own_max_parts(set, 0)), "0 }")
+  else if own_closures_alike(set) then cat3("{ ", own_dclosures(set, 0, own_max_parts(set, 0)), "0 }")
+  else if own_all_closures(set) then
+    cat3(cat3("if closure_is(__v__, ", int64_to_string(analysis_closure_function_id(t)), ") "),
+         own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"))
   else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(analysis_record_field_count(t)), ") ")),
             own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"));
 for_syntax own_dchildren => fn(sets) =>
