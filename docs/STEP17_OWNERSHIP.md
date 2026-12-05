@@ -581,7 +581,14 @@ them first; and at a call, `&`/`&mut` against the parameter's mode (M0).
   right-recursive list); and a `.lang` production may not be named like
   one of minilang's extensions (`match_arm`). Each cost a bisection of the
   grammar block, because the error is only "invalid declaration".
-  *Fix (later):* name the rule and the reason in that error.
+  *Fix (later):* name the rule and the reason in that error. *Fixed (after M5, general):* a `.lang`
+  declaration that doesn't parse is reported where it stops parsing, and an
+  empty alternative says so ("make the group optional instead"); a bad
+  `core(...)` names the form or slot and lists the valid ones; a
+  `passthrough` rule with tokens says tokens count and suggests
+  `core(paren, inner=N)` (checked where it is lowered, since a
+  `form_macro` may rewrite the node first). A production named like an
+  existing one already said so; `','?` inside a group is now accepted.
 - **FO-13. Arguments a macro wrote were miscounted.** The argument
   collector took only nodes of the production `expr`; a macro's output
   spliced into an argument (a block, a call `syntax_call` made) was split
@@ -658,7 +665,9 @@ the callee's store, return or call that made the mode (W1's site).
 - **FO-22. A `.lang` primitive named like one of IFA's.** `prim copy …`
   bound to IFA's own `copy`, silently: its transfer never ran. *Workaround:*
   `copy(e)` is a macro for `own_copy(e)`. *Fix (later):* warn when a
-  `prim` declaration's name is an IFA primitive's.
+  `prim` declaration's name is an IFA primitive's. *Fixed (after M5, general):* that
+  declaration is an error naming the reason (IFA's primitives' names are
+  listed by `prim_names` in `ifa/if1/prim_data.cc`).
 - **FO-23. Checks see the analysis before analysis macros.** Modes were
   computed with `copy` still the identity, so `find` returning
   `Some(copy(&e))` "kept" its parameter. *Fixed* (general):
@@ -897,7 +906,13 @@ when scopes drop nothing).
   store whose old value was not moved out (`analysis_form_macro setf_e`).
 - **FO-42. Order of declarations.** Helpers may call each other in any
   order, but a hook or macro sees only the helpers declared before it, so
-  the call-drop hook had to move below the checker it uses.
+  the call-drop hook had to move below the checker it uses. *Fixed (after M5, general):* a macro,
+  check or hook gathers its helpers at its first use, as its compilation
+  already waited for: the helpers declared before it, and any declared
+  after under a name none of those has (a redefinition below a macro is
+  not that macro's). A `prim`'s transfer body is still compiled where it is
+  declared. Hit again after M5: the `let` drop macro, moved, couldn't see
+  `own_unwrap`.
 - **FO-43. The oracle covers drops, not moves or borrows.** Moves and
   borrows are a property of variables, not objects, and there is no hook
   on a variable's use, so checking them at run time needs a per-variable

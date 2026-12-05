@@ -202,6 +202,9 @@ prim name [pure] transfer => e;
 ```
 
 - `c_call "sym"` calls the C function `sym`.
+- `name` may not be one of IFA's own primitives' names (`copy`, `len`,
+  `is`, …): IFA matches those by name, so the declaration is an error. A
+  macro can give a primitive such a name in programs.
 - A **signature** `(float64, int64) -> float64` gives the C types; the
   types are `int64`, `float64`, `string`, `bool` (C's `bool`), and `void`
   as a result only (the call is then a statement and has no value). The
@@ -266,8 +269,13 @@ for_syntax name => e;
 
 Binds `name` for compile-time code: every macro, check, hook and transfer
 body (and other helpers) can use it. Helpers can call each other in any
-order (they may be mutually recursive). A helper whose value is a function
-is usually written `for_syntax f => fn(a, b) => …;`.
+order (they may be mutually recursive), and a macro, check or hook may use
+a helper declared below it: its helpers are gathered at its first use. A
+`prim`'s transfer body is compiled where it is declared, so it sees only
+the helpers above it. Declaring a helper again under the same name
+redefines it for what is declared after; a macro declared before keeps the
+helper it saw. A helper whose value is a function is usually written
+`for_syntax f => fn(a, b) => …;`.
 
 ### 5.5 `hook`: interposing on core forms
 

@@ -75,15 +75,19 @@ bool is_core_form_name(std::string_view name) {
   return false;
 }
 
-bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out) {
+bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out, std::string *why) {
   if (!out) return false;
+  auto fail = [why](std::string reason) {
+    if (why) *why = std::move(reason);
+    return false;
+  };
   auto trim = [](std::string_view s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
     return s;
   };
   spec = trim(spec);
-  if (spec.empty()) return false;
+  if (spec.empty()) return fail("it names no core form");
 
   CoreRuleMeta meta;
   size_t pos = 0;
@@ -117,7 +121,11 @@ bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out) {
       else if (tok == "assign") meta.kind = CoreFormKind::Assign;
       else if (tok == "set_field") meta.kind = CoreFormKind::SetField;
       else if (tok == "while") meta.kind = CoreFormKind::While;
-      else return false;
+      else
+        return fail("'" + std::string(tok) +
+                    "' is not a core form; the forms are let, letrec, lambda, if, app, binop, paren, record, "
+                    "field, datum, string, ident, passthrough, seq, define, assign, set_field, while, "
+                    "using_syntax and amb");
       continue;
     }
 
@@ -133,15 +141,17 @@ bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out) {
         meta.exclusive = true;
         continue;
       }
-      return false;
+      if (tok == "const") return fail("'const' applies only to define, let and letrec");
+      return fail("'" + std::string(tok) + "' is not a slot (write slot=position) or a flag (const, exclusive)");
     }
     std::string_view key = trim(tok.substr(0, eq));
     std::string_view val_s = trim(tok.substr(eq + 1));
-    if (val_s.empty()) return false;
+    if (val_s.empty()) return fail("slot '" + std::string(key) + "' has no position");
     char *endp = nullptr;
     std::string val_copy(val_s);
     long idx = std::strtol(val_copy.c_str(), &endp, 10);
-    if (!endp || *endp != '\0' || idx < 0 || idx > 120) return false;
+    if (!endp || *endp != '\0' || idx < 0 || idx > 120)
+      return fail("slot '" + std::string(key) + "': '" + val_copy + "' is not a child position (0, 1, ...)");
     auto i8 = static_cast<int8_t>(idx);
 
     if (key == "bind" || key == "params") meta.bind = i8;
@@ -158,10 +168,13 @@ bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out) {
     else if (key == "fields") meta.fields = i8;
     else if (key == "obj") meta.obj = i8;
     else if (key == "field") meta.field = i8;
-    else return false;
+    else
+      return fail("'" + std::string(key) +
+                  "' is not a slot; the slots are bind (or params), rhs, body, test, then, else, fn, args, lhs, "
+                  "op, inner, fields, obj and field");
   }
 
-  if (meta.kind == CoreFormKind::None) return false;
+  if (meta.kind == CoreFormKind::None) return fail("it names no core form");
   *out = meta;
   return true;
 }

@@ -24,6 +24,8 @@
 // Runtime helpers (_CG_wb_pow_i64, _CG_wb_nil/cons/head/tail/is_nil/list_len,
 // _CG_wb_emit_*, _CG_wb_match_fail) are provided by src/runtime/langwb_rt.c.
 
+extern const char *const prim_names[];  // IFA's primitives (ifa/if1/prim_data.h)
+
 namespace langwb {
 
 namespace {
@@ -166,6 +168,58 @@ std::string grammar_annotations_to_dparser(std::string_view rhs);
 std::vector<parse::ParseChoice> choices_at(std::optional<parse::ScopedParseChoices> &collected,
                                            int form_line, int form_col);
 std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
+// FO-12: in a `grammar` declaration that doesn't parse, an empty
+// alternative (`( a | )`, `| ;`): moves `line`/`col` from the
+// declaration's start to it.
+bool empty_grammar_alternative(std::string_view decl, int &line, int &col) {
+  if (decl.substr(0, 7) != "grammar") return false;
+  int l = line, c = col;
+  char quote = 0;
+  int bar_line = 0, bar_col = 0;
+  bool after_bar = false;
+  for (size_t i = 0; i < decl.size(); ++i) {
+    char ch = decl[i];
+    if (quote) {
+      if (ch == '\\' && i + 1 < decl.size()) {
+        ++i;
+        ++c;
+      } else if (ch == quote) {
+        quote = 0;
+      }
+    } else if (ch == '\'' || ch == '"') {
+      quote = ch;
+      after_bar = false;
+    } else if (ch == '|') {
+      if (after_bar) break;
+      after_bar = true;
+      bar_line = l;
+      bar_col = c;
+    } else if (after_bar && (ch == ')' || ch == ';' || ch == '}')) {
+      line = bar_line;
+      col = bar_col;
+      return true;
+    } else if (!std::isspace(static_cast<unsigned char>(ch))) {
+      after_bar = false;
+      if (ch == '(') {
+        // `( |`: an empty first alternative.
+        size_t j = i + 1;
+        while (j < decl.size() && std::isspace(static_cast<unsigned char>(decl[j]))) ++j;
+        if (j < decl.size() && decl[j] == '|') {
+          line = l;
+          col = c + static_cast<int>(j - i);
+          return true;
+        }
+      }
+    }
+    if (ch == '\n') {
+      ++l;
+      c = 0;
+    } else {
+      ++c;
+    }
+  }
+  return false;
+}
 std::string display_module_path(const std::string &path);
 }  // namespace
 
@@ -906,11 +960,31 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   while (!rest.empty()) {
     size_t consumed = 0;
     std::vector<CompiledForm::GrammarChange> changes;
+    const size_t errors_before = diag::error_count();
     if (!apply_decl_form(rest, &consumed, cur_line, cur_col,
                          comp && comp->recording() ? &changes : nullptr) ||
         consumed == 0) {
-      diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "invalid declaration in '%s' near '%.*s'\n", found_path.c_str(),
-                   static_cast<int>(std::min<size_t>(rest.size(), 60)), rest.data());
+      // FO-12: a declaration that parses reported its own reason; one that
+      // doesn't is reported where it stops parsing.
+      if (diag::error_count() > errors_before) return false;
+      diag::ScopedDefaultFile at_lang(cur_file_);
+      size_t parsed = 0;
+      auto decl_gram = compiled_decl_grammar();
+      const bool parses = decl_gram && decl_gram->parse_prefix(rest, &parsed, "decl", /*quiet=*/true) && parsed > 0;
+      if (decl_gram && !parses) {
+        if (int line = cur_line, col = cur_col; empty_grammar_alternative(rest, line, col)) {
+          diag::emitf(diag::Severity::Error, "grammar", diag::SourceRange{cur_file_, line, col},
+                      "an empty alternative ('|' with nothing after it) is not accepted: make the group "
+                      "optional instead, as '(a)?'\n");
+          return false;
+        }
+        decl_gram->parse_prefix(rest, &parsed, "decl", /*quiet=*/false, cur_line - 1, cur_col);
+      }
+      std::string near(rest.substr(0, std::min<size_t>(rest.size(), 60)));
+      for (char &c : near)
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+      diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{cur_file_, cur_line, cur_col},
+                  "invalid declaration in '%s' near '%s'\n", found_path.c_str(), near.c_str());
       return false;
     }
     if (comp) {
@@ -1281,7 +1355,15 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
         }
         parse::CoreRuleMeta core;
         if (const parse::CstNode *cb = find_cst_sym(alt, "core_body")) {
-          if (!parse::parse_core_annotation(cb->text, &core)) return false;
+          // FO-12: say what is wrong, where (not only "invalid declaration").
+          const diag::SourceRange at{cur_file_, decl_base_line_ - 1 + cb->line,
+                                     cb->line == 1 ? decl_base_col_ + cb->col : cb->col};
+          std::string why;
+          if (!parse::parse_core_annotation(cb->text, &core, &why)) {
+            diag::emitf(diag::Severity::Error, "grammar", at, "invalid core(%s) on '%s': %s\n",
+                        std::string(trim_ws(cb->text)).c_str(), id->text.c_str(), why.c_str());
+            return false;
+          }
         }
         const std::string rhs_text = grammar_annotations_to_dparser(rhs_node->text);
         // Step 15: DParser's own `$left 10` / `$binary_op_left 20` were
@@ -1365,6 +1447,17 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       }
     }
     const bool pure = find_cst_sym(d, "prim_pure") != nullptr;
+    // FO-22: IFA matches its own primitives by name, so one declared under
+    // such a name would be IFA's: its transfer and C function never ran.
+    for (const char *const *n = ::prim_names; *n; ++n) {
+      if (id->text == *n) {
+        diag::emitf(diag::Severity::Error, "workbench", decl_range(id),
+                    "'%s' is the name of one of IFA's own primitives: a primitive declared under it would be "
+                    "IFA's, not this one; choose another name (a macro can give it this one)\n",
+                    id->text.c_str());
+        return false;
+      }
+    }
     if (!register_guest_prim_stx(id->text, std::move(c_sym), body_stx, std::move(sig), pure)) {
       return false;
     }
@@ -3257,8 +3350,13 @@ void Workbench::init_builtin_prims() {
       });
 }
 
-syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) const {
+syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx, size_t declared) const {
   if (!body_stx || for_syntax_defs_.empty()) return body_stx;
+  // Helpers declared after the body, under a name it could already see,
+  // redefine that name for later bodies only.
+  std::unordered_set<std::string> before;
+  for (size_t i = 0; i < for_syntax_defs_.size() && i < declared; ++i) before.insert(for_syntax_defs_[i].first);
+  auto visible = [&](size_t i) { return i < declared || !before.count(for_syntax_defs_[i].first); };
   // Only the helpers the body names, directly or through another helper:
   // a language with many helpers would otherwise expand and compile all of
   // them for every macro and transfer function (Step 16 M3).
@@ -3283,7 +3381,7 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) c
   for (bool grew = true; grew;) {
     grew = false;
     for (size_t i = 0; i < for_syntax_defs_.size(); ++i) {
-      if (keep[i] || !needed.count(for_syntax_defs_[i].first)) continue;
+      if (keep[i] || !visible(i) || !needed.count(for_syntax_defs_[i].first)) continue;
       keep[i] = true;
       grew = true;
       collect(for_syntax_defs_[i].second);
@@ -3338,12 +3436,12 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) c
     syntax::SyntaxObj *let = nullptr;       // or a `let` (body: child 2)
   };
   std::vector<Segment> segments(1);
-  std::unordered_set<std::string> declared;
+  std::unordered_set<std::string> declared_names;
   for (size_t i = 0; i < for_syntax_defs_.size(); ++i) {
     if (!keep[i]) continue;
     const auto &[name, rhs_stx] = for_syntax_defs_[i];
     if (!rhs_stx) return nullptr;
-    bool redefines = !declared.insert(name).second;
+    bool redefines = !declared_names.insert(name).second;
     bool fn = is_lambda_stx(rhs_stx);
     if (redefines && !fn) {
       auto *let_stx = new syntax::SyntaxObj();
@@ -3573,18 +3671,21 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
                                    .is_visible = true,
                                });
   }
-  syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
-  if (!wrapped_stx) return false;
+  // Its helpers are gathered at its first use: one declared below it counts
+  // (FO-42), as a macro declared below it does.
+  const size_t helpers_declared = for_syntax_defs_.size();
   // Body is already parsed at declaration time (locking syntax/precedence and
   // reporting syntax errors immediately). Expansion + LLJIT compilation stay lazy
   // so macros may call other macros declared later in the same module.
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
   // Its first use compiles it: that IFA run is named after it (Step 13 R5).
   std::string purpose = std::string(is_analysis_stage ? "analysis-" : "") + (is_form ? "form-macro-jit " : "macro-jit ") + name;
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod), purpose = std::move(purpose), is_analysis_stage,
+  auto fn = [this, body_stx, helpers_declared, cached_mod = std::move(cached_mod), purpose = std::move(purpose), is_analysis_stage,
              defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
+      if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
@@ -4066,13 +4167,16 @@ void Workbench::register_guest_analysis_form_macro(std::string symbol_name, std:
 bool Workbench::register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
                                           CheckKind kind) {
   if (!body_stx) return false;
-  syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
-  if (!wrapped_stx) return false;
+  // Its helpers are gathered at its first use: one declared below it counts
+  // (FO-42), as a macro declared below it does.
+  const size_t helpers_declared = for_syntax_defs_.size();
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
-  StaticCheckFn fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
+  StaticCheckFn fn = [this, body_stx, helpers_declared, cached_mod = std::move(cached_mod),
                       purpose = "check-jit " + target_name, defining = defining_module_](
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
+      syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
+      if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
@@ -4126,13 +4230,16 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
   // The analysis stage's final round, and reads that program's analysis.
   const bool is_analysis_stage = hook_kind.starts_with("analysis_");
   if (is_analysis_stage && hook_kind == "analysis_module_begin") return false;
-  syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx);
-  if (!wrapped_stx) return false;
+  // Its helpers are gathered at its first use: one declared below it counts
+  // (FO-42), as a macro declared below it does.
+  const size_t helpers_declared = for_syntax_defs_.size();
   auto cached_mod = std::make_shared<std::shared_ptr<LLVMJitModule>>();
-  auto fn = [this, wrapped_stx, cached_mod = std::move(cached_mod),
+  auto fn = [this, body_stx, helpers_declared, cached_mod = std::move(cached_mod),
              purpose = "hook-jit " + std::string(hook_kind), is_analysis_stage, defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
+      if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
           wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,

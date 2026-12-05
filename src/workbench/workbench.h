@@ -189,7 +189,12 @@ class Workbench {
                                    int base_col = 0);
   bool apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj *body_stx = nullptr,
                       std::string_view raw_tmpl = {});
-  syntax::SyntaxObj *wrap_for_syntax_stx(syntax::SyntaxObj *body_stx) const;
+  // `body_stx` in the `for_syntax` helpers it names. `declared`: how many
+  // helpers were declared when the body was (a macro, check or hook is
+  // wrapped at its first use, FO-42): those, and any declared since under a
+  // name none of them has (a redefinition after the body is not its).
+  syntax::SyntaxObj *wrap_for_syntax_stx(syntax::SyntaxObj *body_stx,
+                                         size_t declared = static_cast<size_t>(-1)) const;
   bool register_guest_hook_stx(std::string_view hook_kind, syntax::SyntaxObj *body_stx);
   // `sig` is a C signature, one letter per type (`i` int64, `f` float64,
   // `s` string): the parameters, `:`, the result (`"f:f"` for

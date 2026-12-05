@@ -74,7 +74,8 @@ struct CoreRuleMeta {
 
 const char *core_form_name(CoreFormKind kind);
 bool is_core_form_name(std::string_view name);
-bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out);
+// `why`, when set, says what is wrong with a spec it rejects (FO-12).
+bool parse_core_annotation(std::string_view spec, CoreRuleMeta *out, std::string *why = nullptr);
 
 // Exception-free Boehm GC allocator for STL containers holding GC pointers.
 template <typename T>

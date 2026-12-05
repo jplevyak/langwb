@@ -1736,7 +1736,14 @@ expect_eval "core_const_binding_readable" \
   "grammar expr += 'fix' \"[a-z]+\" '=' expr 'in' expr core(let, bind=1, rhs=3, body=5, const); fix k = 1 in k + 1" "2"
 expect_eval "minilang_let_stays_assignable" 'let k = 1 in { k = 3; k }' "3"
 expect_error "core_const_only_on_bindings" "grammar expr += 'ift' expr core(if, test=1, const); 1" \
-  "invalid declaration"
+  "<input>:1:32: error: invalid core(if, test=1, const) on 'expr': 'const' applies only to define, let and letrec"
+# FO-12: a grammar mistake says what and where, not only "invalid declaration".
+expect_error "fo12_unknown_core_form" "grammar expr += 'q' expr core(nonsense); 1" \
+  "<input>:1:30: error: invalid core(nonsense) on 'expr': 'nonsense' is not a core form"
+expect_error "fo12_unknown_core_slot" "grammar expr += 'q' expr core(paren, middle=1); 1" \
+  "'middle' is not a slot; the slots are"
+expect_error "fo12_passthrough_with_tokens" "grammar expr += '<<' expr '>>' core(passthrough); << 5 >>" \
+  "expected 1 child (tokens count), found 3; for one element among tokens write core(paren, inner=N)"
 expect_error "review3_def_fn_reassign_rejected" \
   '{ def f = fn(x) => x; f = fn(x) => x + 1; f(1) }' \
   "cannot assign to function definition 'f'"
@@ -2528,6 +2535,14 @@ expect_eval "s14_helpers_mutually_recursive" \
 expect_eval "s14_helper_value_calls_function" \
   'for_syntax f => fn(n) => n * 2; for_syntax k => f(21); macro m => syntax_int64(k); m()' \
   "42"
+# FO-42: a macro's helpers are gathered at its first use, so one declared
+# below it counts; a helper redefined after a macro is not that macro's.
+expect_eval "fo42_macro_uses_later_helper" \
+  'macro bump => wrap_add1(syntax_argument(syntax_form(), 0)); for_syntax wrap_add1 => fn(h) => syntax_template("expr", "($1) + 1", h); bump(41)' \
+  "42"
+expect_eval "fo42_redefined_helper_after_macro" \
+  'for_syntax w => fn(h) => syntax_template("expr", "($1) + 1", h); macro bump => w(syntax_argument(syntax_form(), 0)); for_syntax w => fn(h) => syntax_template("expr", "($1) + 100", h); macro bump2 => w(syntax_argument(syntax_form(), 0)); bump(1) * 1000 + bump2(1)' \
+  "2101"
 # B1: one template, several holes, each used any number of times.
 expect_eval "s14_syntax_template" \
   'macro twice => syntax_template("expr", "($1) + ($1) * $2", syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1)); twice(3, 4)' \
@@ -3941,6 +3956,21 @@ printf '#lang %s/hyg/annot\n10 -| 4 -| 3\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/a
   printf "write every binary operator of 'expr' as 'expr <op> expr' with an operator priority ('op_left(N)') on '<op>'\n3\n"
 } > "$AOT_TMP_DIR/hyg/annot_op_left.expected"
 expect_file "m1_grammar_op_left" "$AOT_TMP_DIR/hyg/annot_op_left.ml"
+# FO-22: a `prim` named like one of IFA's own primitives would be IFA's.
+printf 'prim copy transfer => transfer_result_copy(0);\n' > "$AOT_TMP_DIR/hyg/ifaname.lang"
+printf '#lang %s/hyg/ifaname\ncopy(5)\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_ifaname.ml"
+expect_file_error "fo22_prim_named_like_ifa_primitive" "$AOT_TMP_DIR/hyg/use_ifaname.ml" \
+  "ifaname.lang:1:5: error: 'copy' is the name of one of IFA's own primitives"
+# FO-12: a `.lang` grammar block that doesn't parse names the place, and an
+# empty alternative says so.
+printf "grammar {\n  expr += opt_e;\n  opt_e : 'opt' ( expr | ) ;\n}\n" > "$AOT_TMP_DIR/hyg/emptyalt.lang"
+printf '#lang %s/hyg/emptyalt\n1\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_emptyalt.ml"
+expect_file_error "fo12_empty_alternative" "$AOT_TMP_DIR/hyg/use_emptyalt.ml" \
+  "emptyalt.lang:3:23: error: an empty alternative ('|' with nothing after it) is not accepted"
+printf "grammar {\n  expr += bad_e;\n  bad_e : 'q' expr ) ;\n}\n" > "$AOT_TMP_DIR/hyg/badparse.lang"
+printf '#lang %s/hyg/badparse\n1\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/use_badparse.ml"
+expect_file_error "fo12_grammar_syntax_error_located" "$AOT_TMP_DIR/hyg/use_badparse.ml" \
+  "badparse.lang:3:19: error: syntax error"
 printf '#lang %s/hyg/annot\n1 <<< 2 <<< 3\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_nonassoc.ml"
 expect_file_error "m1_grammar_nonassoc_rejects_chain" "$AOT_TMP_DIR/hyg/annot_nonassoc.ml" "2:13: error: syntax error"
 printf '#lang %s/hyg/annot\n1 <<< 2\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/hyg/annot_nonassoc1.ml"

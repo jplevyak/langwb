@@ -605,10 +605,10 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
   if (!node) return false;
   using parse::CoreFormKind;
 
-  auto bad_core_role = [&](const char *detail) -> bool {
+  auto bad_core_role = [&](const std::string &detail) -> bool {
     {
       diag::Builder b(diag::Severity::Error, "lower", syntax::range_of(node));
-      b.printf("invalid core(%s) annotation on '%s': %s", parse::core_form_name(node->core.kind), node->symbol.c_str(), detail);
+      b.printf("invalid core(%s) annotation on '%s': %s", parse::core_form_name(node->core.kind), node->symbol.c_str(), detail.c_str());
       print_origin_suffix(b, node);
     }
     return false;
@@ -643,7 +643,9 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (node->children.size() == 1) {
         return resolve_node(node->children[0], env, prims, out, lambda_depth);
       }
-      return bad_core_role("expected 1 child");
+      // FO-12: tokens are children too; the usual fix is `paren`.
+      return bad_core_role("expected 1 child (tokens count), found " + std::to_string(node->children.size()) +
+                           "; for one element among tokens write core(paren, inner=N), N its position");
 
     case CoreFormKind::Paren:
       if (valid_idx(node->core.inner)) {
