@@ -343,6 +343,9 @@ bool result_is_copy(PNode *pn);
 void clear_result_copies();
 // Step 17 M4: a primitive call that keeps argument `k` (`transfer_keeps`).
 void note_keeps_argument(PNode *pn, int k);
+// `transfer_keeps_as(k, says)`: the same, and a parameter-mode reason says
+// `says` ("drops it") instead of naming the primitive (FO-44).
+void note_keeps_argument_as(PNode *pn, int k, const char *says);
 uint64_t kept_arguments(PNode *pn);
 // Step 17 M5: a primitive call whose result is argument `k`, lent
 // (`transfer_result_lends`): `how` 1 shared, 2 mutable.

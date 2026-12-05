@@ -893,10 +893,20 @@ when scopes drop nothing).
   (which the assignment took off the move list, so it finds them by their
   mark) and every other assignment of the variable, and `assign_e` writes
   `{ let __n__ = e; if __D__ == 0 { own_drop(x) } else { 0 }; x = __n__;
-  __D__ = 0; 0 }` (a plain assignment just clears the flag after). Still
-  errors: a move into a closure on one path (the closure's creation, not
-  its body, is where the value moves), a closure's parameter, and a
-  parameter assigned after the `if`.
+  __D__ = 0; 0 }` (a plain assignment just clears the flag after).
+  *Then:* a parameter assigned a value with a drop always has a flag,
+  which fixed two older bugs: one assigned after a move leaked the new
+  value (the oracle found it never dropped), and one only assigned
+  dropped the caller's value (its mode is read: the caller still owned
+  it). The flag starts clear when the mode is keep, set when the argument
+  is lent; every assignment drops by it; the moves an assignment cleared
+  are marked (`own_dmove`) so they still set it. A closure whose body is
+  a block has flags for its parameters as a `fn` does. A move into a
+  closure on one path sets the flag where the closure is made, when that
+  is a `let`'s value (`let_items`) or a call's argument (`hook
+  analysis_app`); the closure's marks are per variable (`own_dset:f`),
+  since one closure can move several. Still an error: a closure stored
+  straight into a field on one path.
 - **FO-40. Closures are not dropped.** A closure that keeps a `File` owns
   it; when the closure was not called, the file was never closed.
   *Fixed (after M4):* a closure's drop is its kept captures' drops, named
@@ -972,7 +982,9 @@ when scopes drop nothing).
   straight to a call, moves of a field.
 - **FO-44. Small things.** A reason names the primitive
   (`passes it to 'own_kept'`); a trap under the JIT is "evaluation failed"
-  (exit 1) where AOT exits 70. *The trap, fixed (after M5, general):* a
+  (exit 1) where AOT exits 70. *The reason, fixed (general):*
+  `transfer_keeps_as(k, says)` gives a keeping primitive's reason in the
+  language's words: Own's `drop` reads "discard drops it". *The trap, fixed (after M5, general):* a
   JIT run that ends on its own says how ("the program exited with status
   70", "killed by signal 11 (Segmentation fault)") and `langwb` exits with
   that status (a signal as 128 + its number). A crash in the JIT's child

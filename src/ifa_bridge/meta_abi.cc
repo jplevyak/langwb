@@ -1433,6 +1433,14 @@ extern "C" int64_t _CG_fa_keeps(int64_t idx) {
   return 1;
 }
 
+// `transfer_keeps_as(k, says)`: the same, and the mode's reason is `says`
+// (Own's `drop`: "drops it", not "passes it to 'own_kept'"; FO-44).
+extern "C" int64_t _CG_fa_keeps_as(int64_t idx, const char *says) {
+  if (g_transfer_session && g_transfer_session->pn)
+    langwb::ifa_bridge::note_keeps_argument_as(g_transfer_session->pn, static_cast<int>(idx), says);
+  return 1;
+}
+
 extern "C" int64_t _CG_fa_arg_is_known(int64_t idx) {
   AVar *av = transfer_arg(idx);
   return av && av->out && av->out->n > 0 ? 1 : 0;
@@ -1779,6 +1787,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("fa_emit_arg", false);
   reg_i64("fa_emit_copy", false);
   reg_i64("fa_keeps", false);
+  reg_i64("fa_keeps_as", false);
   reg_i64("fa_emit_lends", false);
   reg_i64("fa_arg_is_known", true);
   reg_i64("fa_arg_has_field", true);

@@ -2578,6 +2578,7 @@ const syntax::SyntaxObj *ast_node(IFAAST *ast);
 
 std::unordered_set<const syntax::SyntaxObj *> g_copy_results;
 std::unordered_map<const syntax::SyntaxObj *, uint64_t> g_kept_args;
+std::unordered_map<const syntax::SyntaxObj *, std::string> g_kept_says;
 std::unordered_map<const syntax::SyntaxObj *, std::pair<int, int>> g_lent_results;
 }  // namespace
 // Step 17 M5: `transfer_result_lends(k, mutable)`: the call's result is
@@ -2602,6 +2603,7 @@ bool result_is_copy(PNode *pn) {
 void clear_result_copies() {
   g_copy_results.clear();
   g_kept_args.clear();
+  g_kept_says.clear();
   g_lent_results.clear();
 }
 // Step 17 M4: `transfer_keeps(k)`: the primitive call keeps argument `k`.
@@ -2609,6 +2611,16 @@ void note_keeps_argument(PNode *pn, int k) {
   if (const syntax::SyntaxObj *n = code_node(pn)) {
     if (k >= 0 && k < 64) g_kept_args[n] |= uint64_t{1} << k;
   }
+}
+void note_keeps_argument_as(PNode *pn, int k, const char *says) {
+  note_keeps_argument(pn, k);
+  if (const syntax::SyntaxObj *n = code_node(pn); n && says && *says) g_kept_says[n] = says;
+}
+// What a reason says of a primitive that keeps (`transfer_keeps_as`), or "".
+std::string kept_says(PNode *pn) {
+  const syntax::SyntaxObj *n = code_node(pn);
+  auto it = n ? g_kept_says.find(n) : g_kept_says.end();
+  return it != g_kept_says.end() ? it->second : std::string();
 }
 uint64_t kept_arguments(PNode *pn) {
   const syntax::SyntaxObj *n = code_node(pn);
@@ -2906,7 +2918,10 @@ void compute_param_modes(FA *fa) {
             for (int a = 0; a < 64 && 2 + a < pn->rvals.n; ++a) {
               if (!(kept & (uint64_t{1} << a)) || !pn->rvals[2 + a] || !owned(pn->rvals[2 + a], es)) continue;
               Deriv v = get(pn->rvals[2 + a]);
-              each_bit(sunk_whole(v), [&](int k) { raise(k, PM_Keep, "passes it to '" + pname + "', which keeps it"); });
+              const std::string says = kept_says(pn);
+              each_bit(sunk_whole(v), [&](int k) {
+                raise(k, PM_Keep, says.empty() ? "passes it to '" + pname + "', which keeps it" : says);
+              });
               each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into '" + pname + "'"); });
             }
           }

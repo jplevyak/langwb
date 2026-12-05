@@ -2462,6 +2462,7 @@ constexpr Rename kRenames[] = {
     {"fa_emit_arg", "transfer_result_argument", RenameKind::Meta},
     {"fa_emit_copy", "transfer_result_copy", RenameKind::Meta},
     {"fa_keeps", "transfer_keeps", RenameKind::Meta},
+    {"fa_keeps_as", "transfer_keeps_as", RenameKind::Meta},
     {"fa_emit_lends", "transfer_result_lends", RenameKind::Meta},
     {"attr_field_is_const_i64", "analysis_field_is_constant_int64", RenameKind::Meta},
     {"attr_is_final_round", "analysis_is_final_round", RenameKind::Meta},

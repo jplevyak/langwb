@@ -300,7 +300,7 @@ for_syntax own_trap => fn(what, at) =>
 macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_form(), 0));
 # `drop(x)` expanded still keeps `x` to the analysis (so a function that
 # drops its parameter keeps it in every round); the last hook erases it.
-prim own_kept pure transfer => { transfer_keeps(0); transfer_result_argument(0) };
+prim own_kept pure transfer => { transfer_keeps_as(0, "drops it"); transfer_result_argument(0) };
 
 for_syntax own_dkey => fn(set) => string_concat("__own_drop_", own_sanitize(set, 0, ""));
 for_syntax own_dhole => fn(t) => cat3("__dropfn_", own_ctor_of(t), "__");
@@ -630,8 +630,11 @@ for_syntax own_mv_mark => fn(n, sc) =>
     else own_mv_mark(syntax_core_child(n, "body"), own_mv_bind_name(sc, "-", name))
   }
   else if syntax_core_form_is(n, "assign") then {
-    let k = own_mv_lookup(sc, syntax_text(own_unwrap(syntax_core_child(n, "lhs")))) in
-    if (if string_equal(k, "L") then true else string_equal(k, "P")) then syntax_annotate(n, "own_mv_reset", 1) else 0;
+    let k = own_mv_lookup(sc, syntax_text(own_unwrap(syntax_core_child(n, "lhs")))) in {
+      if (if string_equal(k, "L") then true else string_equal(k, "P")) then syntax_annotate(n, "own_mv_reset", 1) else 0;
+      # A parameter only assigned is still one the oracle tracks.
+      if string_equal(k, "P") then syntax_annotate(own_unwrap(syntax_core_child(n, "lhs")), "own_mv_param", 1) else 0
+    };
     own_mv_mark(syntax_core_child(n, "rhs"), sc)
   }
   else if syntax_core_form_is(n, "field") then own_mv_mark(syntax_core_child(n, "obj"), sc)
@@ -657,7 +660,7 @@ for_syntax own_mv_mark_lambda => fn(lam, body, ps) =>
   else own_mv_mark(body, own_mv_names(ps, "-", " "));
 # The parameters a body's marked uses name, once each ("a b c").
 for_syntax own_mv_param_names => fn(n, acc) =>
-  if syntax_core_form_is(n, "ident") then
+  if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
     (if syntax_property(n, "own_mv_param") == 0 then acc
      else if own_has_word(acc, syntax_text(n), " ") then acc
      else if string_length(acc) == 0 then syntax_text(n)
@@ -995,6 +998,8 @@ for_syntax own_lend_local => fn(id, rhs, moved) =>
   own_borrow(id, p, mutable, own_touch_place(moved, p, own_root(syntax_argument(own_unwrap(rhs), 0)), rhs, 2 - mutable));
 for_syntax own_let => fn(n, moved, consume, into, k) =>
   let id = own_unwrap(syntax_core_child(n, "bind")) in
+  let pos = if (if syntax_production_is(n, "let_items") then own_is_lambda(syntax_core_child(n, "rhs")) else false) then
+              syntax_annotate(own_unwrap(syntax_core_child(n, "rhs")), "own_lam_pos", 1) else 0 in
   let rhs = syntax_core_child(n, "rhs") in
   let pm = syntax_property(n, "own_param_match") in {
   own_check_part_move(id, rhs, moved);
@@ -1161,7 +1166,7 @@ for_syntax own_one_path => fn(a, b, before) =>
     else if string_equal(string_slice(syntax_text(own_nth(a, 0)), 0, 2), "__") then 0
     else if (if own_droppable(own_nth(a, 0)) then true else own_closure_droppable(own_nth(a, 0), before)) then
       (let s = own_dflag_site(a) in
-       if s == 0 then own_one_path_error(a) else syntax_annotate(s, "own_dflag", 1))
+       if s == 0 then own_one_path_error(a) else syntax_annotate(s, own_sk(s, a, "own_dflag"), 1))
     else 0;
     own_one_path(own_skip(a), b, before)
   };
@@ -1171,18 +1176,24 @@ for_syntax own_one_path_error => fn(a) =>
               if own_nth(a, 4) == 0 - 4 then " is used up on this path but not on the other, and it keeps a value with a drop: "
               else " is moved on this path but not on the other, and it has a drop: ", ""),
          cat3("drop it on the other (drop(", syntax_text(own_nth(a, 0)), "))"), ""));
-# A move's identifier, where a flag can be set as it moves; 0 for a move
-# into a closure (made where the closure is, not where its body names it).
+# A move's identifier, where a flag can be set as it moves; for a move into
+# a closure (made where the closure is, not where its body names it), the
+# closure, when it is a `let`'s value or a call's argument (the flag is set
+# before that statement); otherwise 0.
 for_syntax own_dflag_site => fn(a) =>
-  if own_nth(a, 4) == 0 - 3 then 0
+  if own_nth(a, 4) == 0 - 3 then
+    (if syntax_property(own_nth(a, 3), "own_lam_pos") != 0 then own_nth(a, 3) else 0)
   else let s = own_leaf(own_nth(a, 0)) in if syntax_core_form_is(s, "ident") then s else 0;
+# A site's property `key`; a closure's is per variable it moved.
+for_syntax own_sk => fn(s, a, key) =>
+  if syntax_core_form_is(s, "lambda") then cat3(key, ":", syntax_text(own_nth(a, 0))) else key;
 # Whether a move of `id` in `m` is marked for a flag.
 for_syntax own_dflagged => fn(m, id) =>
   if is_nil(m) != 0 then false
   else if (if own_is_id(m, id) then
              (if own_nth(m, 1) != 0 then false
               else if own_is_borrow_entry(m) then false
-              else (let s = own_dflag_site(m) in if s == 0 then false else syntax_property(s, "own_dflag") != 0))
+              else (let s = own_dflag_site(m) in if s == 0 then false else syntax_property(s, own_sk(s, m, "own_dflag")) != 0))
            else false) then true
   else own_dflagged(own_skip(m), id);
 # Each move of `id` in `m` sets its flag (`ok`), or, when it can't have
@@ -1193,19 +1204,57 @@ for_syntax own_dflag_moves => fn(m, id, ok, param) =>
     if (if own_is_id(m, id) then (if own_nth(m, 1) != 0 then false else own_is_borrow_entry(m) == false) else false) then
       (let s = own_dflag_site(m) in
        if (if ok then s != 0 else false) then {
-         syntax_annotate(s, "own_dset", 1);
-         if param then syntax_annotate(s, "own_dparam", 1) else 0
+         syntax_annotate(s, own_sk(s, m, "own_dset"), 1);
+         # (A closure's capture names the parameter, for its body's flag.)
+         if param then syntax_annotate(if syntax_core_form_is(s, "lambda") then own_nth(m, 0) else s, "own_dparam", 1) else 0
        }
-       else if (if s == 0 then false else syntax_property(s, "own_dflag") != 0) then own_one_path_error(m)
+       else if (if s == 0 then false else syntax_property(s, own_sk(s, m, "own_dflag")) != 0) then own_one_path_error(m)
        else if (if ok then s == 0 else false) then own_one_path_error(m)
        else 0)
     else 0;
     own_dflag_moves(own_skip(m), id, ok, param)
   };
-# A parameter moved on one path, then assigned, has no flag: an error.
-for_syntax own_dassign_params => fn(body, ps) =>
+# A function whose parameters can have flags: a `fn`, or a closure whose
+# body is a block (whose analysis macro declares them).
+for_syntax own_flag_body => fn(lam, body) =>
+  if syntax_production_is(lam, "fn_rhs") then true else own_block_of(body) != 0;
+# The block a body is, through its wrappers; 0 if none.
+for_syntax own_block_of => fn(n) =>
+  if syntax_production_is(n, "block") then n
+  else if syntax_child_count(n) == 1 then own_block_of(syntax_child(n, 0))
+  else 0;
+# A parameter assigned a value with a drop (FO-39): a flag says whether
+# it holds one of its own, as for a variable moved on one path. It starts
+# clear if the function keeps its argument, set if it was lent; each move
+# sets it; each assignment drops the old value if it is clear, then clears
+# it; the body's end drops the parameter if it is clear. A closure's
+# parameter has none: moved on one path, then assigned, is an error.
+for_syntax own_dassign_params => fn(lam, body, ps, m) =>
   if is_nil(ps) != 0 then 0
-  else { own_dassign_errors(body, head(ps)); own_dassign_params(body, tail(ps)) };
+  else { own_dassign_param(lam, body, head(ps), m); own_dassign_params(lam, body, tail(ps), m) };
+for_syntax own_dassign_param => fn(lam, body, p, m) =>
+  if own_dassign_walk(body, p, 3) == false then 0
+  else if own_flag_body(lam, body) == false then { own_dassign_errors(body, p); 0 }
+  else {
+    let name = syntax_text(p) in
+    let k = own_param_index(lam, name, 0) in
+    if (if k < 0 then false else analysis_function_param_mode(lam, k) == 2) then 0
+    else syntax_annotate(own_block_of(body), cat3("own_dinit_", name, ""), 1);
+    own_dassign_walk(body, p, 4);
+    own_dflag_moves(m, p, true, true);
+    syntax_annotate(own_block_of(body), "own_dparams", 1)
+  };
+# Each move of `id` in `m` an assignment `at` clears is marked, for a flag
+# to be set there; one into a closure can't be (`own_dclosure`).
+for_syntax own_dmove_mark => fn(m, id, at) =>
+  if is_nil(m) != 0 then 0
+  else {
+    if (if own_is_id(m, id) then (if own_nth(m, 1) != 0 then false else own_is_borrow_entry(m) == false) else false) then
+      (let s = own_dflag_site(m) in
+       if s == 0 then syntax_annotate(at, "own_dclosure", 1) else syntax_annotate(s, own_sk(s, m, "own_dmove"), 1))
+    else 0;
+    own_dmove_mark(own_skip(m), id, at)
+  };
 # The assignments of `id` in `n` (not a closure's, nor a shadowing `let`'s)
 # with property `key` `v`: whether there are any; marking them.
 for_syntax own_dassigned => fn(n, id) => own_dassign_walk(n, id, 0);
@@ -1213,11 +1262,21 @@ for_syntax own_dflag_mark => fn(n, id) => own_dassign_walk(n, id, 1);
 for_syntax own_dassign_errors => fn(n, id) => own_dassign_walk(n, id, 2);
 # `what`: 0 any assignment moved before on one path; 1 mark every
 # assignment (2 if not one of those, to reset the flag) and every move a
-# flag was asked for (`own_dset`); 2 each of those an error.
+# flag was asked for (`own_dset`); 2 each of those an error; 3 any
+# assignment of a value with a drop; 4 a parameter's: every assignment
+# drops by the flag (1), and every move it cleared sets it.
 for_syntax own_dassign_walk => fn(n, id, what) =>
-  if syntax_core_form_is(n, "lambda") then false
+  if syntax_core_form_is(n, "lambda") then
+    (let key = fn(k) => cat3(k, ":", syntax_text(id)) in
+     if (if what == 1 then syntax_property(n, key("own_dflag")) != 0
+         else if what == 4 then (if syntax_property(n, key("own_dflag")) != 0 then true else syntax_property(n, key("own_dmove")) != 0)
+         else false) then { syntax_annotate(n, key("own_dset"), 1); false }
+     else false)
   else if (if syntax_core_form_is(n, "ident") then syntax_text_is(n, syntax_text(id)) else false) then
     (if what == 1 then (if syntax_property(n, "own_dflag") != 0 then { syntax_annotate(n, "own_dset", 1); false } else false)
+     else if what == 4 then
+       (if (if syntax_property(n, "own_dflag") != 0 then true else syntax_property(n, "own_dmove") != 0) then {
+          syntax_annotate(n, "own_dset", 1); syntax_annotate(n, "own_dparam", 1); false } else false)
      else false)
   else if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), syntax_text(id)) else false) then
     own_dassign_walk(syntax_core_child(n, "rhs"), id, what)
@@ -1226,6 +1285,15 @@ for_syntax own_dassign_walk => fn(n, id, what) =>
                  (if syntax_text_is(own_unwrap(syntax_core_child(n, "lhs")), syntax_text(id)) then
                     (let d = syntax_property(n, "own_dassign") in
                      if what == 0 then d == 1
+                     else if what == 3 then syntax_property(n, "own_dneeds") != 0
+                     else if what == 4 then {
+                       if syntax_property(n, "own_dclosure") != 0 then
+                         syntax_error(n, cat3(own_q(syntax_text(id)), " was moved into a closure, then assigned, and it has no drop flag here: ",
+                                              "assign a new local instead"))
+                       else 0;
+                       syntax_annotate(n, "own_dassign", 1);
+                       syntax_annotate(own_unwrap(syntax_core_child(n, "lhs")), "own_dparam", 1);
+                       false }
                      else if what == 1 then { if d == 0 then syntax_annotate(n, "own_dassign", 2) else n; false }
                      else if d == 1 then {
                        syntax_error(n, cat3(own_q(syntax_text(id)), " is moved on one path, then assigned, and it has no drop flag here: ",
@@ -1234,11 +1302,11 @@ for_syntax own_dassign_walk => fn(n, id, what) =>
                      else false)
                   else false)
                else false in
-    if (if here then what == 0 else false) then true
+    if (if here then (if what == 0 then true else what == 3) else false) then true
     else own_dassign_walk_from(n, 0, id, what);
 for_syntax own_dassign_walk_from => fn(n, i, id, what) =>
   if i >= syntax_child_count(n) then false
-  else if (if own_dassign_walk(syntax_child(n, i), id, what) then what == 0 else false) then true
+  else if (if own_dassign_walk(syntax_child(n, i), id, what) then (if what == 0 then true else what == 3) else false) then true
   else own_dassign_walk_from(n, i + 1, id, what);
 
 # A function's parameters moved on one path (FO-39): a `fn`'s get a flag
@@ -1249,14 +1317,15 @@ for_syntax own_dflag_params => fn(lam, body, ps, m) =>
   else {
     if (if own_nth(m, 1) != 0 then false else if own_is_borrow_entry(m) then false
         else (let s = own_dflag_site(m) in if s == 0 then false
-              else if syntax_property(s, "own_dflag") == 0 then false
-              else syntax_property(s, "own_dset") == 0)) then
-      (if (if syntax_production_is(lam, "fn_rhs") then
-             (if own_among(ps, own_nth(m, 0)) then own_assigns(body, own_nth(m, 0)) == false else false)
-           else false) then {
-         syntax_annotate(body, "own_dparams", 1);
-         own_dflag_moves(m, own_nth(m, 0), true, true)
-       } else own_one_path_error(m))
+              else if syntax_property(s, own_sk(s, m, "own_dflag")) == 0 then false
+              else syntax_property(s, own_sk(s, m, "own_dset")) == 0)) then
+      (if (if own_flag_body(lam, body) then own_among(ps, own_nth(m, 0)) else false) then
+         (if own_assigns(body, own_nth(m, 0)) then 0   # own_dassign_params
+          else {
+            syntax_annotate(own_block_of(body), "own_dparams", 1);
+            own_dflag_moves(m, own_nth(m, 0), true, true)
+          })
+       else own_one_path_error(m))
     else 0;
     own_dflag_params(lam, body, ps, own_skip(m))
   };
@@ -1313,6 +1382,7 @@ for_syntax own_is_constructor_call => fn(call) =>
   own_is_constructor(syntax_core_child(call, "fn"));
 for_syntax own_arg => fn(call, i, a, moved) =>
   let mode = analysis_param_mode(call, i) in
+  let pos = if own_is_lambda(a) then syntax_annotate(own_unwrap(a), "own_lam_pos", 2) else 0 in
   if own_call_of(call, "own_drop") then
     (if own_is_borrow_arg(a, moved) then { syntax_error(a, "drop needs an owned value, not a borrow"); moved }
      else own_consume(a, call, i, moved))
@@ -1797,6 +1867,10 @@ for_syntax own_walk => fn(n, moved) =>
     # Moved on one path, then assigned: its flag says whether the old value
     # is dropped (FO-39); its `let` gives it one.
     if own_dflagged(mc, id) then syntax_annotate(n, "own_dassign", 1) else 0;
+    # For a parameter's flag: the moves it clears, and whether it holds a
+    # value with a drop.
+    own_dmove_mark(mc, id, n);
+    if (if own_droppable(id) then true else own_droppable(rhs)) then syntax_annotate(n, "own_dneeds", 1) else 0;
     if (if borrow then false else if is_nil(old) == 0 then false else if is_nil(own_find(mc, id, 0)) == 0 then false
         else if own_is_lend(rhs) then false else if own_droppable(id) then true else own_droppable(rhs))
     then syntax_annotate(n, "own_drop", 1) else 0;
@@ -1950,7 +2024,7 @@ check core lambda =>
     own_result(body, [], [], ps);
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m);
-      own_dassign_params(body, ps);
+      own_dassign_params(lam, body, ps, m);
       own_fields_left(m)
     }
   };
@@ -1982,6 +2056,12 @@ analysis_macro own_drop =>
 # program's `drop` declarations through the matched expression.
 analysis_form_macro let_items =>
   let n = syntax_form() in
+  # A closure that moves a variable with a flag sets it first (FO-39).
+  if (if syntax_property(n, "own_lam_set") != 0 then false
+      else if own_is_lambda(syntax_core_child(n, "rhs")) then own_lam_sets(own_unwrap(syntax_core_child(n, "rhs")), n) != n
+      else false) then
+    own_lam_sets(own_unwrap(syntax_core_child(n, "rhs")), syntax_set_property(n, "own_lam_set", 1))
+  else
   let b = syntax_core_child(n, "bind") in
   let rhs = syntax_core_child(n, "rhs") in
   let body = syntax_core_child(n, "body") in
@@ -2017,11 +2097,24 @@ analysis_form_macro block =>
     let names = own_mv_param_names(n, "") in
     if string_length(names) == 0 then n
     else own_mv_declare(names, n, syntax_set_property(n, "own_mv_params", 0));
+# A closure that moves variables with flags (FO-39): `e` after setting them.
+for_syntax own_lam_sets => fn(lam, e) => own_lam_sets_from(lam, 0, analysis_function_capture_count(lam), e);
+for_syntax own_lam_sets_from => fn(lam, i, n, e) =>
+  if i >= n then e
+  else
+    let name = analysis_function_param_name(lam, i) in
+    own_lam_sets_from(lam, i + 1, n,
+      if syntax_property(lam, cat3("own_dset:", name, "")) == 0 then e
+      else syntax_replace(syntax_template("expr", "{ __D__ = 1; $1 }", e), "__D__", own_dflag_var(lam, name)));
+for_syntax own_lam_args_set => fn(call, i, e) =>
+  if i >= syntax_argument_count(call) then e
+  else own_lam_args_set(call, i + 1,
+         if own_is_lambda(syntax_argument(call, i)) then own_lam_sets(own_unwrap(syntax_argument(call, i)), e) else e);
 # A variable's drop flag (FO-39), named as `n` names it.
 for_syntax own_dflag_var => fn(n, name) => syntax_identifier_like(n, cat3("__own_d_", name, "__"));
 # The parameters with a drop flag, once each ("a b").
 for_syntax own_dparam_names => fn(n, acc) =>
-  if syntax_core_form_is(n, "ident") then
+  if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
     (if syntax_property(n, "own_dparam") == 0 then acc
      else if own_has_word(acc, syntax_text(n), " ") then acc
      else if string_length(acc) == 0 then syntax_text(n)
@@ -2036,8 +2129,9 @@ for_syntax own_dparams_wrap => fn(names, at, body) =>
   else
     let name = own_first(names, " ") in
     syntax_replace(syntax_replace(
-      syntax_template("expr", "{ let __D__ = 0; let __r__ = { $1 }; if __D__ == 0 { own_drop(__P__) } else { 0 }; __r__ }",
-                      own_dparams_wrap(own_rest(names, " "), at, body)),
+      syntax_template("expr", "{ let __D__ = $2; let __r__ = { $1 }; if __D__ == 0 { own_drop(__P__) } else { 0 }; __r__ }",
+                      own_dparams_wrap(own_rest(names, " "), at, body),
+                      syntax_int64(syntax_property(at, cat3("own_dinit_", name, "")))),
       "__D__", own_dflag_var(at, name)), "__P__", syntax_identifier_like(at, name));
 for_syntax own_mv_declare => fn(names, at, body) =>
   if string_length(names) == 0 then body
@@ -2183,7 +2277,7 @@ for_syntax own_app_drops => fn(c) =>
 hook analysis_app =>
   if (if own_call_of(syntax_form(), "own_kept") then true else own_is_lend(syntax_form())) then
     syntax_argument(syntax_form(), 0) else
-  own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form())));
+  own_lam_args_set(syntax_form(), 0, own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form()))));
 
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`

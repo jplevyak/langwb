@@ -570,6 +570,7 @@ Arguments are numbered from 0.
 | `transfer_result_constant_int64(v)`, `transfer_result_constant_float64(v)`, `transfer_result_constant_bool(b)` | the result is that constant |
 | `transfer_result_argument(k)` | the result is argument `k`'s value |
 | `transfer_keeps(k)` | the call keeps argument `k`: the parameter-mode pass counts a parameter passed to it as kept (Own's `drop`). It emits no result: pair it with one (Step 17 M4) |
+| `transfer_keeps_as(k, says)` | the same, and the mode's reason is `says` (Own's `drop`: "drops it") instead of "passes it to '…', which keeps it" |
 | `transfer_result_lends(k, mutable)` | the result is argument `k`'s value, lent (shared, or mutably when `mutable` is 1): the same to IFA, but to the parameter-mode pass a function that returns it returns a borrow of its parameter (`analysis_result_borrow`), not the parameter (Own's `&`, `&mut`; Step 17 M5) |
 | `transfer_result_copy(k)` | the result is a copy of argument `k`'s value: the same types to IFA, but a new value to the parameter-mode pass (`analysis_param_mode`), so a function that returns it keeps nothing (Step 17 M2) |
 | `transfer_result_field(k, f)` | the result is field `f` of argument `k` |

@@ -29,17 +29,10 @@ fn drop_a_borrow(f) {
   drop(r)                               # not ours to close
 }
 
-fn one_branch(f, c) {
-  # (a parameter has no drop flag to say if f is still here to close)
-  if c == 1 { drop(f) } else { 0 };      # closed on one path only, and
-  f = open("f");                         # then replaced
-  0
-}
-
-fn into_closure_on_one_path(c) {
-  let f = open("e");
-  if c == 1 { let g = |y| drop(f); g(0) } # a closure takes it on one path
-  else { 0 };
+fn one_branch(c) {
+  let f = open("e"); let l = Log(|y| 0, 0);
+  if c == 1 { l.file = |y| drop(f); 0 } else { 0 };  # a closure stored on
+  (l.file)(0);                           # one path: no flag can say so
   0
 }
 
@@ -47,7 +40,6 @@ fn main() {
   use_after_drop();
   use_after_keep();
   drop_a_borrow(open("d"));
-  one_branch(open("c"), 1);
-  into_closure_on_one_path(1);
+  one_branch(1);
   0
 }

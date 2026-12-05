@@ -50,6 +50,24 @@ fn replaced(n, c) {
   println("end of replaced");
   0
 }
+fn param_replaced(f, c, n) {             # a parameter's flag, through an assignment
+  if c == 1 { drop(f) } else { 0 };
+  f = open(n);
+  println("end of param_replaced");
+  0
+}
+fn param_assigned(f) {                   # only assigned: the argument is lent,
+  f = open("pa");                        # so its value isn't this function's
+  println("end of param_assigned");
+  0
+}
+fn apply(g) { g(0) }
+fn into_closure(n, c, how) {             # moved into a closure on one path
+  let f = open(n);
+  if c == 1 { if how == 0 { let g = |y| drop(f); g(0) } else { apply(|y| drop(f)) } } else { 0 };
+  println("end of into_closure");
+  0
+}
 
 fn main() {
   one_branch("a0", 0); one_branch("a1", 1);
@@ -58,5 +76,12 @@ fn main() {
   used_on_one_path("c0", 0); used_on_one_path("c1", 1);
   param(open("p0"), 0); param(open("p1"), 1);
   replaced("r0", 0); replaced("r1", 1);
+  param_replaced(open("q0"), 0, "s0"); param_replaced(open("q1"), 1, "s1");
+  let g = open("g");
+  param_assigned(g);
+  println("g still here");
+  let h = |f, c| { if c == 1 { drop(f) } else { 0 }; println("end of h"); 0 };
+  h(open("h0"), 0); h(open("h1"), 1);
+  into_closure("c0", 0, 0); into_closure("c1", 1, 0); into_closure("c2", 1, 1);
   0
 }

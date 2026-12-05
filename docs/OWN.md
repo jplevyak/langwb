@@ -213,10 +213,15 @@ fn main() {
   ([`drop_flags.own`](../examples/own/drop_flags.own)). A parameter's
   flag is checked at the end of its function, since the caller no longer
   drops it. Assigning it again after the `if` drops the old value only if
-  the flag is clear, then clears the flag. It is still an error when the
-  value moves into a closure on that path, when it is a closure's
-  parameter, or when a parameter is assigned again after the `if`: the
-  program says which (`drop(f)` on the other path).
+  the flag is clear, then clears the flag. A closure's parameters (when
+  its body is a block) have flags too, and a value moved into a closure
+  on one path sets its flag where the closure is made, when the closure
+  is a `let`'s value or a call's argument. A closure stored straight into
+  a field on one path is still an error (`drop(f)` on the other path).
+- A parameter assigned a value with a drop has a flag as well: it starts
+  clear if the function keeps its argument, set if the argument was lent
+  (so `f = open("x")` never drops the caller's value), and the function's
+  end drops what the parameter then holds.
 - A drop frees the value's memory, after its `drop` and its fields' have
   run (`OWN_FREE=0` leaves it to the collector). Values without a drop are
   left to the collector.
@@ -271,7 +276,8 @@ effect runs before it and no branch decides whether it runs. A borrow
 that outlives the statement (`let r = inner(&make("t"))`) is an error:
 bind the temporary to a local first. One record field may hold
 closures of different functions only if they keep the same captures
-(`callbacks.own`). Memory is collected, not freed at a drop. Own checks
+(`callbacks.own`). A drop frees its value; values without a drop are
+left to the collector. Own checks
 the code the program reaches: a function or closure nothing calls gets a
 warning ("Own can't fully check this: nothing calls it"), and its
 mistakes show once something calls it.

@@ -26,4 +26,24 @@ end of replaced
 close r1
 end of replaced
 close r1'
+close q0
+end of param_replaced
+close s0
+close q1
+end of param_replaced
+close s1
+end of param_assigned
+close pa
+g still here
+end of h
+close h0
+close h1
+end of h
+end of into_closure
+close c0
+close c1
+end of into_closure
+close c2
+end of into_closure
+close g
 0
