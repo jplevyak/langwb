@@ -289,6 +289,12 @@ prim own_rt_state c_call "_CG_wb_object_state";
 prim own_rt_set_state c_call "_CG_wb_set_object_state";
 prim own_rt_count c_call "_CG_wb_count_object_states";
 prim own_rt_exit c_call "exit" (int64) -> void;
+# A drop frees the value (FO-50), once its own drop and its fields' have
+# read it; not under the oracle (whose states are by address), nor with
+# `OWN_FREE=0`, which leaves it to the collector.
+prim own_rt_free c_call "_CG_wb_free";
+for_syntax own_frees => fn(u) =>
+  if own_oracle(0) then false else string_equal(compile_time_environment("OWN_FREE"), "0") == false;
 for_syntax own_trap => fn(what, at) =>
   cat3(cat3("{ println(", quote(cat3("own oracle: ", what, cat3(" (", at, ")"))), "); own_rt_exit(70); 0 }"), "", "");
 macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_form(), 0));
@@ -427,7 +433,8 @@ for_syntax own_dfields => fn(t, k, n) =>
 for_syntax own_dctor => fn(t) =>
   let n = own_part_count(t) in
   cat3(cat3("{ ", if own_has_user_drop(t) then own_duser(t) else "", ""),
-       own_dfields(t, 0, if n < 0 then 0 else n), "0 }");
+       own_dfields(t, 0, if n < 0 then 0 else n),
+       if own_frees(0) then "own_rt_free(__v__); 0 }" else "0 }");
 for_syntax own_duser => fn(t) =>
   if own_oracle(0) then
     cat3(cat3("if own_rt_state(__v__) == 2 ", own_trap(cat3("a ", own_ctor_of(t), " dropped twice"), "its drop"), " else { 0 }; "),
@@ -511,9 +518,146 @@ form_macro drop_item =>
 # `x = e` the checker marked: the old value is dropped once `e` is made.
 analysis_form_macro assign_e =>
   let n = syntax_form() in
-  if syntax_property(n, "own_drop") == 0 then n
-  else syntax_template("expr", "{ let __n__ = $2; own_drop($1); $1 = __n__ }",
-                       syntax_core_child(n, "lhs"), syntax_core_child(n, "rhs"));
+  let lhs = syntax_core_child(n, "lhs") in
+  if (if syntax_property(n, "own_drop") == 0 then syntax_property(n, "own_mv_reset") == 0 else false) then n
+  else
+  let set = if syntax_property(n, "own_drop") == 0 then syntax_set_property(n, "own_mv_reset", 0)
+            else syntax_template("expr", "{ let __n__ = $2; own_drop($1); $1 = __n__ }", lhs, syntax_core_child(n, "rhs")) in
+  # The oracle (FO-43): a variable assigned again holds a value again.
+  if syntax_property(n, "own_mv_reset") == 0 then set
+  else
+    let x = syntax_text(own_unwrap(lhs)) in
+    syntax_replace(syntax_replace(syntax_replace(
+      syntax_template("expr", "{ $1; __F__ = 0; __W__ = __W__ + 1; __U__ = __U__ + 1 }", set),
+      "__F__", own_mv_flag(lhs, x)), "__W__", own_mv_writes(lhs, x)), "__U__", own_mv_uses(lhs, x));
+
+# ---------------------------------------------------------------------------
+# The oracle on moves (FO-43): a flag per variable, set where the checker
+# moves it and checked at each use. Moves are a property of variables, so
+# the flag is a variable too: `__own_mv_x__`, declared next to `x` (a `let`,
+# or a `fn`'s parameter at the top of its body) and named as `x` is, so it
+# resolves as `x` does. A use in a closure is not checked: a closure
+# captures its variables by reference, so it would read the flag of the
+# function that made it; the checker checks captures.
+# The `ident` core node under single-child wrappers (what the hook sees).
+for_syntax own_leaf => fn(n) =>
+  if syntax_core_form_is(n, "ident") then n
+  else if syntax_child_count(n) == 1 then own_leaf(syntax_child(n, 0)) else n;
+#
+# Borrows (rule 3 and 4): each such variable also counts its writes (`x.f =
+# e`, `&mut x`, `x` to a parameter that writes it, a move, an assignment)
+# and its uses. A borrow `let r = &x` (`&mut x`) notes the count it depends
+# on, the writes (every use) when it is made; its flag is a closure that
+# reads `x`'s, so a use of `r` traps if `x` was moved, or used in a way
+# that conflicts with `r`, since.
+for_syntax own_mv_flag => fn(n, name) => syntax_identifier_like(n, cat3("__own_mv_", name, "__"));
+for_syntax own_mv_writes => fn(n, name) => syntax_identifier_like(n, cat3("__own_wr_", name, "__"));
+for_syntax own_mv_uses => fn(n, name) => syntax_identifier_like(n, cat3("__own_us_", name, "__"));
+for_syntax own_mv_seen => fn(n, name) => syntax_identifier_like(n, cat3("__own_g_", name, "__"));
+# A tracked variable's flag and counts, declared: `{ let M = 0; let W = 0; let U = 0; $1 }`.
+for_syntax own_mv_vars => fn(at, name, rest) =>
+  syntax_replace(syntax_replace(syntax_replace(
+    syntax_template("expr", "{ let __M__ = 0; let __W__ = 0; let __U__ = 0; $1 }", rest),
+    "__M__", own_mv_flag(at, name)), "__W__", own_mv_writes(at, name)), "__U__", own_mv_uses(at, name));
+# The borrow's flag: 1 when what it borrows was moved, 2 when it was used
+# in a conflicting way (`x` the borrowed variable's use in the `&`).
+for_syntax own_mv_borrow_vars => fn(b, name, x, mutable, rest) =>
+  let xn = syntax_text(x) in
+  let count = if mutable then own_mv_uses(x, xn) else own_mv_writes(x, xn) in
+  syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+    syntax_template("expr", "{ let __G__ = __C__; let __F__ = |u| if __M__ != 0 { 1 } else { if __C__ != __G__ { 2 } else { 0 } }; $1 }", rest),
+    "__G__", own_mv_seen(b, name)), "__C__", count), "__M__", own_mv_flag(x, xn)), "__F__", own_mv_flag(b, name));
+# `&x` or `&mut x` of a tracked variable: the variable, else 0.
+for_syntax own_mv_lent_var => fn(rhs, sc) =>
+  let u = own_unwrap(rhs) in
+  if (if own_call_of(u, "own_ref") then true else own_call_of(u, "own_mut")) then
+    (let x = own_leaf(syntax_argument(u, 0)) in
+     if syntax_core_form_is(x, "ident") then
+       (let k = own_mv_lookup(sc, syntax_text(x)) in
+        if (if string_equal(k, "L") then true else string_equal(k, "P")) then x else 0)
+     else 0)
+  else 0;
+for_syntax own_mv_write => fn(n) =>
+  let x = own_leaf(n) in if syntax_core_form_is(x, "ident") then syntax_annotate(x, "own_mv_write", 1) else 0;
+# The arguments of call `c` passed to a parameter that writes them.
+for_syntax own_mv_write_args => fn(c, i) =>
+  if i >= syntax_argument_count(c) then 0
+  else {
+    if analysis_param_mode(c, i) == 1 then own_mv_write(syntax_argument(c, i)) else 0;
+    own_mv_write_args(c, i + 1)
+  };
+# A move of a variable the oracle tracks.
+for_syntax own_mv_moves => fn(u) =>
+  if own_oracle(0) then syntax_annotate(own_leaf(u), "own_mv_move", 1) else 0;
+# The names in scope, innermost first, as one string: " P:x" a `fn`'s
+# parameter, " L:x" a `let`, " -:x" one the oracle doesn't track (a
+# closure's parameter, another binding form), each followed by a space.
+for_syntax own_mv_lookup => fn(sc, name) =>
+  let i = own_index(sc, cat3(":", name, " "), 0) in
+  if i < 1 then "" else string_slice(sc, i - 1, i);
+for_syntax own_mv_bind_name => fn(sc, kind, name) => cat3(cat3(" ", kind, ":"), name, cat3(" ", sc, ""));
+for_syntax own_mv_names => fn(ids, kind, sc) =>
+  if is_nil(ids) != 0 then sc else own_mv_names(tail(ids), kind, own_mv_bind_name(sc, kind, syntax_text(head(ids))));
+for_syntax own_mv_mark => fn(n, sc) =>
+  if syntax_core_form_is(n, "ident") then
+    (if syntax_is_identifier(n) then
+       let k = own_mv_lookup(sc, syntax_text(n)) in
+       if string_equal(k, "L") then syntax_annotate(n, "own_mv_ref", 1)
+       else if string_equal(k, "P") then { syntax_annotate(n, "own_mv_ref", 1); syntax_annotate(n, "own_mv_param", 1) }
+       else if string_equal(k, "B") then { syntax_annotate(n, "own_mv_ref", 1); syntax_annotate(n, "own_mv_borrow", 1) }
+       else 0
+     else 0)
+  else if syntax_core_form_is(n, "lambda") then 0
+  else if syntax_core_form_is(n, "let") then {
+    own_mv_mark(syntax_core_child(n, "rhs"), sc);
+    let name = syntax_text(own_unwrap(syntax_core_child(n, "bind"))) in
+    if syntax_production_is(n, "let_items") then
+      (if own_mv_lent_var(syntax_core_child(n, "rhs"), sc) != 0 then {
+         syntax_annotate(n, "own_mv_bind", 2);
+         own_mv_mark(syntax_core_child(n, "body"), own_mv_bind_name(sc, "B", name))
+       } else {
+         syntax_annotate(n, "own_mv_bind", 1);
+         own_mv_mark(syntax_core_child(n, "body"), own_mv_bind_name(sc, "L", name))
+       })
+    else own_mv_mark(syntax_core_child(n, "body"), own_mv_bind_name(sc, "-", name))
+  }
+  else if syntax_core_form_is(n, "assign") then {
+    let k = own_mv_lookup(sc, syntax_text(own_unwrap(syntax_core_child(n, "lhs")))) in
+    if (if string_equal(k, "L") then true else string_equal(k, "P")) then syntax_annotate(n, "own_mv_reset", 1) else 0;
+    own_mv_mark(syntax_core_child(n, "rhs"), sc)
+  }
+  else if syntax_core_form_is(n, "field") then own_mv_mark(syntax_core_child(n, "obj"), sc)
+  else if syntax_core_form_is(n, "set_field") then {
+    own_mv_write(syntax_core_child(n, "obj"));
+    own_mv_mark(syntax_core_child(n, "obj"), sc);
+    own_mv_mark(syntax_core_child(n, "rhs"), sc)
+  }
+  else if syntax_core_form_is(n, "app") then {
+    if own_call_of(n, "own_mut") then own_mv_write(syntax_argument(n, 0)) else own_mv_write_args(n, 0);
+    own_mv_mark_from(n, 0, sc)
+  }
+  else own_mv_mark_from(n, 0, sc);
+for_syntax own_mv_mark_from => fn(n, i, sc) =>
+  if i >= syntax_child_count(n) then 0 else { own_mv_mark(syntax_child(n, i), sc); own_mv_mark_from(n, i + 1, sc) };
+# A function's body: its parameters (a `fn`'s) and its `let`s.
+for_syntax own_mv_mark_lambda => fn(lam, body, ps) =>
+  if own_oracle(0) == false then 0
+  else if syntax_production_is(lam, "fn_rhs") then {
+    syntax_annotate(body, "own_mv_params", 1);
+    own_mv_mark(body, own_mv_names(ps, "P", " "))
+  }
+  else own_mv_mark(body, own_mv_names(ps, "-", " "));
+# The parameters a body's marked uses name, once each ("a b c").
+for_syntax own_mv_param_names => fn(n, acc) =>
+  if syntax_core_form_is(n, "ident") then
+    (if syntax_property(n, "own_mv_param") == 0 then acc
+     else if own_has_word(acc, syntax_text(n), " ") then acc
+     else if string_length(acc) == 0 then syntax_text(n)
+     else cat3(acc, " ", syntax_text(n)))
+  else own_mv_param_names_from(n, 0, acc);
+for_syntax own_mv_param_names_from => fn(n, i, acc) =>
+  if i >= syntax_child_count(n) then acc
+  else own_mv_param_names_from(n, i + 1, own_mv_param_names(syntax_child(n, i), acc));
 
 # ---------------------------------------------------------------------------
 # The checker (docs/STEP17_OWNERSHIP.md §4), a `check` on each function body.
@@ -773,10 +917,13 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     (if own_is_borrow_local(moved, u) then own_borrow_use(u, moved)
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
-     else if own_owned(u) then own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
+     else if own_owned(u) then {
+       own_mv_moves(u);
+       own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
+     }
      # A closure that keeps a value with a drop moves too (FO-40): it
      # owns what it keeps.
-     else if own_closure_droppable(u, moved) then own_entry(u, 0, u, into, k, own_use(u, moved))
+     else if own_closure_droppable(u, moved) then { own_mv_moves(u); own_entry(u, 0, u, into, k, own_use(u, moved)) }
      else own_use(u, moved))
   else if own_is_var_field(u) then
     let id = own_unwrap(syntax_core_child(u, "obj")) in
@@ -1552,6 +1699,7 @@ check core lambda =>
       syntax_warning(lam, "Own can't fully check this: nothing calls it, so the analysis never reached it");
       own_quiet_lambdas(body, 0)
     } else 0;
+    own_mv_mark_lambda(lam, body, ps);
     own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
     own_result(body, [], [], ps);
     own_fields_left(own_consume(body, lam, 0 - 5, []))
@@ -1584,13 +1732,61 @@ analysis_macro own_drop =>
 # program's `drop` declarations through the matched expression.
 analysis_form_macro let_items =>
   let n = syntax_form() in
-  if syntax_property(n, "own_drop") == 0 then n
-  else if string_equal(syntax_text(own_unwrap(syntax_core_child(n, "bind"))), "__m__") then
-    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1, $4); __r__ }",
-                    syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"),
-                    own_named_by(syntax_core_child(n, "rhs")))
-  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }",
-                       syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"));
+  let b = syntax_core_child(n, "bind") in
+  let rhs = syntax_core_child(n, "rhs") in
+  let body = syntax_core_child(n, "body") in
+  # The oracle's flag for it (FO-43), declared after it.
+  let mv = syntax_property(n, "own_mv_bind") in
+  let name = syntax_text(own_unwrap(b)) in
+  let flags = fn(rest) =>
+    if mv == 1 then own_mv_vars(b, name, rest)
+    else if mv == 2 then
+      (let u = own_unwrap(rhs) in
+       own_mv_borrow_vars(b, name, own_leaf(syntax_argument(u, 0)), own_call_of(u, "own_mut"), rest))
+    else rest in
+  if syntax_property(n, "own_drop") == 0 then
+    (if mv == 0 then n else syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body)))
+  else if string_equal(name, "__m__") then
+    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1, $4); __r__ }", b, rhs, flags(body), own_named_by(rhs))
+  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }", b, rhs, flags(body));
+
+# A `fn`'s body: its parameters' flags (FO-43).
+analysis_form_macro block =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_mv_params") == 0 then n
+  else
+    let names = own_mv_param_names(n, "") in
+    if string_length(names) == 0 then n
+    else own_mv_declare(names, n, syntax_set_property(n, "own_mv_params", 0));
+for_syntax own_mv_declare => fn(names, at, body) =>
+  if string_length(names) == 0 then body
+  else own_mv_vars(at, own_first(names, " "), own_mv_declare(own_rest(names, " "), at, body));
+
+# A use of a variable the oracle tracks: not after a move; a move sets it.
+hook analysis_ident =>
+  let n = syntax_form() in
+  if own_oracle(0) == false then n
+  else if syntax_property(n, "own_mv_ref") == 0 then n
+  else
+    let name = syntax_text(n) in
+    let at = syntax_location(n) in
+    if syntax_property(n, "own_mv_borrow") != 0 then
+      syntax_replace(syntax_replace(
+        syntax_parse("expr", cat3(cat3("{ let __s__ = __F__(0); if __s__ == 1 ",
+                                       own_trap(cat3(own_q(name), " used after what it borrows was moved", ""), at), " else { "),
+                                  cat3("if __s__ == 2 ",
+                                       own_trap(cat3(own_q(name), " used after what it borrows was changed or used while borrowed (rule 4)", ""), at),
+                                       " else { 0 } }; "),
+                                  "__X__ }")),
+        "__F__", own_mv_flag(n, name)), "__X__", n)
+    else
+      let write = if syntax_property(n, "own_mv_move") != 0 then true else syntax_property(n, "own_mv_write") != 0 in
+      let check = cat3("if __F__ != 0 ", own_trap(cat3(own_q(name), " used after it was moved", ""), at), " else { 0 }; ") in
+      let count = cat3(if write then "__W__ = __W__ + 1; " else "", "__U__ = __U__ + 1; ",
+                       if syntax_property(n, "own_mv_move") != 0 then "__F__ = 1; " else "") in
+      syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+        syntax_parse("expr", cat3("{ ", check, cat3(count, "__X__ }", ""))),
+        "__F__", own_mv_flag(n, name)), "__W__", own_mv_writes(n, name)), "__U__", own_mv_uses(n, name)), "__X__", n);
 
 # `o.f = e` the checker marked: the old value is dropped once `e` is made.
 analysis_form_macro setf_e =>

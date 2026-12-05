@@ -143,6 +143,9 @@ class MacroExpander {
   void set_app_hook(MacroFn fn) { app_hook_ = std::move(fn); }
   void set_field_hook(MacroFn fn) { field_hook_ = std::move(fn); }
   void set_record_hook(MacroFn fn) { record_hook_ = std::move(fn); }
+  // An identifier that refers (not a binder, an assignment's target or a
+  // field's name), after the other hooks (FO-43; analysis stage only).
+  void set_ident_hook(MacroFn fn) { ident_hook_ = std::move(fn); }
   void set_using_syntax_handler(UsingSyntaxFn fn) { using_syntax_handler_ = std::move(fn); }
   // The phase its steps are recorded in: 0 for the syntax stage, 1 for the analysis stage (R3).
   void set_phase(int phase) { phase_ = phase; }
@@ -171,6 +174,7 @@ class MacroExpander {
     if (other.app_hook_) app_hook_ = other.app_hook_;
     if (other.field_hook_) field_hook_ = other.field_hook_;
     if (other.record_hook_) record_hook_ = other.record_hook_;
+    if (other.ident_hook_) ident_hook_ = other.ident_hook_;
   }
 
   // Wraps `fn` with Flatt's flip_scope hygiene for its definition-site scope
@@ -226,15 +230,21 @@ class MacroExpander {
   bool may_expand(const syntax::SyntaxObj *root) const;
 
   // Whether a datum, app, field or record hook is set.
-  bool has_node_hooks() const { return datum_hook_ || app_hook_ || field_hook_ || record_hook_; }
+  bool has_node_hooks() const {
+    return datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_;
+  }
   // Runs the datum, app, field and record hooks once over `root`, innermost
-  // first, with `attrs` for the hooks to read (the analysis stage's hook round).
+  // first, with `attrs` for the hooks to read (the analysis stage's hook
+  // round); then the identifier hook, over what they left.
   syntax::SyntaxObj *apply_node_hooks(syntax::SyntaxObj *root, const parse::DynamicGrammar &grammar,
                                       syntax::ScopeAllocator &scopes,
                                       const ifa_bridge::AnalysisAttrs *attrs,
                                       parse::GrammarDef *active_gdef) const {
-    return has_node_hooks() ? apply_datum_and_app_hooks(root, grammar, scopes, attrs, active_gdef)
-                            : root;
+    syntax::SyntaxObj *cur = root;
+    if (datum_hook_ || app_hook_ || field_hook_ || record_hook_)
+      cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef);
+    if (cur && ident_hook_) cur = apply_ident_hook(cur, grammar, scopes, attrs, active_gdef);
+    return cur;
   }
 
   // The call macro an application with callee identifier `callee` invokes: a
@@ -363,6 +373,9 @@ class MacroExpander {
                                  const syntax::BindingEnv<uint64_t> &lexical_env) const;
 
  private:
+  syntax::SyntaxObj *apply_ident_hook(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
+                                      syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs *attrs,
+                                      parse::GrammarDef *active_gdef) const;
   syntax::SyntaxObj *apply_datum_and_app_hooks(syntax::SyntaxObj *node,
                                                const parse::DynamicGrammar &grammar,
                                                syntax::ScopeAllocator &scopes,
@@ -388,6 +401,7 @@ class MacroExpander {
   MacroFn app_hook_;
   MacroFn field_hook_;
   MacroFn record_hook_;
+  MacroFn ident_hook_;
   UsingSyntaxFn using_syntax_handler_;
   int phase_ = 0;
 };

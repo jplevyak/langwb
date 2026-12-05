@@ -291,6 +291,7 @@ hook kind => e;
 | `field` | each field access |
 | `record` | each record literal |
 | `analysis_datum`, `analysis_app`, `analysis_field`, `analysis_record` | the same, after the analysis stage's final round, with the analysis available |
+| `analysis_ident` | each identifier that refers to a binding (not a binder, an assignment's target, a field's name or a record field's name), after the other analysis hooks, on what they left (Step 17, FO-43: Own's oracle checks a variable's uses with it). There is no syntax-stage `ident` hook: binders are known only once the program is expanded |
 
 `syntax_form()` is the node; the body returns its replacement (or the
 node itself).
@@ -606,7 +607,9 @@ else a language binds itself, with `prim … c_call`.
 | `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
 | `LANGWB_RECORD_TRACE=<file>` | Write a text trace of the stages (modules, forms, trees, runs, clone decisions); the golden tests use it. |
 | `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
-| `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops (the oracle). |
+| `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops, moves and borrows (the oracle). |
+| `OWN_FREE=0` | Own only: a drop doesn't free the value (the collector reclaims it, as before FO-50). |
+| `LANGWB_FREE_SCRIBBLE=1` | A freed block (Own's drops, FO-50) is filled with `0xdb` first, so a use after its free reads garbage. For tests. |
 | `LANGWB_DEBUG_MODES=1` | Print each contour's parameter modes and their reasons, and the pass's time (`analysis_param_mode`, §7.2). |
 | `LANGWB_DUMP_IF1=1` | Dump the generated IF1 and IFA's verbose diagnostics. |
 | `LANGWB_TRACE=1` | Print each smoke test as it runs. |

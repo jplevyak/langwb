@@ -4987,6 +4987,46 @@ for prog in stack buffer files callbacks; do
   if [[ "$got" == *"which has a drop: take it apart by borrowing it"* && "$got" != *"own oracle"* ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s17_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
+# FO-50: a drop frees what it drops. Every program, with every type given
+# a drop and freed memory scribbled over, prints the same (a use after a
+# free would read the scribble).
+for prog in apply higher_order match_borrow tree; do
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [fo50_free_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+for prog in apply buffer callbacks files higher_order match_borrow stack tree; do
+  got="$( (LANGWB_FREE_SCRIBBLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1 || true) | grep -v ': warning: ')" || true
+  if [[ "$got" == "$(grep -v ': warning: ' "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [fo50_free_scribbled_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# FO-43: the oracle checks moves and borrows. With a checker that reports
+# nothing (its errors silenced), each mistake below is caught at run time.
+mkdir -p "$AOT_TMP_DIR/oracle_moves"
+{ printf 'for_syntax own_noerr4 => fn(a, b, c, d) => 0;\nfor_syntax own_noerr2 => fn(a, b) => 0;\n'
+  sed 's/syntax_error_note(/own_noerr4(/g; s/syntax_error(/own_noerr2(/g' examples/langs/own.lang; } \
+  > "$AOT_TMP_DIR/oracle_moves/quiet.lang"
+fo43_case() {
+  local name="$1" body="$2" want="$3"
+  printf '#lang %s/oracle_moves/quiet\ntype Box = Box(v);\ntype Holder = Holder(b);\nfn keep(b) { Holder(b) }\nfn twice(b) { let h = keep(b); b.v }\nfn main() { %s }\n' \
+    "$AOT_TMP_DIR" "$body" > "$AOT_TMP_DIR/oracle_moves/$name.own"
+  local got
+  got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/oracle_moves/$name.own" 2>&1)" || true
+  if [[ "$got" == *"$want"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [fo43_$name]: expected '$want'; got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+}
+fo43_case use_after_move 'let b = Box(1); let h = keep(b); b.v' "own oracle: 'b' used after it was moved (6:45)"
+fo43_case moved_in_loop 'let c = Box(2); let i = 0; while i < 2 { let k = keep(c); i = i + 1 }; 0' \
+  "own oracle: 'c' used after it was moved (6:66)"
+fo43_case param_moved 'twice(Box(3))' "own oracle: 'b' used after it was moved (5:31)"
+fo43_case borrow_outlives_move 'let b = Box(1); let r = &b; let h = keep(b); r.v' \
+  "own oracle: 'r' used after what it borrows was moved (6:57)"
+fo43_case shared_borrow_then_write 'let b = Box(1); let r = &b; b.v = 5; r.v' \
+  "own oracle: 'r' used after what it borrows was changed or used while borrowed (rule 4) (6:49)"
+fo43_case mut_borrow_then_read 'let b = Box(1); let r = &mut b; let y = b.v; r.v' \
+  "own oracle: 'r' used after what it borrows was changed or used while borrowed (rule 4) (6:57)"
+fo43_case assigned_again 'let b = Box(1); let h = keep(b); b = Box(4); b.v' "4"
+fo43_case shared_borrow_then_read 'let b = Box(1); let r = &b; let y = b.v; r.v' "1"
 # A field set drops the old value by what the field held, not what is
 # stored (FO-52: `l.tail = Nil` drops the old Cons); an assignment's value
 # is 0, so `set` returns nothing its caller would drop again (FO-53).

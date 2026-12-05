@@ -924,7 +924,22 @@ when scopes drop nothing).
   on a variable's use, so checking them at run time needs a per-variable
   state written into every use. The drop oracle checks rule 1 through
   values with drops (a use after a move into a drop is a use after the
-  drop).
+  drop). *Fixed (after M5, general and Own):* a general `hook analysis_ident`
+  runs on each identifier that refers (binders, assignment targets and
+  field names skipped), after the other analysis hooks. Own's check marks,
+  in each `fn`, the uses of its `let`s and parameters, and the checker's
+  moves; the oracle declares a flag and two counts (writes, uses) next to
+  each such variable, named as the variable is
+  (`syntax_identifier_like`), so it resolves as the variable does, also
+  when shadowed. A move sets the flag, a use checks it, an assignment
+  clears it. A borrow `let r = &x` gets a closure as its flag, which reads
+  `x`'s flag and count (closures capture by reference): a use of `r` traps
+  when `x` was moved, written (for `&mut`, used) since. With the checker's
+  errors silenced, a use after a move, a move in a loop, a parameter used
+  after its move, a borrow used after its owner moved, and both rule 4
+  conflicts trap (`fo43_*` tests); every accepted program runs clean.
+  Not checked: uses in closures (they'd read their maker's flags), lends
+  straight to a call, moves of a field.
 - **FO-44. Small things.** A reason names the primitive
   (`passes it to 'own_kept'`); a trap under the JIT is "evaluation failed"
   (exit 1) where AOT exits 70. *The trap, fixed (after M5, general):* a
@@ -993,7 +1008,15 @@ implicit lends as to written ones.
 - **FO-50. No `GC_FREE` at drops.** Freeing at a drop would be safe only
   if nothing else can still point at the value; the drop oracle checks
   drops, not moves or borrows (FO-43), and a closure that captures by
-  borrow (FO-30) can still reach it. The collector stays.
+  borrow (FO-30) can still reach it. The collector stays. *Fixed (after M5):* a drop
+  frees the value (`own_rt_free`, the glue's last step after the type's
+  `drop` and its fields' drops), when it is the start of a collector block
+  (`GC_base(p) == p`: not a constant or a stack object). Not under the
+  oracle (its states are by address), nor with `OWN_FREE=0`. Every program,
+  and every program with every type given a drop, prints the same with
+  freed memory scribbled over (`LANGWB_FREE_SCRIBBLE=1`, `fo50_*` tests);
+  an AOT build frees as the JIT does. Values without a drop are still the
+  collector's.
 
 ### After M5: the oracle on every value (2026-12-04)
 
@@ -1053,9 +1076,9 @@ After M5: Step 17 is complete. A record holding a closure now drops what
 the closure keeps (FO-40); matches on borrows bind borrows (FO-24); and the
 oracle, with every type dropped, checks every program (FO-51), which found
 FO-52, FO-53 and FO-49's temporaries, now fixed: every program runs clean
-with every type dropped, or is rejected. Open: the oracle checks drops,
-not moves or borrows (FO-43), which is also what `GC_FREE` at drops needs
-(FO-50); and temporaries live only to the end of their call, not their
+with every type dropped, or is rejected. Since: the oracle checks
+moves and borrows too (FO-43), and a drop frees what it drops (FO-50).
+Open: temporaries live only to the end of their call, not their
 statement.
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields

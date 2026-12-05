@@ -418,6 +418,22 @@ int64_t _CG_wb_set_object_state(void *o, int64_t v) {
   return old;
 }
 
+// Own's drops free what they drop (FO-50): only the start of a block the
+// collector allocated (not a constant, a stack object or part of one).
+// `LANGWB_FREE_SCRIBBLE=1` fills a block before freeing it, so a use after
+// the free reads garbage rather than what was there.
+int64_t _CG_wb_free(void *o) {
+  static int scribble = -1;
+  if (scribble < 0) {
+    const char *e = getenv("LANGWB_FREE_SCRIBBLE");
+    scribble = e && e[0] == '1';
+  }
+  if (!o || GC_base(o) != o) return 0;
+  if (scribble) memset(o, 0xdb, GC_size(o));
+  GC_FREE(o);
+  return 1;
+}
+
 int64_t _CG_wb_count_object_states(int64_t v) {
   int64_t n = 0;
   for (int64_t i = 0; i < wb_obj_cap; ++i) {

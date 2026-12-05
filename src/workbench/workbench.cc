@@ -1480,11 +1480,11 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     if (!id || !body_stx) return false;
     static const std::set<std::string> kHookKinds = {
         "module_begin", "datum", "app", "field", "record",
-        "analysis_datum", "analysis_app", "analysis_field", "analysis_record"};
+        "analysis_datum", "analysis_app", "analysis_field", "analysis_record", "analysis_ident"};
     if (!kHookKinds.count(id->text)) {
       diag::emitf(diag::Severity::Error, "workbench", decl_range(id),
                   "'%s' is not a kind of hook (module_begin, datum, app, field, record, "
-                  "analysis_datum, analysis_app, analysis_field, analysis_record)\n",
+                  "analysis_datum, analysis_app, analysis_field, analysis_record, analysis_ident)\n",
                   id->text.c_str());
       return false;
     }
@@ -4224,6 +4224,7 @@ bool set_hook_on(macro::MacroExpander &target, std::string_view kind, macro::Mac
   else if (kind == "app") target.set_app_hook(std::move(fn));
   else if (kind == "field") target.set_field_hook(std::move(fn));
   else if (kind == "record") target.set_record_hook(std::move(fn));
+  else if (kind == "ident") target.set_ident_hook(std::move(fn));
   else return false;
   return true;
 }
@@ -4286,6 +4287,8 @@ bool Workbench::set_hook(std::string_view kind, macro::MacroFn fn) {
     kind.remove_prefix(kAnalysisPrefix.size());
     return kind != "module_begin" && set_hook_on(analysis_stage_, kind, std::move(fn));
   }
+  // An identifier hook needs the expanded program's binders (FO-43).
+  if (kind == "ident") return false;
   return set_hook_on(syntax_stage_, kind, std::move(fn));
 }
 

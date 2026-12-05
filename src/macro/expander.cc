@@ -310,6 +310,45 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
   return out;
 }
 
+syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
+                                                   syntax::ScopeAllocator &scopes,
+                                                   const ifa_bridge::AnalysisAttrs *attrs,
+                                                   parse::GrammarDef *active_gdef) const {
+  if (!node) return nullptr;
+  using parse::CoreFormKind;
+  if (node->core.kind == CoreFormKind::Ident) {
+    syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
+    StepRecord step(scopes, phase_, "hook", "ident", node, intro);
+    syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
+    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    syntax::SyntaxObj *rewritten = ident_hook_(flipped_in, ctx);
+    return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:ident", node)) : nullptr;
+  }
+  // The children that name rather than refer: binders, an assignment's
+  // target, a field's name, a record field's name.
+  auto skips = [&](size_t i) {
+    auto at = [&](int8_t slot) { return slot >= 0 && static_cast<size_t>(slot) == i; };
+    switch (node->core.kind) {
+      case CoreFormKind::Let:
+      case CoreFormKind::LetRec:
+      case CoreFormKind::Define:
+      case CoreFormKind::Lambda:
+      case CoreFormKind::UsingSyntax: return at(node->core.bind);
+      case CoreFormKind::Assign: return at(node->core.lhs);
+      case CoreFormKind::Field:
+      case CoreFormKind::SetField: return at(node->core.field);
+      default: return node->symbol == "field_init" && i == 0;
+    }
+  };
+  syntax::SyntaxObj *out = node->clone();
+  for (size_t i = 0; i < out->children.size(); ++i) {
+    if (skips(i)) continue;
+    out->children[i] = apply_ident_hook(out->children[i], grammar, scopes, attrs, active_gdef);
+    if (!out->children[i]) return nullptr;
+  }
+  return out;
+}
+
 syntax::SyntaxObj *MacroExpander::apply_module_begin(syntax::SyntaxObj *root,
                                                      const parse::DynamicGrammar &grammar,
                                                      syntax::ScopeAllocator &scopes,
@@ -974,7 +1013,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
 }
 
 bool MacroExpander::may_expand(const syntax::SyntaxObj *root) const {
-  if (module_begin_hook_ || datum_hook_ || app_hook_ || field_hook_ || record_hook_) return true;
+  if (module_begin_hook_ || datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_) return true;
   if (form_macros_.empty() && call_macros_.empty() && scoped_call_macros_.empty()) return false;
   std::vector<const syntax::SyntaxObj *> work{root};
   while (!work.empty()) {

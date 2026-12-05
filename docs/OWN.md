@@ -210,6 +210,9 @@ fn main() {
 - A value with a drop must be moved on every path of an `if` or on none:
   Own has no drop flags, so the program says which (`drop(f)` on the other
   path).
+- A drop frees the value's memory, after its `drop` and its fields' have
+  run (`OWN_FREE=0` leaves it to the collector). Values without a drop are
+  left to the collector.
 
 ### The oracle
 
@@ -221,6 +224,22 @@ live when `main` returns stops the program with a message:
 ```text
 own oracle: 1 value(s) with a drop never dropped
 ```
+
+It also checks moves and borrows, whatever the type. Each variable a
+function binds (its `let`s and a `fn`'s parameters) gets a flag, set where
+the checker moved it, and counts of its writes and uses; each use checks
+the flag. A borrow `let r = &x` (or `&mut x`) notes `x`'s count when it is
+made, and each use of `r` checks that `x` wasn't moved, nor written (for
+`&mut x`, used at all) since:
+
+```text
+own oracle: 'b' used after it was moved (6:45)
+own oracle: 'r' used after what it borrows was changed or used while borrowed (rule 4) (6:49)
+```
+
+Uses inside a closure aren't checked (a closure captures its variables by
+reference, so it would read its maker's flags), nor borrows passed straight
+to a call (they last only for the call), nor moves of a field (`x.f`).
 
 The checker accepts every program in `examples/own/`, and each runs the same
 under the oracle. A trap in an accepted program is a bug in Own. Under the
