@@ -2554,6 +2554,30 @@ expect_eval "fo5_is_empty" 'let l = [4] in if is_empty([]) && is_empty(l) == fal
 expect_eval "fo5_compile_time" \
   'for_syntax k => fn() => 7; for_syntax len => fn(l) => if is_empty(l) then 0 else 1 + len(tail(l)); for_syntax ok => fn(a, b) => a > 0 && b > 0 || a == k(); macro m => syntax_int64(if ok(7, 0) && ok(1, 1) then len([1, 2, 3]) else 0); m()' \
   "3"
+# Integer division by zero stops the program with a message at the
+# division's line (it was LLVM's undefined `sdiv x, 0`: garbage, or a crash
+# when an `if` tested it), also inside a function the analysis inlined;
+# INT64_MIN / -1 wraps; float division is IEEE's.
+expect_error "div_zero_constant" 'if 1 / 0 == 3 then 1 else 2' "<input>:1: error: integer division by zero"
+expect_error "div_zero_runtime" 'let z = runtime_val(0) in 7 / z' "<input>:1: error: integer division by zero"
+expect_eval "div_neg1_wraps" 'let m = runtime_val(0 - 9223372036854775807 - 1) in m / runtime_val(0 - 1)' "-9223372036854775808"
+expect_eval "div_float_by_zero" '1.0 / 0.0' "inf"
+mkdir -p "$AOT_TMP_DIR/divzero"
+printf 'def g = fn(a, b) =>\n  a / b;\nprintln(g(8, runtime_val(2)));\nprintln(g(1, runtime_val(0)))\n' > "$AOT_TMP_DIR/divzero/d.ml"
+printf '#lang mlite\nfun f(a, b) = a %% b;\nprintln(f(0 - 7, 3));\nprintln(f(7, 0 - 1));\nprintln(f(7, 0));\n' > "$AOT_TMP_DIR/divzero/m.mlite"
+got="$("$LANGWB" "$AOT_TMP_DIR/divzero/d.ml" 2>&1 | head -2)" || true
+if [[ "$got" == "$(printf '4\n%s' "$AOT_TMP_DIR/divzero/d.ml:2: error: integer division by zero")" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [div_zero_in_inlined_function]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$("$LANGWB" "$AOT_TMP_DIR/divzero/m.mlite" 2>&1 | head -3)" || true
+if [[ "$got" == "$(printf '2\n0\n%s' "$AOT_TMP_DIR/divzero/m.mlite:2: error: integer division by zero")" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [mod_zero_mlite]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+rm -f "$AOT_TMP_DIR/divzero/d"
+rc=0
+if "$LANGWB" build "$AOT_TMP_DIR/divzero/d.ml" -o "$AOT_TMP_DIR/divzero/d" >/dev/null 2>&1; then
+  got="$("$AOT_TMP_DIR/divzero/d" 2>&1)" || rc=$?
+  if [[ "$rc" == 1 && "$got" == "$(printf '4\n%s' "$AOT_TMP_DIR/divzero/d.ml:2: error: integer division by zero")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [div_zero_aot]: rc=$rc got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+else echo "FAIL [div_zero_aot]: build failed" >&2; FAIL=$((FAIL + 1)); fi
 # FO-27: a name a `let` bound, used after the `;` that ends its body.
 expect_error "fo27_let_body_ends_at_semicolon" '{ let x = 1 in x; x + 1 }' \
   "1:6: note: 'x' is bound here, but a 'let ... in' body ends at the first ';'"

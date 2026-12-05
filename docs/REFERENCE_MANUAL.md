@@ -154,7 +154,10 @@ constructors `C(a, b)`, names), and grammar-checked quasiquote ``
 
 `int64`, `float64` (mixing with `int64` in arithmetic and `==`), `bool`,
 `string`, lists (run-time tagged), records, ADT variants (`type`, §5.9),
-and functions. There are no type annotations: IFA infers every type, and
+and functions. `int64` arithmetic wraps; an integer division or
+remainder by zero stops the program with `file:line: error: integer
+division by zero` (exit status 1), and `INT64_MIN / -1` wraps. Float
+division follows IEEE (`1.0 / 0.0` is `inf`). There are no type annotations: IFA infers every type, and
 a program that cannot type-check is rejected at compile time. The value
 of a program prints as the README's *Status & Limitations* describes
 (`0.30000000000000004`, `[1, "two"]`, `{x: 1}`, `Some(3)`, `<fn>`).

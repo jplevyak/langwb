@@ -4068,6 +4068,13 @@ std::vector<const syntax::SyntaxObj *> violation_call_sites(ATypeViolation *v, i
   return out;
 }
 
+// A run-time error message the LLVM backend writes (a division by zero)
+// names the main program by its file, as compile-time diagnostics do.
+cchar *display_path(cchar *pathname) {
+  return std::strcmp(pathname, "<input>") == 0 ? diag::main_file_name() : pathname;
+}
+[[maybe_unused]] const bool g_display_path_set = (llvm_codegen_display_path = display_path, true);
+
 void collect_violation(void *, ATypeViolation *v, cchar *filename, int line, int col,
                        bool is_error, cchar *text) {
   PendingViolation pv;
