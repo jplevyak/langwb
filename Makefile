@@ -74,6 +74,7 @@ endif
 SRCS = src/diag/diagnostic.cc \
        src/parse/parse.cc \
        src/parse/grammar_def.cc \
+       src/parse/disk_cache.cc \
        src/syntax/syntax.cc \
        src/macro/expander.cc \
        src/ifa_bridge/prim_registry.cc \

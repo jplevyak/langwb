@@ -780,7 +780,12 @@ A capture that is itself a borrow is lent on (or, kept, an error).
   `allow declarations` (whether a module may call `grammar_add_rule`
   decides resolution), found by a test that ran after another had cached
   the same body; and every run attaches an analysis observer, so "is this
-  recorded" is the observer's capture flag.
+  recorded" is the observer's capture flag. Both caches are bounded the
+  same way (`src/parse/disk_cache.h`): an entry is named by its content
+  without the build (the full key is inside it, checked on reading), so a
+  rebuild overwrites rather than adds; a hit touches it; and the first
+  write in a run removes entries unused for 30 days, and temporaries a
+  crashed writer left, over a day old.
 
 **Not yet:** a closure passed through a parameter that IFA gives several
 function values (no single function: no modes, so no use-once check

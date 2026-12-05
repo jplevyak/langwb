@@ -1,4 +1,5 @@
 #include "parse/parse.h"
+#include "parse/disk_cache.h"
 
 #include "diag/diagnostic.h"
 
@@ -570,6 +571,7 @@ std::string read_cached_tables(const std::string &key) {
   uint64_t klen = 0;
   std::memcpy(&klen, data.data(), 8);
   if (data.size() < 8 + klen || data.compare(8, klen, key) != 0) return {};
+  disk_cache::touch(table_path(key));
   return data.substr(8 + klen);
 }
 
@@ -584,6 +586,7 @@ void write_cached_tables(const std::string &key, const unsigned char *tables, un
             std::fwrite(tables, 1, len, f) == len;
   ok = (std::fclose(f) == 0) && ok;
   if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) std::remove(tmp.c_str());
+  disk_cache::prune_once(grammar_cache_dir());
 }
 }  // namespace
 

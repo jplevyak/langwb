@@ -5035,6 +5035,26 @@ for f in "$MC"/*.o; do printf 'not an object' > "$f"; done
 got3="$(LANGWB_META_CACHE="$MC" "$LANGWB" examples/own/tree.own 2>&1)" || true
 if [[ "$got3" == "$got1" ]] && ! grep -q 'not an object' "$MC"/*.o; then PASS=$((PASS + 1)); else
   echo "FAIL [meta_cache_damaged]: got '$got3'" >&2; FAIL=$((FAIL + 1)); fi
+# Entries are named by content: another build (a copy of langwb is one)
+# overwrites them rather than adding to them. A run that writes to a cache
+# prunes entries unused for 30 days and temporaries over a day old; one
+# used since stays.
+cp "$LANGWB" "$AOT_TMP_DIR/langwb_rebuilt"
+got4="$(LANGWB_META_CACHE="$MC" "$AOT_TMP_DIR/langwb_rebuilt" examples/own/tree.own 2>&1)" || true
+n4="$(ls "$MC" | wc -l)"
+if [[ "$got4" == "$got1" && "$n4" == "$n1" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [meta_cache_rebuild_overwrites]: $n1 then $n4 entries; got '$got4'" >&2; FAIL=$((FAIL + 1)); fi
+for which in META GRAMMAR; do
+  PD="$AOT_TMP_DIR/prune_$which"
+  mkdir -p "$PD"
+  touch -d '40 days ago' "$PD/old.o"
+  touch -d '2 days ago' "$PD/half.o.tmp.123"
+  touch -d '10 days ago' "$PD/recent.o"
+  env "LANGWB_${which}_CACHE=$PD" "$LANGWB" examples/own/tree.own >/dev/null 2>&1 || true
+  left="$(ls "$PD" | grep -E '^(old|half|recent)' | tr '\n' ' ')"
+  if [[ "$left" == "recent.o " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [cache_prune_$which]: left '$left'" >&2; FAIL=$((FAIL + 1)); fi
+done
 # FO-30: a function or closure nothing calls has no analysis; Own warns at
 # each (not at `main`, a `drop`, a closure inside an unreached function, or
 # a function reached only through its contour copies, as in tree.own).

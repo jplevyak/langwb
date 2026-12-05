@@ -1,4 +1,5 @@
 #include "ifa_bridge/bridge.h"
+#include "parse/disk_cache.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -5150,7 +5151,10 @@ bool compile_and_run_in_process_i64(const syntax::SyntaxObj *root, int64_t *out_
 // A compiled meta module (a macro, check or hook body with its helpers) is
 // the same machine code whenever its expanded syntax, the primitives it can
 // name, the lowering phase and langwb itself are: it is cached on disk, as
-// an object file named by a hash of those, beside the grammar cache
+// an object file named by a hash of all but langwb (a rebuild overwrites
+// its entries; the file's header has the full key, checked on loading;
+// entries unused for a month are pruned, src/parse/disk_cache.h), beside
+// the grammar cache
 // (LANGWB_META_CACHE names the directory, `off` disables it; the default is
 // $XDG_CACHE_HOME/langwb/meta or ~/.cache/langwb/meta). Loading a language like Own compiles a few large modules
 // on every run, about 60% of an empty program's time. The code embeds no
@@ -5233,7 +5237,7 @@ void hash_view(const ModuleView *v, KeyHash &h) {
 }
 
 // langwb itself: its executable's size and modification time.
-std::string build_identity() {
+const std::string &build_identity() {
   static const std::string id = [] {
     struct stat st{};
     if (stat("/proc/self/exe", &st) != 0) return std::string();
@@ -5263,18 +5267,21 @@ const std::string &meta_cache_dir() {
   return dir;
 }
 
-// The cache file for `root` compiled with `reg` now, or "" for no cache.
-std::string meta_cache_path(const syntax::SyntaxObj *root, const PrimRegistry *reg) {
+// The cache file for `root` compiled with `reg` now (path "" for no cache),
+// and the header that says which build wrote it.
+struct MetaCacheEntry {
+  std::string path, header;
+};
+MetaCacheEntry meta_cache_entry(const syntax::SyntaxObj *root, const PrimRegistry *reg) {
   // A recorded run (`--record`) records every analysis, the meta modules'
   // too: none is skipped.
   if (g_run_observer && g_run_capture) return {};
   const std::string &dir = meta_cache_dir();
   if (dir.empty()) return {};
-  std::string id = build_identity();
+  const std::string &id = build_identity();
   if (id.empty()) return {};
   KeyHash h;
-  h.add("langwb-meta-v1");
-  h.add(id);
+  h.add("langwb-meta-v2");
   h.add(static_cast<int64_t>(g_lower_phase));
   h.add(g_for_syntax_depth);
   h.add(g_helper_api);
@@ -5332,7 +5339,9 @@ std::string meta_cache_path(const syntax::SyntaxObj *root, const PrimRegistry *r
       for (const std::string &f : v.fields) h.add(f);
     }
   }
-  return dir + "/" + h.hex() + ".o";
+  KeyHash full = h;
+  full.add(id);
+  return {dir + "/" + h.hex() + ".o", "langwb-meta 2 " + full.hex() + "\n"};
 }
 }  // namespace
 
@@ -5344,10 +5353,12 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   PrimRegistry *reg = prims ? prims : &local_prims;
   ensure_wb_result_registered(reg);
 
-  const std::string cache_path = meta_cache_path(root, reg);
-  if (!cache_path.empty()) {
-    if (LLVMJitModule *hit = llvm_jit_load_persistent_object(cache_path.c_str()))
+  const MetaCacheEntry cache = meta_cache_entry(root, reg);
+  if (!cache.path.empty()) {
+    if (LLVMJitModule *hit = llvm_jit_load_persistent_object(cache.path.c_str(), cache.header.c_str())) {
+      disk_cache::touch(cache.path);
       return std::shared_ptr<LLVMJitModule>(hit, &llvm_jit_free_persistent);
+    }
   }
   const size_t errors_before = diag::error_count();
 
@@ -5402,11 +5413,12 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   }
 
   // Cache only a clean compile: a hit reports nothing.
-  if (!cache_path.empty() && diag::error_count() == errors_before)
-    llvm_jit_set_persistent_object_out(cache_path.c_str());
+  const bool write = !cache.path.empty() && diag::error_count() == errors_before;
+  if (write) llvm_jit_set_persistent_object_out(cache.path.c_str(), cache.header.c_str());
   LLVMJitModule *raw = llvm_jit_compile_persistent();
   PrimRegistry::set_active(nullptr);
   end_ifa_run();
+  if (write) disk_cache::prune_once(meta_cache_dir());
 
   return std::shared_ptr<LLVMJitModule>(raw, &llvm_jit_free_persistent);
 }

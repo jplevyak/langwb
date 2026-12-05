@@ -591,8 +591,8 @@ else a language binds itself, with `prim … c_call`.
 | Variable | Effect |
 |---|---|
 | `LANGWB_LANG_PATH` | `:`-separated directories searched for `#lang` files (§3). |
-| `LANGWB_GRAMMAR_CACHE` | The grammar cache's directory; `off` disables it. |
-| `LANGWB_META_CACHE` | The directory of compiled meta modules (a language's macros, checks and hooks, as object files keyed by their expanded syntax, the primitives they can name and the langwb build); `off` disables it. Default `$XDG_CACHE_HOME/langwb/meta` or `~/.cache/langwb/meta`. |
+| `LANGWB_GRAMMAR_CACHE` | The grammar cache's directory; `off` disables it. Entries are named by the grammar (a rebuilt langwb overwrites them); one unused for 30 days is removed by the next run that writes one. |
+| `LANGWB_META_CACHE` | The directory of compiled meta modules (a language's macros, checks and hooks, as object files keyed by their expanded syntax, the primitives they can name and the langwb build; named without the build, so a rebuild overwrites them; pruned as the grammar cache is); `off` disables it. Default `$XDG_CACHE_HOME/langwb/meta` or `~/.cache/langwb/meta`. |
 | `LANGWB_LSP_TIMEOUT_MS` | How long the language server lets one evaluation run (default 10000). |
 | `LANGWB_IFA_RUNS=1` | One line per IFA run on stderr (number, purpose, outcome, passes, time), and totals at exit. |
 | `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
