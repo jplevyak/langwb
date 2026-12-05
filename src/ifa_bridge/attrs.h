@@ -91,8 +91,12 @@ struct NodeAttr {
   // Step 17 (FO-29): how many of its first parameters are a closure's
   // captures (0 for a function that captures nothing; -1 not a function).
   int fn_captures = -1;
-  // Step 17 (FO-40): a capturing closure's type, as a record field's types
-  // name it (`closure:<function>`; `analysis_closure_type_name`).
+  // Step 17 (FO-30): a lambda node whose function the analysis reached (a
+  // contour), parameters or not (`analysis_function_reached`).
+  bool fn_reached = false;
+  // Step 17 (FO-40): a capturing closure's types, as a record field's types
+  // name them (`closure:<function>`, space-separated when it may be a
+  // closure of several functions; `analysis_closure_type_name`).
   std::string closure_type;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
@@ -222,6 +226,7 @@ class AnalysisAttrs {
       cached.arg_result_borrows = c.arg_result_borrows;
       cached.fn_name = raw->fn_name;
       cached.fn_captures = raw->fn_captures;
+      cached.fn_reached = raw->fn_reached;
       cached.closure_type = raw->closure_type;
       cached.param_modes = raw->param_modes;
       cached.contour_count = 1;

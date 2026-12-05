@@ -4902,7 +4902,7 @@ done
 for prog in files tree; do
   rm -f "$AOT_TMP_DIR/s17_$prog"
   if OWN_ORACLE=1 "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s17_$prog" >/dev/null 2>&1 &&
-     [[ "$("$AOT_TMP_DIR/s17_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+     [[ "$("$AOT_TMP_DIR/s17_$prog" 2>&1)" == "$(grep -v ': warning: ' "examples/own/$prog.expected")" ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s17_m4_aot_$prog]" >&2; FAIL=$((FAIL + 1)); fi
 done
 # A record holding a closure drops what the closure keeps (FO-40, once a
@@ -4940,7 +4940,7 @@ for prog in apply higher_order match_borrow tree; do
   if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
-for prog in stack buffer files; do
+for prog in stack buffer files callbacks; do
   python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
   got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
   if [[ "$got" == *"which has a drop: take it apart by borrowing it"* && "$got" != *"own oracle"* ]]; then
@@ -4990,18 +4990,88 @@ fn main() {
 }
 OWN
 for oracle in 0 1; do
-  got="$(OWN_ORACLE=$oracle "$LANGWB" "$AOT_TMP_DIR/temporary/tmp.own" 2>&1)" || true
+  # (`inner` is for tmp_bad.own: here nothing calls it, which Own warns of.)
+  got="$( (OWN_ORACLE=$oracle "$LANGWB" "$AOT_TMP_DIR/temporary/tmp.own" 2>&1 || true) | grep -v ': warning: ')" || true
   if [[ "$got" == "$(printf 'drop t1\nt1\n0')" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_fo49_temporary_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 sed 's|  println(name_in(&make("t1")));|  let e = inner(\&make("t2"));|' "$AOT_TMP_DIR/temporary/tmp.own" > "$AOT_TMP_DIR/temporary/tmp_bad.own"
 _expect_file_error "s17_fo49_temporary_outlived" "$AOT_TMP_DIR/temporary/tmp_bad.own" \
   "9:16: error: a borrow of a temporary: 'inner' returns a borrow of it, which would outlive it: bind it to a local first"
+# FO-40: one field holding closures of different functions. They keep the
+# same captures, so they drop alike (with the oracle too); a value whose
+# closures keep different captures is an error.
+for oracle in 0 1; do
+  got="$(OWN_ORACLE=$oracle "$LANGWB" examples/own/callbacks.own 2>&1)" || true
+  if [[ "$got" == "$(cat examples/own/callbacks.expected)" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo40_callbacks_oracle_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+sed -e 's|  if k == 1 { Callback(\|y\| { discard(f); y + n }) }|  if k == 1 { Callback(\|y\| { discard(f); discard(e); y + n }) }|' \
+    -e 's|fn make(f, n, k) {|fn make(f, e, n, k) {|' \
+    -e 's|  else { Callback(\|y\| { discard(f); y \* n }) }|  else { drop(e); Callback(\|y\| { discard(f); y * n }) }|' \
+    -e 's|make(File("log"), i + 2, i)|make(File("log"), File("aux"), i + 2, i)|' \
+    examples/own/callbacks.own > "$AOT_TMP_DIR/callbacks_bad.own"
+sed 's/fn fire(c) { match c { Callback(g) => g(10) } }/fn fire(c) { match c { Callback(g) => { g(10); g(10) } } }/' \
+    examples/own/callbacks.own > "$AOT_TMP_DIR/callbacks_twice.own"
+_expect_file_error "s17_fo40_callbacks_used_up" "$AOT_TMP_DIR/callbacks_twice.own" \
+  "13:47: error: 'g' was used up by a call at 13:40"
+_expect_file_error "s17_fo40_callbacks_disagree" "$AOT_TMP_DIR/callbacks_bad.own" \
+  "23:12: error: Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)"
+# FO-30: a function or closure nothing calls has no analysis; Own warns at
+# each (not at `main`, a `drop`, a closure inside an unreached function, or
+# a function reached only through its contour copies, as in tree.own).
+mkdir -p "$AOT_TMP_DIR/unreached"
+cat > "$AOT_TMP_DIR/unreached/u.own" <<'OWN'
+#lang own
+type File = File(name);
+type Holder = Holder(f);
+drop File(name) { println(str_concat("close ", name)) }
+fn discard(f) { drop(f) }
+fn twice() {
+  let a = File("a");
+  discard(a);
+  discard(a)
+}
+fn make() {
+  let a = File("b");
+  Holder(|y| discard(a))
+}
+fn main() {
+  let a = File("m");
+  let h = Holder(|y| y + 1);
+  0
+}
+OWN
+got="$("$LANGWB" "$AOT_TMP_DIR/unreached/u.own" 2>&1 | grep -o '[0-9]*:[0-9]*: warning' | tr '\n' ' ')" || true
+if [[ "$got" == "5:10: warning 6:8: warning 11:7: warning 17:17: warning " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_fo30_unreached_warnings]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$("$LANGWB" examples/own/tree.own 2>&1 | grep -c ': warning: ' || true)"
+if [[ "$got" == "0" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s17_fo30_contour_copies_reached]: $got warnings in tree.own" >&2; FAIL=$((FAIL + 1)); fi
+# The oracle's birth hook wraps a constructor call before the call around
+# it reads its marks: an owned argument to a parameter the callee never
+# uses is still dropped after the call.
+cat > "$AOT_TMP_DIR/unreached/unused_param.own" <<'OWN'
+#lang own
+type File = File(name);
+type Holder = Holder(f);
+drop File(name) { println(str_concat("close ", name)) }
+fn mk(f) { Holder(0) }
+fn main() {
+  let h = mk(File("x"));
+  0
+}
+OWN
+for oracle in 0 1; do
+  got="$(OWN_ORACLE=$oracle "$LANGWB" "$AOT_TMP_DIR/unreached/unused_param.own" 2>&1)" || true
+  if [[ "$got" == "$(printf 'close x\n0')" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_oracle_unused_param_$oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
   "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"
 _lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",19,4]]' \
-  "$(printf '%s\n' 'DIAG ' "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
+  "$(printf '%s\n' "DIAG 47:15 Own can't fully check this: nothing calls it, so the analysis never reached it" "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
     "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 20)")"
 # The general pieces, in minilang: a check's note for an analysis macro
 # (`syntax_annotate`), the compile-time store, and a primitive that keeps.
@@ -5033,8 +5103,9 @@ check call give => { println(analysis_param_mode(syntax_form(), 0)); 0 };
 # still has one error per function.
 for prog in stack buffer apply tree higher_order files; do
   _expect_file "s17_m5_implicit_$prog" "examples/own/implicit/$prog.own"
-  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/implicit/$prog.own" 2>&1)" || true
-  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+  # (A warning's line is the twin's own: compare what the program prints.)
+  got="$( (OWN_ORACLE=1 "$LANGWB" "examples/own/implicit/$prog.own" 2>&1 || true) | grep -v ': warning: ')" || true
+  if [[ "$got" == "$(grep -v ': warning: ' "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s17_m5_implicit_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 rm -f "$AOT_TMP_DIR/s17_implicit_tree"

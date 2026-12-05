@@ -1,0 +1,28 @@
+#lang own
+# callbacks.own — one record field holding closures of different functions
+# (FO-40). `make` returns a Callback whose closure keeps the file it
+# captures; which closure depends on `k` at run time. Dropping a Callback
+# drops its closure's file, whichever function the closure is: they keep
+# the same captures, so they drop alike.
+
+type File = File(name);
+type Callback = Callback(f);
+drop File(name) { println(str_concat("close ", name)) }
+
+fn discard(f) { drop(f) }
+fn fire(c) { match c { Callback(g) => g(10) } }
+
+fn make(f, n, k) {
+  if k == 1 { Callback(|y| { discard(f); y + n }) }
+  else { Callback(|y| { discard(f); y * n }) }
+}
+
+fn main() {
+  let i = 0;
+  while i < 3 {
+    let c = make(File("log"), i + 2, i);
+    if i >= 1 { println(fire(c)) } else { drop(c); 0 };
+    i = i + 1
+  };
+  0
+}

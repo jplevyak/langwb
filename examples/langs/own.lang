@@ -322,8 +322,10 @@ for_syntax own_fields_need_drop => fn(t, k, seen) =>
 # A closure held in a field (FO-40) is dropped as a record of the
 # captures it keeps (`analysis_closure_capture_*`; `closure_capture(c, k)`
 # reads one): its parts are those captures; one it only borrows is not
-# its to drop. A set the glue can take apart: records, or one closure
-# type (glue can't tell closures of different functions apart).
+# its to drop. A set the glue can take apart: records, or closure types
+# whose functions keep the same captures (the glue can't tell closures of
+# different functions apart, so it drops them alike: each kept capture,
+# which may hold what that capture holds in any of them).
 for_syntax own_is_closure_type => fn(t) => analysis_closure_capture_count(t) >= 0;
 for_syntax own_part_count => fn(t) =>
   if own_is_closure_type(t) then analysis_closure_capture_count(t) else analysis_record_field_count(t);
@@ -337,8 +339,50 @@ for_syntax own_capture_set => fn(t, k, j, acc) =>
 for_syntax own_drop_set_ok => fn(set) =>
   if own_all_records(set) then true
   else if string_length(set) == 0 then false
-  else if string_length(own_rest(set, " ")) == 0 then own_is_closure_type(set)
+  else if own_all_closures(set) then own_closures_agree(set)
   else false;
+for_syntax own_all_closures => fn(set) =>
+  if string_length(set) == 0 then true
+  else if own_is_closure_type(own_first(set, " ")) then own_all_closures(own_rest(set, " "))
+  else false;
+for_syntax own_one_type => fn(set) => string_length(own_rest(set, " ")) == 0;
+# The captures closure type `t` keeps: "0 2 ".
+for_syntax own_kept_sig => fn(t, k, acc) =>
+  if k >= analysis_closure_capture_count(t) then acc
+  else own_kept_sig(t, k + 1, if analysis_closure_capture_mode(t, k) == 2 then cat3(acc, int64_to_string(k), " ") else acc);
+for_syntax own_closures_agree => fn(set) =>
+  own_sigs_equal(own_rest(set, " "), own_kept_sig(own_first(set, " "), 0, ""));
+for_syntax own_sigs_equal => fn(ts, sig) =>
+  if string_length(ts) == 0 then true
+  else if string_equal(own_kept_sig(own_first(ts, " "), 0, ""), sig) then own_sigs_equal(own_rest(ts, " "), sig)
+  else false;
+# The most captures any of the closure types `set` has.
+for_syntax own_max_parts => fn(set, n) =>
+  if string_length(set) == 0 then n
+  else
+    let c = own_part_count(own_first(set, " ")) in
+    own_max_parts(own_rest(set, " "), if c > n then c else n);
+# Capture `k` of closure set `set`: what it may hold in any of them.
+for_syntax own_union_part => fn(set, k, acc) =>
+  if string_length(set) == 0 then acc
+  else own_union_part(own_rest(set, " "), k, own_add_word_all(acc, own_part_set(own_first(set, " "), k)));
+# Does a value of `set` hold, somewhere, closures of different functions
+# that keep different captures, one of which needs dropping: Own can't
+# drop it.
+for_syntax own_set_undroppable => fn(set, seen) =>
+  if string_length(set) == 0 then false
+  else if own_has_word(seen, own_dkey(set), " ") then false
+  else if (if own_all_closures(set) then (if own_one_type(set) then false else own_closures_agree(set) == false) else false)
+  then own_types_need_drop(set, "")
+  else own_parts_undroppable(set, own_add_word(seen, own_dkey(set), " "));
+for_syntax own_parts_undroppable => fn(ts, seen) =>
+  if string_length(ts) == 0 then false
+  else if own_type_parts_undroppable(own_first(ts, " "), 0, seen) then true
+  else own_parts_undroppable(own_rest(ts, " "), seen);
+for_syntax own_type_parts_undroppable => fn(t, k, seen) =>
+  if k >= own_part_count(t) then false
+  else if own_set_undroppable(own_part_set(t, k), seen) then true
+  else own_type_parts_undroppable(t, k + 1, seen);
 for_syntax own_part_read => fn(t, k) =>
   if own_is_closure_type(t) then cat3("closure_capture(__v__, ", int64_to_string(k), ")")
   else cat3("variant_field(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(k), ")"));
@@ -349,8 +393,16 @@ for_syntax own_dtype_children => fn(t, k, acc) =>
     let f = own_part_set(t, k) in
     own_dtype_children(t, k + 1, if own_drop_set_ok(f) then own_add_word(acc, f, "|") else acc);
 for_syntax own_dset_children => fn(set, acc) =>
+  if (if own_all_closures(set) then own_one_type(set) == false else false) then own_dunion_children(set, 0, own_max_parts(set, 0), acc)
+  else own_dset_children_each(set, acc);
+for_syntax own_dset_children_each => fn(set, acc) =>
   if string_length(set) == 0 then acc
-  else own_dset_children(own_rest(set, " "), own_dtype_children(own_first(set, " "), 0, acc));
+  else own_dset_children_each(own_rest(set, " "), own_dtype_children(own_first(set, " "), 0, acc));
+for_syntax own_dunion_children => fn(set, k, n, acc) =>
+  if k >= n then acc
+  else
+    let f = own_union_part(set, k, "") in
+    own_dunion_children(set, k + 1, n, if own_drop_set_ok(f) then own_add_word(acc, f, "|") else acc);
 for_syntax own_dreach => fn(sets, seen) =>
   if string_length(sets) == 0 then seen
   else
@@ -381,9 +433,19 @@ for_syntax own_duser => fn(t) =>
     cat3(cat3("if own_rt_state(__v__) == 2 ", own_trap(cat3("a ", own_ctor_of(t), " dropped twice"), "its drop"), " else { 0 }; "),
          cat3(own_dhole(t), "(__v__); ", ""), "own_rt_set_state(__v__, 2); ")
   else cat3(own_dhole(t), "(__v__); ", "");
+# Closures of several functions that agree: dropped alike.
+for_syntax own_dclosures => fn(set, k, n) =>
+  if k >= n then ""
+  else
+    let f = own_union_part(set, k, "") in
+    let rest = own_dclosures(set, k + 1, n) in
+    if (if own_drop_set_ok(f) then own_set_needs_drop(f, "") else false) then
+      cat3(cat3(own_dkey(f), "(", own_part_read(own_first(set, " "), k)), "); ", rest)
+    else rest;
 for_syntax own_ddispatch => fn(set) =>
   let t = own_first(set, " ") in
   if string_length(own_rest(set, " ")) == 0 then own_dctor(t)
+  else if own_all_closures(set) then cat3("{ ", own_dclosures(set, 0, own_max_parts(set, 0)), "0 }")
   else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), cat3(", ", int64_to_string(analysis_record_field_count(t)), ") ")),
             own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"));
 for_syntax own_dchildren => fn(sets) =>
@@ -446,11 +508,6 @@ form_macro drop_item =>
   };
 
 # A `let` the checker marked: `{ let x = e; let r = { body }; drop(x); r }`.
-analysis_form_macro let_items =>
-  let n = syntax_form() in
-  if syntax_property(n, "own_drop") == 0 then n
-  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }",
-                       syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"));
 # `x = e` the checker marked: the old value is dropped once `e` is made.
 analysis_form_macro assign_e =>
   let n = syntax_form() in
@@ -786,6 +843,9 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
   let rhs = syntax_core_child(n, "rhs") in
   let pm = syntax_property(n, "own_param_match") in {
   own_check_part_move(id, rhs, moved);
+  if (if string_equal(syntax_text(id), "__m__") then false else own_set_undroppable(own_node_set(rhs, 0, ""), "")) then
+    syntax_error(rhs, "Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)")
+  else 0;
   # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
   let m0 = if (if pm != 0 then true else own_binds_borrowed_part(rhs, moved)) then own_walk(rhs, moved)
            else own_consume(rhs, id, 0 - 1, moved) in
@@ -1472,10 +1532,30 @@ for_syntax own_mark_param_matches_from => fn(n, i, lent) =>
   if i >= syntax_child_count(n) then 0
   else { own_mark_param_matches(syntax_child(n, i), lent); own_mark_param_matches_from(n, i + 1, lent) };
 
+# The lambdas inside a function the analysis never reached: its warning
+# covers them (FO-30).
+for_syntax own_quiet_lambdas => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0
+  else {
+    let c = syntax_child(n, i) in {
+      if syntax_core_form_is(c, "lambda") then syntax_annotate(c, "own_quiet", 1) else 0;
+      own_quiet_lambdas(c, 0)
+    };
+    own_quiet_lambdas(n, i + 1)
+  };
 check core lambda =>
   let lam = syntax_form() in
   let body = syntax_core_child(lam, "body") in
   let ps = own_ids(syntax_core_child(lam, "bind"), []) in {
+    # FO-30: a function or closure nothing calls has no analysis (no
+    # parameter modes, no captures): Own checks what it can, and says so.
+    # A `drop` declaration is Own's to call (its glue comes after).
+    if (if analysis_function_reached(lam) != 0 then false
+        else if syntax_property(lam, "own_quiet") != 0 then false
+        else own_index(syntax_text(syntax_core_child(lam, "bind")), "__self__", 0) < 0) then {
+      syntax_warning(lam, "Own can't fully check this: nothing calls it, so the analysis never reached it");
+      own_quiet_lambdas(body, 0)
+    } else 0;
     own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
     own_result(body, [], [], ps);
     own_fields_left(own_consume(body, lam, 0 - 5, []))
@@ -1491,16 +1571,30 @@ for_syntax own_drop_closure => fn(e, i, n) =>
   else syntax_template("expr", "{ own_drop($1); $2 }",
                        syntax_identifier_like(e, analysis_function_param_name(e, i)), own_drop_closure(e, i + 1, n));
 
+# `own_drop(x, ctx)`: names the program's drops as `ctx` does (`x` is Own's).
 analysis_macro own_drop =>
   let e = syntax_argument(syntax_form(), 0) in
+  let ctx = if syntax_argument_count(syntax_form()) > 1 then syntax_argument(syntax_form(), 1) else e in
   if analysis_function_capture_count(own_unwrap(e)) > 0
   then own_drop_closure(own_unwrap(e), 0, analysis_function_capture_count(own_unwrap(e)))
   else
   let text = own_drop_text(e, "__arg__") in
   if string_length(text) == 0 then syntax_template("expr", "{ $1; 0 }", e)
   else own_bind_drops(syntax_replace(syntax_parse("expr", text), "__arg__", syntax_template("expr", "own_kept($1)", e)),
-                      own_reach_of(e), e);
+                      own_reach_of(e), ctx);
 
+
+# A match's `__m__` is Own's, not the program's: its drop names the
+# program's `drop` declarations through the matched expression.
+analysis_form_macro let_items =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_drop") == 0 then n
+  else if string_equal(syntax_text(own_unwrap(syntax_core_child(n, "bind"))), "__m__") then
+    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1, $4); __r__ }",
+                    syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"),
+                    own_named_by(syntax_core_child(n, "rhs")))
+  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }",
+                       syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"));
 
 # `o.f = e` the checker marked: the old value is dropped once `e` is made.
 analysis_form_macro setf_e =>
@@ -1523,7 +1617,25 @@ for_syntax own_born => fn(c) =>
   if own_oracle(0) == false then c
   else if own_is_constructor_call(c) == false then c
   else if own_has_user_drop(analysis_type_name(c, 0)) == false then c
-  else syntax_template("expr", "{ let __o__ = $1; own_rt_set_state(__o__, 1); __o__ }", c);
+  else {
+    syntax_annotate(c, "own_born_src", 1);
+    let w = syntax_template("expr", "{ let __o__ = $1; own_rt_set_state(__o__, 1); __o__ }", c) in {
+      syntax_annotate(w, "own_born", 1);
+      w
+    }
+  };
+# An argument as the checker saw it: the oracle's hook may have wrapped a
+# constructor call (`own_born`) before the call's own hook reads its marks
+# and its analysis.
+for_syntax own_arg_src => fn(a) =>
+  if syntax_property(a, "own_born") == 0 then a
+  else let f = own_find_born_src(a, 0) in if f == 0 then a else f;
+for_syntax own_find_born_src => fn(n, i) =>
+  if syntax_property(n, "own_born_src") != 0 then n
+  else if i >= syntax_child_count(n) then 0
+  else
+    let f = own_find_born_src(syntax_child(n, i), 0) in
+    if f != 0 then f else own_find_born_src(n, i + 1);
 for_syntax own_droppable_user => fn(e) => own_any_user_drop(own_node_set(e, 0, ""));
 for_syntax own_any_user_drop => fn(ts) =>
   if string_length(ts) == 0 then false
@@ -1550,7 +1662,7 @@ for_syntax own_arg_name => fn(i) => cat3("__a", int64_to_string(i), "__");
 for_syntax own_arg_hole => fn(i) => cat3("__A", int64_to_string(i), "__");
 for_syntax own_any_marked => fn(c, i) =>
   if i >= syntax_argument_count(c) then false
-  else if syntax_property(syntax_argument(c, i), "own_drop") != 0 then true
+  else if syntax_property(own_arg_src(syntax_argument(c, i)), "own_drop") != 0 then true
   else own_any_marked(c, i + 1);
 for_syntax own_call_lets => fn(c, i) =>
   if i >= syntax_argument_count(c) then ""
@@ -1561,7 +1673,7 @@ for_syntax own_call_args => fn(c, i) =>
 for_syntax own_call_drops => fn(c, i) =>
   if i >= syntax_argument_count(c) then ""
   else
-    let a = syntax_argument(c, i) in
+    let a = own_arg_src(syntax_argument(c, i)) in
     let d = if syntax_property(a, "own_drop") != 0 then own_drop_text(a, own_arg_name(i)) else "" in
     cat3(d, if string_length(d) > 0 then "; " else "", own_call_drops(c, i + 1));
 for_syntax own_call_fill => fn(t, c, i) =>
@@ -1569,10 +1681,11 @@ for_syntax own_call_fill => fn(t, c, i) =>
   else own_call_fill(syntax_replace(t, own_arg_hole(i), syntax_argument(c, i)), c, i + 1);
 for_syntax own_call_reach => fn(t, c, i) =>
   if i >= syntax_argument_count(c) then t
-  else own_call_reach(if syntax_property(syntax_argument(c, i), "own_drop") != 0
-                      then own_bind_drops(t, own_reach_of(syntax_argument(c, i)),
-                                          if own_first_ident(syntax_argument(c, i), 0) != 0 then syntax_argument(c, i) else c)
-                      else t, c, i + 1);
+  else
+    let a = own_arg_src(syntax_argument(c, i)) in
+    own_call_reach(if syntax_property(a, "own_drop") != 0
+                   then own_bind_drops(t, own_reach_of(a), if own_first_ident(a, 0) != 0 then a else c)
+                   else t, c, i + 1);
 # A call whose value a statement throws away: `{ let r = call; drop(r); 0 }`.
 for_syntax own_drop_result => fn(orig, c) =>
   if syntax_property(orig, "own_drop_result") == 0 then c

@@ -722,6 +722,21 @@ extern "C" int64_t _CG_attr_fn_param_count(int64_t h) {
   for (const auto &pm : a->param_modes) n = std::max<int64_t>(n, pm.param + 1);
   return n;
 }
+// Step 17 (FO-30): did the analysis reach the function written at lambda
+// `h` (give it a contour)? A function or closure nothing calls has none.
+extern "C" int64_t _CG_attr_fn_reached(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_function_reached")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && (a->fn_reached || !a->param_modes.empty())) return 1;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return 0;
+}
 // How many of a function value's first parameters are a closure's captures
 // (Step 17, FO-29); -1 when `h` is not one function.
 extern "C" int64_t _CG_attr_fn_capture_count(int64_t h) {
@@ -793,6 +808,21 @@ extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
                         "%s\n", msg ? msg : "static check failed");
   }
   g_meta_session->had_error = true;
+  return 0;
+}
+
+// Step 17 (FO-30): a warning at `h` (`syntax_warning`); expansion and
+// checking go on.
+extern "C" int64_t _CG_stx_warning(int64_t h, const char *msg) {
+  if (!g_meta_session) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) stx = g_meta_session->call_site;
+  langwb::diag::Builder b(langwb::diag::Severity::Warning, "check", langwb::syntax::range_of(stx),
+                          stx ? stx->node_id : 0);
+  b.printf("%s", msg ? msg : "static check warning");
+  if (stx) {
+    for (langwb::diag::Diagnostic &n : langwb::syntax::expansion_notes(stx)) b.note(std::move(n));
+  }
   return 0;
 }
 
@@ -1635,6 +1665,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_free_id_eq", true);
   reg_i64("stx_error", false);
   reg_i64("stx_error_note", false);
+  reg_i64("stx_warning", false);
   reg_i64("stx_core_child", true);
   reg_i64("attr_type_count", true);
   reg_i64("attr_type_field_count", true);
@@ -1675,6 +1706,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_param_mode", true);
   reg_i64("attr_param_mode_site", true);
   reg_i64("attr_fn_param_count", true);
+  reg_i64("attr_fn_reached", true);
   reg_i64("attr_fn_capture_count", true);
   reg_i64("attr_result_borrow", true);
   reg_i64("attr_fn_param_mode", true);

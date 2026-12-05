@@ -729,7 +729,21 @@ A capture that is itself a borrow is lent on (or, kept, an error).
   contour (no modes), and a closure whose value is dead has no attributes
   at all, so the checker can't see its captures: storing such a closure
   that borrows is not reported. Harmless at run time (it never runs);
-  the twin calls its closures.
+  the twin calls its closures. *After M5:* still so, by design: like IFA
+  (and Calc's W13), Own analyzes what the program reaches, and a function
+  nothing calls has no argument types to analyze it with. It is no
+  longer silent: the check warns at each function or closure the analysis
+  never reached ("Own can't fully check this: nothing calls it"), as Rust
+  warns of dead code; not at `main`, a `drop` (Own calls it, after the
+  check), a closure inside a function it already warned of, or a function
+  reached through the workbench's contour copies (`__c_insert_0`: the
+  original is left uncalled). New: `syntax_warning`, and
+  `analysis_function_reached` (a parameter count of -1 meant either "no
+  analysis" or "no parameters"). On the way, the oracle's birth hook,
+  which wraps a constructor call before the call around it reads the
+  call's drop marks, hid them: an owned argument to a parameter the
+  callee never uses (`mk(File("x"))`) was dropped without the oracle and
+  not with it; the call's drops now read the argument through the wrapper.
 - **FO-31. Only records were owned to the mode pass.** A function storing a
   closure into a record didn't keep it. *Fixed:* a capturing closure counts
   as owned (it holds its captures).
@@ -832,9 +846,24 @@ when scopes drop nothing).
   closure out of `h`, keeps `h`. On the way, IFA's LLVM backend indexed a
   closure as a list (a crash only the oracle reached: without it, the
   captures folded to constants); it now loads the closure's slot.
-  *Not yet:* one field holding closures of two different functions (the
-  glue can't tell them apart). A closure that is never called is not analyzed (FO-30),
-  so its captures are lent, and their owners drop them: once, but late.
+  *After M5:* one field may hold closures of different functions
+  (`examples/own/callbacks.own`) when they keep the same captures: the
+  glue drops them alike, reading each kept capture's slot, which may hold
+  what that capture holds in any of them. Closures that keep different
+  captures are an error ("Own can't drop this value: it may hold closures
+  of different functions that keep different captures"); telling them
+  apart needs a test of a closure's function, which IFA has no primitive
+  for. Getting there fixed three general gaps. Parameter modes never saw a
+  closure hold its captures, so `fn make(f) { Holder(|y| discard(f)) }`
+  had `f: read` and the caller dropped the file the closure still kept: a
+  closure built in a function now holds the captures its function keeps,
+  as a new object holds its fields. IFA's LLVM backend called a value that
+  may be one of several closures by comparing the closure's address with
+  each function's (it trapped): it now compares slot 0, and unpacks the
+  matching closure type's captures; and it reads a slot of such a value
+  when the slot is alike in each. A closure that is never called is not analyzed (FO-30),
+  so its captures are lent, and their owners drop them: once, but late (and
+  Own warns of it, FO-30).
 - **FO-41. Discarded values and fields set.** `open("t");` as a statement,
   and `b.f = open("new")` (the old field value), were not dropped; the
   oracle reported both. *Fixed (after M4):* the checker marks a statement's

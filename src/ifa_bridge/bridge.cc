@@ -2857,6 +2857,44 @@ void compute_param_modes(FA *fa) {
         // A call of a function: each callee contour's modes, by position.
         Var *res = pn->lvals.n ? pn->lvals[0] : nullptr;
         if (res) add(res, Deriv{0, 0, true});  // a result is the caller's to own
+        // FO-40: a closure made here holds its captures, as a new object
+        // holds its fields: returning or storing it keeps them. Only the
+        // lowering of a capturing lambda marks a send Partial_OK (the
+        // bridge's default is Partial_NEVER).
+        if (res && pn->code->partial == Partial_OK && pn->rvals.n > 1) {
+          AVar *rav = make_AVar(res, es);
+          bool made_here = false;
+          if (rav && rav->out)
+            for (CreationSet *cs : *rav->out)
+              if (cs && cs->sym == sym_closure) made_here = true;
+          // The captures it holds are those its function keeps; one it
+          // reads or writes is borrowed (the checker's rule 3 keeps such a
+          // closure from being stored or returned).
+          Fun *cf = pn->rvals[0] && pn->rvals[0]->sym ? pn->rvals[0]->sym->fun : nullptr;
+          auto capture_kept = [&](int i) {
+            if (!cf) return true;
+            for (Fun *h : pdb->fa->funs) {
+              if (!h || (h != cf && h->sym != cf->sym && !(h->sym && cf->sym && h->sym->ast && h->sym->ast == cf->sym->ast)))
+                continue;
+              for (EntrySet *hes : h->ess) {
+                auto mit = g_param_modes.find(hes);
+                if (mit != g_param_modes.end() && static_cast<size_t>(i) < mit->second.size() &&
+                    mit->second[static_cast<size_t>(i)].mode == PM_Keep)
+                  return true;
+              }
+            }
+            return false;
+          };
+          if (made_here) {
+            Deriv held{0, 0, true, 0, 0, {}};
+            for (int i = 1; i < pn->rvals.n; ++i) {
+              if (!pn->rvals[i] || !owned(pn->rvals[i], es) || !capture_kept(i)) continue;
+              Deriv c = get(pn->rvals[i]);
+              held = join(held, Deriv{0, 0, true, sunk_whole(c), sunk_part(c), c.origin});
+            }
+            add(res, held);
+          }
+        }
         Vec<AEdge *> *edges = edges_at(pn);
         if (!edges) continue;
         for (AEdge *e : *edges) {
@@ -3333,8 +3371,28 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     Fun *g = *fn_vals.begin();
     attr.fn_name = fun_shown(g, false);
     attr.fn_captures = fn_captures;
-    if (closure_types.size() == 1) attr.closure_type = *closure_types.begin();
     add_function_param_modes(attr, fn_at);
+  } else if (fn_vals.size() > 1) {
+    // FO-40: a value that may be one of several functions (closures held
+    // in one field): their modes, joined (a query takes a parameter's
+    // highest), so a call of it is checked as the worst of them.
+    std::set<const syntax::SyntaxObj *> ats;
+    bool all_at = true;
+    for (Fun *g : fn_vals) {
+      const syntax::SyntaxObj *at = g->sym ? ast_node(g->sym->ast) : nullptr;
+      if (!at) all_at = false;
+      else ats.insert(at);
+    }
+    if (all_at) {
+      attr.fn_captures = fn_captures;
+      for (const syntax::SyntaxObj *at : ats) add_function_param_modes(attr, at);
+    }
+  }
+  // FO-40: every closure type the value may be, space-separated (one field
+  // may hold closures of several functions).
+  for (const std::string &ct : closure_types) {
+    if (!attr.closure_type.empty()) attr.closure_type += ' ';
+    attr.closure_type += ct;
   }
   attr.call_targets.assign(targets.begin(), targets.end());
   attr.pure_known = any_pure_call || any_impure_call;
@@ -4574,13 +4632,28 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       const syntax::SyntaxObj *fn_at = ast_node(g->sym->ast);
       auto lit = fn_lambda_nodes().find(g->sym);
       const syntax::SyntaxObj *lam = lit != fn_lambda_nodes().end() ? lit->second : nullptr;
-      if (!fn_at || !lam || !done.insert(lam).second) continue;
+      if (!fn_at || !lam || !g->ess.n || !done.insert(lam).second) continue;
       const NodeAttr *have = out_attrs->get(lam);
       if (have && !have->param_modes.empty()) continue;
       NodeAttr attr = have ? *have : NodeAttr{};
       attr.fn_name = fun_shown(g, false);
+      attr.fn_reached = true;
       add_function_param_modes(attr, fn_at);
-      if (!attr.param_modes.empty()) out_attrs->set(lam->node_id, std::move(attr));
+      out_attrs->set(lam->node_id, std::move(attr));
+    }
+    // FO-30: a function the workbench cloned per contour (`__c_insert_0`,
+    // a syntax copy at the same place) is reached through its copies; the
+    // original, left uncalled, is reached too.
+    std::set<std::tuple<std::string, int, int>> reached_at;
+    for (const syntax::SyntaxObj *lam : done)
+      if (lam->line > 0) reached_at.emplace(lam->file ? lam->file : "", lam->line, lam->col);
+    for (const auto &[sym, lam] : fn_lambda_nodes()) {
+      if (!lam || done.count(lam) || lam->line <= 0) continue;
+      if (!reached_at.count({lam->file ? lam->file : "", lam->line, lam->col})) continue;
+      const NodeAttr *have = out_attrs->get(lam);
+      NodeAttr attr = have ? *have : NodeAttr{};
+      attr.fn_reached = true;
+      out_attrs->set(lam->node_id, std::move(attr));
     }
   }
 

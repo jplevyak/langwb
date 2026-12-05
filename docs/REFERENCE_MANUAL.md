@@ -486,6 +486,7 @@ function*).
 | `syntax_describe(n, what)` | a description of `n` for messages |
 | `syntax_error(n, msg)` | reports `msg` at `n` |
 | `syntax_error_note(n, msg, m, note)` | reports `msg` at `n`, with `note` at `m` |
+| `syntax_warning(n, msg)` | reports `msg` at `n` as a warning; expansion and checking go on (Step 17, FO-30) |
 | `syntax_location(n)` | `"line:column"`, as diagnostics print it |
 | `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros (`syntax_set_property` returns a copy with the property) |
 | `syntax_annotate(n, k, v)` | sets property `k` on `n` itself, so a later stage sees it: a check (which runs on the analysis stage's first tree, before its macros rewrite it) can leave what it found for an analysis macro or hook, which reads it with `syntax_property` (Step 17 M4) |
@@ -527,6 +528,7 @@ being expanded), unless it says otherwise.
 | `analysis_param_mode(c, k)` | what the functions call `c` may reach do with argument `k`, as ownership sees it: `0` read, `1` write (stores into it, or moves a part out and puts one back), `2` keep (stores, returns or keeps it, or takes it apart); `-1` unknown. Only record and variant values count. LSP hover on a function shows its modes per contour, and the explorer's record has them (`param_mode`) ([STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md)) |
 | `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"`; a closure is named where it is written (`"the function at 12:5 …"`) |
 | `analysis_function_param_count(f)`, `analysis_function_param_name(f, i)`, `analysis_function_param_mode(f, i)`, `analysis_function_param_mode_reason(f, i)`, `analysis_function_param_mode_site(f, i)` | the same for a node `f` whose value is one function (a lambda, or a name bound to one): its parameters, their modes joined over its contours, why and where; `-1` / `""` / `0` when unknown (a function never called). A closure's captures come first, named like the captured variables (Step 17 M3) |
+| `analysis_function_reached(f)` | `1` when the analysis reached the function written at lambda `f` (gave it a contour; its contour copies count), `0` for one nothing calls (Step 17, FO-30) |
 | `analysis_function_capture_count(f)` | how many of a function value's first parameters are a closure's captures (`0` for one that captures nothing, `-1` when `f` is not one function, or a closure never called) |
 | `analysis_result_borrow(c, k)` | call `c`'s result is a borrow of argument `k`: `1` shared, `2` mutable (`3` either, by target), `0` not. A function returns a borrow of a parameter when its result comes from a primitive that lends it (`transfer_result_lends`), from a part of one, or from a call that returns one; such a parameter is read (or write, for a mutable borrow), not kept, and hover says "returns a borrow of it" (Step 17 M5) |
 | `analysis_param_mode_site(c, k)` | where: the node in the callee (a store, a return, a call) that made the mode, for a note (`syntax_error_note`); `0` if none (Step 17 M2) |

@@ -240,9 +240,12 @@ arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
 lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
 whose borrow the call returns (`inner(&make("t"))`, or a bare
 `root_ref(Map(Leaf, 0))`) is an error, where Rust would keep it to the
-statement's end: bind it to a local first. One record field can't hold
-closures of two different functions that keep values with a drop. Memory
-is collected, not freed at a drop.
+statement's end: bind it to a local first. One record field may hold
+closures of different functions only if they keep the same captures
+(`callbacks.own`). Memory is collected, not freed at a drop. Own checks
+the code the program reaches: a function or closure nothing calls gets a
+warning ("Own can't fully check this: nothing calls it"), and its
+mistakes show once something calls it.
 
 ---
 

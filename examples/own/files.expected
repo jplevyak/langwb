@@ -1,3 +1,4 @@
+examples/own/files.own:48:15: warning: Own can't fully check this: nothing calls it, so the analysis never reached it
 open a
 a
 open log
