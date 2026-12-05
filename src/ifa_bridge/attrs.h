@@ -94,6 +94,10 @@ struct NodeAttr {
   // Step 17 (FO-30): a lambda node whose function the analysis reached (a
   // contour), parameters or not (`analysis_function_reached`).
   bool fn_reached = false;
+  // FO-40: for a node whose value is one function, the id of the node it
+  // is written at, which its contours share (`analysis_function_id`,
+  // which `closure_is` tests against); 0 if none.
+  int64_t fn_id = 0;
   // Step 17 (FO-40): a capturing closure's types, as a record field's types
   // name them (`closure:<function>`, space-separated when it may be a
   // closure of several functions; `analysis_closure_type_name`).
@@ -227,6 +231,7 @@ class AnalysisAttrs {
       cached.fn_name = raw->fn_name;
       cached.fn_captures = raw->fn_captures;
       cached.fn_reached = raw->fn_reached;
+      cached.fn_id = raw->fn_id;
       cached.closure_type = raw->closure_type;
       cached.param_modes = raw->param_modes;
       cached.contour_count = 1;

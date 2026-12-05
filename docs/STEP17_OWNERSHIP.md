@@ -943,7 +943,20 @@ when scopes drop nothing).
   compares the value with each plain function's address first, then reads
   a closure's function from its slot 0 (a closure is a heap struct, never
   a function's address). Own still doesn't drop such a field: its glue
-  takes only all-closure sets. Getting there fixed three general gaps. Parameter modes never saw a
+  takes only all-closure sets. Step 2 is done: `closure_is(v, id)`, a
+  guest primitive, is true when `v` is a function, or a closure of one,
+  written at node `id` (`analysis_function_id(f)`, the id its contours
+  share). IFA narrows on it through a new, general hook: a frontend names
+  its own tests (`IFACallbacks::narrowing_test` / `narrowing_test_holds`),
+  and FA keeps a predicate on each branch (`RP_FrontendTest`), so values
+  that arrive later are sorted too. Its value is a constant when every
+  value `v` may be agrees (the other branch is then never analyzed); its
+  code compares a plain function's address, then a closure's slot 0. On
+  the way: an analysis macro whose argument is a parameter used nowhere
+  else expanded before its other arguments were analyzed
+  (`analysis_function_id(add(0))` saw nothing), and at the syntax stage
+  every analysis query reads 0, so a macro writing `closure_is` must write
+  something neutral when the id is 0. Getting there fixed three general gaps. Parameter modes never saw a
   closure hold its captures, so `fn make(f) { Holder(|y| discard(f)) }`
   had `f: read` and the caller dropped the file the closure still kept: a
   closure built in a function now holds the captures its function keeps,

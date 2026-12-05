@@ -771,6 +771,22 @@ extern "C" int64_t _CG_attr_fn_reached(int64_t h) {
   }
   return 0;
 }
+// FO-40: the id of the node a function value is written at, shared by its
+// contours: what `closure_is(v, id)` tests against. 0 when `h` is not one
+// function.
+extern "C" int64_t _CG_attr_fn_id(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_function_id")) return 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && a->fn_id) return a->fn_id;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return 0;
+}
 // How many of a function value's first parameters are a closure's captures
 // (Step 17, FO-29); -1 when `h` is not one function.
 extern "C" int64_t _CG_attr_fn_capture_count(int64_t h) {
@@ -1715,6 +1731,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_record_field_count", true);
   reg_i64("attr_record_field_type_count", true);
   reg_i64("attr_closure_capture_count", true);
+  reg_i64("attr_fn_id", true);
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",

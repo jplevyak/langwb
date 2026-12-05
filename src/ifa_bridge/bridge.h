@@ -68,6 +68,9 @@ class WbCallbacks : public IFACallbacks {
   // Emits IFA's type violations as structured diagnostics in the guest
   // language's terms (IFA's own `show_violations` is turned off).
   void report_analysis_errors(Vec<ATypeViolation *> &type_violations) override;
+  // `closure_is(v, id)` narrows `v` (FO-40).
+  Var *narrowing_test(PNode *def, Sym **arg) override;
+  bool narrowing_test_holds(Sym *arg, CreationSet *cs) override;
 };
 
 // Optional analysis facts captured before ifa_reset().

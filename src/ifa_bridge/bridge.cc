@@ -2580,6 +2580,40 @@ std::unordered_set<const syntax::SyntaxObj *> g_copy_results;
 std::unordered_map<const syntax::SyntaxObj *, uint64_t> g_kept_args;
 std::unordered_map<const syntax::SyntaxObj *, std::string> g_kept_says;
 std::unordered_map<const syntax::SyntaxObj *, std::pair<int, int>> g_lent_results;
+
+// `closure_is(v, id)` (FO-40): a function is identified by the node it is
+// written at, which IFA's clones of it share and which stays the same when
+// the program is lowered again (`analysis_function_id`). 0: none.
+int64_t fun_origin_id(Fun *g) {
+  const syntax::SyntaxObj *at = g && g->sym ? ast_node(g->sym->ast) : nullptr;
+  return at ? static_cast<int64_t>(at->node_id) : 0;
+}
+// Whether value `cs` is a function, or a closure of one, written at `id`.
+bool closure_test_holds(int64_t id, CreationSet *cs) {
+  if (!cs || !cs->sym) return false;
+  if (cs->sym->fun) return fun_origin_id(cs->sym->fun) == id;
+  if (cs->sym == sym_closure && cs->vars.n > 0 && cs->vars[0] && cs->vars[0]->out) {
+    for (CreationSet *f : *cs->vars[0]->out)
+      if (f && f->sym && f->sym->fun && fun_origin_id(f->sym->fun) == id) return true;
+  }
+  return false;
+}
+// A type member's function (a plain function, or a closure type's), as
+// code generation sees the value's type.
+Fun *member_fun(Sym *m) {
+  if (!m) return nullptr;
+  if (m->fun) return m->fun;
+  if (m->type_kind == Type_FUN && m->has.n) {
+    Sym *h0 = m->has[0];
+    if (h0) return h0->fun ? h0->fun : (h0->type ? h0->type->fun : nullptr);
+  }
+  return nullptr;
+}
+int64_t const_id(Sym *s) {
+  if (!s || !s->is_constant) return 0;
+  if (s->imm.const_kind == IF1_NUM_KIND_INT) return s->imm.v_int64;
+  return s->constant ? std::strtoll(s->constant, nullptr, 10) : 0;
+}
 }  // namespace
 // Step 17 M5: `transfer_result_lends(k, mutable)`: the call's result is
 // argument `k`, lent.
@@ -3465,6 +3499,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     Fun *g = *fn_vals.begin();
     attr.fn_name = fun_shown(g, false);
     attr.fn_captures = fn_captures;
+    attr.fn_id = fun_origin_id(g);
     add_function_param_modes(attr, fn_at);
   } else if (fn_vals.size() > 1) {
     // FO-40: a value that may be one of several functions (closures held
@@ -3574,6 +3609,107 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                                         .is_functional = false,
                                         .is_visible = true,
                                     });
+  }
+  // FO-40: `closure_is(v, id)`: is `v` a function, or a closure of one,
+  // written at node `id` (`analysis_function_id`)? IFA narrows `v` on it
+  // (WbCallbacks::narrowing_test), so a branch reads that closure's
+  // captures. Its value is known when every value `v` may be agrees.
+  if (!reg->has("closure_is")) {
+    reg->register_prim(
+        "closure_is",
+        PrimitiveHandler{
+            .transfer =
+                [](PNode *pn, EntrySet *es) {
+                  AType *t = make_abstract_type(sym_bool);
+                  if (pn->rvals.n >= 4 && pn->rvals[2] && pn->rvals[3]) {
+                    AVar *av = make_AVar(pn->rvals[2], es);
+                    int64_t id = const_id(pn->rvals[3]->sym);
+                    bool any = false, all = true;
+                    if (av && av->out && av->out->n) {
+                      for (CreationSet *cs : *av->out) {
+                        if (closure_test_holds(id, cs)) any = true;
+                        else all = false;
+                      }
+                      if (all) t = pdb->fa->type_world.true_type;
+                      else if (!any) t = pdb->fa->type_world.false_type;
+                    }
+                  }
+                  prim_emit_result(pn, es, t);
+                },
+            .emit_llvm =
+                [](PNode *pn, Fun * /*f*/) {
+                  if (pn->rvals.n < 4 || !pn->rvals[2] || !pn->rvals[3] || pn->lvals.n < 1) return;
+                  Var *v = pn->rvals[2];
+                  int64_t id = const_id(pn->rvals[3]->sym);
+                  llvm::Type *i1 = llvm::Type::getInt1Ty(*TheContext);
+                  llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+                  auto put = [&](llvm::Value *b) {
+                    llvm::Type *dst_ty = llvm_emit_type(sym_bool);
+                    if (dst_ty && dst_ty != b->getType()) b = Builder->CreateZExt(b, dst_ty, "cis.zext");
+                    llvm_emit_put_result(pn->lvals[0], b);
+                  };
+                  // The functions `v` may be: plain ones (their address) and
+                  // closures' (slot 0), and whether it may be nil.
+                  std::vector<Sym *> members;
+                  if (v->type && v->type->type_kind == Type_SUM)
+                    for (Sym *m : v->type->has) members.push_back(m);
+                  else if (v->type)
+                    members.push_back(v->type);
+                  std::vector<std::pair<Fun *, bool>> plains, closures;  // (function, written at id)
+                  bool any = false, all = true;
+                  for (Sym *m : members) {
+                    Fun *g = member_fun(m);
+                    if (!g) { all = false; continue; }
+                    bool hit = fun_origin_id(g) == id;
+                    (m->fun ? plains : closures).push_back({g, hit});
+                    if (hit) any = true;
+                    else all = false;
+                  }
+                  if (!any || all) {
+                    put(llvm::ConstantInt::get(i1, all && any ? 1 : 0));
+                    return;
+                  }
+                  llvm::Value *val = llvm_emit_get_var(v);
+                  if (!val || !val->getType()->isPointerTy()) {
+                    put(llvm::ConstantInt::get(i1, 0));
+                    return;
+                  }
+                  llvm::Function *cur = Builder->GetInsertBlock()->getParent();
+                  llvm::BasicBlock *done = llvm::BasicBlock::Create(*TheContext, "cis.done", cur);
+                  std::vector<std::pair<llvm::Value *, llvm::BasicBlock *>> in;
+                  // A plain function's value is its address; a closure is a
+                  // heap struct, never one, so compare those first.
+                  for (auto &[g, hit] : plains) {
+                    llvm::Function *lf = g->cg_string ? TheModule->getFunction(g->cg_string) : nullptr;
+                    if (!lf) continue;
+                    llvm::BasicBlock *next = llvm::BasicBlock::Create(*TheContext, "cis.next", cur);
+                    Builder->CreateCondBr(Builder->CreateICmpEQ(val, lf), done, next);
+                    in.push_back({llvm::ConstantInt::get(i1, hit ? 1 : 0), Builder->GetInsertBlock()});
+                    Builder->SetInsertPoint(next);
+                  }
+                  llvm::Value *r = llvm::ConstantInt::get(i1, 0);
+                  if (!closures.empty()) {
+                    llvm::BasicBlock *load = llvm::BasicBlock::Create(*TheContext, "cis.clo", cur);
+                    Builder->CreateCondBr(Builder->CreateIsNull(val), done, load);
+                    in.push_back({llvm::ConstantInt::get(i1, 0), Builder->GetInsertBlock()});
+                    Builder->SetInsertPoint(load);
+                    llvm::Value *fn = Builder->CreateLoad(ptr_ty, val, "cis.fn");
+                    for (auto &[g, hit] : closures) {
+                      if (!hit) continue;
+                      llvm::Function *lf = g->cg_string ? TheModule->getFunction(g->cg_string) : nullptr;
+                      if (lf) r = Builder->CreateOr(r, Builder->CreateICmpEQ(fn, lf));
+                    }
+                  }
+                  Builder->CreateBr(done);
+                  in.push_back({r, Builder->GetInsertBlock()});
+                  Builder->SetInsertPoint(done);
+                  llvm::PHINode *phi = Builder->CreatePHI(i1, in.size(), "cis");
+                  for (auto &[val_i, bb] : in) phi->addIncoming(val_i, bb);
+                  put(phi);
+                },
+            .is_functional = true,
+            .is_visible = true,
+        });
   }
   if (!reg->has("wb_emit_val")) {
     reg->register_prim(
@@ -3987,6 +4123,16 @@ WbCallbacks::WbCallbacks() {
   value_roles().clear();
   fn_lambda_nodes().clear();
 }
+
+Var *WbCallbacks::narrowing_test(PNode *def, Sym **arg) {
+  if (!def || !def->prim || def->prim->index != P_prim_primitive || def->rvals.n < 4) return nullptr;
+  Sym *name = def->rvals[1] ? def->rvals[1]->sym : nullptr;
+  if (!name || !name->name || std::strcmp(name->name, "closure_is") != 0) return nullptr;
+  if (!def->rvals[3] || !def->rvals[3]->sym) return nullptr;
+  *arg = def->rvals[3]->sym;
+  return def->rvals[2];
+}
+bool WbCallbacks::narrowing_test_holds(Sym *arg, CreationSet *cs) { return closure_test_holds(const_id(arg), cs); }
 
 Sym *WbCallbacks::new_Sym(cchar *name) {
   auto *ws = new WbSymbol();
@@ -4748,6 +4894,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       NodeAttr attr = have ? *have : NodeAttr{};
       attr.fn_name = fun_shown(g, false);
       attr.fn_reached = true;
+      attr.fn_id = fun_origin_id(g);
       add_function_param_modes(attr, fn_at);
       out_attrs->set(lam->node_id, std::move(attr));
     }

@@ -2436,6 +2436,7 @@ constexpr Rename kRenames[] = {
     {"attr_record_field_type_name", "analysis_record_field_type_name", RenameKind::Meta},
     {"attr_record_field_name", "analysis_record_field_name", RenameKind::Meta},
     {"attr_closure_capture_count", "analysis_closure_capture_count", RenameKind::Meta},
+    {"attr_fn_id", "analysis_function_id", RenameKind::Meta},
     {"attr_closure_capture_type_count", "analysis_closure_capture_type_count", RenameKind::Meta},
     {"attr_closure_capture_type_name", "analysis_closure_capture_type_name", RenameKind::Meta},
     {"attr_closure_capture_mode", "analysis_closure_capture_mode", RenameKind::Meta},

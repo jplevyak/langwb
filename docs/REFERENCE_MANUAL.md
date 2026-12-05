@@ -546,6 +546,7 @@ being expanded), unless it says otherwise.
 | `analysis_param_mode(c, k)` | what the functions call `c` may reach do with argument `k`, as ownership sees it: `0` read, `1` write (stores into it, or moves a part out and puts one back), `2` keep (stores, returns or keeps it, or takes it apart); `-1` unknown. Only record and variant values count. LSP hover on a function shows its modes per contour, and the explorer's record has them (`param_mode`) ([STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md)) |
 | `analysis_param_mode_reason(c, k)` | why, as text: `"push stores it into field 'head' of a new object"`; a closure is named where it is written (`"the function at 12:5 …"`) |
 | `analysis_function_param_count(f)`, `analysis_function_param_name(f, i)`, `analysis_function_param_mode(f, i)`, `analysis_function_param_mode_reason(f, i)`, `analysis_function_param_mode_site(f, i)` | the same for a node `f` whose value is one function (a lambda, or a name bound to one): its parameters, their modes joined over its contours, why and where; `-1` / `""` / `0` when unknown (a function never called). A closure's captures come first, named like the captured variables (Step 17 M3) |
+| `analysis_function_id(f)` | for a node `f` whose value is one function (or closures of one lambda): the id of the node it is written at, which its contours share and which stays the same when the program is lowered again; what `closure_is(v, id)` tests against. `0` when `f` is not one function |
 | `analysis_function_reached(f)` | `1` when the analysis reached the function written at lambda `f` (gave it a contour; its contour copies count), `0` for one nothing calls (Step 17, FO-30) |
 | `analysis_function_capture_count(f)` | how many of a function value's first parameters are a closure's captures (`0` for one that captures nothing, `-1` when `f` is not one function, or a closure never called) |
 | `analysis_result_borrow(c, k)` | call `c`'s result is a borrow of argument `k`: `1` shared, `2` mutable (`3` either, by target), `0` not. A function returns a borrow of a parameter when its result comes from a primitive that lends it (`transfer_result_lends`), from a part of one, or from a call that returns one; such a parameter is read (or write, for a mutable borrow), not kept, and hover says "returns a borrow of it" (Step 17 M5) |
@@ -591,6 +592,7 @@ all of them).
 | `same_constant(a, b, v)` | `v`, and a type error unless the analysis finds `a` and `b` the same `int64` constant |
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
 | `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9) |
+| `closure_is(v, id)` | whether `v` is a function, or a closure of one, written at node `id` (`analysis_function_id`); the analysis narrows `v` on it, so a branch can read that closure's captures (`closure_capture(v, k)`). Known at compile time when every value `v` may be agrees |
 
 The runtime library also has an **object side table** for a language's
 run-time checks, which a language binds with `prim … c_call` (Own's oracle

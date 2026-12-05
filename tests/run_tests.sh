@@ -2575,6 +2575,53 @@ if [[ "$got" == "$(printf '15\n11\n0')" ]]; then PASS=$((PASS + 1)); else
 if "$LANGWB" build "$AOT_TMP_DIR/clomix/m.ml" -o "$AOT_TMP_DIR/clomix/m" >/dev/null 2>&1 &&
    [[ "$("$AOT_TMP_DIR/clomix/m" 2>&1)" == "$(printf '15\n11\n0')" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [closure_or_plain_function_call_aot]: got '$("$AOT_TMP_DIR/clomix/m" 2>&1)'" >&2; FAIL=$((FAIL + 1)); fi
+# `closure_is(v, id)` (FO-40): is `v` a function, or a closure of one,
+# written at node `id` (`analysis_function_id`)? IFA narrows `v` on it, so
+# each branch reads its own closure's captures (`mul`'s capture 1 does not
+# exist in `add`'s closure); it compares a plain function's address, a
+# closure's slot 0, or is known from the type alone. JIT and AOT.
+cat > "$AOT_TMP_DIR/clomix/narrow.ml" <<'ML'
+analysis_macro describe_as =>
+  let g = syntax_argument(syntax_form(), 0) in
+  let id = analysis_function_id(syntax_argument(syntax_form(), 1)) in
+  if id == 0 then syntax_int64(0)
+  else syntax_template("expr",
+    "if closure_is($1, $2) then closure_capture($1, 0) * 100 + $1(1) else closure_capture($1, 1) * 100 + $1(1)",
+    g, syntax_int64(id));
+{
+  def add = fn(n) => fn(y) => y + n;
+  def mul = fn(n, m) => fn(y) => y * n * m;
+  def pick = fn(c) => if c == 1 then add(5) else mul(2, 3);
+  def describe = fn(g) => describe_as(g, add(0)) + g(0) * 0;
+  println(describe(pick(1)));
+  println(describe(pick(0)));
+  0
+}
+ML
+cat > "$AOT_TMP_DIR/clomix/mixed.ml" <<'ML'
+analysis_macro is_add =>
+  let id = analysis_function_id(syntax_argument(syntax_form(), 1)) in
+  if id == 0 then syntax_int64(0)
+  else syntax_template("expr", "if closure_is($1, $2) then 1 else 2", syntax_argument(syntax_form(), 0), syntax_int64(id));
+{
+  def add = fn(n) => fn(y) => y + n;
+  def pick = fn(c, n) => if c == 1 then add(n) else fn(y) => y + 1;
+  def which = fn(g) => is_add(g, add(0)) * 10 + g(1);
+  println(which(pick(1, 5)));
+  println(which(pick(0, 5)));
+  println(which(add(7)));
+  0
+}
+ML
+for t in "narrow:506 306 0" "mixed:16 22 18 0"; do
+  f="${t%%:*}"; want="$(printf '%s\n' ${t#*:})"
+  got="$("$LANGWB" "$AOT_TMP_DIR/clomix/$f.ml" 2>&1)" || true
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [closure_is_$f]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  if "$LANGWB" build "$AOT_TMP_DIR/clomix/$f.ml" -o "$AOT_TMP_DIR/clomix/$f" >/dev/null 2>&1 &&
+     [[ "$("$AOT_TMP_DIR/clomix/$f" 2>&1)" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [closure_is_${f}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+done
 
 # Integer division by zero stops the program with a message at the
 # division's line (it was LLVM's undefined `sdiv x, 0`: garbage, or a crash
