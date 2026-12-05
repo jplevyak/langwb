@@ -169,9 +169,13 @@ std::string_view skip_ws_tracking(std::string_view sv, int &line, int &col);
 std::string display_module_path(const std::string &path);
 }  // namespace
 
+// A heap this size up front spares the collections a growing heap runs
+// through: loading a language like Own (its macros compiled, its grammar
+// built) collected often at 128 MB; 256 MB took tree.own from 1.83s to
+// 1.51s for ~110 MB more resident.
 void reserve_evaluation_heap() {
   if (std::getenv("GC_INITIAL_HEAP_SIZE")) return;
-  constexpr std::size_t kInitialHeap = std::size_t{128} << 20;
+  constexpr std::size_t kInitialHeap = std::size_t{256} << 20;
   const std::size_t heap = GC_get_heap_size();
   if (heap < kInitialHeap) GC_expand_hp(kInitialHeap - heap);
 }

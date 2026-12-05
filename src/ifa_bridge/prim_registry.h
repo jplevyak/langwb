@@ -196,6 +196,7 @@ class PrimRegistry {
     module_views_[module_scope] = std::move(view);
   }
   void set_default_view(std::shared_ptr<const ModuleView> view) { default_view_ = std::move(view); }
+  const ModuleView *default_view() const { return default_view_.get(); }
   template <class Scopes>
   const ModuleView *view_for(const Scopes &scopes) const {
     for (const auto &[s, v] : module_views_) {

@@ -17,6 +17,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -5146,6 +5147,195 @@ bool compile_and_run_in_process_i64(const syntax::SyntaxObj *root, int64_t *out_
   return compile_and_jit_impl(root, out_result, prims, out_info, true);
 }
 
+// A compiled meta module (a macro, check or hook body with its helpers) is
+// the same machine code whenever its expanded syntax, the primitives it can
+// name, the lowering phase and langwb itself are: it is cached on disk, as
+// an object file named by a hash of those, beside the grammar cache
+// (LANGWB_META_CACHE names the directory, `off` disables it; the default is
+// $XDG_CACHE_HOME/langwb/meta or ~/.cache/langwb/meta). Loading a language like Own compiles a few large modules
+// on every run, about 60% of an empty program's time. The code embeds no
+// address of the process that compiled it: primitives are linked by name,
+// and what they read (the environment, the compile-time store, the
+// analysis) they read when they run.
+namespace {
+struct KeyHash {
+  uint64_t a = 1469598103934665603ull, b = 0x9e3779b97f4a7c15ull;
+  void add(std::string_view s) {
+    for (unsigned char c : s) {
+      a = (a ^ c) * 1099511628211ull;
+      b = (b ^ c) * 0x100000001b3ull + 0x632be59bd9b4e019ull;
+      b ^= b >> 29;
+    }
+    a = (a ^ 0xff) * 1099511628211ull;  // a separator, so "ab","c" != "a","bc"
+    b = (b ^ 0xff) * 0x100000001b3ull;
+  }
+  void add(int64_t v) { add(std::string_view(reinterpret_cast<const char *>(&v), sizeof v)); }
+  std::string hex() const {
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%016llx%016llx", (unsigned long long)a, (unsigned long long)b);
+    return buf;
+  }
+};
+
+// The tree as lowering sees it. Scope ids are numbered by first appearance:
+// they are allocated in run order (what the program expanded first), and
+// only which scopes are shared decides a binding.
+void hash_syntax(const syntax::SyntaxObj *n, KeyHash &h, std::unordered_map<uint32_t, int64_t> &scope_ids,
+                 std::set<std::string> &idents) {
+  if (!n) {
+    h.add("~");
+    return;
+  }
+  h.add(n->is_terminal ? "T" : "N");
+  h.add(std::string_view(n->symbol));
+  h.add(std::string_view(n->text));
+  if (n->is_terminal) idents.insert(std::string(n->text));
+  h.add(n->rule_index);
+  const auto &c = n->core;
+  h.add(static_cast<int64_t>(c.kind));
+  for (int8_t slot : {c.bind, c.rhs, c.body, c.test, c.then_b, c.else_b, c.fn, c.args, c.lhs, c.op, c.inner,
+                      c.fields, c.obj, c.field})
+    h.add(slot);
+  h.add(c.is_const ? 1 : 0);
+  h.add(c.exclusive ? 1 : 0);
+  h.add(n->file ? n->file : "");
+  h.add(n->line);
+  h.add(n->col);
+  h.add(std::string_view(n->description));
+  std::string sc;
+  for (uint32_t s : n->scopes.raw()) {
+    auto it = scope_ids.emplace(s, static_cast<int64_t>(scope_ids.size())).first;
+    sc += std::to_string(it->second) + ",";
+  }
+  h.add(sc);
+  for (const auto &[k, v] : n->props) {
+    h.add(std::string_view(k));
+    h.add(v);
+  }
+  h.add(static_cast<int64_t>(n->children.size()));
+  for (const syntax::SyntaxObj *ch : n->children) hash_syntax(ch, h, scope_ids, idents);
+}
+
+// A module view: what a module's code may name (resolution reads it).
+void hash_view(const ModuleView *v, KeyHash &h) {
+  if (!v) {
+    h.add("noview");
+    return;
+  }
+  h.add(v->language);
+  h.add((v->restrict ? 1 : 0) | (v->allows_grammar ? 2 : 0));
+  std::vector<std::string> items;
+  for (const auto &[k, t] : v->provided) items.push_back("p" + k + "=" + t);
+  for (const std::string &n : v->language_names) items.push_back("l" + n);
+  for (const std::string &n : v->withheld) items.push_back("w" + n);
+  std::sort(items.begin(), items.end());
+  for (const std::string &i : items) h.add(i);
+}
+
+// langwb itself: its executable's size and modification time.
+std::string build_identity() {
+  static const std::string id = [] {
+    struct stat st{};
+    if (stat("/proc/self/exe", &st) != 0) return std::string();
+    return std::to_string(st.st_size) + ":" + std::to_string(st.st_mtim.tv_sec) + "." +
+           std::to_string(st.st_mtim.tv_nsec) + ":" + std::to_string(st.st_ino);
+  }();
+  return id;
+}
+
+const std::string &meta_cache_dir() {
+  static const std::string dir = [] {
+    std::string d;
+    if (const char *e = std::getenv("LANGWB_META_CACHE")) {
+      if (!*e || std::strcmp(e, "off") == 0) return std::string();
+      d = e;
+    } else if (const char *x = std::getenv("XDG_CACHE_HOME"); x && *x) {
+      d = std::string(x) + "/langwb/meta";
+    } else if (const char *home = std::getenv("HOME"); home && *home) {
+      d = std::string(home) + "/.cache/langwb/meta";
+    } else {
+      return std::string();
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(d, ec);
+    return ec ? std::string() : d;
+  }();
+  return dir;
+}
+
+// The cache file for `root` compiled with `reg` now, or "" for no cache.
+std::string meta_cache_path(const syntax::SyntaxObj *root, const PrimRegistry *reg) {
+  // A recorded run (`--record`) records every analysis, the meta modules'
+  // too: none is skipped.
+  if (g_run_observer && g_run_capture) return {};
+  const std::string &dir = meta_cache_dir();
+  if (dir.empty()) return {};
+  std::string id = build_identity();
+  if (id.empty()) return {};
+  KeyHash h;
+  h.add("langwb-meta-v1");
+  h.add(id);
+  h.add(static_cast<int64_t>(g_lower_phase));
+  h.add(g_for_syntax_depth);
+  h.add(g_helper_api);
+  std::unordered_map<uint32_t, int64_t> scope_ids;
+  std::set<std::string> idents;
+  hash_syntax(root, h, scope_ids, idents);
+  // Which of its scopes are a language's code, or a module's (with what
+  // that module may name), by their canonical numbers.
+  std::vector<std::pair<int64_t, uint32_t>> scopes;
+  for (const auto &[s, idx] : scope_ids) scopes.emplace_back(idx, s);
+  std::sort(scopes.begin(), scopes.end());
+  const auto &lang_scopes = reg->language_scopes();
+  for (const auto &[idx, s] : scopes) {
+    if (std::find(lang_scopes.begin(), lang_scopes.end(), s) != lang_scopes.end()) h.add("L" + std::to_string(idx));
+    if (auto it = reg->module_views().find(s); it != reg->module_views().end()) {
+      h.add("V" + std::to_string(idx));
+      hash_view(it->second.get(), h);
+    }
+  }
+  h.add("default-view");
+  hash_view(reg->default_view(), h);
+  // The primitives it can name, and how (sorted: the registry is a hash map).
+  std::vector<std::string> names = reg->names();
+  std::sort(names.begin(), names.end());
+  for (const std::string &name : names) {
+    h.add(name);
+    h.add(reg->canonical(name));
+    if (const PrimitiveHandler *p = reg->find(name)) {
+      h.add(p->arity);
+      h.add(static_cast<int64_t>(p->phase));
+      h.add((p->is_functional ? 1 : 0) | (p->is_visible ? 2 : 0) | (p->reads_fields ? 4 : 0) |
+            (p->may_have_effects ? 8 : 0) | (p->transfer ? 16 : 0) | (p->check ? 32 : 0) |
+            (p->emit_llvm ? 64 : 0));
+    }
+  }
+  std::vector<std::pair<std::string, std::string>> aliases(reg->language_aliases().begin(),
+                                                           reg->language_aliases().end());
+  std::sort(aliases.begin(), aliases.end());
+  for (const auto &[al, t] : aliases) {
+    h.add(al);
+    h.add(t);
+  }
+  for (const std::string &pf : reg->language_prefixes()) h.add(pf);
+  // The types it names (another program's types don't change its code).
+  for (const AdtDef &adt : reg->adts()) {
+    bool named = idents.count(adt.name) || idents.count(adt.unqualified_name());
+    for (const AdtVariant &v : adt.variants) named = named || idents.count(v.name) || idents.count(v.qualified_name());
+    if (!named) continue;
+    h.add(adt.name);
+    h.add(adt.origin_module);
+    h.add(adt.declared_name);
+    for (const AdtVariant &v : adt.variants) {
+      h.add(v.name);
+      h.add(v.export_name);
+      for (const std::string &f : v.fields) h.add(f);
+    }
+  }
+  return dir + "/" + h.hex() + ".o";
+}
+}  // namespace
+
 std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *root,
                                                       PrimRegistry *prims) {
   if (!root) return nullptr;
@@ -5153,6 +5343,13 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   PrimRegistry local_prims;
   PrimRegistry *reg = prims ? prims : &local_prims;
   ensure_wb_result_registered(reg);
+
+  const std::string cache_path = meta_cache_path(root, reg);
+  if (!cache_path.empty()) {
+    if (LLVMJitModule *hit = llvm_jit_load_persistent_object(cache_path.c_str()))
+      return std::shared_ptr<LLVMJitModule>(hit, &llvm_jit_free_persistent);
+  }
+  const size_t errors_before = diag::error_count();
 
   ResolutionInfo resolved;
   ResolveEnv renv;
@@ -5204,6 +5401,9 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
     llvm_codegen_print_ir(ir.get(), pdb->fa, if1->top->fun, "<langwb-persistent>");
   }
 
+  // Cache only a clean compile: a hit reports nothing.
+  if (!cache_path.empty() && diag::error_count() == errors_before)
+    llvm_jit_set_persistent_object_out(cache_path.c_str());
   LLVMJitModule *raw = llvm_jit_compile_persistent();
   PrimRegistry::set_active(nullptr);
   end_ifa_run();

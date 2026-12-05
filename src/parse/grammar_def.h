@@ -64,6 +64,7 @@ class GrammarDef {
 
   // Words no identifier may match (`reserve 'if', ...;`, FL-4).
   void add_reserved(std::string word) {
+    key_valid_ = false;
     for (const auto &w : reserved_) {
       if (w == word) return;
     }
@@ -81,8 +82,13 @@ class GrammarDef {
 
  private:
   ProductionDef &find_or_add_production(const std::string &name);
+  std::string compute_cache_key() const;
   std::vector<ProductionDef> productions_;
   std::vector<std::string> reserved_;
+  // cache_key(), kept until a change (every one goes through the members
+  // above): a program's expansion asks for it hundreds of times.
+  mutable std::string key_;
+  mutable bool key_valid_ = false;
 };
 
 // Content-addressed in-memory cache of compiled DParser tables.

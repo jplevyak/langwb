@@ -32,18 +32,21 @@ ProductionDef &GrammarDef::find_or_add_production(const std::string &name) {
 
 void GrammarDef::add_rule(std::string prod_name, std::string rhs, std::string modifier,
                           CoreRuleMeta core) {
+  key_valid_ = false;
   auto &p = find_or_add_production(prod_name);
   p.rules.push_back(RuleDef{.rhs = std::move(rhs), .modifier = std::move(modifier), .core = core});
 }
 
 void GrammarDef::prepend_rule(std::string prod_name, std::string rhs, std::string modifier,
                               CoreRuleMeta core) {
+  key_valid_ = false;
   auto &p = find_or_add_production(prod_name);
   p.rules.insert(p.rules.begin(),
                  RuleDef{.rhs = std::move(rhs), .modifier = std::move(modifier), .core = core});
 }
 
 void GrammarDef::clear_production(std::string_view prod_name) {
+  key_valid_ = false;
   for (auto &p : productions_) {
     if (p.name == prod_name) {
       p.rules.clear();
@@ -53,6 +56,7 @@ void GrammarDef::clear_production(std::string_view prod_name) {
 }
 
 void GrammarDef::extend(const GrammarDef &extension) {
+  key_valid_ = false;
   for (const auto &p : extension.productions_) {
     auto &dst = find_or_add_production(p.name);
     for (const auto &r : p.rules) {
@@ -80,6 +84,13 @@ std::string GrammarDef::render() const {
 }
 
 std::string GrammarDef::cache_key() const {
+  if (key_valid_) return key_;
+  key_ = compute_cache_key();
+  key_valid_ = true;
+  return key_;
+}
+
+std::string GrammarDef::compute_cache_key() const {
   std::ostringstream oss;
   oss << render() << "\n#core\n";
   for (const auto &p : productions_) {
@@ -107,6 +118,7 @@ uint64_t GrammarDef::content_hash() const { return fnv1a_64(cache_key()); }
 
 void GrammarDef::set_last_rule_refs(std::string_view prod_name, std::vector<NontermRef> refs,
                                     NontermRef origin) {
+  key_valid_ = false;
   for (auto &p : productions_) {
     if (p.name == prod_name && !p.rules.empty()) {
       p.rules.back().refs = std::move(refs);

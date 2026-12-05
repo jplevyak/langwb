@@ -759,7 +759,28 @@ A capture that is itself a borrow is lent on (or, kept, an error).
 - **The checker's cost.** At 960 lines, `own.lang`'s checker takes about
   0.3 s more CPU to analyze and compile than M2's (it is compiled on each
   run). *Fix (later):* cache compiled checks across runs, as grammar tables
-  are.
+  are. *Fixed (after M5):* profiled at 1,691 lines (callgrind, `tree.own`,
+  1.86 s): an empty Own program took 1.23 s of it, 64% of the
+  instructions. Compiling `own.lang`'s check and macros (IFA, then the
+  LLVM optimizer and JIT) was 59% of an empty run, the grammar's tables
+  22%, GC marking ~38% of everything. Three fixes: (1) the evaluation heap
+  starts at 256 MB, not 128 (fewer collections while a language loads:
+  `tree.own` 1.83 s to 1.47 s, ~110 MB more resident); (2) compiled meta
+  modules are cached on disk as object files (`LANGWB_META_CACHE`,
+  `~/.cache/langwb/meta`), keyed by the expanded syntax (scopes numbered by
+  first appearance, with the module views and language scopes they fall
+  in), the primitives and types it can name, the lowering phase and the
+  langwb build; a recorded run (`--record`) compiles everything; (3) a
+  grammar's cache key is computed once per change, not on each of ~500
+  lookups. The grammar tables were already cached (FC-38): a profile right
+  after a rebuild misses both caches. Warm: an empty program 0.20 s,
+  `stack.own` 0.26 s, `tree.own` 0.52 s; the LSP, which checks each edit
+  in a fresh process, gains the same. What is left is the program's own
+  expansion and analysis. Two snags: the key first missed a language's
+  `allow declarations` (whether a module may call `grammar_add_rule`
+  decides resolution), found by a test that ran after another had cached
+  the same body; and every run attaches an analysis observer, so "is this
+  recorded" is the observer's capture flag.
 
 **Not yet:** a closure passed through a parameter that IFA gives several
 function values (no single function: no modes, so no use-once check

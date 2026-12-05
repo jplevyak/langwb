@@ -16,6 +16,10 @@ TEST_RESULTS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/langwb_results.XXXXXX")
 trap 'rm -rf "$TEST_RESULTS_DIR"' EXIT
 # Compiled grammar tables (FC-38) go to this run's own directory, not ~/.cache.
 export LANGWB_GRAMMAR_CACHE="$TEST_RESULTS_DIR/grammars"
+# So do compiled meta modules (a language's macros and checks), unless
+# LANGWB_TEST_META_CACHE names one to share between runs (a second run with
+# it finds every module cached by another test's).
+export LANGWB_META_CACHE="${LANGWB_TEST_META_CACHE:-$TEST_RESULTS_DIR/meta}"
 TEST_SEQ=0
 TEST_RUNNING=0
 run_test_async() {
@@ -5017,6 +5021,20 @@ _expect_file_error "s17_fo40_callbacks_used_up" "$AOT_TMP_DIR/callbacks_twice.ow
   "13:47: error: 'g' was used up by a call at 13:40"
 _expect_file_error "s17_fo40_callbacks_disagree" "$AOT_TMP_DIR/callbacks_bad.own" \
   "23:12: error: Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)"
+# Compiled meta modules are cached on disk (LANGWB_META_CACHE): a second
+# run compiles none and prints the same; a damaged entry is compiled again.
+MC="$AOT_TMP_DIR/meta_cache"
+mkdir -p "$MC"
+got1="$(LANGWB_META_CACHE="$MC" "$LANGWB" examples/own/tree.own 2>&1)" || true
+n1="$(ls "$MC" | wc -l)"
+got2="$(LANGWB_META_CACHE="$MC" "$LANGWB" examples/own/tree.own 2>&1)" || true
+n2="$(ls "$MC" | wc -l)"
+if [[ "$got1" == "$(cat examples/own/tree.expected)" && "$got2" == "$got1" && "$n1" -gt 0 && "$n2" == "$n1" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [meta_cache_warm]: $n1 then $n2 entries; got '$got2'" >&2; FAIL=$((FAIL + 1)); fi
+for f in "$MC"/*.o; do printf 'not an object' > "$f"; done
+got3="$(LANGWB_META_CACHE="$MC" "$LANGWB" examples/own/tree.own 2>&1)" || true
+if [[ "$got3" == "$got1" ]] && ! grep -q 'not an object' "$MC"/*.o; then PASS=$((PASS + 1)); else
+  echo "FAIL [meta_cache_damaged]: got '$got3'" >&2; FAIL=$((FAIL + 1)); fi
 # FO-30: a function or closure nothing calls has no analysis; Own warns at
 # each (not at `main`, a `drop`, a closure inside an unreached function, or
 # a function reached only through its contour copies, as in tree.own).
