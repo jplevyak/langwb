@@ -489,6 +489,7 @@ expect_eval "closure_capture_returning_closure" \
 expect_eval "closure_capture_nested_curried" \
   "let mk = fn(a) => fn(b) => fn(c) => a + b * c in mk(2)(4)(10)" "42"
 
+
 expect_eval "closure_capture_recursive" \
   "let base = 10 in rec f = fn(n) => if n == 0 then base else n + f(n - 1) in f(4)" "20"
 
@@ -2554,6 +2555,27 @@ expect_eval "fo5_is_empty" 'let l = [4] in if is_empty([]) && is_empty(l) == fal
 expect_eval "fo5_compile_time" \
   'for_syntax k => fn() => 7; for_syntax len => fn(l) => if is_empty(l) then 0 else 1 + len(tail(l)); for_syntax ok => fn(a, b) => a > 0 && b > 0 || a == k(); macro m => syntax_int64(if ok(7, 0) && ok(1, 1) then len([1, 2, 3]) else 0); m()' \
   "3"
+# One value that may be a capturing closure or a plain function (a lambda
+# that captures nothing): the call compares the value with each plain
+# function's address first, then reads a closure's function from its slot
+# 0 (the backend once refused it: "a candidate's formals do not match").
+mkdir -p "$AOT_TMP_DIR/clomix"
+cat > "$AOT_TMP_DIR/clomix/m.ml" <<'ML'
+{
+  def pick = fn(c, n) => if c == 1 then fn(y) => y + n else fn(y) => y + 1;
+  def go = fn(c) => { let g = pick(c, 5) in g(10) };
+  println(go(1));
+  println(go(0));
+  0
+}
+ML
+got="$("$LANGWB" "$AOT_TMP_DIR/clomix/m.ml" 2>&1)" || true
+if [[ "$got" == "$(printf '15\n11\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [closure_or_plain_function_call]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+if "$LANGWB" build "$AOT_TMP_DIR/clomix/m.ml" -o "$AOT_TMP_DIR/clomix/m" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/clomix/m" 2>&1)" == "$(printf '15\n11\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [closure_or_plain_function_call_aot]: got '$("$AOT_TMP_DIR/clomix/m" 2>&1)'" >&2; FAIL=$((FAIL + 1)); fi
+
 # Integer division by zero stops the program with a message at the
 # division's line (it was LLVM's undefined `sdiv x, 0`: garbage, or a crash
 # when an `if` tested it), also inside a function the analysis inlined;

@@ -934,7 +934,16 @@ when scopes drop nothing).
   captures are an error ("Own can't drop this value: it may hold closures
   of different functions that keep different captures"); telling them
   apart needs a test of a closure's function, which IFA has no primitive
-  for. Getting there fixed three general gaps. Parameter modes never saw a
+  for (scoped after M5: a `closure_is` test that IFA narrows on, keyed by
+  the lambda's syntax node, since `closure:__wb_fn_N` names shift when the
+  program is lowered again with the glue; then dispatch in the glue). Its
+  first step is done: a value that may be a capturing closure or a plain
+  function (a lambda that captures nothing) could not be called (the
+  backend refused it: "a candidate's formals do not match"); the call now
+  compares the value with each plain function's address first, then reads
+  a closure's function from its slot 0 (a closure is a heap struct, never
+  a function's address). Own still doesn't drop such a field: its glue
+  takes only all-closure sets. Getting there fixed three general gaps. Parameter modes never saw a
   closure hold its captures, so `fn make(f) { Holder(|y| discard(f)) }`
   had `f: read` and the caller dropped the file the closure still kept: a
   closure built in a function now holds the captures its function keeps,
