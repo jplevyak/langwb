@@ -1,7 +1,7 @@
 begin
 module 0 examples/minilang/comptime.ml lang=- scope=0 source_bytes=180
 run 0 comptime ok passes=2
-  form 0 expr 2:0 parser-choices=4 cst=expr/57 syntax_stage=expr/20 "let n = comptime(let sq = fn(x) => x * x..."
+  form 0 expr 2:0 parser-choices=4 cst=expr/58 syntax_stage=expr/20 "let n = comptime(let sq = fn(x) => x * x..."
 syntax_stage expr/20
 run 1 syntax_stage ok passes=2
 final expr/24

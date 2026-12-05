@@ -888,10 +888,15 @@ when scopes drop nothing).
   ([`drop_flags.own`](../examples/own/drop_flags.own): `if`s, nested
   `if`s, `match` arms, a closure used up on one path, a parameter). Each
   path drops the value once under the oracle, freed and scribbled, JIT and
-  AOT. Still errors: a move into a closure on one path (the closure's
-  creation, not its body, is where the value moves), an assignment after
-  the `if` (whether to drop the old value would need the flag there), and
-  a closure's parameter.
+  AOT. Since: an assignment after the `if` uses the flag too: the
+  checker marks it (`own_dassign`), the `let` marks the moves before it
+  (which the assignment took off the move list, so it finds them by their
+  mark) and every other assignment of the variable, and `assign_e` writes
+  `{ let __n__ = e; if __D__ == 0 { own_drop(x) } else { 0 }; x = __n__;
+  __D__ = 0; 0 }` (a plain assignment just clears the flag after). Still
+  errors: a move into a closure on one path (the closure's creation, not
+  its body, is where the value moves), a closure's parameter, and a
+  parameter assigned after the `if`.
 - **FO-40. Closures are not dropped.** A closure that keeps a `File` owns
   it; when the closure was not called, the file was never closed.
   *Fixed (after M4):* a closure's drop is its kept captures' drops, named
@@ -1092,6 +1097,19 @@ implicit lends as to written ones.
   the temporary itself carries the mark; and the drop glue names the
   program's `drop` through an identifier the program wrote, which a
   temporary's first one may not be (`__c_lookup_1`, a check's copy).
+  *Since:* one whose borrow the call returns lives to the end of its
+  statement, as in Rust ([`temporaries.own`](../examples/own/temporaries.own)).
+  The check marks it, and the statement (a `let`'s right side, or a
+  block's statement) it ends with; the block's analysis macro writes
+  `{ let __own_tK__ = T; let __v__ = S[T := __own_tK__]; own_drop(__own_tK__); __v__ }`.
+  Binding `T` first moves it ahead of what the statement computes before
+  it, so only pure calls (`analysis_is_pure`; Own's `&`, `&mut`, `copy`
+  and kept markers are now `pure` prims) and other such temporaries may
+  come first, and none under a branch; otherwise it is the old error. The
+  hooks run over the tree before the analysis macros, post-order, so the
+  rewrite finds `T` again by its mark: a new compile-time function,
+  `syntax_replace_marked(t, key, v, n)`, replaces the nodes whose property
+  `key` is `v`. A borrow that outlives the statement is still an error.
 
 ---
 
@@ -1104,9 +1122,9 @@ FO-52, FO-53 and FO-49's temporaries, now fixed: every program runs clean
 with every type dropped, or is rejected. Since: the oracle checks
 moves and borrows too (FO-43), a drop frees what it drops (FO-50), a
 value moved on one path has a drop flag (FO-39), and a macro that writes
-a call to itself keeps the user's unhygienic names (FO-15).
-Open: temporaries live only to the end of their call, not their
-statement.
+a call to itself keeps the user's unhygienic names (FO-15), and a
+temporary whose borrow a call returns lives to its statement's end
+(FO-49).
 
 After M4: FO-40 and FO-41 are fixed (closures, statements and fields
 drop), except closures held by records. M5 (W8) is the stretch; extending

@@ -29,10 +29,10 @@
 # them (so hover's modes, from the run before the hooks, still see them).
 # To the parameter-mode pass they lend (M5): a function that returns one
 # returns a borrow of its parameter (`analysis_result_borrow`).
-prim own_ref transfer => transfer_result_lends(0, 0);
-prim own_mut transfer => transfer_result_lends(0, 1);
+prim own_ref pure transfer => transfer_result_lends(0, 0);
+prim own_mut pure transfer => transfer_result_lends(0, 1);
 # `copy(e)` is `own_copy(e)` (IFA has a primitive of its own named `copy`).
-prim own_copy transfer => transfer_result_copy(0);
+prim own_copy pure transfer => transfer_result_copy(0);
 
 for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c);
 # A string literal of `s`: its `\` and `"` escaped (a trap's message may
@@ -300,7 +300,7 @@ for_syntax own_trap => fn(what, at) =>
 macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_form(), 0));
 # `drop(x)` expanded still keeps `x` to the analysis (so a function that
 # drops its parameter keeps it in every round); the last hook erases it.
-prim own_kept transfer => { transfer_keeps(0); transfer_result_argument(0) };
+prim own_kept pure transfer => { transfer_keeps(0); transfer_result_argument(0) };
 
 for_syntax own_dkey => fn(set) => string_concat("__own_drop_", own_sanitize(set, 0, ""));
 for_syntax own_dhole => fn(t) => cat3("__dropfn_", own_ctor_of(t), "__");
@@ -519,10 +519,18 @@ form_macro drop_item =>
 analysis_form_macro assign_e =>
   let n = syntax_form() in
   let lhs = syntax_core_child(n, "lhs") in
-  if (if syntax_property(n, "own_drop") == 0 then syntax_property(n, "own_mv_reset") == 0 else false) then n
+  let d = syntax_property(n, "own_dassign") in
+  if (if syntax_property(n, "own_drop") == 0 then (if syntax_property(n, "own_mv_reset") == 0 then d == 0 else false) else false) then n
   else
-  let set = if syntax_property(n, "own_drop") == 0 then syntax_set_property(n, "own_mv_reset", 0)
-            else syntax_template("expr", "{ let __n__ = $2; own_drop($1); $1 = __n__ }", lhs, syntax_core_child(n, "rhs")) in
+  let flag = own_dflag_var(lhs, syntax_text(own_unwrap(lhs))) in
+  let set0 = if d == 1 then
+               syntax_replace(syntax_template("expr", "{ let __n__ = $2; if __D__ == 0 { own_drop($1) } else { 0 }; $1 = __n__ }",
+                                              lhs, syntax_core_child(n, "rhs")), "__D__", flag)
+             else if syntax_property(n, "own_drop") == 0 then
+               syntax_set_property(syntax_set_property(n, "own_mv_reset", 0), "own_dassign", 0)
+             else syntax_template("expr", "{ let __n__ = $2; own_drop($1); $1 = __n__ }", lhs, syntax_core_child(n, "rhs")) in
+  # A variable with a drop flag (FO-39) holds a value again.
+  let set = if d == 0 then set0 else syntax_replace(syntax_template("expr", "{ $1; __D__ = 0; 0 }", set0), "__D__", flag) in
   # The oracle (FO-43): a variable assigned again holds a value again.
   if syntax_property(n, "own_mv_reset") == 0 then set
   else
@@ -1009,11 +1017,13 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
            else m0 in
   let body = syntax_core_child(n, "body") in
   let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in {
-    if own_drops_at_end(id, rhs, body, m1, m2) then syntax_annotate(n, "own_drop", 1)
-    else if own_dflagged(m2, id) then
+    let da = own_dassigned(body, id) in
+    if (if da then false else own_drops_at_end(id, rhs, body, m1, m2)) then syntax_annotate(n, "own_drop", 1)
+    else if (if da then true else own_dflagged(m2, id)) then
       (let ok = own_drops_flagged(id, rhs, body, m1) in {
          own_dflag_moves(m2, id, ok, false);
-         if ok then syntax_annotate(n, "own_drop", 2) else 0
+         if ok then { own_dflag_mark(body, id); syntax_annotate(n, "own_drop", 2) }
+         else { own_dassign_errors(body, id); 0 }
        })
     else 0;
     own_scope_end(id, m2)
@@ -1056,10 +1066,11 @@ for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
 # unless its flag says it was moved.
 for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
   if own_is_borrow_local(m1, id) then false
-  else if own_assigns(body, id) then false
   else if own_projects_borrow(rhs, m1) then false
   else if string_equal(syntax_text(id), "__m__") then false
-  else if own_is_lambda(rhs) then own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs)))
+  else if own_is_lambda(rhs) then
+    (if own_assigns(body, id) then false
+     else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
   else own_droppable(rhs);
 for_syntax own_assigns => fn(n, id) =>
   if syntax_core_form_is(n, "assign") then
@@ -1191,6 +1202,45 @@ for_syntax own_dflag_moves => fn(m, id, ok, param) =>
     else 0;
     own_dflag_moves(own_skip(m), id, ok, param)
   };
+# A parameter moved on one path, then assigned, has no flag: an error.
+for_syntax own_dassign_params => fn(body, ps) =>
+  if is_nil(ps) != 0 then 0
+  else { own_dassign_errors(body, head(ps)); own_dassign_params(body, tail(ps)) };
+# The assignments of `id` in `n` (not a closure's, nor a shadowing `let`'s)
+# with property `key` `v`: whether there are any; marking them.
+for_syntax own_dassigned => fn(n, id) => own_dassign_walk(n, id, 0);
+for_syntax own_dflag_mark => fn(n, id) => own_dassign_walk(n, id, 1);
+for_syntax own_dassign_errors => fn(n, id) => own_dassign_walk(n, id, 2);
+# `what`: 0 any assignment moved before on one path; 1 mark every
+# assignment (2 if not one of those, to reset the flag) and every move a
+# flag was asked for (`own_dset`); 2 each of those an error.
+for_syntax own_dassign_walk => fn(n, id, what) =>
+  if syntax_core_form_is(n, "lambda") then false
+  else if (if syntax_core_form_is(n, "ident") then syntax_text_is(n, syntax_text(id)) else false) then
+    (if what == 1 then (if syntax_property(n, "own_dflag") != 0 then { syntax_annotate(n, "own_dset", 1); false } else false)
+     else false)
+  else if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), syntax_text(id)) else false) then
+    own_dassign_walk(syntax_core_child(n, "rhs"), id, what)
+  else
+    let here = if syntax_core_form_is(n, "assign") then
+                 (if syntax_text_is(own_unwrap(syntax_core_child(n, "lhs")), syntax_text(id)) then
+                    (let d = syntax_property(n, "own_dassign") in
+                     if what == 0 then d == 1
+                     else if what == 1 then { if d == 0 then syntax_annotate(n, "own_dassign", 2) else n; false }
+                     else if d == 1 then {
+                       syntax_error(n, cat3(own_q(syntax_text(id)), " is moved on one path, then assigned, and it has no drop flag here: ",
+                                            cat3("drop it on the other path (drop(", syntax_text(id), "))")));
+                       false }
+                     else false)
+                  else false)
+               else false in
+    if (if here then what == 0 else false) then true
+    else own_dassign_walk_from(n, 0, id, what);
+for_syntax own_dassign_walk_from => fn(n, i, id, what) =>
+  if i >= syntax_child_count(n) then false
+  else if (if own_dassign_walk(syntax_child(n, i), id, what) then what == 0 else false) then true
+  else own_dassign_walk_from(n, i + 1, id, what);
+
 # A function's parameters moved on one path (FO-39): a `fn`'s get a flag
 # (its body is marked `own_dparams`); a closure's, and any other variable
 # left marked, are errors.
@@ -1303,6 +1353,7 @@ for_syntax own_lent_temporary => fn(call, i, a, mode) =>
   else
     let e = own_unwrap(syntax_argument(own_unwrap(a), 0)) in
     if own_root(e) != 0 then 0
+    else if syntax_property(e, "own_tmp") != 0 then 0
     else if own_owned(e) == false then 0
     else if analysis_result_borrow(call, i) > 0 then
       syntax_error(a, cat3("a borrow of a temporary: ", own_q(syntax_text(syntax_core_child(call, "fn"))),
@@ -1312,6 +1363,121 @@ for_syntax own_lent_temporary => fn(call, i, a, mode) =>
       # drops, leaving the temporary as the argument.
       (if own_droppable(e) then { syntax_annotate(a, "own_drop", 1); syntax_annotate(e, "own_drop", 1) } else 0)
     else 0;
+# FO-49: a temporary a call's result borrows lives to the end of its
+# statement, as in Rust, when the borrow is used up there
+# (`println(inner(&make("t")).name)`, `let n = root_ref(Map(Leaf, 0)).size;`):
+# the statement's macro binds it first (`let __own_t1__ = make("t")`), the
+# call lends that, and it is dropped after the statement. It must be the
+# first thing the statement does that can have an effect, and not under a
+# branch, so binding it first changes nothing else (a pure call before it
+# may run after it). A borrow that would
+# outlive the statement (`let r = inner(&make("t"))`, a result) is still an
+# error. The statement (a `let`'s right side, a block's expression) is
+# marked `own_tmp_root`, the temporary `own_tmp` (its number).
+#
+# Argument `k` of `call`, when it is such a temporary; else 0.
+for_syntax own_tmp_arg => fn(call, k) =>
+  if analysis_result_borrow(call, k) <= 0 then 0
+  else
+    let a = syntax_argument(call, k) in
+    # A lend (`&e`): a bare owner needs a borrow written.
+    if own_is_lend(a) == false then 0 else
+    let e = own_unwrap(syntax_argument(own_unwrap(a), 0)) in
+    if syntax_core_form_is(e, "app") == false then 0
+    else if own_root(e) != 0 then 0
+    else if own_owned(e) then e else 0;
+# Walks `n` in evaluation order within statement `root`: `vp`, `n`'s value
+# is the statement's (a borrow there outlives it); `clean`, nothing with an
+# effect ran before `n`. Returns whether still nothing has.
+for_syntax own_tmp_in => fn(n, root, vp, clean) =>
+  let u = own_unwrap(n) in
+  if syntax_is_identifier(u) then clean
+  else if syntax_child_count(u) == 0 then clean
+  else if syntax_core_form_is(u, "datum") then clean
+  else if syntax_core_form_is(u, "string") then clean
+  else if syntax_core_form_is(u, "app") then
+    (if (if own_call_of(u, "own_ref") then true else own_call_of(u, "own_mut"))
+     then own_tmp_in(syntax_argument(u, 0), root, vp, clean)
+     else {
+       let c = own_tmp_args(u, 0, root, vp, own_tmp_in(syntax_core_child(u, "fn"), root, false, clean)) in
+       if own_is_constructor_call(u) then c else if analysis_is_pure(u) then c else false
+     })
+  else if syntax_core_form_is(u, "field") then
+    own_tmp_in(syntax_core_child(u, "obj"), root, if own_owned(u) then vp else false, clean)
+  else if syntax_core_form_is(u, "binop") then
+    own_tmp_in(syntax_core_child(u, "rhs"), root, false, own_tmp_in(syntax_core_child(u, "lhs"), root, false, clean))
+  else false;
+for_syntax own_tmp_args => fn(call, k, root, vp, clean) =>
+  if k >= syntax_argument_count(call) then clean
+  else
+    let vpk = if analysis_result_borrow(call, k) > 0 then vp else false in
+    let t = own_tmp_arg(call, k) in
+    if (if t == 0 then false else if vpk then false else clean) then {
+      compile_time_set("own_tmp_n", compile_time_get("own_tmp_n") + 1);
+      syntax_annotate(t, "own_tmp", compile_time_get("own_tmp_n"));
+      if syntax_property(root, "own_tmp_root") == 0 then syntax_annotate(root, "own_tmp_root", compile_time_get("own_tmp_n")) else root;
+      # It moves to the front with what it computes; the order of the
+      # temporaries among themselves stays.
+      own_tmp_args(call, k + 1, root, vp, clean)
+    }
+    else own_tmp_args(call, k + 1, root, vp, own_tmp_in(syntax_argument(call, k), root, vpk, clean));
+# Every statement of a function body (not its closures': each is checked
+# on its own): a `let`'s right side, and each expression of a sequence.
+for_syntax own_tmp_scan => fn(n) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else {
+    if syntax_core_form_is(n, "let") then { own_tmp_in(syntax_core_child(n, "rhs"), syntax_core_child(n, "rhs"), true, true); 0 }
+    else if syntax_core_form_is(n, "seq") then own_tmp_seq(n, 0)
+    else 0;
+    own_tmp_scan_from(n, 0)
+  };
+for_syntax own_tmp_seq => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0
+  else {
+    let c = syntax_child(n, i) in { own_tmp_in(c, c, i + 1 >= syntax_child_count(n), true); 0 };
+    own_tmp_seq(n, i + 1)
+  };
+for_syntax own_tmp_scan_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0
+  else { own_tmp_scan(syntax_child(n, i)); own_tmp_scan_from(n, i + 1) };
+
+# The statement's rewrite (after the hooks, whose results keep the mark):
+# bind each temporary first, use its name where it was, drop it after.
+for_syntax own_tmp_name => fn(t, k) => syntax_identifier_like(t, cat3("__own_t", int64_to_string(k), "__"));
+for_syntax own_tmp_marks => fn(n, acc) =>
+  if syntax_property(n, "own_tmp") != 0 then cons(n, acc)
+  else if syntax_core_form_is(n, "lambda") then acc
+  else own_tmp_marks_from(n, 0, acc);
+for_syntax own_tmp_marks_from => fn(n, i, acc) =>
+  if i >= syntax_child_count(n) then acc
+  else own_tmp_marks_from(n, i + 1, own_tmp_marks(syntax_child(n, i), acc));
+for_syntax own_tmp_wrap => fn(r) => own_tmp_wrap_list(own_tmp_marks(r, []), r);
+# The statements under block `b` (not its closures') with temporaries.
+for_syntax own_tmp_roots => fn(n, acc) =>
+  if syntax_core_form_is(n, "lambda") then acc
+  else own_tmp_roots_from(n, 0, if syntax_property(n, "own_tmp_root") != 0 then cons(n, acc) else acc);
+for_syntax own_tmp_roots_from => fn(n, i, acc) =>
+  if i >= syntax_child_count(n) then acc
+  else own_tmp_roots_from(n, i + 1, own_tmp_roots(syntax_child(n, i), acc));
+for_syntax own_tmp_block => fn(b, roots) =>
+  if is_nil(roots) != 0 then b
+  else
+    let r = head(roots) in
+    own_tmp_block(syntax_replace_marked(b, "own_tmp_root", syntax_property(r, "own_tmp_root"),
+                                        own_tmp_wrap(syntax_set_property(r, "own_tmp_root", 0))),
+                  tail(roots));
+for_syntax own_tmp_wrap_list => fn(ts, r) =>
+  if is_nil(ts) != 0 then r
+  else
+    let t = head(ts) in
+    let k = syntax_property(t, "own_tmp") in
+    let name = own_tmp_name(t, k) in
+    syntax_replace(
+      syntax_template("expr", "{ let __T__ = $1; let __v__ = $2; own_drop(__T__); __v__ }",
+                      syntax_set_property(t, "own_tmp", 0),
+                      syntax_replace_marked(own_tmp_wrap_list(tail(ts), r), "own_tmp", k, name)),
+      "__T__", name);
+
 # The place a lend lends: it must not be moved (a use), but lending it is
 # not a use that conflicts with a borrow (the lend's own action is).
 for_syntax own_walk_lent => fn(p, moved) =>
@@ -1628,9 +1794,9 @@ for_syntax own_walk => fn(n, moved) =>
     let borrow = own_is_borrow_local(moved, id) in
     let mc = own_consume(rhs, id, 0 - 1, moved) in
     let m = own_remove_var(mc, id) in {
-    # Moved on one path, then assigned: whether the old value is dropped
-    # would need its flag here (FO-39).
-    if own_dflagged(mc, id) then own_dflag_moves(mc, id, false, false) else 0;
+    # Moved on one path, then assigned: its flag says whether the old value
+    # is dropped (FO-39); its `let` gives it one.
+    if own_dflagged(mc, id) then syntax_annotate(n, "own_dassign", 1) else 0;
     if (if borrow then false else if is_nil(old) == 0 then false else if is_nil(own_find(mc, id, 0)) == 0 then false
         else if own_is_lend(rhs) then false else if own_droppable(id) then true else own_droppable(rhs))
     then syntax_annotate(n, "own_drop", 1) else 0;
@@ -1778,11 +1944,13 @@ check core lambda =>
       syntax_warning(lam, "Own can't fully check this: nothing calls it, so the analysis never reached it");
       own_quiet_lambdas(body, 0)
     } else 0;
+    own_tmp_scan(body);
     own_mv_mark_lambda(lam, body, ps);
     own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
     own_result(body, [], [], ps);
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m);
+      own_dassign_params(body, ps);
       own_fields_left(m)
     }
   };
@@ -1839,7 +2007,10 @@ analysis_form_macro let_items =>
 # flags (FO-43).
 analysis_form_macro block =>
   let n = syntax_form() in
-  if syntax_property(n, "own_dparams") != 0 then
+  # FO-49: statements whose temporaries live to their end.
+  let roots = own_tmp_roots(n, []) in
+  if is_nil(roots) == 0 then own_tmp_block(n, roots)
+  else if syntax_property(n, "own_dparams") != 0 then
     own_dparams_wrap(own_dparam_names(n, ""), n, syntax_set_property(n, "own_dparams", 0))
   else if syntax_property(n, "own_mv_params") == 0 then n
   else

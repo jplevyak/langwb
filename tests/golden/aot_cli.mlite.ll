@@ -16,6 +16,7 @@ source_filename = "<langwb-aot>"
 @.str.lit.5 = private constant <{ i64, [7 x i8] }> <{ i64 6, [7 x i8] c"spread\00" }>
 @.str.lit.6 = private constant <{ i64, [10 x i8] }> <{ i64 9, [10 x i8] c"spread_sq\00" }>
 @.str.lit.7 = private constant <{ i64, [6 x i8] }> <{ i64 5, [6 x i8] c"cubes\00" }>
+@div.zero.msg = private unnamed_addr constant [66 x i8] c"examples/mlite/aot_cli.mlite:24: error: integer division by zero\0A\00", align 1
 @.str.lit.8 = private constant <{ i64, [5 x i8] }> <{ i64 4, [5 x i8] c"busy\00" }>
 @.str.lit.9 = private constant <{ i64, [22 x i8] }> <{ i64 21, [22 x i8] c"elapsed: non-negative\00" }>
 @.str.lit.10 = private constant <{ i64, [2 x i8] }> <{ i64 1, [2 x i8] c"\0A\00" }>
@@ -261,40 +262,22 @@ entry:                                            ; preds = %main_prelude
   store i64 20000, ptr %2, align 4
   br label %L15
 
-L15:                                              ; preds = %L17, %entry
+L15:                                              ; preds = %div.ok, %entry
   %14 = load i64, ptr %1, align 4
   %15 = icmp sle i64 %14, 20000
   br i1 %15, label %t_edge, label %f_edge
 
 L17:                                              ; preds = %t_edge
   %16 = load i64, ptr %1, align 4
-  %17 = srem i64 %16, 7
-  %18 = icmp ne i64 %17, 0
-  %19 = icmp slt i64 %17, 0
-  %20 = xor i1 %19, false
-  %21 = and i1 %18, %20
-  %22 = add i64 %17, 7
-  %23 = select i1 %21, i64 %22, i64 %17
-  %24 = load i64, ptr %0, align 4
-  %25 = add nsw i64 %24, %23
-  store i64 %25, ptr %0, align 4
-  %26 = load i64, ptr %1, align 4
-  %27 = add nsw i64 %26, 1
-  store i64 %27, ptr %1, align 4
-  %28 = load i64, ptr %0, align 4
-  store i64 %28, ptr %0, align 4
-  %29 = load i64, ptr %1, align 4
-  store i64 %29, ptr %1, align 4
-  store i64 20000, ptr %2, align 4
-  br label %L15
+  br i1 false, label %div.by_zero, label %div.ok, !prof !5
 
 L16:                                              ; preds = %f_edge
-  %30 = load i64, ptr %0, align 4
-  %31 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %30)
-  %32 = icmp sge i64 %6, 0
-  %33 = call i1 @_CG_f_99_3(i1 %32)
-  %34 = icmp sge i64 %6, 0
-  br i1 %34, label %t_edge2, label %f_edge3
+  %17 = load i64, ptr %0, align 4
+  %18 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %17)
+  %19 = icmp sge i64 %6, 0
+  %20 = call i1 @_CG_f_99_3(i1 %19)
+  %21 = icmp sge i64 %6, 0
+  br i1 %21, label %t_edge2, label %f_edge3
 
 L18:                                              ; preds = %t_edge2
   store ptr getelementptr inbounds (<{ i64, [22 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), ptr %4, align 8
@@ -305,9 +288,9 @@ L19:                                              ; preds = %f_edge3
   br label %L20
 
 L20:                                              ; preds = %L19, %L18
-  %35 = load ptr, ptr %4, align 8
+  %22 = load ptr, ptr %4, align 8
   %pr_beg = call ptr @_CG_wb_print_begin()
-  call void @_CG_wb_emit_str_unquoted(ptr %35)
+  call void @_CG_wb_emit_str_unquoted(ptr %22)
   %pr_end = call i64 @_CG_wb_print_end(ptr %pr_beg, i64 1)
   call void @_CG_wb_emit_dirty_marker()
   call void @_CG_wb_emit_i64(i64 0)
@@ -315,17 +298,43 @@ L20:                                              ; preds = %L19, %L18
   ret ptr null
 
 t_edge:                                           ; preds = %L15
-  %36 = load i64, ptr %0, align 4
-  store i64 %36, ptr %0, align 4
-  %37 = load i64, ptr %1, align 4
-  store i64 %37, ptr %1, align 4
+  %23 = load i64, ptr %0, align 4
+  store i64 %23, ptr %0, align 4
+  %24 = load i64, ptr %1, align 4
+  store i64 %24, ptr %1, align 4
   store i64 20000, ptr %3, align 4
   br label %L17
 
 f_edge:                                           ; preds = %L15
+  %25 = load i64, ptr %0, align 4
+  store i64 %25, ptr %0, align 4
+  br label %L16
+
+div.by_zero:                                      ; preds = %L17
+  call void @_CG_div_by_zero(ptr @div.zero.msg, i64 65)
+  unreachable
+
+div.ok:                                           ; preds = %L17
+  %26 = srem i64 %16, 7
+  %27 = select i1 false, i64 0, i64 %26
+  %28 = icmp ne i64 %27, 0
+  %29 = icmp slt i64 %27, 0
+  %30 = xor i1 %29, false
+  %31 = and i1 %28, %30
+  %32 = add i64 %27, 7
+  %33 = select i1 %31, i64 %32, i64 %27
+  %34 = load i64, ptr %0, align 4
+  %35 = add nsw i64 %34, %33
+  store i64 %35, ptr %0, align 4
+  %36 = load i64, ptr %1, align 4
+  %37 = add nsw i64 %36, 1
+  store i64 %37, ptr %1, align 4
   %38 = load i64, ptr %0, align 4
   store i64 %38, ptr %0, align 4
-  br label %L16
+  %39 = load i64, ptr %1, align 4
+  store i64 %39, ptr %1, align 4
+  store i64 20000, ptr %2, align 4
+  br label %L15
 
 t_edge2:                                          ; preds = %L16
   br label %L18
@@ -461,6 +470,16 @@ declare i64 @llabs(i64)
 
 declare i64 @clock()
 
+; Function Attrs: cold noinline noreturn
+define private void @_CG_div_by_zero(ptr %0, i64 %1) #0 {
+entry:
+  %2 = call i64 @write(i32 2, ptr %0, i64 %1)
+  call void @exit(i64 1)
+  unreachable
+}
+
+declare i64 @write(i32, ptr, i64)
+
 declare void @_CG_wb_emit_dirty_marker()
 
 declare void @_CG_wb_emit_i64(i64)
@@ -483,6 +502,8 @@ declare void @_CG_set_argv(i64, ptr)
 
 declare void @_CG_event_loop_run(ptr)
 
+attributes #0 = { cold noinline noreturn }
+
 !llvm.module.flags = !{!0, !1, !2}
 !llvm.dbg.cu = !{!3}
 
@@ -491,3 +512,4 @@ declare void @_CG_event_loop_run(ptr)
 !2 = !{i32 2, !"Debug Info Version", i32 3}
 !3 = distinct !DICompileUnit(language: DW_LANG_C, file: !4, producer: "ifa-compiler", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)
 !4 = !DIFile(filename: "<langwb-aot>", directory: ".")
+!5 = !{!"branch_weights", i32 1, i32 1000000}

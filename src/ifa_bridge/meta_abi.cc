@@ -140,6 +140,32 @@ extern "C" int64_t _CG_stx_splice(int64_t tmpl_h, const char *placeholder, int64
   return g_meta_session->intern(res);
 }
 
+// `syntax_replace_marked(t, key, v, n)`: `t` with each node whose property
+// `key` is `v` replaced by `n` (FO-49: a node a check marked, found again
+// after the hooks rewrote around it). The nodes on the way are copied.
+extern "C" int64_t _CG_stx_replace_marked(int64_t tmpl_h, const char *key, int64_t val,
+                                          int64_t repl_h) {
+  if (!g_meta_session || !key) return 0;
+  auto *tmpl = g_meta_session->lookup(tmpl_h);
+  auto *repl = g_meta_session->lookup(repl_h);
+  if (!tmpl || !repl) return 0;
+  const langwb::syntax::Str k(key);
+  std::function<langwb::syntax::SyntaxObj *(langwb::syntax::SyntaxObj *)> walk =
+      [&](langwb::syntax::SyntaxObj *n) -> langwb::syntax::SyntaxObj * {
+    if (!n) return n;
+    if (auto it = n->props.find(k); it != n->props.end() && it->second == val) return repl;
+    langwb::syntax::SyntaxObj *out = nullptr;
+    for (size_t i = 0; i < n->children.size(); ++i) {
+      langwb::syntax::SyntaxObj *c = walk(n->children[i]);
+      if (c == n->children[i]) continue;
+      if (!out) out = n->clone_shallow(), out->children = n->children;
+      out->children[i] = c;
+    }
+    return out ? out : n;
+  };
+  return g_meta_session->intern(walk(tmpl));
+}
+
 extern "C" int64_t _CG_stx_unhygienic_id(const char *name) {
   if (!g_meta_session || !g_meta_session->macro_ctx || !name) return 0;
   auto *id = g_meta_session->macro_ctx->unhygienic_ident(name);
@@ -1649,6 +1675,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   }
   reg_i64("stx_parse", false);
   reg_i64("stx_splice", false);
+  reg_i64("stx_replace_marked", false);
   reg_i64("stx_unhygienic_id", false);
   reg_i64("stx_int", false);
   reg_i64("stx_ident_like", false);

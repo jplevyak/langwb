@@ -20,4 +20,10 @@ end of param
 close p0
 close p1
 end of param
+close r0
+close r0'
+end of replaced
+close r1
+end of replaced
+close r1'
 0

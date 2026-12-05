@@ -8,9 +8,10 @@ sum_fields(p)" (1:0)
   expr "fn(v) => v" (1:9)
     fn "fn" (1:9)
     ( "(" (1:11)
-    params "v" (1:12)
-      [a-zA-Z_][a-zA-Z0-9_]* "v" (1:12)
-      params__15 "" (1:13)
+    expr__2 "v" (1:12)
+      params "v" (1:12)
+        [a-zA-Z_][a-zA-Z0-9_]* "v" (1:12)
+        params__16 "" (1:13)
     ) ")" (1:13)
     => "=>" (1:15)
     expr "v" (1:18)
@@ -34,15 +35,15 @@ sum_fields(p)" (2:0)
               : ":" (2:14)
               expr "10" (2:16)
                 [0-9]+ "10" (2:16)
-            fields__18 ", y: 20, z: 12" (2:18)
-              fields__17 ", y: 20" (2:18)
+            fields__19 ", y: 20, z: 12" (2:18)
+              fields__18 ", y: 20" (2:18)
                 , "," (2:18)
                 field_init "y: 20" (2:20)
                   [a-zA-Z_][a-zA-Z0-9_]* "y" (2:20)
                   : ":" (2:21)
                   expr "20" (2:23)
                     [0-9]+ "20" (2:23)
-              fields__17 ", z: 12" (2:25)
+              fields__18 ", z: 12" (2:25)
                 , "," (2:25)
                 field_init "z: 12" (2:27)
                   [a-zA-Z_][a-zA-Z0-9_]* "z" (2:27)
@@ -50,7 +51,7 @@ sum_fields(p)" (2:0)
                   expr "12" (2:30)
                     [0-9]+ "12" (2:30)
           } "}" (2:33)
-        args__12 "" (2:34)
+        args__13 "" (2:34)
       ) ")" (2:34)
     in "in" (2:36)
     expr "sum_fields(p)" (3:0)
@@ -60,7 +61,7 @@ sum_fields(p)" (2:0)
       args "p" (3:11)
         expr "p" (3:11)
           [a-zA-Z_][a-zA-Z0-9_]* "p" (3:11)
-        args__12 "" (3:12)
+        args__13 "" (3:12)
       ) ")" (3:12)
 === IFA AnalysisAttrs ===
 expr "let id = fn(v) => v in
@@ -68,19 +69,19 @@ let p = id({ x: 10, y: 20, z: 12 }) in
 sum_fields(p)" [id=1 type=int64]
   [a-zA-Z_][a-zA-Z0-9_]* "id" [id=3 type=__wb_fn_1]
   expr "fn(v) => v" [id=5 type=__wb_fn_1]
-      [a-zA-Z_][a-zA-Z0-9_]* "v" [id=9 type=record { x, y, z } fields={x,y,z}]
-    expr "v" [id=13 type=record { x, y, z } fields={x,y,z}]
+        [a-zA-Z_][a-zA-Z0-9_]* "v" [id=10 type=record { x, y, z } fields={x,y,z}]
+    expr "v" [id=14 type=record { x, y, z } fields={x,y,z}]
   expr "let p = id({ x: 10, y: 20, z: 12 }) in
-sum_fields(p)" [id=16 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "p" [id=18 type=record { x, y, z } fields={x,y,z}]
-    expr "id({ x: 10, y: 20, z: 12 })" [id=20 type=record { x, y, z } fields={x,y,z}]
-      expr "id" [id=21 type=__wb_fn_1]
-        expr "{ x: 10, y: 20, z: 12 }" [id=25 type=record { x, y, z } fields={x,y,z}]
-              expr "10" [id=31 type=int64 const=10]
-                  expr "20" [id=39 type=int64 const=20]
-                  expr "12" [id=46 type=int64 const=12]
-    expr "sum_fields(p)" [id=52 type=int64]
-        expr "p" [id=57 type=record { x, y, z } fields={x,y,z}]
+sum_fields(p)" [id=17 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "p" [id=19 type=record { x, y, z } fields={x,y,z}]
+    expr "id({ x: 10, y: 20, z: 12 })" [id=21 type=record { x, y, z } fields={x,y,z}]
+      expr "id" [id=22 type=__wb_fn_1]
+        expr "{ x: 10, y: 20, z: 12 }" [id=26 type=record { x, y, z } fields={x,y,z}]
+              expr "10" [id=32 type=int64 const=10]
+                  expr "20" [id=40 type=int64 const=20]
+                  expr "12" [id=47 type=int64 const=12]
+    expr "sum_fields(p)" [id=53 type=int64]
+        expr "p" [id=58 type=record { x, y, z } fields={x,y,z}]
 === Expanded SyntaxObj ===
 expr "let id = fn(v) => v in
 let p = id({ x: 10, y: 20, z: 12 }) in
@@ -93,7 +94,7 @@ sum_fields(p)" {}
     ( "(" {}
     params "v" {1}
       [a-zA-Z_][a-zA-Z0-9_]* "v" {1}
-      params__15 "" {1}
+      params__16 "" {1}
     ) ")" {}
     => "=>" {}
     expr "v" {1}
@@ -117,15 +118,15 @@ sum_fields(p)" {2}
               : ":" {2}
               expr "10" {2}
                 [0-9]+ "10" {2}
-            fields__18 ", y: 20, z: 12" {2}
-              fields__17 ", y: 20" {2}
+            fields__19 ", y: 20, z: 12" {2}
+              fields__18 ", y: 20" {2}
                 , "," {2}
                 field_init "y: 20" {2}
                   [a-zA-Z_][a-zA-Z0-9_]* "y" {2}
                   : ":" {2}
                   expr "20" {2}
                     [0-9]+ "20" {2}
-              fields__17 ", z: 12" {2}
+              fields__18 ", z: 12" {2}
                 , "," {2}
                 field_init "z: 12" {2}
                   [a-zA-Z_][a-zA-Z0-9_]* "z" {2}
@@ -133,7 +134,7 @@ sum_fields(p)" {2}
                   expr "12" {2}
                     [0-9]+ "12" {2}
           } "}" {2}
-        args__12 "" {2}
+        args__13 "" {2}
       ) ")" {2}
     in "in" {2}
     expr "let r = __rec__ in r.x + r.y + r.z" {4}

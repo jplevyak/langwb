@@ -495,6 +495,7 @@ function*).
 | `syntax_parse(nt, text)` | `text` parsed from non-terminal `nt` |
 | `syntax_template(nt, "text", a, …)` | `text` parsed, holes `$1`…`$9` filled (a macro, §5.2) |
 | `syntax_replace(t, ph, n)` | `t` with the placeholder identifier `ph` replaced by `n` |
+| `syntax_replace_marked(t, k, v, n)` | `t` with each node whose property `k` is `v` replaced by `n` (a node a check marked, found again after hooks rewrote around it) |
 | `syntax_int64(v)`, `syntax_float64(v)` | a number literal |
 | `syntax_call(f, args)` | a call (core `app`); `args` is a tuple or one argument |
 | `syntax_unhygienic_identifier(name)` | an identifier that binds and refers at the use site |

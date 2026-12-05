@@ -4996,7 +4996,7 @@ _expect_file "s17_m4_files" "examples/own/files.own"
 _expect_file_error "s17_m4_use_after_drop" "examples/own/files_bad.own" "16:2: error: 'f' was dropped at 15:7"
 _expect_file_error "s17_m4_use_after_keep" "examples/own/files_bad.own" "22:2: error: 'f' was moved into 'keep_open' at 21:22"
 _expect_file_error "s17_m4_drop_a_borrow" "examples/own/files_bad.own" "26:7: error: drop needs an owned value, not a borrow"
-_expect_file_error "s17_m4_one_path" "examples/own/files_bad.own" "31:19: error: 'f' is moved on this path but not on the other, and it has a drop"
+_expect_file_error "s17_m4_one_path" "examples/own/files_bad.own" "32:2: error: 'f' is moved on one path, then assigned, and it has no drop flag here"
 got="$( ("$LANGWB" examples/own/files_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
 _expect_file_error "s17_m4_closure_one_path" "examples/own/files_bad.own" "38:31: error: 'f' is moved on this path but not on the other, and it has a drop"
 if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
@@ -5031,6 +5031,18 @@ rm -f "$AOT_TMP_DIR/s17_drop_flags"
 if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" >/dev/null 2>&1 &&
    [[ "$("$AOT_TMP_DIR/s17_drop_flags" 2>&1)" == "$(cat examples/own/drop_flags.expected)" ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [s17_fo39_aot]" >&2; FAIL=$((FAIL + 1)); fi
+# FO-49: a temporary whose borrow a call returns lives to the end of its
+# statement (bound first, dropped after), JIT and AOT, freed or not.
+_expect_file "s17_fo49_temporaries" "examples/own/temporaries.own"
+for mode in "OWN_ORACLE=1" "LANGWB_FREE_SCRIBBLE=1"; do
+  got="$(env $mode "$LANGWB" examples/own/temporaries.own 2>&1)" || true
+  if [[ "$got" == "$(cat examples/own/temporaries.expected)" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo49_temporaries_$mode]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+rm -f "$AOT_TMP_DIR/s17_temporaries"
+if "$LANGWB" build examples/own/temporaries.own -o "$AOT_TMP_DIR/s17_temporaries" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/s17_temporaries" 2>&1)" == "$(cat examples/own/temporaries.expected)" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s17_fo49_aot]" >&2; FAIL=$((FAIL + 1)); fi
 # A match on a borrow, or on a parameter the function reads or writes,
 # binds borrows of the parts (FO-24's other half): not dropped there, and
 # rule 4 holds while one is in use. Parts out of a value with a drop can't
@@ -5263,7 +5275,7 @@ for oracle in 0 1; do
 done
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
-  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:31 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f))"
+  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 31:2 'f' is moved on one path, then assigned, and it has no drop flag here: drop it on the other path (drop(f)) | 37:31 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f))"
 _lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",19,4]]' \
   "$(printf '%s\n' "DIAG 47:15 Own can't fully check this: nothing calls it, so the analysis never reached it" "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
     "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 20)")"

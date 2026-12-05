@@ -25,9 +25,10 @@ expr "{
       expr "fn(v) => v.x * v.x + v.y * v.y" (2:14)
         fn "fn" (2:14)
         ( "(" (2:16)
-        params "v" (2:17)
-          [a-zA-Z_][a-zA-Z0-9_]* "v" (2:17)
-          params__15 "" (2:18)
+        expr__2 "v" (2:17)
+          params "v" (2:17)
+            [a-zA-Z_][a-zA-Z0-9_]* "v" (2:17)
+            params__16 "" (2:18)
         ) ")" (2:18)
         => "=>" (2:20)
         expr "v.x * v.x + v.y * v.y" (2:23)
@@ -56,7 +57,7 @@ expr "{
                 [a-zA-Z_][a-zA-Z0-9_]* "v" (2:41)
               . "." (2:42)
               [a-zA-Z_][a-zA-Z0-9_]* "y" (2:43)
-    stmts__22 ";
+    stmts__23 ";
   def total_def = fn(p) => sum_fields(p);
   let d = 10 / 2 in
   let n = norm2({ x: 3, y: 4 }) in
@@ -64,7 +65,7 @@ expr "{
   let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
   let s2 = total_def({ u: 1, v: 2 }) in
   d + n + s1 + s2" (2:44)
-      stmts__21 ";
+      stmts__22 ";
   def total_def = fn(p) => sum_fields(p)" (2:44)
         ; ";" (2:44)
         stmt "def total_def = fn(p) => sum_fields(p)" (3:2)
@@ -74,9 +75,10 @@ expr "{
           expr "fn(p) => sum_fields(p)" (3:18)
             fn "fn" (3:18)
             ( "(" (3:20)
-            params "p" (3:21)
-              [a-zA-Z_][a-zA-Z0-9_]* "p" (3:21)
-              params__15 "" (3:22)
+            expr__2 "p" (3:21)
+              params "p" (3:21)
+                [a-zA-Z_][a-zA-Z0-9_]* "p" (3:21)
+                params__16 "" (3:22)
             ) ")" (3:22)
             => "=>" (3:24)
             expr "sum_fields(p)" (3:27)
@@ -86,9 +88,9 @@ expr "{
               args "p" (3:38)
                 expr "p" (3:38)
                   [a-zA-Z_][a-zA-Z0-9_]* "p" (3:38)
-                args__12 "" (3:39)
+                args__13 "" (3:39)
               ) ")" (3:39)
-      stmts__21 ";
+      stmts__22 ";
   let d = 10 / 2 in
   let n = norm2({ x: 3, y: 4 }) in
   let ops = { total: fn(p) => sum_fields(p) } in
@@ -139,8 +141,8 @@ expr "{
                         : ":" (5:19)
                         expr "3" (5:21)
                           [0-9]+ "3" (5:21)
-                      fields__18 ", y: 4" (5:22)
-                        fields__17 ", y: 4" (5:22)
+                      fields__19 ", y: 4" (5:22)
+                        fields__18 ", y: 4" (5:22)
                           , "," (5:22)
                           field_init "y: 4" (5:24)
                             [a-zA-Z_][a-zA-Z0-9_]* "y" (5:24)
@@ -148,7 +150,7 @@ expr "{
                             expr "4" (5:27)
                               [0-9]+ "4" (5:27)
                     } "}" (5:29)
-                  args__12 "" (5:30)
+                  args__13 "" (5:30)
                 ) ")" (5:30)
               in "in" (5:32)
               expr "let ops = { total: fn(p) => sum_fields(p) } in
@@ -167,9 +169,10 @@ expr "{
                       expr "fn(p) => sum_fields(p)" (6:21)
                         fn "fn" (6:21)
                         ( "(" (6:23)
-                        params "p" (6:24)
-                          [a-zA-Z_][a-zA-Z0-9_]* "p" (6:24)
-                          params__15 "" (6:25)
+                        expr__2 "p" (6:24)
+                          params "p" (6:24)
+                            [a-zA-Z_][a-zA-Z0-9_]* "p" (6:24)
+                            params__16 "" (6:25)
                         ) ")" (6:25)
                         => "=>" (6:27)
                         expr "sum_fields(p)" (6:30)
@@ -179,9 +182,9 @@ expr "{
                           args "p" (6:41)
                             expr "p" (6:41)
                               [a-zA-Z_][a-zA-Z0-9_]* "p" (6:41)
-                            args__12 "" (6:42)
+                            args__13 "" (6:42)
                           ) ")" (6:42)
-                    fields__18 "" (6:44)
+                    fields__19 "" (6:44)
                   } "}" (6:44)
                 in "in" (6:46)
                 expr "let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
@@ -207,8 +210,8 @@ expr "{
                               : ":" (7:24)
                               expr "2" (7:26)
                                 [0-9]+ "2" (7:26)
-                            fields__18 ", b: 3" (7:27)
-                              fields__17 ", b: 3" (7:27)
+                            fields__19 ", b: 3" (7:27)
+                              fields__18 ", b: 3" (7:27)
                                 , "," (7:27)
                                 field_init "b: 3" (7:29)
                                   [a-zA-Z_][a-zA-Z0-9_]* "b" (7:29)
@@ -216,7 +219,7 @@ expr "{
                                   expr "3" (7:32)
                                     [0-9]+ "3" (7:32)
                           } "}" (7:34)
-                        args__12 "" (7:35)
+                        args__13 "" (7:35)
                       ) ")" (7:35)
                     + "+" (7:37)
                     expr "ops.total({ z: 4 })" (7:39)
@@ -235,9 +238,9 @@ expr "{
                               : ":" (7:52)
                               expr "4" (7:54)
                                 [0-9]+ "4" (7:54)
-                            fields__18 "" (7:56)
+                            fields__19 "" (7:56)
                           } "}" (7:56)
-                        args__12 "" (7:57)
+                        args__13 "" (7:57)
                       ) ")" (7:57)
                   in "in" (7:59)
                   expr "let s2 = total_def({ u: 1, v: 2 }) in
@@ -258,8 +261,8 @@ expr "{
                               : ":" (8:24)
                               expr "1" (8:26)
                                 [0-9]+ "1" (8:26)
-                            fields__18 ", v: 2" (8:27)
-                              fields__17 ", v: 2" (8:27)
+                            fields__19 ", v: 2" (8:27)
+                              fields__18 ", v: 2" (8:27)
                                 , "," (8:27)
                                 field_init "v: 2" (8:29)
                                   [a-zA-Z_][a-zA-Z0-9_]* "v" (8:29)
@@ -267,7 +270,7 @@ expr "{
                                   expr "2" (8:32)
                                     [0-9]+ "2" (8:32)
                           } "}" (8:34)
-                        args__12 "" (8:35)
+                        args__13 "" (8:35)
                       ) ")" (8:35)
                     in "in" (8:37)
                     expr "d + n + s1 + s2" (9:2)
@@ -297,84 +300,84 @@ expr "{
   d + n + s1 + s2
 }" [id=201 type=int64]
     [a-zA-Z_][a-zA-Z0-9_]* "norm2" [id=206 type=__wb_deffn_norm2_1]
-        [a-zA-Z_][a-zA-Z0-9_]* "v" [id=212 type=record { x, y } fields={x,y}]
-      expr "v.x * v.x + v.y * v.y" [id=216 type=int64 const=25]
-        expr "v.x * v.x" [id=217 type=int64 const=9]
-          expr "v.x" [id=218 type=int64 const=3]
-            expr "v" [id=219 type=record { x, y } fields={x,y}]
-          expr "v.x" [id=224 type=int64 const=3]
-            expr "v" [id=225 type=record { x, y } fields={x,y}]
-        expr "v.y * v.y" [id=230 type=int64 const=16]
-          expr "v.y" [id=231 type=int64 const=4]
-            expr "v" [id=232 type=record { x, y } fields={x,y}]
-          expr "v.y" [id=237 type=int64 const=4]
-            expr "v" [id=238 type=record { x, y } fields={x,y}]
-    [a-zA-Z_][a-zA-Z0-9_]* "total_def" [id=247 type=__wb_deffn_total_def_2]
-        [a-zA-Z_][a-zA-Z0-9_]* "p" [id=253 type=record { u, v } fields={u,v}]
-      expr "sum_fields(p)" [id=257 type=int64]
-          expr "p" [id=262 type=record { u, v } fields={u,v}]
+          [a-zA-Z_][a-zA-Z0-9_]* "v" [id=213 type=record { x, y } fields={x,y}]
+      expr "v.x * v.x + v.y * v.y" [id=217 type=int64 const=25]
+        expr "v.x * v.x" [id=218 type=int64 const=9]
+          expr "v.x" [id=219 type=int64 const=3]
+            expr "v" [id=220 type=record { x, y } fields={x,y}]
+          expr "v.x" [id=225 type=int64 const=3]
+            expr "v" [id=226 type=record { x, y } fields={x,y}]
+        expr "v.y * v.y" [id=231 type=int64 const=16]
+          expr "v.y" [id=232 type=int64 const=4]
+            expr "v" [id=233 type=record { x, y } fields={x,y}]
+          expr "v.y" [id=238 type=int64 const=4]
+            expr "v" [id=239 type=record { x, y } fields={x,y}]
+    [a-zA-Z_][a-zA-Z0-9_]* "total_def" [id=248 type=__wb_deffn_total_def_2]
+          [a-zA-Z_][a-zA-Z0-9_]* "p" [id=255 type=record { u, v } fields={u,v}]
+      expr "sum_fields(p)" [id=259 type=int64]
+          expr "p" [id=264 type=record { u, v } fields={u,v}]
   expr "let d = 10 / 2 in
   let n = norm2({ x: 3, y: 4 }) in
   let ops = { total: fn(p) => sum_fields(p) } in
   let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
   let s2 = total_def({ u: 1, v: 2 }) in
-  d + n + s1 + s2" [id=269 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "d" [id=271 type=int64 const=5]
-    expr "10 / 2" [id=273 type=int64 const=5]
-      expr "10" [id=274 type=int64 const=10]
-      expr "2" [id=277 type=int64 const=2]
+  d + n + s1 + s2" [id=271 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "d" [id=273 type=int64 const=5]
+    expr "10 / 2" [id=275 type=int64 const=5]
+      expr "10" [id=276 type=int64 const=10]
+      expr "2" [id=279 type=int64 const=2]
     expr "let n = norm2({ x: 3, y: 4 }) in
   let ops = { total: fn(p) => sum_fields(p) } in
   let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
   let s2 = total_def({ u: 1, v: 2 }) in
-  d + n + s1 + s2" [id=280 type=int64]
-      [a-zA-Z_][a-zA-Z0-9_]* "n" [id=282 type=int64 const=25]
-      expr "norm2({ x: 3, y: 4 })" [id=284 type=int64 const=25]
-        expr "norm2" [id=285 type=__wb_deffn_norm2_1]
-          expr "{ x: 3, y: 4 }" [id=289 type=record { x, y } fields={x,y}]
-                expr "3" [id=295 type=int64 const=3]
-                    expr "4" [id=303 type=int64 const=4]
+  d + n + s1 + s2" [id=282 type=int64]
+      [a-zA-Z_][a-zA-Z0-9_]* "n" [id=284 type=int64 const=25]
+      expr "norm2({ x: 3, y: 4 })" [id=286 type=int64 const=25]
+        expr "norm2" [id=287 type=__wb_deffn_norm2_1]
+          expr "{ x: 3, y: 4 }" [id=291 type=record { x, y } fields={x,y}]
+                expr "3" [id=297 type=int64 const=3]
+                    expr "4" [id=305 type=int64 const=4]
       expr "let ops = { total: fn(p) => sum_fields(p) } in
   let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
   let s2 = total_def({ u: 1, v: 2 }) in
-  d + n + s1 + s2" [id=309 type=int64]
-        [a-zA-Z_][a-zA-Z0-9_]* "ops" [id=311 type=record { total } fields={total}]
-        expr "{ total: fn(p) => sum_fields(p) }" [id=313 type=record { total } fields={total}]
-              expr "fn(p) => sum_fields(p)" [id=319 type=__wb_fn_3]
-                  [a-zA-Z_][a-zA-Z0-9_]* "p" [id=323 type=record { a, b }|record { z } fields={z,a,b} ctr=2]
-                expr "sum_fields(p)" [id=327 type=int64 ctr=2]
-                    expr "p" [id=332 type=record { a, b }|record { z } fields={z,a,b} ctr=2]
+  d + n + s1 + s2" [id=311 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "ops" [id=313 type=record { total } fields={total}]
+        expr "{ total: fn(p) => sum_fields(p) }" [id=315 type=record { total } fields={total}]
+              expr "fn(p) => sum_fields(p)" [id=321 type=__wb_fn_3]
+                    [a-zA-Z_][a-zA-Z0-9_]* "p" [id=326 type=record { a, b }|record { z } fields={z,a,b} ctr=2]
+                expr "sum_fields(p)" [id=330 type=int64 ctr=2]
+                    expr "p" [id=335 type=record { a, b }|record { z } fields={z,a,b} ctr=2]
         expr "let s1 = ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 }) in
   let s2 = total_def({ u: 1, v: 2 }) in
-  d + n + s1 + s2" [id=339 type=int64]
-          [a-zA-Z_][a-zA-Z0-9_]* "s1" [id=341 type=int64]
-          expr "ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 })" [id=343 type=int64]
-            expr "ops.total({ a: 2, b: 3 })" [id=344 type=int64]
-              expr "ops.total" [id=345 type=__wb_fn_3]
-                expr "ops" [id=346 type=record { total } fields={total}]
-                expr "{ a: 2, b: 3 }" [id=352 type=record { a, b } fields={a,b}]
-                      expr "2" [id=358 type=int64 const=2]
-                          expr "3" [id=366 type=int64 const=3]
-            expr "ops.total({ z: 4 })" [id=372 type=int64]
-              expr "ops.total" [id=373 type=__wb_fn_3]
-                expr "ops" [id=374 type=record { total } fields={total}]
-                expr "{ z: 4 }" [id=380 type=record { z } fields={z}]
-                      expr "4" [id=386 type=int64 const=4]
+  d + n + s1 + s2" [id=342 type=int64]
+          [a-zA-Z_][a-zA-Z0-9_]* "s1" [id=344 type=int64]
+          expr "ops.total({ a: 2, b: 3 }) + ops.total({ z: 4 })" [id=346 type=int64]
+            expr "ops.total({ a: 2, b: 3 })" [id=347 type=int64]
+              expr "ops.total" [id=348 type=__wb_fn_3]
+                expr "ops" [id=349 type=record { total } fields={total}]
+                expr "{ a: 2, b: 3 }" [id=355 type=record { a, b } fields={a,b}]
+                      expr "2" [id=361 type=int64 const=2]
+                          expr "3" [id=369 type=int64 const=3]
+            expr "ops.total({ z: 4 })" [id=375 type=int64]
+              expr "ops.total" [id=376 type=__wb_fn_3]
+                expr "ops" [id=377 type=record { total } fields={total}]
+                expr "{ z: 4 }" [id=383 type=record { z } fields={z}]
+                      expr "4" [id=389 type=int64 const=4]
           expr "let s2 = total_def({ u: 1, v: 2 }) in
-  d + n + s1 + s2" [id=393 type=int64]
-            [a-zA-Z_][a-zA-Z0-9_]* "s2" [id=395 type=int64]
-            expr "total_def({ u: 1, v: 2 })" [id=397 type=int64]
-              expr "total_def" [id=398 type=__wb_deffn_total_def_2]
-                expr "{ u: 1, v: 2 }" [id=402 type=record { u, v } fields={u,v}]
-                      expr "1" [id=408 type=int64 const=1]
-                          expr "2" [id=416 type=int64 const=2]
-            expr "d + n + s1 + s2" [id=422 type=int64]
-              expr "d + n + s1" [id=423 type=int64]
-                expr "d + n" [id=424 type=int64 const=30]
-                  expr "d" [id=425 type=int64 const=5]
-                  expr "n" [id=428 type=int64 const=25]
-                expr "s1" [id=431 type=int64]
-              expr "s2" [id=434 type=int64]
+  d + n + s1 + s2" [id=396 type=int64]
+            [a-zA-Z_][a-zA-Z0-9_]* "s2" [id=398 type=int64]
+            expr "total_def({ u: 1, v: 2 })" [id=400 type=int64]
+              expr "total_def" [id=401 type=__wb_deffn_total_def_2]
+                expr "{ u: 1, v: 2 }" [id=405 type=record { u, v } fields={u,v}]
+                      expr "1" [id=411 type=int64 const=1]
+                          expr "2" [id=419 type=int64 const=2]
+            expr "d + n + s1 + s2" [id=425 type=int64]
+              expr "d + n + s1" [id=426 type=int64]
+                expr "d + n" [id=427 type=int64 const=30]
+                  expr "d" [id=428 type=int64 const=5]
+                  expr "n" [id=431 type=int64 const=25]
+                expr "s1" [id=434 type=int64]
+              expr "s2" [id=437 type=int64]
 === Expanded SyntaxObj ===
 expr "{
   def norm2 = fn(v) => v.x * v.x + v.y * v.y;
@@ -395,7 +398,7 @@ expr "{
       ( "(" {1,3}
       params "v" {1,3,4}
         [a-zA-Z_][a-zA-Z0-9_]* "v" {1,3,4}
-        params__15 "" {1,3,4}
+        params__16 "" {1,3,4}
       ) ")" {1,3}
       => "=>" {1,3}
       expr "v.x * v.x + v.y * v.y" {1,3,4}
@@ -433,7 +436,7 @@ expr "{
       ( "(" {1,3}
       params "p" {1,3,5}
         [a-zA-Z_][a-zA-Z0-9_]* "p" {1,3,5}
-        params__15 "" {1,3,5}
+        params__16 "" {1,3,5}
       ) ")" {1,3}
       => "=>" {1,3}
       expr "let r = __rec__ in r.u + r.v" {12}
@@ -492,7 +495,7 @@ expr "{
                 : ":" {1,3,6}
                 expr "3" {1,3,6}
                   [0-9]+ "3" {1,3,6}
-              fields__17 ", y: 4" {1,3,6}
+              fields__18 ", y: 4" {1,3,6}
                 , "," {1,3,6}
                 field_init "y: 4" {1,3,6}
                   [a-zA-Z_][a-zA-Z0-9_]* "y" {1,3,6}
@@ -500,7 +503,7 @@ expr "{
                   expr "4" {1,3,6}
                     [0-9]+ "4" {1,3,6}
             } "}" {1,3,6}
-          args__12 "" {1,3,6}
+          args__13 "" {1,3,6}
         ) ")" {1,3,6}
       in "in" {1,3,6}
       expr "let ops = { total: fn(p) => sum_fields(p) } in
@@ -515,7 +518,7 @@ expr "{
           ( "(" {1,3,6,7}
           params "p" {1,3,6,7,8}
             [a-zA-Z_][a-zA-Z0-9_]* "p" {1,3,6,7,8}
-            params__15 "" {1,3,6,7,8}
+            params__16 "" {1,3,6,7,8}
           ) ")" {1,3,6,7}
           => "=>" {1,3,6,7}
           expr "let r = __rec__ in r.z" {13}
@@ -543,7 +546,7 @@ expr "{
             ( "(" {1,3,6,7}
             params "p" {1,3,6,7,8}
               [a-zA-Z_][a-zA-Z0-9_]* "p" {1,3,6,7,8}
-              params__15 "" {1,3,6,7,8}
+              params__16 "" {1,3,6,7,8}
             ) ")" {1,3,6,7}
             => "=>" {1,3,6,7}
             expr "let r = __rec__ in r.a + r.b" {14}
@@ -585,7 +588,7 @@ expr "{
                         : ":" {1,3,6,7,9}
                         expr "2" {1,3,6,7,9}
                           [0-9]+ "2" {1,3,6,7,9}
-                      fields__17 ", b: 3" {1,3,6,7,9}
+                      fields__18 ", b: 3" {1,3,6,7,9}
                         , "," {1,3,6,7,9}
                         field_init "b: 3" {1,3,6,7,9}
                           [a-zA-Z_][a-zA-Z0-9_]* "b" {1,3,6,7,9}
@@ -593,7 +596,7 @@ expr "{
                           expr "3" {1,3,6,7,9}
                             [0-9]+ "3" {1,3,6,7,9}
                     } "}" {1,3,6,7,9}
-                  args__12 "" {1,3,6,7,9}
+                  args__13 "" {1,3,6,7,9}
                 ) ")" {1,3,6,7,9}
               + "+" {1,3,6,7,9}
               expr "ops.total({ z: 4 })" {1,3,6,7,9}
@@ -608,9 +611,9 @@ expr "{
                         : ":" {1,3,6,7,9}
                         expr "4" {1,3,6,7,9}
                           [0-9]+ "4" {1,3,6,7,9}
-                      fields__18 "" {1,3,6,7,9}
+                      fields__19 "" {1,3,6,7,9}
                     } "}" {1,3,6,7,9}
-                  args__12 "" {1,3,6,7,9}
+                  args__13 "" {1,3,6,7,9}
                 ) ")" {1,3,6,7,9}
             in "in" {1,3,6,7,9}
             expr "let s2 = total_def({ u: 1, v: 2 }) in
@@ -631,7 +634,7 @@ expr "{
                         : ":" {1,3,6,7,9,10}
                         expr "1" {1,3,6,7,9,10}
                           [0-9]+ "1" {1,3,6,7,9,10}
-                      fields__17 ", v: 2" {1,3,6,7,9,10}
+                      fields__18 ", v: 2" {1,3,6,7,9,10}
                         , "," {1,3,6,7,9,10}
                         field_init "v: 2" {1,3,6,7,9,10}
                           [a-zA-Z_][a-zA-Z0-9_]* "v" {1,3,6,7,9,10}
@@ -639,7 +642,7 @@ expr "{
                           expr "2" {1,3,6,7,9,10}
                             [0-9]+ "2" {1,3,6,7,9,10}
                     } "}" {1,3,6,7,9,10}
-                  args__12 "" {1,3,6,7,9,10}
+                  args__13 "" {1,3,6,7,9,10}
                 ) ")" {1,3,6,7,9,10}
               in "in" {1,3,6,7,9,10}
               expr "d + n + s1 + s2" {1,3,6,7,9,10,11}

@@ -29,10 +29,10 @@ fn drop_a_borrow(f) {
   drop(r)                               # not ours to close
 }
 
-fn one_branch(c) {
-  let f = open("c");
+fn one_branch(f, c) {
+  # (a parameter has no drop flag to say if f is still here to close)
   if c == 1 { drop(f) } else { 0 };      # closed on one path only, and
-  f = open("f");                         # then replaced: no flag here
+  f = open("f");                         # then replaced
   0
 }
 
@@ -47,7 +47,7 @@ fn main() {
   use_after_drop();
   use_after_keep();
   drop_a_borrow(open("d"));
-  one_branch(1);
+  one_branch(open("c"), 1);
   into_closure_on_one_path(1);
   0
 }

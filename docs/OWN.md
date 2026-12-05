@@ -212,10 +212,11 @@ fn main() {
   the end of the value's scope drops it only if the flag is clear
   ([`drop_flags.own`](../examples/own/drop_flags.own)). A parameter's
   flag is checked at the end of its function, since the caller no longer
-  drops it. It is still an error when the value moves into a closure on
-  that path, when it is assigned again after the `if`, or when it is a
-  closure's parameter: the program says which (`drop(f)` on the other
-  path).
+  drops it. Assigning it again after the `if` drops the old value only if
+  the flag is clear, then clears the flag. It is still an error when the
+  value moves into a closure on that path, when it is a closure's
+  parameter, or when a parameter is assigned again after the `if`: the
+  program says which (`drop(f)` on the other path).
 - A drop frees the value's memory, after its `drop` and its fields' have
   run (`OWN_FREE=0` leaves it to the collector). Values without a drop are
   left to the collector.
@@ -263,9 +264,12 @@ were found.
 No `unsafe`, no shared ownership or interior mutability, no threads, no
 arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
 lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
-whose borrow the call returns (`inner(&make("t"))`, or a bare
-`root_ref(Map(Leaf, 0))`) is an error, where Rust would keep it to the
-statement's end: bind it to a local first. One record field may hold
+whose borrow the call returns (`inner(&make("t")).name`) lives to the end
+of its statement, as in Rust
+([`temporaries.own`](../examples/own/temporaries.own)), if nothing with an
+effect runs before it and no branch decides whether it runs. A borrow
+that outlives the statement (`let r = inner(&make("t"))`) is an error:
+bind the temporary to a local first. One record field may hold
 closures of different functions only if they keep the same captures
 (`callbacks.own`). Memory is collected, not freed at a drop. Own checks
 the code the program reaches: a function or closure nothing calls gets a

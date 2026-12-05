@@ -1,8 +1,8 @@
 begin
 module 0 examples/minilang/step6_demo.ml lang=- scope=1 source_bytes=937
   form 0 decl 7:0 "analysis_macro qq_sum_fields => ..."
-  form 0 expr 19:0 parser-choices=1 cst=expr/138 syntax_stage=expr/211 "rec list_sum = fn(xs) => ..."
-syntax_stage expr/211
+  form 0 expr 19:0 parser-choices=1 cst=expr/139 syntax_stage=expr/212 "rec list_sum = fn(xs) => ..."
+syntax_stage expr/212
 run 0 syntax_stage ok passes=2
 run 1 analysis-macro-jit qq_sum_fields ok passes=2
 final expr/218
