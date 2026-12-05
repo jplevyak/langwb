@@ -207,8 +207,14 @@ fn main() {
 - A value's fields are dropped after it (a `Log` closes its `File`), and a
   list of files closes each one.
 - `drop(x)` drops `x` now: it moves `x`.
-- A value with a drop must be moved on every path of an `if` or on none:
-  Own has no drop flags, so the program says which (`drop(f)` on the other
+- A value with a drop moved on one path of an `if` (or one `match` arm)
+  and not the other gets a drop flag, as in Rust: the move sets it, and
+  the end of the value's scope drops it only if the flag is clear
+  ([`drop_flags.own`](../examples/own/drop_flags.own)). A parameter's
+  flag is checked at the end of its function, since the caller no longer
+  drops it. It is still an error when the value moves into a closure on
+  that path, when it is assigned again after the `if`, or when it is a
+  closure's parameter: the program says which (`drop(f)` on the other
   path).
 - A drop frees the value's memory, after its `drop` and its fields' have
   run (`OWN_FREE=0` leaves it to the collector). Values without a drop are

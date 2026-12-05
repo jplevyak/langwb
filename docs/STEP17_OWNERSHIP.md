@@ -601,9 +601,16 @@ them first; and at a call, `&`/`&mut` against the parameter's mode (M0).
   same macro loses its bindings.** `copy` first wrote nested `copy(…)`
   calls on fields; the second expansion flips the definition scope again,
   so the first one's `variant_field` went unbound. *Workaround:* `copy`
-  writes every copy function it needs in one expansion. *Fix (later):* an
-  `ifa/`-independent change to how a macro's output is flipped; not needed
-  by Own now.
+  writes every copy function it needs in one expansion. *Fixed (after M5,
+  general):* the lost names were the constructors, which `copy` names with
+  `syntax_unhygienic_identifier`: in the nested call, the call site was the
+  first expansion's template, so they resolved in the language, not in the
+  program. Each expansion now records the scopes its unhygienic names start
+  from, and a call written by an earlier expansion of a macro with the
+  same definition scope starts from that expansion's, so they are the
+  user's at the first call (at both stages, at any depth). `copy` keeps
+  its one expansion: a call an analysis macro writes is never analyzed, so
+  a nested `own_copy` would find no types.
 - **FO-16. Reflection needed types by name.** To write the copy functions
   at once, `copy` needs what each field of each variant may hold, not only
   a node's. *Fixed* (general): `analysis_type_name(e, i)` (`List::Cons`),
@@ -866,7 +873,17 @@ when scopes drop nothing).
   parameter's field a move out of it, which rule 2 then reports.
 - **FO-39. No drop flags.** A value with a drop moved on one path of an
   `if` and not the other is an error ("drop it on the other"), not a flag
-  checked at run time, as Rust's is.
+  checked at run time, as Rust's is. *Fixed (after M5):* the checker marks
+  such a move, and the variable's `let` (or, for a `fn`'s parameter, its
+  body) declares a flag that each of its moves sets (`hook
+  analysis_ident`) and drops it at its end only if the flag is clear
+  ([`drop_flags.own`](../examples/own/drop_flags.own): `if`s, nested
+  `if`s, `match` arms, a closure used up on one path, a parameter). Each
+  path drops the value once under the oracle, freed and scribbled, JIT and
+  AOT. Still errors: a move into a closure on one path (the closure's
+  creation, not its body, is where the value moves), an assignment after
+  the `if` (whether to drop the old value would need the flag there), and
+  a closure's parameter.
 - **FO-40. Closures are not dropped.** A closure that keeps a `File` owns
   it; when the closure was not called, the file was never closed.
   *Fixed (after M4):* a closure's drop is its kept captures' drops, named
@@ -1077,7 +1094,9 @@ the closure keeps (FO-40); matches on borrows bind borrows (FO-24); and the
 oracle, with every type dropped, checks every program (FO-51), which found
 FO-52, FO-53 and FO-49's temporaries, now fixed: every program runs clean
 with every type dropped, or is rejected. Since: the oracle checks
-moves and borrows too (FO-43), and a drop frees what it drops (FO-50).
+moves and borrows too (FO-43), a drop frees what it drops (FO-50), a
+value moved on one path has a drop flag (FO-39), and a macro that writes
+a call to itself keeps the user's unhygienic names (FO-15).
 Open: temporaries live only to the end of their call, not their
 statement.
 

@@ -2539,6 +2539,31 @@ expect_eval "s14_helper_value_calls_function" \
 expect_eval "fo17_identifier_kind_constructor" \
   'type Option = None | Some(val); macro k => syntax_parse("expr", string_concat(string_concat("\"", syntax_identifier_kind(syntax_argument(syntax_form(), 0))), "\"")); def f = fn(x) => x; string_concat(string_concat(k(Some), k(None)), k(f))' \
   "\"constructorconstructorbound\""
+# FO-15: a macro that writes a call to itself: the nested expansion's
+# unhygienic names are the user's at the first call (here a `let`'s), not
+# the macro's, at the syntax stage and the analysis stage (a `.lang`).
+expect_eval "fo15_nested_unhygienic" \
+  'for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c); macro uw => let n = syntax_argument(syntax_form(), 0) in let e = syntax_argument(syntax_form(), 1) in if string_equal(syntax_text(n), "0") then syntax_template("expr", "$1($2)", syntax_unhygienic_identifier("userf"), e) else syntax_replace(syntax_parse("expr", cat3("uw(", int64_to_string(string_to_int64(syntax_text(n)) - 1), ", __e__)")), "__e__", e); let userf = fn(x) => x * 10 in uw(2, 4)' \
+  "40"
+mkdir -p "$AOT_TMP_DIR/fo15"
+cat > "$AOT_TMP_DIR/fo15/nest.lang" <<'LANG'
+for_syntax cat3 => fn(a, b, c) => string_concat(string_concat(a, b), c);
+for_syntax down => fn(n) => int64_to_string(string_to_int64(syntax_text(n)) - 1);
+macro uw =>
+  let n = syntax_argument(syntax_form(), 0) in
+  let e = syntax_argument(syntax_form(), 1) in
+  if string_equal(syntax_text(n), "0") then syntax_template("expr", "$1($2)", syntax_unhygienic_identifier("userf"), e)
+  else syntax_replace(syntax_parse("expr", cat3("uw(", down(n), ", __e__)")), "__e__", e);
+analysis_macro auw =>
+  let n = syntax_argument(syntax_form(), 0) in
+  let e = syntax_argument(syntax_form(), 1) in
+  if string_equal(syntax_text(n), "0") then syntax_template("expr", "$1($2)", syntax_unhygienic_identifier("userf"), e)
+  else syntax_replace(syntax_parse("expr", cat3("auw(", down(n), ", __e__)")), "__e__", e);
+LANG
+printf '#lang nest\nlet userf = fn(x) => x * 10 in\nprintln(uw(0, 1) + uw(3, 2) + auw(0, 3) + auw(3, 4));\n' > "$AOT_TMP_DIR/fo15/t.nest"
+got="$(cd "$AOT_TMP_DIR/fo15" && LANGWB_LANG_PATH="$AOT_TMP_DIR/fo15" "$LANGWB_ABS" t.nest 2>&1 | head -1)" || true
+if [[ "$got" == "100" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [fo15_nested_unhygienic_lang]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 # FO-42: a macro's helpers are gathered at its first use, so one declared
 # below it counts; a helper redefined after a macro is not that macro's.
 expect_eval "fo42_macro_uses_later_helper" \
@@ -4931,7 +4956,7 @@ _expect_file_error "s17_m4_use_after_keep" "examples/own/files_bad.own" "22:2: e
 _expect_file_error "s17_m4_drop_a_borrow" "examples/own/files_bad.own" "26:7: error: drop needs an owned value, not a borrow"
 _expect_file_error "s17_m4_one_path" "examples/own/files_bad.own" "31:19: error: 'f' is moved on this path but not on the other, and it has a drop"
 got="$( ("$LANGWB" examples/own/files_bad.own 2>&1 || true) | grep -c ': error: ' || true)"
-_expect_file_error "s17_m4_closure_one_path" "examples/own/files_bad.own" "38:14: error: 'later' is used up on this path but not on the other, and it keeps a value with a drop"
+_expect_file_error "s17_m4_closure_one_path" "examples/own/files_bad.own" "38:31: error: 'f' is moved on this path but not on the other, and it has a drop"
 if [[ "$got" == "5" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_m4_error_count]: expected 5 errors from files_bad.own, got $got" >&2; FAIL=$((FAIL + 1)); fi
 # Every accepted Own program runs the same under the oracle, JIT and AOT.
@@ -4952,6 +4977,18 @@ _expect_file "s17_fo40_closure_in_record" "examples/own/files_gap.own"
 got="$(OWN_ORACLE=1 "$LANGWB" examples/own/files_gap.own 2>&1)" || true
 if [[ "$got" == "$(cat examples/own/files_gap.expected)" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s17_fo40_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# FO-39: a value moved on one path only has a drop flag; each path drops
+# it once (the oracle traps a second drop), JIT and AOT, freed or not.
+_expect_file "s17_fo39_drop_flags" "examples/own/drop_flags.own"
+for mode in "OWN_ORACLE=1" "LANGWB_FREE_SCRIBBLE=1"; do
+  got="$(env $mode "$LANGWB" examples/own/drop_flags.own 2>&1)" || true
+  if [[ "$got" == "$(cat examples/own/drop_flags.expected)" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s17_fo39_drop_flags_$mode]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+rm -f "$AOT_TMP_DIR/s17_drop_flags"
+if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/s17_drop_flags" 2>&1)" == "$(cat examples/own/drop_flags.expected)" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s17_fo39_aot]" >&2; FAIL=$((FAIL + 1)); fi
 # A match on a borrow, or on a parameter the function reads or writes,
 # binds borrows of the parts (FO-24's other half): not dropped there, and
 # rule 4 holds while one is in use. Parts out of a value with a drop can't
@@ -5184,7 +5221,7 @@ for oracle in 0 1; do
 done
 # The LSP: the twin's errors as diagnostics; hover shows `drop` keeping.
 _lsp_expect "s17_m4_lsp_files_bad" "$PWD/examples/own/files_bad.own" '[]' \
-  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:14 'later' is used up on this path but not on the other, and it keeps a value with a drop: drop it on the other (drop(later))"
+  "DIAG 15:2 'f' was dropped at 15:7 | 21:2 'f' was moved into 'keep_open' at 21:22 | 25:7 drop needs an owned value, not a borrow | 30:19 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f)) | 37:31 'f' is moved on this path but not on the other, and it has a drop: drop it on the other (drop(f))"
 _lsp_expect "s17_m4_lsp_hover_discard" "$PWD/examples/own/files.own" '[["h",19,4]]' \
   "$(printf '%s\n' "DIAG 47:15 Own can't fully check this: nothing calls it, so the analysis never reached it" "H discard : function 'discard'" '' 'Parameter modes:' '' '`discard(f: keep)`' \
     "- \`f\`: keep, discard passes it to 'own_kept', which keeps it (line 20)")"

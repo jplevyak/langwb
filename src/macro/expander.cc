@@ -129,13 +129,36 @@ const MacroFn *MacroExpander::find_call_macro(const syntax::SyntaxObj *callee,
   return find_call_macro(callee);
 }
 
+void MacroContext::note_unhygienic_site() {
+  chained_ = false;
+  if (!expander_ || def_scope_ == 0 || intro_scope_ == 0) return;
+  // A call the template of an earlier expansion wrote carries that
+  // expansion's introduction scope and the definition scope (spliced user
+  // syntax has neither). Its unhygienic names are that expansion's, seen
+  // through this step's introduction scope instead of that one's.
+  if (call_site_scopes_.contains(def_scope_)) {
+    for (syntax::ScopeId s : call_site_scopes_.raw()) {
+      if (s == intro_scope_) continue;
+      const MacroExpander::UnhygienicSite *site = expander_->unhygienic_site(s);
+      if (!site || site->def_scope != def_scope_) continue;
+      unhygienic_scopes_ = site->scopes;
+      unhygienic_scopes_.flip(s);
+      unhygienic_scopes_.flip(intro_scope_);
+      chained_ = true;
+      break;
+    }
+  }
+  expander_->record_unhygienic_site(intro_scope_, def_scope_,
+                                    chained_ ? unhygienic_scopes_ : call_site_scopes_);
+}
+
 syntax::SyntaxObj *MacroContext::unhygienic_ident(std::string_view name) const {
   auto *id = new syntax::SyntaxObj();
   id->node_id = syntax::SyntaxObj::next_node_id();
   id->symbol = "[a-zA-Z_][a-zA-Z0-9_]*";
   id->text = std::string(name);
   id->is_terminal = true;
-  id->scopes = call_site_scopes_;
+  id->scopes = chained_ ? unhygienic_scopes_ : call_site_scopes_;
   // `with_def_scope` flips the macro's output by its definition scope; flip
   // it here too, so the identifier comes out with the call site's scopes and
   // not the definition's (a `.lang` hook's `mlite_version` stays the user's).
@@ -234,6 +257,7 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     StepRecord step(scopes, phase_, "hook", "datum", node, intro);
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = datum_hook_(flipped_in, ctx);
     return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:datum", node))
                      : nullptr;
@@ -251,6 +275,7 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     StepRecord step(scopes, phase_, "hook", "record", with_children, intro);
     syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = record_hook_(flipped_in, ctx);
     return rewritten
                ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:record", node))
@@ -269,6 +294,7 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     StepRecord step(scopes, phase_, "hook", "field", with_children, intro);
     syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = field_hook_(flipped_in, ctx);
     return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:field", node))
                      : nullptr;
@@ -295,6 +321,7 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
       StepRecord step(scopes, phase_, "hook", "app", with_children, intro);
       syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
       MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+      ctx.set_intro_scope(intro);
       syntax::SyntaxObj *rewritten = app_hook_(flipped_in, ctx);
       return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:app", node))
                        : nullptr;
@@ -321,6 +348,7 @@ syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, cons
     StepRecord step(scopes, phase_, "hook", "ident", node, intro);
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = ident_hook_(flipped_in, ctx);
     return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:ident", node)) : nullptr;
   }
@@ -359,6 +387,7 @@ syntax::SyntaxObj *MacroExpander::apply_module_begin(syntax::SyntaxObj *root,
   StepRecord step(scopes, phase_, "hook", "module_begin", root, intro);
   syntax::SyntaxObj *flipped_in = root->flip_scope(intro);
   MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+  ctx.set_intro_scope(intro);
   syntax::SyntaxObj *wrapped = module_begin_hook_(flipped_in, ctx);
   if (!wrapped) return nullptr;
   return step.rewrote(wrapped->flip_scope(intro));
@@ -468,6 +497,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                      active_gdef, &lexical_env);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
@@ -498,6 +528,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
         syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
         MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                          active_gdef, &lexical_env);
+        ctx.set_intro_scope(intro);
         const std::size_t errors_before = diag::error_count();
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
         if (!expanded) {
@@ -949,6 +980,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                      active_gdef, lexical_env);
+    ctx.set_intro_scope(intro);
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
@@ -987,6 +1019,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
         syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
         MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                          active_gdef, lexical_env);
+        ctx.set_intro_scope(intro);
         const std::size_t errors_before = diag::error_count();
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
         if (!expanded) {

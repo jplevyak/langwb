@@ -93,6 +93,15 @@ class MacroContext {
   // before resolving it against `lexical_env()`, whose binders are unflipped.
   syntax::ScopeId def_scope() const { return def_scope_; }
   void set_def_scope(syntax::ScopeId s) { def_scope_ = s; }
+  // This step's introduction scope (0 if none).
+  syntax::ScopeId intro_scope() const { return intro_scope_; }
+  void set_intro_scope(syntax::ScopeId s) { intro_scope_ = s; }
+  // The scopes `unhygienic_ident` starts from (FO-15): the call site's, or,
+  // for a call an earlier expansion of a macro of the same definition scope
+  // wrote (a macro that writes calls to itself or its siblings), that
+  // expansion's: its unhygienic names are the user's at the first call.
+  // Records them for the calls this step writes. `with_def_scope` calls it.
+  void note_unhygienic_site();
 
  private:
   const parse::DynamicGrammar &grammar_;
@@ -105,6 +114,9 @@ class MacroContext {
   parse::GrammarDef *active_gdef_ = nullptr;
   const syntax::BindingEnv<uint64_t> *lexical_env_ = nullptr;
   syntax::ScopeId def_scope_ = 0;
+  syntax::ScopeId intro_scope_ = 0;
+  bool chained_ = false;
+  syntax::ScopeSet unhygienic_scopes_;
 };
 
 using MacroFn = std::function<syntax::SyntaxObj *(syntax::SyntaxObj *call_site, MacroContext &ctx)>;
@@ -189,6 +201,7 @@ class MacroExpander {
       if (syntax::ExpansionObserver *obs = ctx.scopes().observer()) obs->step_def_scope(def_scope);
       syntax::ScopeId saved = ctx.def_scope();
       ctx.set_def_scope(def_scope);
+      ctx.note_unhygienic_site();
       syntax::SyntaxObj *expanded = fn(flipped_in, ctx);
       ctx.set_def_scope(saved);
       if (!expanded) return nullptr;
@@ -365,6 +378,21 @@ class MacroExpander {
   // Helper to extract call arguments from an `args` subtree.
   static std::vector<syntax::SyntaxObj *> collect_call_args(syntax::SyntaxObj *args_node);
 
+  // FO-15: the scopes each expansion's unhygienic names start from, by its
+  // introduction scope, with its macro's definition scope.
+  struct UnhygienicSite {
+    syntax::ScopeId def_scope = 0;
+    syntax::ScopeSet scopes;
+  };
+  const UnhygienicSite *unhygienic_site(syntax::ScopeId intro) const {
+    auto it = unhygienic_sites_.find(intro);
+    return it == unhygienic_sites_.end() ? nullptr : &it->second;
+  }
+  void record_unhygienic_site(syntax::ScopeId intro, syntax::ScopeId def_scope,
+                              const syntax::ScopeSet &scopes) const {
+    unhygienic_sites_[intro] = UnhygienicSite{def_scope, scopes};
+  }
+
   // Internal recursive entry point shared by MacroContext::local_expand.
   syntax::SyntaxObj *expand_node(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
                                  syntax::ScopeAllocator &scopes,
@@ -404,6 +432,7 @@ class MacroExpander {
   MacroFn ident_hook_;
   UsingSyntaxFn using_syntax_handler_;
   int phase_ = 0;
+  mutable std::unordered_map<syntax::ScopeId, UnhygienicSite> unhygienic_sites_;
 };
 
 }  // namespace langwb::macro

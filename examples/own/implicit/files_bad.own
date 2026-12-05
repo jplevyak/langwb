@@ -31,14 +31,15 @@ fn drop_a_borrow(f) {
 
 fn one_branch(c) {
   let f = open("c");
-  if c == 1 { drop(f) } else { 0 };      # closed on one path only
+  if c == 1 { drop(f) } else { 0 };      # closed on one path only, and
+  f = open("f");                         # then replaced: no flag here
   0
 }
 
-fn used_on_one_path(c) {
+fn into_closure_on_one_path(c) {
   let f = open("e");
-  let later = |y| drop(f);               # f moves into the closure
-  if c == 1 { later(0) } else { 0 };     # used up on one path only
+  if c == 1 { let g = |y| drop(f); g(0) } # a closure takes it on one path
+  else { 0 };
   0
 }
 
@@ -47,6 +48,6 @@ fn main() {
   use_after_keep();
   drop_a_borrow(open("d"));
   one_branch(1);
-  used_on_one_path(1);
+  into_closure_on_one_path(1);
   0
 }

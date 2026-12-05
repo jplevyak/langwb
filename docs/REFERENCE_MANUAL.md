@@ -235,8 +235,12 @@ call or node being expanded, and the syntax API (§7.1) builds the result.
 Macros are hygienic: a name the template introduces cannot capture the
 program's, and a free name in the template refers to the declaring
 module's definitions (or to the language's primitives), whatever the use
-site binds. `syntax_unhygienic_identifier` opts out. A lexical binding
-shadows a call macro of the same name.
+site binds. `syntax_unhygienic_identifier` opts out: its name refers to
+what the call site's code binds. When the call was itself written by an
+earlier expansion of a macro from the same declarations (a macro that
+writes a call to itself, or to its siblings), the call site is that
+expansion's, back to the user's code. A lexical binding shadows a call
+macro of the same name.
 
 An analysis macro can also read the analysis (§7.2). The analysis stage runs in rounds:
 a call whose arguments another macro just wrote waits for the next round,

@@ -1,0 +1,53 @@
+#lang own
+# drop_flags.own — a value with a drop moved on one path only
+# (docs/STEP17_OWNERSHIP.md, FO-39): a flag, set where it moves, says at the
+# end of its scope whether it is still there to drop, as Rust's drop flags.
+
+type File = File(name);
+type Log  = Log(file, lines);
+type Opt  = None | Some(v);
+
+drop File(name) { println(str_concat("close ", name)) }
+
+fn open(name) { File(name) }
+fn keep(f) { Log(f, 0) }
+
+fn one_branch(n, c) {
+  let f = open(n);
+  if c == 1 { drop(f) } else { 0 };      # closed here, or at the end
+  println("end of one_branch");
+  0
+}
+fn nested(n, c, d) {
+  let f = open(n);
+  if c == 1 { drop(f) } else { if d == 1 { let l = keep(f); 0 } else { 0 } };
+  println("end of nested");
+  0
+}
+fn by_arm(n, o) {
+  let f = open(n);
+  match o { None => { drop(f); 0 }, Some(v) => v };
+  println("end of by_arm");
+  0
+}
+fn used_on_one_path(n, c) {
+  let f = open(n);
+  let later = |y| drop(f);               # f moves into the closure
+  if c == 1 { later(0) } else { 0 };     # its drop drops f
+  println("end of used_on_one_path");
+  0
+}
+fn param(f, c) {                         # f: keep, so the caller won't
+  if c == 1 { drop(f) } else { 0 };
+  println("end of param");
+  0
+}
+
+fn main() {
+  one_branch("a0", 0); one_branch("a1", 1);
+  nested("n00", 0, 0); nested("n01", 0, 1); nested("n10", 1, 0);
+  by_arm("m0", None); by_arm("m1", Some(1));
+  used_on_one_path("c0", 0); used_on_one_path("c1", 1);
+  param(open("p0"), 0); param(open("p1"), 1);
+  0
+}
