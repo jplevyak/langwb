@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1787
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18271
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18538
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 59:0 grammar=13 "grammar { ..."
   form 1 decl 78:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -27,17 +27,17 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=18271
   form 1 decl 260:0 "check call safe_div => ..."
   form 1 decl 275:0 "check call assert => ..."
 run 0 prim-transfer abs_i ok passes=2
-  form 1 decl 285:0 "prim abs_i pure c_call "llabs" transfer ..."
+  form 1 decl 288:0 "prim abs_i pure c_call "llabs" transfer ..."
 run 1 prim-transfer clock_ticks ok passes=2
-  form 1 decl 289:0 "prim clock_ticks c_call "clock" transfer..."
-  form 1 decl 290:0 "prim exit_with c_call "exit" (int64) -> ..."
-  form 1 decl 293:0 "hook module_begin => ..."
-  form 1 decl 301:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
-  form 1 decl 303:0 "syntax_ext power { ..."
-  form 1 decl 316:0 grammar=8 "grammar { ..."
-  form 1 decl 328:0 "syntax_rule form unless_e(_, $c:expr, _,..."
-  form 1 decl 335:0 "provide print, println, true, false, ..."
-  form 1 decl 344:0 "allow declarations import, export, type,..."
+  form 1 decl 292:0 "prim clock_ticks c_call "clock" transfer..."
+  form 1 decl 293:0 "prim exit_with c_call "exit" (int64) -> ..."
+  form 1 decl 296:0 "hook module_begin => ..."
+  form 1 decl 304:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
+  form 1 decl 306:0 "syntax_ext power { ..."
+  form 1 decl 319:0 grammar=8 "grammar { ..."
+  form 1 decl 331:0 "syntax_rule form unless_e(_, $c:expr, _,..."
+  form 1 decl 338:0 "provide print, println, true, false, ..."
+  form 1 decl 347:0 "allow declarations import, export, type,..."
 end module 1 ok forms=35
   form 0 lang 1:0 -> module 1 "#lang mlite"
 module 2 examples/mlite/std/result.mlite lang=mlite scope=3 source_bytes=1300

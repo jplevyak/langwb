@@ -29,7 +29,7 @@ Everything is in [`examples/tutorial/`](../examples/tutorial/):
 | 3 | `step3.lang` | `step3.mlite` | `var`, `:=`, `while`, `do`, records; `for`, `unless`, unary `-` as `syntax_rule`s |
 | 4 | `step4.lang` | `step4.mlite` | `\|>`, `and`, `or`, `not`, as `form_macro`s |
 | 5 | (none) | `step5.mlite`, `list.mlite` | modules: `import`, `export` |
-| 6 | `step6.lang` | `step6.mlite`, `checked.mlite` | `fast_pow`, `check call`, C primitives, a `module_begin` hook |
+| 6 | `step6.lang` | `step6.mlite`, `checked.mlite` | `fast_pow`, `check call` (errors and warnings), C primitives, a `module_begin` hook |
 | 7 | `step7.lang` | `step7.mlite` | `using syntax power in { a ** b }` |
 | 8 | `step8.lang` | `step8.mlite` | `provide` and `allow declarations`: what programs can use |
 
@@ -543,6 +543,45 @@ that is simply not known until run time is left to the run-time half of
 analysis, `assert(2 < 1, …)` as well as `assert(false, …)`, with
 `analysis_is_constant_bool` and `analysis_constant_bool`.
 
+A check may warn instead: `syntax_warning(node, message)` reports at
+`node` and compilation goes on. `check call assert` warns of a condition
+that is always `true`, which tests nothing:
+
+```text
+    else if (syntax_is_identifier(c) and syntax_text_is(c, "true")) or
+            (analysis_is_constant_bool(c) and analysis_constant_bool(c)) then
+      syntax_warning(c, "assert: condition is always true")
+```
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step6
+import "examples/tutorial/checked.mlite";
+val n = 3;
+assert(n > 2, "n is big");
+0'
+<input>:4:7: warning: assert: condition is always true
+0
+```
+
+Checks also see the code analysis macros write. They run first on the
+syntax stage's output; once every analysis macro has decided, they run
+again, with a new analysis, on the nodes those macros made. So a call an
+analysis macro writes is checked like one in the source:
+
+```bash
+$ ./langwb -e '#lang examples/tutorial/step6
+import "examples/tutorial/checked.mlite";
+analysis_macro per_item =>
+  syntax_template("expr", "safe_div($1, $2)", syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1));
+per_item(10, 0);
+0'
+<input>:5:13: error: safe_div: divisor is always zero
+```
+
+A language's checks skip what only its own macros wrote (`fast_pow`'s
+loop, here): that code is the language's implementation, not the
+program's.
+
 `safe_div` and `assert` themselves are ordinary functions, so they live in a
 module, [`checked.mlite`](../examples/tutorial/checked.mlite), not in the
 `.lang` file: a `.lang` file holds declarations, not run-time code. The
@@ -804,9 +843,24 @@ reference (every option, page, table and column).
 
 ## Where to go next
 
+Three languages are built on the workbench, each the example of different
+techniques. Each guide's part 2 shows how its `.lang` works, for readers
+who have finished this tutorial.
+
+| Language | Guide | The example of |
+|---|---|---|
+| MLite | this tutorial | replacing the grammar, form macros, modules, `check`, C primitives, sealing |
+| Calc | [CALC.md](CALC.md) | a grammar that leaves the choice to the types (`2x` a product, `f x` a call), operators chosen after analysis, analysis rounds, analysis hooks that erase units |
+| Own | [OWN.md](OWN.md) | querying the analysis (types, closures, and each parameter's mode: read, write or keep), annotating syntax for later stages, a checker written in the language's own code, and a run-time check of its rules (the oracle) |
+
 - [CALC.md](CALC.md): a second language, Calc, where the compiler tells a
   product from a call by the types, and units and vector shapes are
   checked at compile time; part 2 shows the techniques its `.lang` uses.
+- [OWN.md](OWN.md): a third language, Own, where every record has one
+  owner, as in Rust, but nothing is declared: what each function does with
+  each parameter is inferred from the whole program, a program that breaks
+  the rules is rejected before it runs, and part 2 shows how the checker,
+  the drops and the oracle are written in `own.lang`.
 - [`examples/langs/mlite.lang`](../examples/langs/mlite.lang): the whole
   language in one file, with comments.
 - [`examples/mlite/`](../examples/mlite/): larger MLite programs and the

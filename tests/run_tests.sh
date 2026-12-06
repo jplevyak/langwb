@@ -3284,7 +3284,10 @@ mlite_m4_case safe_div_result_used_constant "$M4_LIBS val r = safe_div(10, 2); u
 mlite_m4_case safe_div_shared_contour_nonzero \
   "$M4_LIBS fun h(d) = safe_div(10, d); (h(2) |> unwrap_ok_or(0)) + (h(5) |> unwrap_ok_or(0))" "7"
 # `check call assert` and run-time assertions.
-mlite_m4_case assert_passes "$M4_LIBS assert(1 < 2, \"ok\")" "true"
+mlite_m4_case assert_passes "$M4_LIBS assert(clock_ticks() >= 0, \"ok\")" "true"
+# A condition that is always `true` passes, with a warning.
+mlite_m4_case assert_always_true_warns "$M4_LIBS assert(1 < 2, \"ok\")" \
+  "$(printf '<input>:2:91: warning: assert: condition is always true\ntrue')"
 mlite_m4_error assert_literal_false "$M4_LIBS assert(false, \"never\")" \
   "assert: condition is always false"
 # Step 14 C1: a condition that is a constant `false` after analysis.
@@ -3994,6 +3997,21 @@ fun half(x) = safe_div(x, 0);
 half(4)')" "3:26: error: safe_div: divisor is always zero"
 expect_error "tutorial_step6_assert" "$(tut step6 'import "examples/tutorial/checked.mlite";
 assert(false, "never")')" "3:7: error: assert: condition is always false"
+expect_stdout "tutorial_step6_assert_true_warns" "$(tut step6 'import "examples/tutorial/checked.mlite";
+val n = 3;
+assert(n > 2, "n is big");
+0')" "0"
+got="$("$LANGWB" -e "$(tut step6 'import "examples/tutorial/checked.mlite";
+val n = 3;
+assert(n > 2, "n is big");
+0')" 2>&1)"
+if [[ "$got" == "$(printf '<input>:4:7: warning: assert: condition is always true\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [tutorial_step6_assert_true_warning]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+expect_error "tutorial_step6_analysis_macro_checked" "$(tut step6 'import "examples/tutorial/checked.mlite";
+analysis_macro per_item =>
+  syntax_template("expr", "safe_div($1, $2)", syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1));
+per_item(10, 0);
+0')" "5:13: error: safe_div: divisor is always zero"
 expect_error "tutorial_step7_scoped" "$(tut step7 '2 ** 3')" "2:3: error: syntax error"
 expect_error "tutorial_step8_hidden" "$(tut step8 'head(cons(1, nil()))')" "2:0: error: unbound identifier 'head'"
 expect_diag "tutorial_step8_did_you_mean" "$(tut step8 'printn("x")')" \

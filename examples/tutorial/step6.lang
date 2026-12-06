@@ -46,14 +46,17 @@ check call safe_div =>
   end;
 
 # `assert(c, msg)` (std/assert.mlite) is rejected when `c` is `false` after
-# analysis (`assert(2 < 1, …)`, through `val`s and folded `if`s); otherwise it
-# is checked at run time. The literal `false` has no analysis attribute, so it
-# is matched by its text.
+# analysis (`assert(2 < 1, …)`, through `val`s and folded `if`s), and warned of
+# when it is always `true`; otherwise it is checked at run time. The literals
+# `false` and `true` have no analysis attribute, so they are matched by their text.
 check call assert =>
   let val c = syntax_argument(syntax_form(), 0) in
     if (syntax_is_identifier(c) and syntax_text_is(c, "false")) or
        (analysis_is_constant_bool(c) and not analysis_constant_bool(c)) then
       syntax_error(c, "assert: condition is always false")
+    else if (syntax_is_identifier(c) and syntax_text_is(c, "true")) or
+            (analysis_is_constant_bool(c) and analysis_constant_bool(c)) then
+      syntax_warning(c, "assert: condition is always true")
     else 0
   end;
 
