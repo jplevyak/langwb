@@ -1,0 +1,634 @@
+# Step 18 — Sharing and Tasks in Own: **Immutability and Race Freedom Inferred**
+
+> **Goal:** two additions to Own (Step 17), each inferred from the whole
+> program with nothing declared:
+>
+> 1. **Sharing.** A value that nothing in the program ever writes may be
+>    used again after it is moved, so it can have many holders. That gives
+>    Own DAGs, persistent lists with shared tails and shared subtrees,
+>    without `Rc` and without a declaration. For now the collector frees
+>    what is shared; Own is meant to end up with no collector, and then
+>    shared values are reference counted (deferred, §8).
+> 2. **Tasks.** Structured concurrency (`scope`, `spawn`), plus shared
+>    cells and mutexes. A program is rejected when two tasks that can run
+>    at the same time can access the same cell and one of them writes it.
+>    There is no `Send` or `Sync`, and no thread-safe types.
+>
+> Both rest on one new query: which objects a piece of code can read and
+> write (W1). Step 17 asked where a parameter's value goes; this step asks
+> which objects code touches. As in Steps 11, 16 and 17, the work adds
+> **no Own-specific C++** and records every workaround in a friction log.
+>
+> **Status: proposal (2026-12-06). Not started.**
+
+---
+
+## 0. Why
+
+### 0.1 Sharing without `Rc`
+
+Own gives every value one owner (rule 1) and has no shared ownership, so
+it can't represent a DAG directly. A node with two parents is a use after
+a move. Today a program either copies the shared part (a tree, with every
+update reaching one copy only) or gives nodes ids and keeps them in one
+owned map (Rust's arena-and-index pattern: a lookup per edge, since Own
+has no arrays, and a stale id the checker can't see).
+
+The restriction comes from Own's checker alone. The runtime is collected,
+and IFA analyzes aliased objects all the time (it is the normal case for
+pyc). Aliasing can be observed only through a write. If nothing writes an
+object, or anything reachable from it, its holders can't tell whether
+they share it or each hold a copy. Rust makes the programmer say so
+(`Rc<T>`); the whole program can show it:
+
+```text
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+
+let leaf = Node("leaf", Nil);
+let a = Node("a", Cons(leaf, Nil));
+let b = Node("b", Cons(leaf, Nil));   # leaf has two parents
+```
+
+Nothing in the program writes a `Node` or a `List`, so `leaf` may be used
+twice. If any function wrote a `Node` that `leaf` could be, the second use
+would be the use after a move it is today, with a note at the write.
+
+A value with a `drop` is never shared. Own runs a drop exactly once at a
+known point, and a shared value has no such point.
+
+### 0.2 Tasks, and why cells
+
+Own already makes data races impossible. Every value has one owner, a
+`&mut` borrow is exclusive while it is in use (rule 4), and Own has no
+interior mutability. Two tasks that each hold a `&mut` to one place are a
+rule 4 error. Rust needs `Send` and `Sync` only because it also has `Rc`,
+`Cell` and raw pointers: values that can be aliased and mutated anyway.
+So `scope` and `spawn` need little more than Own's existing checks, and
+shared values (§0.1) can be read by any number of tasks with no check at
+all, since nothing writes them.
+
+Inference is needed once values can be shared **and** written. This step
+adds one such value, the **shared cell**: a handle that is copied, not
+moved. Rust decides by type whether a value can cross threads (an
+`Rc<RefCell<T>>` never can, even to a single task). Own decides per group
+of objects:
+
+```text
+fn new_tally() { shared(0) }
+
+scope {
+  spawn { let t = new_tally(); count(t, xs); }   # t is this task's own
+  spawn { let t = new_tally(); count(t, ys); }   # a different cell
+}
+```
+
+Each task touches only the cell it made, so the program is race-free.
+Rust's per-type rule rejects it. The same program with one cell made
+before the `scope` and given to both tasks is rejected, and the error
+names both writes. Telling the two `new_tally()` cells apart is the hard
+part (§1, W2).
+
+| Feature | Its job here |
+|---|---|
+| IFA's `CreationSet`s (groups of objects), per contour | what a holder or a task can reach |
+| W1: the objects a call reads and writes (like `compute_purity`'s stores) | sharing: is anything reachable from this value written anywhere? Tasks: which cells a task, or the parent during the scope, reads and writes |
+| W2: separating a group on demand | precision for both: a written `Node` shouldn't stop an unwritten one being shared; two tasks' cells shouldn't look like one |
+| Own's checker (guest code) | where a moved value is used again; which code runs concurrently |
+| Own's borrows (rules 3, 4) | borrows captured by a task last to the scope's end; races on everything that isn't a cell |
+| The object side table (Step 17 M4) | an oracle for both: a write to a shared object traps, and so does a race in the sequential schedule |
+
+---
+
+## 1. What the Workbench Has Today
+
+- **Own's types are one object group each.** IFA starts every type with
+  one `CreationSet` for the whole program and splits it only when an
+  operation demands it (`ifa/IFA_2026.md` §3.3, `PYC_CSDCPA1=2`, the
+  default). A contour's identity is never where a value came from. Record
+  literals are the exception in langwb: each literal is its own type, and
+  Calc's W11 gives each `clone_methods_per_cs`, so each contour that makes
+  one gets its own group (`src/ifa_bridge/bridge.cc:1604`). Own's types
+  are ADT variants (`init_adt_types`), which don't get that flag. So every
+  `Node` in a program is one group, and so is every `Shared` cell. With no
+  change, a single write to any `Node` stops every `Node` being shared,
+  and two tasks' private cells look like one cell. That is W2, and the
+  main risk this step carries (§9).
+- **What a check can and can't do.** A `check` runs after the analysis,
+  so it can't make IFA split anything. Only a violation raised during the
+  analysis is a demand (STEP16 §4.1). Calc's `same_constant` is the
+  precedent: a primitive whose violation starts IFA's constant splitting.
+  Step 14 M3's checks per contour clone functions on a constant demand,
+  but cloning a function doesn't separate its objects: their allocations
+  join the type's one group again.
+- **Stores and points-to.** `compute_purity` (`src/ifa_bridge/bridge.cc`)
+  maps a variable to the `CreationSet`s it may hold (`object_avars`) and
+  finds stores into objects (`is_store`). `compute_param_modes` follows
+  values through calls per contour. W1 is the same walk, collecting
+  objects instead of a yes/no answer.
+- **No threads.** No langwb language has concurrency, and Own's guide says
+  "no threads" (`docs/OWN.md`, *What Own leaves out*). The runtime's
+  globals (`_CG_wb_set_emit_sink`, the object side table, the allocation
+  statistics) are single-threaded, and Boehm is built and initialized
+  without `GC_THREADS`.
+- **IFA's async (pyc only).** IFA compiles Python's `async def` and
+  generators as coroutines (`Sym::is_async`, `is_generator`;
+  `ifa/codegen/cg_emit_llvm.cc`) on a cooperative, single-threaded event
+  loop, and types `await` as the identity (`ifa/analysis/NOTES.md` §2.2).
+  langwb sets neither flag, and its `_CG_event_loop_run` is a no-op
+  (`src/runtime/langwb_rt.c`). A single-threaded loop can't have data
+  races, so the coroutines don't help with this step (§8).
+- **V's `Code_CONC`.** IF1 still has a concurrent group kind and
+  `Scope_PARALLEL`, but `CONC_IMPLEMENTED` is commented out
+  (`ifa/if1/pnode.h:13`), and `ifa/CFG_SSU.md` §2.5 calls the code stale.
+  Tasks are closures, which IFA analyzes already (§8).
+
+---
+
+## 2. The Language
+
+### 2.1 Forms
+
+Sharing adds no forms: a value that may be shared is simply used again.
+Tasks add:
+
+| Form | Meaning |
+|---|---|
+| `scope { … }` | A block whose tasks are all joined at its end. A task never outlives its scope. |
+| `spawn { … }` | A task, inside a `scope`, that runs concurrently with the rest of the scope. It is a closure, so its captures follow Own's closure rules (lent or moved by its own modes). |
+| `shared(v)` | A new shared cell holding `v`. A handle is copied, like a number. |
+| `get(c)`, `set(c, v)` | Read the cell, replace its value (the old value is dropped). `get` returns a `copy` of the value, or the value itself if it may be shared (rule 8). |
+| `mutex(v)` | A new mutex owning `v`. A handle is copied. |
+| `lock m as x { … }` | `x` is a `&mut` borrow of the mutex's value for the block. By rule 3 the borrow can't leave the block. |
+
+No borrow into a cell exists, so a cell needs no borrow tracking. The
+mutex is the only way to share a value that is updated in place. Because
+rule 3 keeps the borrow inside `lock`, a mutex is always safe to share,
+and the checker never needs to know whether two locks are the same lock
+(§8).
+
+### 2.2 Rules
+
+Rules 1–7 are Own's (OWN.md, STEP17 §2.3).
+
+8. **Unwritten values are shared, not moved.** Using a value moves it
+   (rule 1), unless the value may be shared: nothing in the program
+   writes any object it may be or reach, and no type it may reach has a
+   `drop`. A shared value stays usable after it is passed, stored or
+   returned, any number of times, and every holder has the same object.
+   "Writes" means any store into a field after construction: `p.f = e`,
+   rule 2's move-out-and-put-back, `replace`, and a `&mut` lend to a
+   parameter whose mode is write. Building a value with its constructor
+   is not a write. The analysis decides this per object group and per
+   contour, joined (a value that may be shared in one contour but not in
+   another isn't). A cell is never shared this way (`set` writes it); its
+   handle is copied instead.
+9. **Borrows a task captures last to its scope's end.** A `spawn` lends
+   or moves each capture as a closure does (OWN.md, *Closures*), but the
+   loan ends at the end of the enclosing `scope`, not after a call.
+   Rule 4 then rejects `&mut a` in two tasks, and the parent using `a`
+   while a task borrows it. (Rust's `thread::scope` has the same rule.)
+10. **No races on shared cells.** In one scope, two pieces of code can
+    run concurrently: two tasks, a task spawned in a loop and its own next
+    iteration, or a task and the parent's code between that `spawn` and
+    the scope's end. If two such pieces of code can access one cell and at
+    least one of them writes it, the program is rejected. What each piece
+    of code can touch includes every function it calls and every task it
+    spawns, per contour (W1). Values shared by rule 8 are never part of a
+    race: nothing writes them.
+11. **Locks are per mutex.** A `lock` inside a `scope` whose tasks lock
+    the same mutex is fine. A `scope` that ends inside a `lock` of a mutex
+    that one of its tasks locks is a deadlock, and is an error (M6,
+    stretch).
+
+### 2.3 A sample with sharing (`examples/own/dag.own`)
+
+```text
+#lang own
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+
+fn size(n) {                            # nodes reached, a shared one twice
+  1 + sizes(&n.kids)
+}
+
+fn sizes(l) {
+  match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) }
+}
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let a = Node("a", Cons(leaf, Nil));
+  let b = Node("b", Cons(leaf, Nil));   # leaf is shared: nothing writes a Node
+  let root = Node("root", Cons(a, Cons(b, Nil)));
+  println(size(&root));                 # 5
+}
+```
+
+Its twin adds `fn rename(n) { n.label = "renamed"; }` (and a blank line)
+at line 14, and calls `rename(&mut leaf);` after `root` is made (line 21). Renaming `leaf`
+would rename the leaf of both `a` and `b`, which is the aliasing rule 1
+exists to prevent:
+
+```text
+dag_bad.own:19:26: error: 'leaf' used after it was moved (18:26)
+  14:16: note: it can't be shared: a Node it may be is written here
+  21:3: note: called here, on 'leaf'
+```
+
+A third program, `dag_split.own`, renames `root` instead of `leaf`. It is
+race-free and alias-free, but `root` and `leaf` are in one object group
+(§1), so without W2 the write to `root` stops `leaf` being shared, and it
+is rejected with the same message. With W2 it is accepted. It is the
+test of W2 for sharing.
+
+### 2.4 A sample with tasks (`examples/own/counter.own`)
+
+```text
+#lang own
+
+type List  = Nil | Cons(head, tail);
+type Stats = Stats(hits, misses);
+
+fn classify(xs, stats) {
+  match xs {
+    Nil => 0,
+    Cons(x, rest) => {
+      lock stats as s {
+        if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
+      }
+      classify(rest, stats)
+    }
+  }
+}
+
+fn main() {
+  let left = Cons(1, Cons(0, Nil));
+  let right = Cons(3, Nil);
+  let stats = mutex(Stats(0, 0));
+  let seen = shared(0);
+  scope {
+    spawn { classify(&left, stats); set(seen, get(seen) + 1); }
+    spawn { classify(&right, stats); }
+  }
+  println(get(seen));
+}
+```
+
+The program is accepted: `stats` is a mutex, and `seen` is written by one
+task only. Its twin's second task also does `set(seen, get(seen) + 1)`:
+
+```text
+counter_bad.own:25:5: error: tasks may race on the shared cell made at 22:14
+  24:37: note: written here, in the task spawned at 24:5
+  25:38: note: written here, in the task spawned at 25:5
+  help: make it a mutex, or give each task its own cell
+```
+
+### 2.5 Lowering
+
+| Surface | Core | After the checks |
+|---|---|---|
+| a moved use of a value rule 8 shares | `own_move(x)`, as today | `x` (no change: a move was always the pointer) |
+| `scope { b }` | `own_scope(b)`, a marker the checker reads | sequential: a list of the scope's tasks, run in order at its end (M2); threaded: `_CG_wb_scope_end` joins them (M6) |
+| `spawn { b }` | `own_spawn(\|\| b)` | appends the closure to its scope's list / `_CG_wb_spawn` |
+| `shared(v)` | a record `Shared(val)` made by `own_shared` | the same record |
+| `get(c)`, `set(c, v)` | `own_get`, `own_set` (transfers name the field) | a field load (with `copy`, unless rule 8 shares the value) and store |
+| `mutex(v)`, `lock` | a record `Mutex(val)`; `own_lock(m, \|x\| b)` | sequential: the call; threaded: a pthread mutex around it |
+
+Sharing costs nothing at run time: a move already passes the pointer, so
+rule 8 changes only what the checker accepts and where drops go (a
+shared value has no `drop`, so none). Erasure uses the analysis hooks, as
+Own's references do.
+
+### 2.6 Why the sequential schedule is enough at first
+
+If a program is race-free, running its tasks one after another is one of
+its valid schedules, so the checker, the oracle and the target programs
+don't need real threads. Tasks run **at the scope's end, in spawn order**,
+not when they are spawned: a parent that holds a lock while spawning
+would otherwise deadlock against its own task, which real threads would
+not do. Running at the end deadlocks only where real threads would also
+deadlock (rule 11).
+
+Race freedom isn't determinism. Two tasks that update a mutex in turn can
+leave it in an order that depends on the schedule, so §3's expected
+outputs avoid printing order-dependent state, and the threaded runtime's
+tests (M6) compare sorted or final output.
+
+---
+
+## 3. Target Programs (Written Before the Grammar)
+
+Each has a `_bad` twin with one mistake, and the expected message.
+
+| Program | Shows | Twin's errors |
+|---|---|---|
+| `dag.own` (§2.3) | a node with two parents; `size` counts it twice | the shared node renamed (§2.3) |
+| `persist.own` | persistent lists: two lists share a tail; a persistent map whose `insert` returns a new tree sharing the untouched subtrees | a function that writes a list cell in place |
+| `dag_split.own` (§2.3) | one `Node` written, another shared (needs W2) | none: it is W2's test |
+| `par_sum.own` | two tasks sum the halves of a list (`&`) into their own `&mut` results; no cells | both tasks `&mut total` (rule 4, via rule 9); the parent reads `total` before the scope ends |
+| `par_read.own` | a shared DAG (rule 8) read by four tasks, with no check needed | a task that writes a node of it (rule 8 then moves it, and rule 9 rejects the second task's use) |
+| `counter.own` (§2.4) | a mutex shared by two tasks, a cell written by one | a cell written by two tasks |
+| `cells.own` | per-cell precision: `new_tally()` called in each task (W2); a cell made by the parent and only read by every task | the parent writes the read-only cell between `spawn` and the scope's end |
+| `par_map.own` | `par_map(&l, f)` spawns a task per element; `par_map(&l, show)` is fine and `par_map(&l, tally)` races on `tally`'s cell, which only the second contour reports | a `spawn` in a loop that writes a cell made outside the loop (it races with itself) |
+| `nested.own` | a task that opens its own `scope`; the effects of its subtasks count as its own | a subtask writes a cell its parent task's sibling reads |
+
+---
+
+## 4. The Checker
+
+Analysis-stage `check`s in `own.lang`.
+
+**Sharing** (in Own's move checker, M1). Where the checker would report a
+use after a move, it first asks whether the value may be shared
+(`analysis_is_unwritten`, W1) at the moved use, joined over contours. If
+so, the move is a share: the variable stays owned, and its drop (none,
+since nothing it reaches has a `drop`) is unchanged. If not, the error
+gets a note at a write that prevented sharing
+(`analysis_unwritten_site`), with the call that reached it when the write
+is in a callee. A value that isn't shared is never reported for that
+alone: the program needs a second use for rule 8 to matter.
+
+**Races** (per `scope`, after the move and borrow checker, M3):
+
+- **Concurrent segments.** For each scope, the segments that may run at
+  the same time: each `spawn` site's task; the parent's code from each
+  `spawn` to the scope's end (a segment that grows with each spawn); and
+  for a `spawn` inside a loop in the scope, a second copy of that task.
+- **Effects.** For each segment, the cells it can read and write: W1 on
+  each call it makes, and on the closure the task is, joined over call
+  targets and contours, plus its own direct `get`s and `set`s.
+- **Conflicts.** For each pair of concurrent segments and each cell group
+  in both, if either segment writes it: a conflict, with where the cell is
+  made and each segment's access site (W1 gives a site per effect, as
+  `analysis_param_mode_site` does for modes).
+- **Before reporting, demand a split** (W2). Report only a conflict that
+  survives it, or one W2 can't separate (with a note saying so).
+- **Messages** in Own's terms: the cell, where it is made, where each task
+  reads or writes it, and the call chain when the access is in a callee.
+
+As in Step 17, the walk over a function in order is guest code, and the
+whole-program part (what code can touch) comes from IFA.
+
+---
+
+## 5. Feature Matrix
+
+| Construct | Needs | Milestone |
+|---|---|---|
+| sharing unwritten values (rule 8), per type | W1 (whole program), the move checker | M1 |
+| notes at the write that prevents sharing | W1's sites | M1 |
+| sharing when only some values of a type are written | W2's `separate_from_written` | M1 |
+| Calc's records split on demand, W11's flag removed | W2 | M1 |
+| `scope`, `spawn`, sequential run | grammar, W4 | M2 |
+| borrows captured by tasks (rule 9) | W3 | M2 |
+| shared values read by tasks | rule 8 (no new check) | M2 |
+| `shared`, `get`, `set`, `mutex`, `lock` | grammar, prims with transfers | M3 |
+| races on cells (rule 10), direct and through calls | W1 per call, the checker's segments | M3 |
+| per-contour races (`par_map`), per-call cells (`new_tally`) | W1 per contour, W2's `separate_between` | M4 |
+| showing sharing and effects | W6 | M4 |
+| oracle for sharing and races | W5 | M5 |
+| real threads | W7 | M6 (stretch) |
+| deadlock at a scope's end (rule 11) | the checker, mutexes by group | M6 (stretch) |
+
+---
+
+## 6. Workbench Work This Needs
+
+Each item gets a minilang-only test, as Step 17's did.
+
+**W1. What code reads and writes.** For a call `c` (or a closure's
+creation): `analysis_effect_count(c)`, `analysis_effect_object(c, i)` (an
+object group, named by a node that makes it), `analysis_effect_writes(c,
+i)` and `analysis_effect_site(c, i)`: the objects the call and everything
+it calls may read or write, joined over targets and contours. For a
+value: `analysis_is_unwritten(n)`, true when no object `n` may hold, nor
+any object reachable from one through fields, is written anywhere in the
+program after construction, and `analysis_unwritten_site(n)`, a write
+that makes it false. Built like `compute_purity` and
+`compute_param_modes` in `src/ifa_bridge/bridge.cc`: per contour, the
+`CreationSet`s each load and store reaches (`object_avars`), propagated
+up the call graph to a fixed point; "unwritten" is the program's effects
+(from `main`) with reachability through field `AVar`s. A type filter
+keeps the per-call lists short (tasks ask only for `Shared`). This is
+general: `analysis_is_pure` is W1 collapsed to "writes nothing it didn't
+make", and any language can ask what code touches or whether a value is
+immutable in practice.
+
+**W2. Separate an object group on demand** (decided: an IFA demand).
+Sharing and tasks both need objects of one type told apart: the written
+`root` from the shared `leaf`, one task's cell from another's. IFA splits
+a group only when an operation demands it (`ifa/IFA.md` §1), and this is
+such a demand, so W2 is a new demand kind in IFA, not a structural
+split:
+
+- **The demand.** A primitive whose transfer raises a violation when the
+  objects it sees must be apart from others in their group:
+  `separate_from_written(x)` (the objects `x` may hold must not be
+  written anywhere) and `separate_between(x, y)` (the objects `x` and `y`
+  may hold must not share a group). IFA's partitioner
+  (`CS_DEF_PARTITION`, `ifa/IFA_2026.md` §5) answers it by splitting the
+  group according to which definitions reach which use, following the
+  demand from a field read back to the field's setters where it has to,
+  then analyzes again. A demand the partitioner can't meet (the same
+  definition really does reach both uses) stays a violation, and becomes
+  the user's error with the write or access it names.
+- **Who raises it.** A `check` runs after the analysis and can't demand
+  anything (§1). So when Own's move checker finds a second use of a value
+  whose group is written, or the race check finds two tasks sharing a
+  cell group, an analysis-stage rewrite wraps the use in the demand
+  primitive, and the analysis stage's rounds (Step 16 W4) run the
+  analysis again. The check then runs on the split result. This is
+  Calc's pattern: its `same_constant` is the primitive whose violation
+  is the demand.
+- **Calc moves to it too.** Calc's W11 gives every record literal type
+  `clone_methods_per_cs` (`src/ifa_bridge/bridge.cc:1604`), so each
+  contour that makes a record makes its own group: a structural split,
+  made whether or not anything needs it. With W2, Calc's `same_constant`
+  violation on an exponent read from a record demands the record group's
+  split instead, and the flag is removed. STEP16 §4.3 wrote and measured
+  the IFA change this needs (a demand followed from a field read into the
+  record's setters) and dropped it only because W11 made it unnecessary.
+  Calc's programs and the `s16_units_*` and `s16_same_constant_*` tests
+  are the check that the migration loses nothing.
+- **Why not a structural split.** Giving Own's types `clone_methods_per_cs`
+  (a group per contour), or a group per allocation site
+  (`PYC_CSDCPA1=0`'s behaviour, per type), would be smaller changes, but
+  they make groups nobody asked for, which IFA's principles count as a
+  defect. A group per contour also wouldn't separate `dag_split.own`'s
+  nodes, which are made in one contour of `main`.
+
+**W3. Loans to a scope's end** (guest only, `own.lang`). Own's checker
+ends a borrow at its last use or its call's end. A task's captures end at
+the scope's end. This is like FO-49's temporaries that live to the end of
+their statement.
+
+**W4. Sequential lowering** (guest only). `scope` and `spawn` lowered in
+`own.lang` to a list of closures run at the scope's end. No runtime
+change.
+
+**W5. The oracle.** Two run-time checks in the object side table
+(`_CG_wb_object_state`), in the oracle lowering Own already has:
+
+- **Sharing:** a moved use that rule 8 accepted marks the object (and
+  what it reaches, lazily, at the next store) as shared; a store into a
+  shared object traps. Only an analysis bug can trigger it.
+- **Races:** `own_get` and `own_set` record the last scope instance, task
+  and access kind for each cell, and trap when a task of the same live
+  scope instance (or its parent, during it) accessed it with a write
+  involved. It runs in the sequential schedule and checks rule 10 exactly,
+  with no threads and no timing dependence, the way Eraser checks a lock
+  discipline.
+
+The side table's one `int64` per object may not fit a scope instance, a
+task and the flags; if not, it stores a small struct, as a general change.
+
+**W6. Showing it.** Hover on a value shows "shared: nothing writes it" or
+the write that stops it; hover on `spawn` lists the cells the task reads
+and writes. The explorer's record gains an `effect` table (call, contour,
+object, kind, site), next to `param_mode`.
+
+**W7. Real threads** (stretch). `_CG_wb_spawn` / `_CG_wb_scope_end` on
+pthreads, Boehm built with `GC_THREADS` and threads made through
+`GC_pthread_create`, a lock on the emit sink and the side table, and a way
+for the runtime to call a guest closure (a generated entry per closure
+type). Usable by other languages; `langwb build` links `-lpthread` only
+when a program spawns.
+
+**C++ policy** (as Step 17 §6): no Own-specific C++. W1, W2, W5's side
+table and W7 are general.
+
+---
+
+## 7. Milestones
+
+| | Scope | Done when |
+|---|---|---|
+| **M0** | A spike, 3 days at most: W1 prototyped behind an env var; `dag`, `dag_split`, `counter`, `cells` and `par_map` written in minilang with the core primitives by hand; W2's `separate_from_written` prototyped in IFA on `dag_split`, and on Calc's units with W11's flag off | §10 answers: are W1's effects precise (no false writes) on the five programs? Does the partitioner separate `dag_split`'s nodes, and Calc's records without W11? Can it follow a demand from a field read to the setters, or does that need STEP16 §4.3's walk back? What do W1 and W2 cost? The plan is revised (§11). |
+| **M1** | sharing: rule 8 in the move checker, W1, notes at the write, W2's `separate_from_written`; Calc moved to W2 and W11's flag removed | `dag.own`, `persist.own`, `dag_split.own` and the twins pass under the JIT and AOT; every existing Own program and twin is unchanged (`tests/own_drop_everything.py` too: with every type dropped, nothing may be shared); Calc's programs and tests pass without W11, and `make test` takes no longer. |
+| **M2** | `scope`, `spawn`, W3, W4 | `par_sum.own` and `par_read.own` run; their twins' errors are rule 4's and rule 8's, with a note at the scope. |
+| **M3** | `shared`, `mutex`, `lock`; rule 10 for direct accesses and through calls | `counter.own` and its twin pass; the message is §2.4's. |
+| **M4** | per contour, W2's `separate_between` for tasks, W6, nested scopes | `cells.own`, `par_map.own`, `nested.own` and their twins pass; hover shows sharing and effects. |
+| **M5** | W5, the LSP, the interface, sections in OWN.md | every program runs the same under the JIT, AOT and the oracle; the LSP shows the twins' errors. |
+| **M6** | stretch: W7, rule 11 | the programs run on threads with the same (sorted) output; a deadlock twin is rejected. |
+
+Sharing (M1) is useful without tasks and lands first. Each milestone ends
+with its friction-log entries written (§10).
+
+---
+
+## 8. Alternatives Considered
+
+- **An explicit `share(v)`** (a copyable handle to a frozen value, read
+  only through a borrow). Rejected, and to be avoided if at all possible.
+  It would be easier to check and to explain (the error at the `share`,
+  not at a write in another function), but it is a declaration, which Own
+  exists to infer, and it splits the world into shared and plain values
+  the way `Rc` does. Rule 8's errors are to be made clear by their notes
+  (§9.1), not by adding it.
+- **Structural splits for W2** (a group per contour or per allocation
+  site for Own's types). Rejected: see W2.
+- **Reference counting** (deferred, and where Own is going). Own is meant
+  to end up with no collector (ROADMAP, *Programs without a collector*),
+  and then shared values are reference counted: the share that rule 8
+  accepts becomes an increment, and the end of a holder's scope a
+  decrement. It needs no cycle collector: a value rule 8 shares is never
+  written, and a value built only by constructors can't contain itself,
+  so shared values never form cycles. Counting also lifts rule 8's
+  "no `drop`" condition: a shared value's drop runs at its last release,
+  which is a known point once the count is exact. Until the collector
+  goes, counts would be writes on every share for nothing, so this waits
+  for that ROADMAP item.
+- **Build, then freeze** (deferred, recognized as something that might be
+  done). A value written while it has one owner, then shared after its
+  last write: common in Rust (build mutably, then wrap in `Rc`), and more
+  permissive than rule 8. It needs the order of the writes and the
+  shares, which the per-function move checker knows but W1
+  (flow-insensitive, whole program) doesn't. With reference counting it
+  also has to keep the no-cycles argument above: writes before the freeze
+  could tie a value to itself. Not in this step (§9.2).
+- **Async/await on IFA's coroutines.** The backend has them, but they run
+  on a single-threaded cooperative loop, so there are no data races to
+  find. The check there is atomicity across `await` (state read before an
+  `await` assumed unchanged after it), a different analysis with a
+  different runtime (langwb's event loop is a stub). A later step could
+  add it on top of tasks.
+- **A language with free aliasing** (MLite with `spawn`), checked with
+  locksets, as RacerD or Chord do. Every mutable record is then a
+  potential race, and showing that two accesses hold the *same* lock
+  needs must-alias facts, which IFA's points-to (may-alias) doesn't give.
+  Own's ownership removes both problems: owned values can't race, shared
+  ones aren't written, and the mutex's borrow can't escape the lock. That
+  leaves inference only for cells.
+- **`Send` and `Sync` per type, inferred.** Simpler (a type is `Sync` if
+  no task writes a cell of it), but it gives up the per-group precision
+  that is the reason to use IFA: `cells.own` would be rejected.
+- **Reviving `Code_CONC`.** It models concurrency inside one function's
+  control flow. IFA is flow-insensitive over a function's variables, and
+  tasks as closures give the analysis everything it needs.
+- **Real threads first.** Every checker bug would be a nondeterministic
+  one, and the collector and runtime would need to be thread-safe before
+  the first program runs. The sequential schedule (§2.6) and the oracle
+  (W5) test the rules first.
+
+---
+
+## 9. Open Questions
+
+1. **Action at a distance.** Under rule 8, adding a write anywhere can turn
+   a far-away second use into an error. The note at the write (W1's site)
+   and the call that reached it are meant to make that clear; M1's twins
+   check the messages read well. If they don't, the messages get better
+   (the chain from the write to the shared use, hover on the value), not
+   a `share(v)` declaration (§8).
+2. **Values built by writes.** A list built by appending in place, or a
+   tree whose fields are set after construction, is written, so it is
+   never shared, even after the last write. `persist.own` is written
+   without in-place building. "Build, then freeze" (§8) is deferred; M1's
+   friction log records each program that wanted it.
+3. **How far can the demand reach?** Every value of a type starts in one
+   group (§1). The partitioner splits a group by the definitions that
+   reach each use; `leaf` and `root` in `dag_split.own` are made by
+   different constructor calls, which it should separate. `new_tally()`'s
+   cells are made by one call in one function, reached from two tasks, so
+   separating them also needs `new_tally`'s contour split per task:
+   whether a group demand can drive that is M0's hardest question. Where
+   the demand can't be met, sharing and races stay per group, and the
+   program is rejected with a note naming the write or access that
+   couldn't be told apart.
+4. **Cells inside values.** A cell stored in a record that a task borrows
+   is reachable from the task. W1 follows loads, so the task's effects
+   include it, but only for what it actually reads. A cell inside a value
+   makes the value written (`set` writes the cell), so it is never shared
+   by rule 8: its handle has to be copied out. Check both in M0.
+5. **Loops and recursion that spawn.** A `spawn` in a loop races with
+   itself (§4). A recursive function that spawns in a scope it opens
+   (`nested.own`) races only within one scope instance, but its effects
+   are joined over every instance, so its siblings may conflict falsely.
+   This is acceptable if conservative; M4 records it.
+6. **`get` and `set` as one step.** `set(c, get(c) + 1)` from one task is
+   fine, but it isn't atomic. With two writers, rule 10 rejects it, which
+   is right; an `update(c, f)` under a hidden lock would be a cheaper fix
+   for programs than a mutex. Only add it if a target program needs it.
+7. **Errors across modules**, as in Step 17 §9.5.
+8. **Cost.** W1 is a fixed point over contours like the mode pass (under
+   5 ms in Step 17); conflicts are pairwise per scope. M0 measures both,
+   and W2's options' cost to `make test`.
+
+---
+
+## 10. Friction Log
+
+Same format as [STEP17_OWNERSHIP.md §10](STEP17_OWNERSHIP.md): each entry
+names the friction, the workaround, and the fix (or why there is none).
+Entries are numbered FT-1 onward.
+
+*(empty: M0 has not started)*
+
+---
+
+## 11. Revised Plan
+
+*(written after M0)*
