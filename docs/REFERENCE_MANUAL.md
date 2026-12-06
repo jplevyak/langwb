@@ -107,11 +107,22 @@ and is never restricted by `allow declarations`.
 `;`) are declarations and statements separated by `;`; a form that ends
 with `}` needs none after it (Own's `fn f(x) { … }`).
 
-**Modules.** `import "path";` loads another file of the same language,
-relative to the importing file first. A module's top-level expressions run
-once, when it is first imported. It exports what it lists (`export f, g;`,
-`export Option;` for a type and its constructors, `export grammar;` for its
-syntax). Each module has its own hygiene scope.
+**Modules.** `import "path";` loads another file, relative to the
+importing file first. A module's top-level expressions run once, when it is
+first imported. It exports what it lists (`export f, g;`, `export Option;`
+for a type and its constructors, `export grammar;` for its syntax). Each
+module has its own hygiene scope.
+
+A module is in its own `#lang` (or minilang without one), expanded by that
+language's grammar and syntax macros, and its code joins the program's:
+one analysis, one compilation, the same values. A language's analysis
+macros, checks, primitives and analysis hooks, though, run only in the
+program's own language (the entry module's). So a module in another
+language can be imported only when the program's language has all of
+those: a minilang module anywhere, an MLite module from an MLite program;
+an Own module from an MLite program is an error at the module ("a module
+in 'own' can't be imported into a program in 'mlite': own's check
+'lambda', …"), since Own's checks and drops would not run on it.
 
 **Grammar cache.** Compiled grammar tables are cached in
 `$XDG_CACHE_HOME/langwb/grammars` (or `~/.cache/langwb/grammars`), one file

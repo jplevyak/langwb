@@ -405,6 +405,7 @@ class Workbench {
   // what a language's checks don't re-check (`made_by_language_only`).
   std::unordered_set<std::string> lang_macro_names_;
   std::unordered_set<std::string> builtin_macro_names_;
+  std::unordered_set<std::string> lang_prim_names_;  // primitives a `#lang` module declared
   std::vector<GrammarOp> *recording_gram_ops_ = nullptr;
   bool in_syntax_ext_ = false;
   std::vector<LangMacroReg> *recording_ext_macros_ = nullptr;
@@ -533,6 +534,12 @@ class Workbench {
   // The same paths in the order they finished loading: the last is the
   // language the workbench's modules are written in.
   std::vector<std::string> loaded_lang_order_;
+  // In an imported module's workbench: the program's (whose analysis stage,
+  // checks and primitives are the ones that run).
+  const Workbench *entry_session_ = nullptr;
+  // What of `mod_lang`'s analysis-stage declarations the program's session
+  // lacks ("check 'x'", …): a module in that language can't be imported.
+  std::vector<std::string> missing_analysis_decls(const Workbench &mod_lang) const;
   // Names the program declared or imported (in a module, or applied to this
   // workbench directly by `--repl` or an embedder's `apply_decl`): the
   // program's, not the language's.

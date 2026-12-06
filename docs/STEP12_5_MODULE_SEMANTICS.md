@@ -419,7 +419,10 @@ recorded in [ROADMAP.md](ROADMAP.md) *Deferred* ("Step 12.5 leftovers").
   importing a `#lang mlite` module that calls `abs_i` or `fast_pow` from a
   minilang entry) — is not present in `session`. Supporting this means
   merging/scoping analysis macros, checks, and foreign primitives across
-  modules; no current program needs it.
+  modules; no current program needs it. *Later (2026-12-06):* such an
+  import is an error at the module, naming what would not run (it was
+  silent for checks: an Own module imported from MLite went unchecked);
+  making it work is in the ROADMAP's Deferred list.
 - **Same-named private constructors in two modules** (C5). Variants are
   looked up by name (`PrimRegistry::find_variant`, a dozen call sites), so two
   modules cannot both declare `Leaf`, even privately. With import-edge

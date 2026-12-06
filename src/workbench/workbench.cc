@@ -306,6 +306,7 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
       lang_macro_names_(parent.lang_macro_names_),
+      lang_prim_names_(parent.lang_prim_names_),
       builtin_macro_names_(parent.builtin_macro_names_),
       lang_hook_regs_(parent.lang_hook_regs_),
       iface_(parent.iface_),
@@ -4330,6 +4331,7 @@ bool Workbench::register_guest_hook(std::string_view hook_kind, std::string gues
 bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
                                         syntax::SyntaxObj *transfer_stx, std::string sig,
                                         bool pure) {
+  if (loading_lang_depth_ > 0) lang_prim_names_.insert(name);
   std::shared_ptr<LLVMJitModule> jit_tfn;
   if (transfer_stx) {
     auto gram = compiled_grammar();
@@ -4785,6 +4787,46 @@ std::string display_module_path(const std::string &path) {
 }
 }  // namespace
 
+std::vector<std::string> Workbench::missing_analysis_decls(const Workbench &mod_lang) const {
+  std::vector<std::string> missing;
+  // Built on the same languages: everything is here.
+  bool subset = true;
+  for (const std::string &l : mod_lang.loaded_langs_) {
+    if (!loaded_langs_.count(l)) {
+      subset = false;
+      break;
+    }
+  }
+  if (subset) return missing;
+  std::set<std::string> seen;
+  auto add = [&](std::string s) {
+    if (seen.insert(s).second) missing.push_back(std::move(s));
+  };
+  std::vector<std::string> checks;
+  for (const auto &[target, entries] : mod_lang.static_checks_) {
+    bool from_lang = false;
+    for (const auto &e : entries) from_lang = from_lang || e.from_lang;
+    if (from_lang && !static_checks_.count(target)) checks.push_back(target);
+  }
+  std::sort(checks.begin(), checks.end());
+  for (const std::string &c : checks) add("check '" + c + "'");
+  for (const LangMacroReg &r : mod_lang.lang_macro_regs_) {
+    if (!r.is_analysis_stage) continue;
+    const auto &have = r.is_form ? analysis_stage_.form_macros() : analysis_stage_.call_macros();
+    if (!have.count(r.name)) add("analysis macro '" + r.name + "'");
+  }
+  for (const LangHookReg &h : mod_lang.lang_hook_regs_) {
+    if (h.kind.rfind("analysis_", 0) == 0) add("hook " + h.kind);
+  }
+  std::vector<std::string> prims;
+  for (const std::string &p : mod_lang.lang_prim_names_) {
+    if (!prims_.has(p)) prims.push_back(p);
+  }
+  std::sort(prims.begin(), prims.end());
+  for (const std::string &p : prims) add("primitive '" + p + "'");
+  return missing;
+}
+
 bool Workbench::import_module_file(
     std::string_view spec, const std::string &importer_dir, syntax::ScopeAllocator &scopes,
     syntax::ScopeId importer_scope, std::vector<syntax::SyntaxObj *> &out_stmts,
@@ -5028,6 +5070,34 @@ bool Workbench::import_module_file(
                 "'#lang prelude')\n");
     return false;
   }
+  const Workbench &entry = entry_session_ ? *entry_session_ : *this;
+  if (mod_lang) {
+    // A language's analysis macros, checks, primitives and analysis hooks
+    // run in the program's session only, so a module whose language has
+    // some the program's language lacks would lose them: its checks would
+    // not run on it (Own's ownership rules), or its code would not compile
+    // (Calc's operators). Say so here.
+    std::vector<std::string> missing = entry.missing_analysis_decls(*mod_lang);
+    if (!missing.empty()) {
+      auto lang_of = [](const Workbench &w) {
+        return w.loaded_lang_order_.empty()
+                   ? std::string("minilang")
+                   : fs::path(w.loaded_lang_order_.back()).stem().string();
+      };
+      std::string what;
+      for (size_t i = 0; i < missing.size() && i < 3; ++i) what += (i ? ", " : "") + missing[i];
+      if (missing.size() > 3) what += ", …";
+      diag::emitf(diag::Severity::Error, "import",
+                  diag::SourceRange{syntax::SyntaxObj::intern_file(display_module_path(found_path)), 1, 0},
+                  "a module in '%s' can't be imported into a program in '%s': %s's %s would not "
+                  "run on it (a language's analysis macros, checks, primitives and analysis hooks "
+                  "run only in the program's own language)\n",
+                  lang_of(*mod_lang).c_str(), lang_of(entry).c_str(), lang_of(*mod_lang).c_str(),
+                  what.c_str());
+      return false;
+    }
+  }
+  mod_wb.entry_session_ = &entry;
   mod_wb.lang_search_paths_ = std::move(mod_search_paths);
   mod_wb.module_exports_.clear();
   mod_wb.module_export_grammar_ = false;

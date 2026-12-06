@@ -3504,6 +3504,22 @@ printf 'val y = if true then 1 else 2;\nexport y;\n' > "$S125/mlite_frag.ml"
 expect_error "s125_m3_headerless_mlite_form_is_minilang" \
   "$(printf '#lang mlite\nimport "%s/mlite_frag.ml";\ny' "$S125")" \
   "mlite_frag.ml:1:4: error: syntax error"
+# A module in another language is imported only when the program's language
+# has its analysis macros, checks, primitives and analysis hooks (they run in
+# the program's session only): an Own module in an MLite program would lose
+# Own's checks, a Calc one its operators. The error says so at the module.
+# Through a header-less module, the program's language is what counts.
+printf '#lang own\ntype Box = Box(v);\nfn unbox(b) { match b { Box(v) => v } }\nfn mk(v) { Box(v) }\nexport mk, unbox, Box;\n' > "$S125/ownlib.own"
+printf '#lang calc\nf(x) = 2x + 1;\nexport f;\n' > "$S125/clib.calc"
+printf 'import "ownlib.own";\ndef five = fn(u) => unbox(mk(5));\nexport five;\n' > "$S125/via_minilang.ml"
+expect_error "s125_import_other_lang_own_into_mlite" \
+  "$(printf '#lang mlite\nimport "%s/ownlib.own";\nunbox(mk(5))' "$S125")" \
+  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', analysis macro 'own_copy', analysis macro 'assign_e', … would not run on it"
+expect_error "s125_import_other_lang_calc_into_mlite" \
+  "$(printf '#lang mlite\nimport "%s/clib.calc";\nf(3)' "$S125")" \
+  "clib.calc:1:0: error: a module in 'calc' can't be imported into a program in 'mlite': calc's analysis macro 'qtimes'"
+expect_stdout "s125_import_own_through_minilang_into_own" \
+  "$(printf '#lang own\nimport "%s/via_minilang.ml";\nfn main() { println(five(0)); 0 }' "$S125")" "$(printf '5\n0')"
 # Positions in an imported `#lang` module count its header line.
 printf '# A language that adds nothing to minilang.\n' > "$S125/tiny.lang"
 printf '#lang %s/tiny.lang\n\ndef f = fn(x) => nope + x;\nexport f;\n' "$S125" > "$S125/hdr.ml"
