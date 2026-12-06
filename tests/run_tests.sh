@@ -2695,6 +2695,27 @@ got="$("$LANGWB" "$AOT_TMP_DIR/stage_checks/spliced.ml" 2>&1)" || true
 if [[ "$got" == "$(printf '%s\n4\n0' "$AOT_TMP_DIR/stage_checks/spliced.ml:10:21: warning: half of a constant")" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [analysis_stage_output_checked_once]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# A language's checks re-check what any macro but the language's own wrote:
+# a program's `analysis_form_macro` (named by its form, `zz`, in provenance;
+# the program-macro rule missed it) is checked, the language's `twice` is not.
+cat > "$AOT_TMP_DIR/stage_checks/l.lang" <<'ML'
+check call half =>
+  let d = syntax_argument(syntax_form(), 0) in
+  if analysis_is_constant_int64(d) then (if analysis_constant_int64(d) == 0 then syntax_error(d, "half of zero") else 0) else 0;
+analysis_macro twice =>
+  let a = syntax_argument(syntax_form(), 0) in
+  syntax_template("expr", "$2($1) + $2(0)", a, syntax_identifier_like(a, "half"));
+ML
+printf '#lang %s/stage_checks/l.lang\ngrammar expr += zz_e;\ngrammar zz_e : '"'"'zz'"'"' expr core(paren, inner=1);\ndef half = fn(x) => x / 2;\nanalysis_form_macro zz_e => syntax_template("expr", "half(0) + $1", syntax_child(syntax_form(), 1));\nzz 4\n' \
+  "$AOT_TMP_DIR" > "$AOT_TMP_DIR/stage_checks/prog_form.ml"
+printf '#lang %s/stage_checks/l.lang\ndef half = fn(x) => x / 2;\ntwice(4)\n' "$AOT_TMP_DIR" > "$AOT_TMP_DIR/stage_checks/lang_macro.ml"
+got="$("$LANGWB" "$AOT_TMP_DIR/stage_checks/prog_form.ml" 2>&1)" || true
+if [[ "$got" == *"prog_form.ml:6:0: error: half of zero"*"in expansion of 'zz'"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [lang_check_sees_program_form_macro_output]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$("$LANGWB" "$AOT_TMP_DIR/stage_checks/lang_macro.ml" 2>&1)" || true
+if [[ "$got" == "2" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [lang_check_skips_lang_macro_output]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 # Integer division by zero stops the program with a message at the
 # division's line (it was LLVM's undefined `sdiv x, 0`: garbage, or a crash
 # when an `if` tested it), also inside a function the analysis inlined;

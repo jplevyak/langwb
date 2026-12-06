@@ -1764,7 +1764,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
       // and not a language's check on its own macros' output.
       if (checked_nodes_) {
         if (node->origin_macro.empty() || checked_nodes_->seen(node)) continue;
-        if (entry.from_lang && !made_by_program_macro(node)) continue;
+        if (entry.from_lang && made_by_language_only(node)) continue;
       }
       if (!entry.fn(node, ctx)) {
         // Inside a copy a check's split made: the calls that reach it.
@@ -1882,15 +1882,32 @@ void collect_checked(const syntax::SyntaxObj *n, Workbench::CheckedNodes &out) {
 }
 }  // namespace
 
-// Was `n` made by a macro the program declared (not its `#lang`)? A
-// language's checks check only that: what the language's own macros write
-// is its implementation. (Its provenance may name only an inner macro, a
-// `let` the language's template wrote, so this asks for the program's.)
-bool Workbench::made_by_program_macro(const syntax::SyntaxObj *n) const {
-  if (program_macro_names_.count(std::string(n->origin_macro))) return true;
+// Is `name`, as provenance gives it, one of the language's macros (a `#lang`
+// module's, or the workbench's own)?
+bool Workbench::is_language_macro_name(const std::string &name) const {
+  auto ours = [&](const std::string &m) {
+    return lang_macro_names_.count(m) > 0 || builtin_macro_names_.count(m) > 0;
+  };
+  if (ours(name)) return true;
+  // A form macro appears by its form's name: it is the language's when
+  // every form macro that name has stood for is.
+  const auto &forms = macro::form_origin_symbols();
+  auto it = forms.find(name);
+  if (it == forms.end() || it->second.empty()) return false;
+  for (const std::string &sym : it->second)
+    if (!ours(sym)) return false;
+  return true;
+}
+
+// Did only the language's macros make `n` (every macro its provenance chain
+// names)? A language's checks don't re-check that: what the language's own
+// macros write is its implementation. A node any other macro had a hand in
+// (the program's, or an imported module's) is checked.
+bool Workbench::made_by_language_only(const syntax::SyntaxObj *n) const {
+  if (!is_language_macro_name(std::string(n->origin_macro))) return false;
   for (const auto &o : n->outer_origins)
-    if (program_macro_names_.count(std::string(o.macro))) return true;
-  return false;
+    if (!is_language_macro_name(std::string(o.macro))) return false;
+  return true;
 }
 
 // Is there, among the nodes a macro made since `seen` (analysis-stage

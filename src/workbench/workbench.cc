@@ -256,6 +256,14 @@ Workbench::Workbench()
   init_builtin_prims();
   init_default_minilang();
   init_using_syntax_hook();
+  snapshot_builtin_macros();
+}
+
+void Workbench::snapshot_builtin_macros() {
+  for (const macro::MacroExpander *e : {&syntax_stage_, &analysis_stage_}) {
+    for (const auto &[k, v] : e->call_macros()) builtin_macro_names_.insert(k);
+    for (const auto &[k, v] : e->form_macros()) builtin_macro_names_.insert(k);
+  }
 }
 
 Workbench::Workbench(BareTag)
@@ -268,6 +276,7 @@ Workbench::Workbench(BareTag)
   init_decl_grammar();
   init_builtin_prims();
   init_using_syntax_hook();
+  snapshot_builtin_macros();
   // The base below minilang (§6): its programs see the workbench's own
   // primitives, not minilang's library, which init_builtin_prims registers
   // in every workbench for now.
@@ -296,6 +305,8 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
+      lang_macro_names_(parent.lang_macro_names_),
+      builtin_macro_names_(parent.builtin_macro_names_),
       lang_hook_regs_(parent.lang_hook_regs_),
       iface_(parent.iface_),
       program_decl_grammar_(parent.program_decl_grammar_),
@@ -3682,7 +3693,6 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
                                          bool is_analysis_stage, std::string name,
                                          syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
-  if (loading_lang_depth_ == 0) program_macro_names_.insert(name);
   if (is_analysis_stage && !is_form && !prims_.has(name)) {
     prims_.register_prim(name, ifa_bridge::PrimitiveHandler{
                                    .transfer =
@@ -4134,6 +4144,7 @@ std::vector<uint32_t> Workbench::module_visibility(syntax::ScopeId scope) const 
 void Workbench::register_scoped_macro(macro::MacroExpander &target, bool is_form, std::string name,
                                       macro::MacroFn fn, std::optional<syntax::ScopeId> def_scope) {
   if (loading_lang_depth_ > 0) {
+    lang_macro_names_.insert(name);
     lang_macro_regs_.push_back(LangMacroReg{.is_analysis_stage = &target == &analysis_stage_,
                                             .is_form = is_form,
                                             .name = name,

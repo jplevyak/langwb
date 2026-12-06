@@ -187,6 +187,11 @@ AnalysisRound &analysis_round() {
   return r;
 }
 
+std::unordered_map<std::string, std::unordered_set<std::string>> &form_origin_symbols() {
+  static thread_local std::unordered_map<std::string, std::unordered_set<std::string>> m;
+  return m;
+}
+
 std::vector<syntax::SyntaxObj *> MacroExpander::collect_call_args(syntax::SyntaxObj *args_node) {
   std::vector<syntax::SyntaxObj *> out;
   collect_args_rec(args_node, out);
@@ -504,6 +509,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
       r1.note_waiting(syntax::form_display_name(node), node);
     }
+    form_origin_symbols()[syntax::form_display_name(node)].insert(node->symbol);
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
                   "form macro '%s' failed\n", node->symbol.c_str());
@@ -997,6 +1003,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
     if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
       r1.note_waiting(syntax::form_display_name(node), node);
     }
+    form_origin_symbols()[syntax::form_display_name(node)].insert(node->symbol);
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
                   "form macro '%s' failed\n", node->symbol.c_str());

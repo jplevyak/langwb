@@ -53,6 +53,11 @@ struct AnalysisRound {
 };
 AnalysisRound &analysis_round();
 
+// Provenance names a form macro by its form (`form_display_name`: `let` for
+// Own's `let_items`). The form macros each such name has stood for, so a
+// name in a provenance chain can be traced back to its macros.
+std::unordered_map<std::string, std::unordered_set<std::string>> &form_origin_symbols();
+
 class MacroContext {
  public:
   MacroContext(const parse::DynamicGrammar &grammar, syntax::ScopeAllocator &scopes,
@@ -185,6 +190,7 @@ class MacroExpander {
   }
 
   const std::unordered_map<std::string, MacroFn> &call_macros() const { return call_macros_; }
+  const std::unordered_map<std::string, MacroFn> &form_macros() const { return form_macros_; }
 
   // Overlays all macros and non-empty hooks from `other` onto this expander.
   void merge_from(const MacroExpander &other) {

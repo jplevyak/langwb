@@ -284,7 +284,9 @@ class Workbench {
 
  private:
   const CheckedNodes *checked_nodes_ = nullptr;
-  bool made_by_program_macro(const syntax::SyntaxObj *n) const;
+  bool made_by_language_only(const syntax::SyntaxObj *n) const;
+  bool is_language_macro_name(const std::string &name) const;
+  void snapshot_builtin_macros();
   bool has_new_check_target(const syntax::SyntaxObj *n, const CheckedNodes &seen) const;
   bool check_analysis_stage_output(syntax::SyntaxObj *final_stx, const parse::DynamicGrammar &gram,
                                    syntax::ScopeAllocator &scopes, const CheckedNodes &seen,
@@ -399,7 +401,10 @@ class Workbench {
   std::vector<std::pair<std::string, syntax::SyntaxObj *>> for_syntax_defs_;
   std::unordered_map<std::string, SyntaxExtDelta> syntax_exts_;
   std::unordered_map<std::string, std::vector<StaticCheckEntry>> static_checks_;
-  std::unordered_set<std::string> program_macro_names_;  // macros the program (not a `#lang`) declared
+  // Macros a `#lang` module declared, and the workbench's own (C++) macros:
+  // what a language's checks don't re-check (`made_by_language_only`).
+  std::unordered_set<std::string> lang_macro_names_;
+  std::unordered_set<std::string> builtin_macro_names_;
   std::vector<GrammarOp> *recording_gram_ops_ = nullptr;
   bool in_syntax_ext_ = false;
   std::vector<LangMacroReg> *recording_ext_macros_ = nullptr;

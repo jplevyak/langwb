@@ -698,12 +698,15 @@ the callee's store, return or call that made the mode (W1's site).
   what analysis macros write, once they have all decided, with a new
   analysis (or the analysis hooks'): nodes a macro made that the checks
   had not seen (by id, or by place, form, callee and macro, for a copy
-  rebuilt under a new id). A language's checks check only what the
-  program's macros wrote: Own's checker on Own's own glue and oracle code
+  rebuilt under a new id). A language's checks skip a node only the
+  language's macros made: Own's checker on Own's own glue and oracle code
   reported it (its `let_items` glue around a `match`'s `let __m__` names
-  `let` ← `match`: both Own's). Its open edges are in the
-  [ROADMAP](ROADMAP.md) (Deferred: "Which nodes a language's checks
-  re-check").
+  `let` ← `match`: both Own's). Provenance names a form macro by its form
+  (`let`, not `let_items`), so the workbench records which form macros
+  each such name stood for. A first rule, "re-check only what names a
+  program macro", missed a program's `analysis_form_macro` for that
+  reason. The policy limit is in the [ROADMAP](ROADMAP.md) (Deferred:
+  "What a language's checks don't see").
 - **FO-24. Matching a field doesn't narrow the field.** After `match &n.left
   { Leaf => …, Node(…) => … }`, IFA narrows the match's own variable, not
   `n.left`, so storing into a field of `n.left` in the `Node` arm is a type

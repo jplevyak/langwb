@@ -326,10 +326,11 @@ Checks run first on the syntax stage's output, before analysis macros
 expand; once those have all decided, the checks run again, with a new
 analysis, on the code analysis macros wrote (a node a macro made that the
 checks have not seen: a spliced argument they saw is not checked twice).
-A language's checks (from its `#lang` module) check only what the
-program's own macros wrote, not the language's own macros' output, which
-is its implementation (so a language's check doesn't see code its own
-macro writes around a program's argument either; see the ROADMAP's
+A language's checks (from its `#lang` module) skip what only the
+language's own macros (and the workbench's) wrote, which is its
+implementation; a node any other macro had a hand in, the program's
+included, is checked. So a language's check doesn't see code its own
+macro writes around a program's argument either (see the ROADMAP's
 Deferred list).
 
 ### 5.7 Interface of a check, macro or hook body
