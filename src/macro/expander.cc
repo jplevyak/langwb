@@ -498,7 +498,12 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                      active_gdef, &lexical_env);
     ctx.set_intro_scope(intro);
+    AnalysisRound &r1 = analysis_round();
+    const bool asked_before = r1.asked_final;
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
+    if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
+      r1.note_waiting(syntax::form_display_name(node), node);
+    }
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
                   "form macro '%s' failed\n", node->symbol.c_str());
@@ -529,8 +534,13 @@ syntax::SyntaxObj *MacroExpander::expand_node(
         MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                          active_gdef, &lexical_env);
         ctx.set_intro_scope(intro);
+        AnalysisRound &r1 = analysis_round();
         const std::size_t errors_before = diag::error_count();
+        const bool asked_before = r1.asked_final;
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
+        if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
+          r1.note_waiting(callee->text, node);
+        }
         if (!expanded) {
           // A macro that reported why (`syntax_error`) needs no second line.
           if (diag::error_count() == errors_before) {
@@ -981,7 +991,12 @@ syntax::SyntaxObj *MacroExpander::expand_head(
     MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, depth, max_depth,
                      active_gdef, lexical_env);
     ctx.set_intro_scope(intro);
+    AnalysisRound &r1 = analysis_round();
+    const bool asked_before = r1.asked_final;
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
+    if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
+      r1.note_waiting(syntax::form_display_name(node), node);
+    }
     if (!expanded) {
       diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
                   "form macro '%s' failed\n", node->symbol.c_str());
@@ -1010,6 +1025,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
                collect_call_args(node->children[static_cast<size_t>(node->core.args)])) {
             if (a && !attrs->get_raw(a->node_id)) {
               ++r1.deferred;
+              r1.note_waiting(callee->text, node);
               return node;
             }
           }
@@ -1021,7 +1037,11 @@ syntax::SyntaxObj *MacroExpander::expand_head(
                          active_gdef, lexical_env);
         ctx.set_intro_scope(intro);
         const std::size_t errors_before = diag::error_count();
+        const bool asked_before = r1.asked_final;
         syntax::SyntaxObj *expanded = (*macro_fn)(flipped_in, ctx);
+        if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
+          r1.note_waiting(callee->text, node);
+        }
         if (!expanded) {
           // A macro that reported why (`syntax_error`) needs no second line.
           if (diag::error_count() == errors_before) {

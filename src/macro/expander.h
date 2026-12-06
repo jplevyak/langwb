@@ -40,6 +40,16 @@ struct AnalysisRound {
   int deferred = 0;
   int rewrites = 0;
   bool asked_final = false;  // a macro waited for the final round
+  // The first macro call this round that waited (its operands not yet
+  // analyzed, or for the final round), for the round limit's warning.
+  std::string waiting;
+  const syntax::SyntaxObj *waiting_at = nullptr;
+  void note_waiting(const std::string &name, const syntax::SyntaxObj *at) {
+    if (waiting.empty()) {
+      waiting = name;
+      waiting_at = at;
+    }
+  }
 };
 AnalysisRound &analysis_round();
 

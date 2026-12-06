@@ -380,13 +380,6 @@ extern "C" int64_t _CG_stx_is_core(int64_t h, const char *kind_name) {
   return std::string_view(langwb::parse::core_form_name(stx->core.kind)) == kind_name ? 1 : 0;
 }
 
-extern "C" int64_t _CG_stx_text_eq(int64_t h, const char *expected) {
-  if (!g_meta_session || !expected) return 0;
-  auto *stx = g_meta_session->lookup(h);
-  if (!stx) return 0;
-  return stx->text == expected ? 1 : 0;
-}
-
 static void append_leaf_text(const langwb::syntax::SyntaxObj *n, std::string &out) {
   if (!n) return;
   if (n->is_terminal) {
@@ -396,6 +389,18 @@ static void append_leaf_text(const langwb::syntax::SyntaxObj *n, std::string &ou
     return;
   }
   for (const auto *c : n->children) append_leaf_text(c, out);
+}
+
+// The node's own token is `expected`; a node without one (a wrapper around an
+// identifier, say) is compared by its source text, as `syntax_text` gives it.
+extern "C" int64_t _CG_stx_text_eq(int64_t h, const char *expected) {
+  if (!g_meta_session || !expected) return 0;
+  auto *stx = g_meta_session->lookup(h);
+  if (!stx) return 0;
+  if (!stx->text.empty()) return stx->text == expected ? 1 : 0;
+  std::string out;
+  append_leaf_text(stx, out);
+  return out == expected ? 1 : 0;
 }
 
 // Source text of a syntax node as a GC-allocated string: an identifier's name,

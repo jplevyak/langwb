@@ -751,8 +751,8 @@ for_syntax own_into => fn(e) =>
   else if k == 0 - 2 then
     own_q(cat3(syntax_text(syntax_core_child(into, "obj")), ".", syntax_text(syntax_core_child(into, "field"))))
   else if k == 0 - 3 then cat3("the closure at ", syntax_location(into), "")
-  else if string_equal(syntax_text(into), "__m__") then "a match"
-  else if string_equal(syntax_text(into), "__t__") then "a replace"
+  else if syntax_text_is(into, "__m__") then "a match"
+  else if syntax_text_is(into, "__t__") then "a replace"
   else own_q(syntax_text(into));
 for_syntax own_why => fn(e) =>
   let k = own_nth(e, 4) in
@@ -794,7 +794,7 @@ for_syntax own_unwrap => fn(n) =>
   else n;
 for_syntax own_call_of => fn(n, name) =>
   let u = own_unwrap(n) in
-  if syntax_core_form_is(u, "app") then string_equal(syntax_text(syntax_core_child(u, "fn")), name) else false;
+  if syntax_core_form_is(u, "app") then syntax_text_is(syntax_core_child(u, "fn"), name) else false;
 for_syntax own_is_lend => fn(n) => if own_call_of(n, "own_ref") then true else own_call_of(n, "own_mut");
 # A field `x.f` of a variable.
 for_syntax own_is_var_field => fn(u) =>
@@ -1017,7 +1017,7 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
   let rhs = syntax_core_child(n, "rhs") in
   let pm = syntax_property(n, "own_param_match") in {
   own_check_part_move(id, rhs, moved);
-  if (if string_equal(syntax_text(id), "__m__") then false else own_set_undroppable(own_node_set(rhs, 0, ""), "")) then
+  if (if syntax_text_is(id, "__m__") then false else own_set_undroppable(own_node_set(rhs, 0, ""), "")) then
     syntax_error(rhs, "Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)")
   else 0;
   # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
@@ -1056,7 +1056,7 @@ for_syntax own_check_part_move => fn(id, rhs, moved) =>
   if own_call_of(u, "variant_field") == false then 0
   else
     let o = own_unwrap(syntax_argument(u, 0)) in
-    if string_equal(syntax_text(o), "__m__") == false then 0
+    if syntax_text_is(o, "__m__") == false then 0
     else if own_is_borrow_local(moved, o) then 0
     else if own_owned(u) == false then 0
     else
@@ -1079,14 +1079,14 @@ for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
   else if own_projects_borrow(rhs, m1) then false
   else if is_nil(own_find(m2, id, 0)) == 0 then false
   else if own_droppable(rhs) == false then false
-  else if string_equal(syntax_text(id), "__m__") then own_binds_owned_fields(body) == false
+  else if syntax_text_is(id, "__m__") then own_binds_owned_fields(body) == false
   else true;
 # The same for one moved on one path only (FO-39): dropped at its end
 # unless its flag says it was moved.
 for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
   if own_is_borrow_local(m1, id) then false
   else if own_projects_borrow(rhs, m1) then false
-  else if string_equal(syntax_text(id), "__m__") then false
+  else if syntax_text_is(id, "__m__") then false
   else if own_is_lambda(rhs) then
     (if own_assigns(body, id) then false
      else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
@@ -1118,7 +1118,7 @@ for_syntax own_kept_droppable => fn(x, i, n, moved) =>
   else own_kept_droppable(x, i + 1, n, moved);
 for_syntax own_moved_into_closure_droppable => fn(l, name) =>
   if is_nil(l) != 0 then false
-  else if (if own_nth(l, 4) == 0 - 3 then string_equal(syntax_text(own_nth(l, 0)), name) else false)
+  else if (if own_nth(l, 4) == 0 - 3 then syntax_text_is(own_nth(l, 0), name) else false)
   then own_droppable(own_nth(l, 0))
   else own_moved_into_closure_droppable(own_skip(l), name);
 
@@ -1712,7 +1712,7 @@ for_syntax own_param_index => fn(f, name, i) =>
   else own_param_index(f, name, i + 1);
 # The first identifier named `name` in `n` (a capture's use in the body), or 0.
 for_syntax own_find_ident => fn(n, name) =>
-  if syntax_is_identifier(n) then (if string_equal(syntax_text(n), name) then n else 0)
+  if syntax_is_identifier(n) then (if syntax_text_is(n, name) then n else 0)
   else own_find_ident_from(n, 0, name);
 for_syntax own_find_ident_from => fn(n, i, name) =>
   if i >= syntax_child_count(n) then 0
@@ -2017,7 +2017,7 @@ for_syntax own_lent_mode => fn(l, id) =>
   else if syntax_free_identifiers_equal(head(l), id) then head(tail(l))
   else own_lent_mode(tail(tail(l)), id);
 for_syntax own_mark_param_matches => fn(n, lent) =>
-  if (if syntax_core_form_is(n, "let") then string_equal(syntax_text(own_unwrap(syntax_core_child(n, "bind"))), "__m__") else false) then {
+  if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__m__") else false) then {
     let rhs = own_unwrap(syntax_core_child(n, "rhs")) in
     if (if syntax_is_identifier(rhs) then own_owned(rhs) else false) then
       (let mode = own_lent_mode(lent, rhs) in if mode != 0 then syntax_annotate(n, "own_param_match", mode) else 0)

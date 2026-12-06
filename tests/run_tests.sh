@@ -232,6 +232,23 @@ expect_eval "guest_analysis_stage_decline_fallback" '
   my_abs(0 - 7) + my_abs(runtime_val(0 - 11))
 ' "1010"
 
+# An analysis macro that never stops waiting: at the round limit the stage
+# says which macro waited, and makes it decide (it doesn't stop silently).
+out_round_limit=$("$LANGWB" -e '
+  analysis_macro spin =>
+    let c = syntax_form() in
+    if analysis_is_final_round() == 1 then syntax_parse("expr", "7")
+    else syntax_template("expr", "spin(0 + $1)", syntax_argument(c, 0));
+  spin(1)
+' 2>&1)
+if [[ "$out_round_limit" == "<input>:6:2: warning: the analysis stage stopped after 16 rounds while 'spin' was still waiting for its arguments to be analyzed; it decides with what the analysis knows now
+7" ]]; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [analysis_stage_round_limit_warns]: got '$out_round_limit'" >&2
+  FAIL=$((FAIL + 1))
+fi
+
 # 2. Deeper hygiene tests (§2.9)
 expect_eval "hygiene_nested_with_tmp" \
   "let tmp = 100 in with_tmp(10, with_tmp(20, tmp))" "130"

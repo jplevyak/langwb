@@ -248,7 +248,9 @@ macro of the same name.
 
 An analysis macro can also read the analysis (§7.2). The analysis stage runs in rounds:
 a call whose arguments another macro just wrote waits for the next round,
-and `analysis_is_final_round()` says whether this is the last one.
+and `analysis_is_final_round()` says whether this is the last one. After
+16 rounds the stage warns, naming a macro still waiting, and makes every
+analysis macro decide in a final round.
 
 `syntax_template(nt, "text", a, …)` is a call macro of the workbench: it
 parses `"text"` (a string literal) from non-terminal `nt` and fills its
@@ -496,7 +498,7 @@ function*).
 | `syntax_children(n)` | the children, as a `cons` list |
 | `syntax_children_named(n, p)` | the nodes of production `p` under `n`, as a `cons` list |
 | `syntax_text(n)` | the node's source text |
-| `syntax_text_is(n, s)` | the node's own token is `s` (a wrapper node has none: compare `syntax_text(n)` for those) |
+| `syntax_text_is(n, s)` | the node's own token is `s`; a node without one (a wrapper) is compared by its source text, as `syntax_text(n)` gives it |
 | `syntax_production_is(n, p)` | the node is of production `p` |
 | `syntax_core_form_is(n, k)` | the node is the core form `k` (§6.2) |
 | `syntax_core_child(n, slot)` | the child in a core form's slot (§6.2: `"rhs"`, `"body"`, `"test"`, `"then"`, `"else"`, `"fn"`, `"obj"`, `"field"`, …), wherever the grammar puts it; `0` if none |

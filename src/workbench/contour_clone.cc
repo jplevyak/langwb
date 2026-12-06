@@ -2129,6 +2129,8 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
 
       r1.deferred = r1.rewrites = 0;
       r1.asked_final = false;
+      r1.waiting.clear();
+      r1.waiting_at = nullptr;
       attrs.begin_demand_recording();
       syntax::SyntaxObj *expanded =
           expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
@@ -2157,6 +2159,30 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       // waits for its operands to settle (`analysis_is_final_round`) sees
       // the program again after the others have rewritten theirs. When a
       // round rewrites nothing more, the final round makes it decide.
+      const bool last_round = round + 1 == kMaxFixpointRounds;
+      if (last_round && !demands.empty() && split_rounds < kMaxSplitRounds) {
+        diag::emitf(diag::Severity::Warning, "analysis", diag::SourceRange{},
+                    "the analysis stage stopped after %d rounds while an analysis macro "
+                    "still asked for a constant the analysis could not give it\n",
+                    kMaxFixpointRounds);
+      }
+      if (!r1.final && last_round && (r1.deferred > 0 || r1.asked_final)) {
+        // Out of rounds with a macro still waiting: say which, and make
+        // every analysis macro decide now rather than leave its call
+        // unexpanded.
+        diag::emitf(diag::Severity::Warning, "analysis",
+                    r1.waiting_at ? syntax::range_of(r1.waiting_at) : diag::SourceRange{},
+                    "the analysis stage stopped after %d rounds while %s was still "
+                    "waiting for %s; it decides with what the analysis knows now\n",
+                    kMaxFixpointRounds,
+                    r1.waiting.empty() ? "an analysis macro" : ("'" + r1.waiting + "'").c_str(),
+                    r1.deferred > 0 ? "its arguments to be analyzed"
+                                    : "the others to settle (analysis_is_final_round)");
+        r1.final = true;
+        r1.deferred = r1.rewrites = 0;
+        expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
+        if (!expanded) return false;
+      }
       if (!r1.final && round + 1 < kMaxFixpointRounds) {
         if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
           cur = expanded;

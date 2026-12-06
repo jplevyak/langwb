@@ -468,6 +468,11 @@ Same format as [STEP11_DOGFOOD_LANG.md §7](STEP11_DOGFOOD_LANG.md):
 each entry names the friction, the workaround, and the fix (or why
 there is none).
 
+Each milestone's **Not yet** list (and M0's "does not do") is what was
+left when that milestone ended; later milestones did it. What is still
+open is in the entries themselves (FO-24's first half, FO-30's by-design
+limit) and in the [ROADMAP](ROADMAP.md)'s Deferred list.
+
 ### M0: the spike (2026-12-03)
 
 The programs are in [`examples/own/m0/`](../examples/own/m0/), written in
@@ -631,7 +636,9 @@ them first; and at a call, `&`/`&mut` against the parameter's mode (M0).
 - **FO-18. `syntax_text_is` compares a node's own token.** On a wrapper
   node it is empty, so comparing an identifier's wrapper against `"Nil"`
   was always false. *Workaround:* `string_equal(syntax_text(n), …)`;
-  the reference manual now says so.
+  the reference manual now says so. *Fixed (after M5, general):* a node
+  without its own token is compared by its source text, as `syntax_text`
+  gives it; Own's checker uses `syntax_text_is` again.
 - **FO-19. Messages need locations and notes.** *Fixed* (general):
   `syntax_location(n)` and `syntax_error_note(n, msg, m, note)`.
 - **FO-20. W9.** *Done:* `syntax_core_child(n, slot)`; the checker reads
