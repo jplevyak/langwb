@@ -700,10 +700,10 @@ the callee's store, return or call that made the mode (W1's site).
   had not seen (by id, or by place, form, callee and macro, for a copy
   rebuilt under a new id). A language's checks check only what the
   program's macros wrote: Own's checker on Own's own glue and oracle code
-  reported it (user code Own's output carries, expanded again, names
-  only `let` ← `match` as its origin). A known limit, with a sketch of
-  the precise rule, is in the [ROADMAP](ROADMAP.md) (Deferred: "Which
-  macro's expansion made a node").
+  reported it (its `let_items` glue around a `match`'s `let __m__` names
+  `let` ← `match`: both Own's). Its open edges are in the
+  [ROADMAP](ROADMAP.md) (Deferred: "Which nodes a language's checks
+  re-check").
 - **FO-24. Matching a field doesn't narrow the field.** After `match &n.left
   { Leaf => …, Node(…) => … }`, IFA narrows the match's own variable, not
   `n.left`, so storing into a field of `n.left` in the `Node` arm is a type

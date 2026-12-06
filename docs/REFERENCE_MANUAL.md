@@ -329,8 +329,8 @@ checks have not seen: a spliced argument they saw is not checked twice).
 A language's checks (from its `#lang` module) check only what the
 program's own macros wrote, not the language's own macros' output, which
 is its implementation (so a language's check doesn't see code its own
-macro writes around a program's argument either: a known limit, see the
-ROADMAP's Deferred list).
+macro writes around a program's argument either; see the ROADMAP's
+Deferred list).
 
 ### 5.7 Interface of a check, macro or hook body
 
