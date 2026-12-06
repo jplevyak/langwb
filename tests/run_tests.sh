@@ -5210,6 +5210,14 @@ rm -f "$AOT_TMP_DIR/s17_drop_flags"
 if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" >/dev/null 2>&1 &&
    [[ "$("$AOT_TMP_DIR/s17_drop_flags" 2>&1)" == "$(cat examples/own/drop_flags.expected)" ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [s17_fo39_aot]" >&2; FAIL=$((FAIL + 1)); fi
+# LANGWB_ALLOC_STATS=1: a built program reports what it allocated and what
+# its drops freed (with the collector off, the rest would leak); under the
+# JIT, which shares langwb's heap, nothing is reported.
+got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null)"
+if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(27\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_built]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$(LANGWB_ALLOC_STATS=1 "$LANGWB" examples/own/drop_flags.own 2>&1 >/dev/null)"
+if [[ -z "$got" ]]; then PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_jit_silent]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 # FO-49: a temporary whose borrow a call returns lives to the end of its
 # statement (bound first, dropped after), JIT and AOT, freed or not.
 _expect_file "s17_fo49_temporaries" "examples/own/temporaries.own"

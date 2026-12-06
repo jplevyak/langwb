@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 enum {
   WB_TAG_INT = 0,
@@ -77,7 +78,36 @@ static void wb_emit_cstr(const char *s) {
   if (s) wb_emit_bytes(s, strlen(s));
 }
 
-void _CG_gc_init(void) { GC_INIT(); }
+// `LANGWB_ALLOC_STATS=1`: at exit, the bytes the program allocated and the
+// bytes its drops freed (`_CG_wb_free`), on stderr. With the collector off
+// (Boehm's `GC_DONT_GC=1`), the rest is what a program without a collector
+// would leak (plus what is live at exit).
+static uint64_t wb_freed_bytes, wb_freed_blocks;
+// Set by langwb itself: under the JIT a program shares langwb's heap (and
+// compile-time code runs there too), so only a built program reports.
+int _CG_wb_hosted = 0;
+static uint64_t wb_alloc_base;
+static unsigned long wb_gc_base;
+static pid_t wb_stats_pid;
+static void wb_alloc_stats(void) {
+  if (getpid() != wb_stats_pid) return;
+  uint64_t total = (uint64_t)GC_get_total_bytes() - wb_alloc_base;
+  fprintf(stderr, "alloc bytes=%llu freed_by_drops=%llu (%llu blocks) not_freed=%llu collections=%lu\n",
+          (unsigned long long)total, (unsigned long long)wb_freed_bytes,
+          (unsigned long long)wb_freed_blocks,
+          (unsigned long long)(total > wb_freed_bytes ? total - wb_freed_bytes : 0),
+          (unsigned long)(GC_get_gc_no() - wb_gc_base));
+}
+void _CG_gc_init(void) {
+  GC_INIT();
+  const char *e = getenv("LANGWB_ALLOC_STATS");
+  if (e && e[0] == '1' && !_CG_wb_hosted) {
+    wb_alloc_base = (uint64_t)GC_get_total_bytes();
+    wb_gc_base = (unsigned long)GC_get_gc_no();
+    wb_stats_pid = getpid();
+    atexit(wb_alloc_stats);
+  }
+}
 void _CG_set_argv(int argc, char **argv) {
   (void)argc;
   (void)argv;
@@ -429,6 +459,8 @@ int64_t _CG_wb_free(void *o) {
     scribble = e && e[0] == '1';
   }
   if (!o || GC_base(o) != o) return 0;
+  wb_freed_bytes += GC_size(o);
+  ++wb_freed_blocks;
   if (scribble) memset(o, 0xdb, GC_size(o));
   GC_FREE(o);
   return 1;

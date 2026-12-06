@@ -636,6 +636,8 @@ else a language binds itself, with `prim … c_call`.
 | `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops, moves and borrows (the oracle). |
 | `OWN_FREE=0` | Own only: a drop doesn't free the value (the collector reclaims it, as before FO-50). |
 | `LANGWB_FREE_SCRIBBLE=1` | A freed block (Own's drops, FO-50) is filled with `0xdb` first, so a use after its free reads garbage. For tests. |
+| `LANGWB_ALLOC_STATS=1` | A program built with `langwb build` prints, at exit, the bytes it allocated and the bytes its drops freed (`alloc bytes=… freed_by_drops=… (N blocks) not_freed=… collections=…`). With the collector off (`GC_DONT_GC=1`), `not_freed` is what the program would leak without one, plus what is live at exit. Not under the JIT, which shares langwb's heap. |
+| `GC_DONT_GC=1` | The collector never collects (Boehm's own variable): memory comes back only through explicit frees, such as Own's drops. |
 | `LANGWB_DEBUG_MODES=1` | Print each contour's parameter modes and their reasons, and the pass's time (`analysis_param_mode`, §7.2). |
 | `LANGWB_DUMP_IF1=1` | Dump the generated IF1 and IFA's verbose diagnostics. |
 | `LANGWB_TRACE=1` | Print each smoke test as it runs. |

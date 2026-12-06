@@ -440,8 +440,11 @@ void print_usage() {
 
 }  // namespace
 
+extern "C" int _CG_wb_hosted;
+
 int main(int argc, char **argv) {
   GC_INIT();
+  _CG_wb_hosted = 1;  // LANGWB_ALLOC_STATS is for built programs (langwb_rt.c)
   // With LANGWB_IFA_RUNS (see run_ifa_analyze in bridge.cc), also report the
   // collector's work at exit (Step 13 M0).
   if (const char *e = std::getenv("LANGWB_IFA_RUNS"); e && *e && std::strcmp(e, "0") != 0) {
