@@ -178,7 +178,7 @@ program "" [id=4680 type=string]
                   expr ""\n"" [id=3299 type=string]
                 expr "true" [id=3311 type=int64 const=1]
                 expr "false" [id=3314 type=int64 const=0]
-        [a-zA-Z_][a-zA-Z0-9_]* "words" [id=3368]
+        [a-zA-Z_][a-zA-Z0-9_]* "words" [id=3368 type=closure]
               [a-zA-Z_][a-zA-Z0-9_]* "s" [id=3373 type=string]
           expr "do
   var acc = MNil;
@@ -314,7 +314,7 @@ end" [id=3377 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
                             expr "rest" [id=3781 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
                                 expr "w" [id=3786 type=string]
                   expr "match_failure()" [id=3801]
-        [a-zA-Z_][a-zA-Z0-9_]* "count_words" [id=3930]
+        [a-zA-Z_][a-zA-Z0-9_]* "count_words" [id=3930 type=closure]
               [a-zA-Z_][a-zA-Z0-9_]* "ws" [id=3935 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
           expr "ws
   |> fold_l(MNil, fn (entries, w) =>

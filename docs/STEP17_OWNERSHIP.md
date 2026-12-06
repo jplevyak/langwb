@@ -687,7 +687,14 @@ the callee's store, return or call that made the mode (W1's site).
   computed with `copy` still the identity, so `find` returning
   `Some(copy(&e))` "kept" its parameter. *Fixed* (general):
   `transfer_result_copy(k)`, a result with argument `k`'s types that the
-  mode pass treats as a new value.
+  mode pass treats as a new value. *Later* (general): checks also run on
+  what analysis macros write, once they have all decided, with a new
+  analysis (or the analysis hooks'): nodes a macro made that the checks
+  had not seen (by id, or by place, form, callee and macro, for a copy
+  rebuilt under a new id). A language's checks check only what the
+  program's macros wrote: Own's checker on Own's own glue and oracle code
+  reported it (its templates' `let`s, expanded, name only `let` as their
+  origin).
 - **FO-24. Matching a field doesn't narrow the field.** After `match &n.left
   { Leaf => …, Node(…) => … }`, IFA narrows the match's own variable, not
   `n.left`, so storing into a field of `n.left` in the `Node` arm is a type
@@ -764,7 +771,14 @@ A capture that is itself a borrow is lent on (or, kept, an error).
   warns of dead code; not at `main`, a `drop` (Own calls it, after the
   check), a closure inside a function it already warned of, or a function
   reached through the workbench's contour copies (`__c_insert_0`: the
-  original is left uncalled). New: `syntax_warning`, and
+  original is left uncalled). *Later:* such a closure's value has
+  attributes again: IFA took a closure nothing applies out of the value's
+  type (`remove_unused_closures`, so code generation has no function to
+  point at), which made `analysis_type_name` empty and
+  `analysis_function_id(add(0))` 0, unless something happened to call
+  it; it now keeps them on the AVar (`unused_closures`) for the bridge,
+  so the queries see a closure, its function and its type. Its function
+  still has no modes. New: `syntax_warning`, and
   `analysis_function_reached` (a parameter count of -1 meant either "no
   analysis" or "no parameters"). On the way, the oracle's birth hook,
   which wraps a constructor call before the call around it reads the
@@ -952,9 +966,9 @@ when scopes drop nothing).
   that arrive later are sorted too. Its value is a constant when every
   value `v` may be agrees (the other branch is then never analyzed); its
   code compares a plain function's address, then a closure's slot 0. On
-  the way: an analysis macro whose argument is a parameter used nowhere
-  else expanded before its other arguments were analyzed
-  (`analysis_function_id(add(0))` saw nothing), and at the syntax stage
+  the way: `analysis_function_id(add(0))` saw nothing unless something
+  called the closure (IFA removed closures nothing applies; since fixed,
+  FO-30), and at the syntax stage
   every analysis query reads 0, so a macro writing `closure_is` must write
   something neutral when the id is 0. Step 3 is done: Own's glue for a
   set of closure types that keep different captures is a chain of

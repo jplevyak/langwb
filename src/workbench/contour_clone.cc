@@ -1760,6 +1760,12 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
+      // Checking what analysis macros wrote: only new nodes a macro made,
+      // and not a language's check on its own macros' output.
+      if (checked_nodes_) {
+        if (node->origin_macro.empty() || checked_nodes_->seen(node)) continue;
+        if (entry.from_lang && !made_by_program_macro(node)) continue;
+      }
       if (!entry.fn(node, ctx)) {
         // Inside a copy a check's split made: the calls that reach it.
         // Through the copies a wrapper's calls are in (`g(0)` -> `h(x)`),
@@ -1848,6 +1854,90 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
   return ok;
 }
 
+std::string Workbench::CheckedNodes::place(const syntax::SyntaxObj *n) {
+  std::string key = std::string(n->file ? n->file : "") + ":" + std::to_string(n->line) + ":" +
+                    std::to_string(n->col) + ":" + std::to_string(static_cast<int>(n->core.kind)) + ":" +
+                    std::string(n->origin_macro);
+  if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
+      static_cast<size_t>(n->core.fn) < n->children.size()) {
+    const syntax::SyntaxObj *f = n->children[static_cast<size_t>(n->core.fn)];
+    while (f && !f->is_terminal && f->children.size() == 1) f = f->children[0];
+    if (f && f->is_terminal) key += ":" + f->text;
+  }
+  return key;
+}
+void Workbench::CheckedNodes::add(const syntax::SyntaxObj *n) {
+  ids.insert(n->node_id);
+  if (n->line > 0) places.insert(place(n));
+}
+bool Workbench::CheckedNodes::seen(const syntax::SyntaxObj *n) const {
+  return ids.count(n->node_id) || (n->line > 0 && places.count(place(n)));
+}
+
+namespace {
+void collect_checked(const syntax::SyntaxObj *n, Workbench::CheckedNodes &out) {
+  if (!n || n->is_terminal) return;
+  out.add(n);
+  for (const syntax::SyntaxObj *c : n->children) collect_checked(c, out);
+}
+}  // namespace
+
+// Was `n` made by a macro the program declared (not its `#lang`)? A
+// language's checks check only that: what the language's own macros write
+// is its implementation. (Its provenance may name only an inner macro, a
+// `let` the language's template wrote, so this asks for the program's.)
+bool Workbench::made_by_program_macro(const syntax::SyntaxObj *n) const {
+  if (program_macro_names_.count(std::string(n->origin_macro))) return true;
+  for (const auto &o : n->outer_origins)
+    if (program_macro_names_.count(std::string(o.macro))) return true;
+  return false;
+}
+
+// Is there, among the nodes a macro made since `seen` (analysis-stage
+// output), one a check names: its core form, or a call's callee?
+bool Workbench::has_new_check_target(const syntax::SyntaxObj *n, const CheckedNodes &seen) const {
+  if (!n || n->is_terminal) return false;
+  if (!n->origin_macro.empty() && !seen.seen(n)) {
+    if (n->core.kind != parse::CoreFormKind::None && static_checks_.count(parse::core_form_name(n->core.kind)))
+      return true;
+    if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
+        static_cast<size_t>(n->core.fn) < n->children.size()) {
+      const syntax::SyntaxObj *f = n->children[static_cast<size_t>(n->core.fn)];
+      while (f && !f->is_terminal && f->children.size() == 1) f = f->children[0];
+      if (f && f->is_terminal) {
+        std::string key = f->text;
+        if (const ifa_bridge::ModuleView *view = prims_.view_for(f->scopes)) {
+          if (auto it = view->provided.find(key); it != view->provided.end()) key = it->second;
+        }
+        if (static_checks_.count(key)) return true;
+      }
+    }
+  }
+  for (const syntax::SyntaxObj *c : n->children)
+    if (has_new_check_target(c, seen)) return true;
+  return false;
+}
+
+// Checks on what analysis macros wrote (`seen`: the nodes the checks saw
+// before), with the final program's analysis (`attrs`, or one made here).
+bool Workbench::check_analysis_stage_output(syntax::SyntaxObj *final_stx, const parse::DynamicGrammar &gram,
+                                            syntax::ScopeAllocator &scopes,
+                                            const CheckedNodes &seen,
+                                            const ifa_bridge::AnalysisAttrs *attrs) {
+  ifa_bridge::AnalysisAttrs own;
+  if (!attrs) {
+    ifa_bridge::ScopedAnalysisPurpose purpose("analysis-stage-checks");
+    if (!ifa_bridge::analyze_syntax(final_stx, &prims_, &own)) return false;
+    attrs = &own;
+  }
+  struct Restore {
+    const CheckedNodes *&slot;
+    ~Restore() { slot = nullptr; }
+  } restore{checked_nodes_};
+  checked_nodes_ = &seen;
+  return run_static_checks(final_stx, gram, scopes, *attrs);
+}
+
 bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,
                                       syntax::ScopeAllocator &scopes, const EvalOptions &opts,
                                       syntax::SyntaxObj **out_final) {
@@ -1933,6 +2023,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     syntax::SyntaxObj *cur = stx0;
     clone_call_sites_.clear();
     bool recheck = false;
+    CheckedNodes checked_ids;  // the nodes checks saw
     int check_split_rounds = 0;
     static constexpr int kMaxCheckSplitRounds = 2;
     for (int round = 0; round < kMaxFixpointRounds; ++round) {
@@ -2007,6 +2098,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         attrs.begin_demand_recording();
         bool ok = run_static_checks(cur, gram, scopes, attrs);
         auto check_demands = attrs.end_demand_recording();
+        collect_checked(cur, checked_ids);
         if (!ok) return false;
         recheck = false;
         // A check asked for a constant it could not see (a divisor merged
@@ -2082,6 +2174,13 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       break;
     }
 
+    // What analysis macros wrote is checked too, once they have all decided
+    // (the analysis hooks' analysis, when there are hooks, serves both).
+    bool checks_after = final_stx && !static_checks_.empty() && !checked_ids.empty() &&
+                        has_new_check_target(final_stx, checked_ids);
+    if (checks_after && !analysis_stage_.has_node_hooks()) {
+      if (!check_analysis_stage_output(final_stx, gram, scopes, checked_ids, nullptr)) return false;
+    }
     // Analysis hooks (`hook analysis_record`, …; Step 16 M5) run once, after
     // every analysis macro has decided, over the program as analyzed then: a
     // language erases a representation that its checks needed (Calc's
@@ -2098,6 +2197,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           }
         }
         if (!analyzed) return false;
+        if (checks_after && !check_analysis_stage_output(final_stx, gram, scopes, checked_ids, &attrs)) return false;
         pre_hook_param_modes_.clear();
         for (const auto &[id, a] : attrs.all()) {
           if (!a.param_modes.empty()) pre_hook_param_modes_[id] = a.param_modes;

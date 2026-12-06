@@ -2613,7 +2613,25 @@ analysis_macro is_add =>
   0
 }
 ML
-for t in "narrow:506 306 0" "mixed:16 22 18 0"; do
+# A closure that nothing calls (`add(0)` here, an argument the macro only
+# reads) is still seen by the queries: IFA removes it from the program
+# (remove_unused_closures), but keeps it for them (`unused_closures`).
+sed 's|  def describe = fn(g) => describe_as(g, add(0)) + g(0) \* 0;|  def describe = fn(g) => describe_as(g, add(0));|' \
+  "$AOT_TMP_DIR/clomix/narrow.ml" > "$AOT_TMP_DIR/clomix/whole.ml"
+cat > "$AOT_TMP_DIR/clomix/uncalled.ml" <<'ML'
+analysis_macro probe =>
+  let e = syntax_argument(syntax_form(), 0) in
+  syntax_int64((if string_equal(analysis_type_name(e, 0), "closure") then 100 else 0) +
+               (if string_length(analysis_closure_type_name(e)) > 0 then 10 else 0) +
+               (if analysis_function_id(e) != 0 then 1 else 0));
+{
+  def add = fn(n) => fn(y) => y + n;
+  def d = fn(g) => probe(add(g));
+  println(d(1));
+  0
+}
+ML
+for t in "narrow:506 306 0" "mixed:16 22 18 0" "whole:506 306 0" "uncalled:111 0"; do
   f="${t%%:*}"; want="$(printf '%s\n' ${t#*:})"
   got="$("$LANGWB" "$AOT_TMP_DIR/clomix/$f.ml" 2>&1)" || true
   if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
@@ -2622,6 +2640,43 @@ for t in "narrow:506 306 0" "mixed:16 22 18 0"; do
      [[ "$("$AOT_TMP_DIR/clomix/$f" 2>&1)" == "$want" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [closure_is_${f}_aot]" >&2; FAIL=$((FAIL + 1)); fi
 done
+# Checks see what analysis macros write: the program's `twice` writes
+# `half(0)`, which `check call half` reports (it ran on the syntax stage's
+# output only). A check isn't run again on code it saw (`half(4)`, spliced
+# by `twice` twice: one warning), and a language's checks don't check its
+# own macros' output (Own's checker on Own's glue: the Own tests).
+mkdir -p "$AOT_TMP_DIR/stage_checks"
+cat > "$AOT_TMP_DIR/stage_checks/written.ml" <<'ML'
+check call half =>
+  let d = syntax_argument(syntax_form(), 0) in
+  if analysis_is_constant_int64(d) then (if analysis_constant_int64(d) == 0 then syntax_error(d, "half of zero") else 0) else 0;
+def half = fn(x) => x / 2;
+analysis_macro twice => syntax_template("expr", "half($1) + half(0)", syntax_argument(syntax_form(), 0));
+{
+  println(twice(4));
+  0
+}
+ML
+cat > "$AOT_TMP_DIR/stage_checks/spliced.ml" <<'ML'
+check call half =>
+  let d = syntax_argument(syntax_form(), 0) in
+  if analysis_is_constant_int64(d) then
+    (if analysis_constant_int64(d) == 0 then syntax_error(d, "half of zero")
+     else { syntax_warning(d, "half of a constant"); 0 })
+  else 0;
+def half = fn(x) => x / 2;
+analysis_macro twice => syntax_template("expr", "$1 + $1", syntax_argument(syntax_form(), 0));
+{
+  println(twice(half(4)));
+  0
+}
+ML
+got="$("$LANGWB" "$AOT_TMP_DIR/stage_checks/written.ml" 2>&1)" || true
+if [[ "$got" == *"7:10: error: half of zero"*"in expansion of 'twice'"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [analysis_stage_output_checked]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$("$LANGWB" "$AOT_TMP_DIR/stage_checks/spliced.ml" 2>&1)" || true
+if [[ "$got" == "$(printf '%s\n4\n0' "$AOT_TMP_DIR/stage_checks/spliced.ml:10:21: warning: half of a constant")" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [analysis_stage_output_checked_once]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
 # Integer division by zero stops the program with a message at the
 # division's line (it was LLVM's undefined `sdiv x, 0`: garbage, or a crash

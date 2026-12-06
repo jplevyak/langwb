@@ -8,7 +8,8 @@ run 0 syntax_stage ok passes=3
 run 1 check-jit binop ok passes=2
 run 2 check-jit norm2 ok passes=2
 clone contour-record total cloned call_sites=2 groups=2 redirected=2 run=0
+run 3 analysis-stage-checks ok passes=2
 final expr/253
-run 3 final ok passes=2
+run 4 final ok passes=2
 end module 0 ok forms=3
 end ok modules=1

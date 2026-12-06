@@ -798,8 +798,18 @@ extern "C" int64_t _CG_attr_fn_capture_count(int64_t h) {
 // for `analysis_closure_capture_*`), or "".
 extern "C" const char *_CG_attr_closure_type_name(int64_t h) {
   if (syntax_stage_reads_analysis("analysis_closure_type_name")) return gc_string("");
-  const auto *a = fn_attr(h);
-  return gc_string(a ? a->closure_type : std::string());
+  // (Not fn_attr: a closure nothing calls has no parameter modes, but it
+  // has a type.)
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return gc_string("");
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->closure_type.empty()) return gc_string(a->closure_type);
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return gc_string("");
 }
 extern "C" const char *_CG_attr_fn_param_name(int64_t h, int64_t i) {
   if (syntax_stage_reads_analysis("analysis_function_param_name")) return gc_string("");

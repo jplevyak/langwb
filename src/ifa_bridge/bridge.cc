@@ -3277,10 +3277,19 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         continue;
       }
       AVar *av = make_AVar(v, es);
-      if (!av || !av->out || av->out->n == 0) continue;
+      if (!av) continue;
+      // What the value may be: its type, and the closures made here that
+      // nothing called (IFA removes them from the program; a query still
+      // sees them: `analysis_type_name` is "closure", and which function).
+      std::vector<CreationSet *> vals;
+      if (av->out)
+        for (CreationSet *cs : *av->out) vals.push_back(cs);
+      if (av->unused_closures)
+        for (CreationSet *cs : *av->unused_closures) vals.push_back(cs);
+      if (vals.empty()) continue;
       saw_av = true;
       saw_any_value = true;
-      for (CreationSet *cs : *av->out) {
+      for (CreationSet *cs : vals) {
         if (cs && cs->sym && cs->sym->fun) {
           fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
           fn_captures = std::max(fn_captures, 0);
@@ -3306,7 +3315,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       // used. Liveness can't tell those from unused ones, so they count
       // as live, conservatively (Step 14 A2).
       attr.live_known = true;
-      CreationSet *only = av->out->n == 1 ? av->out->v[0] : nullptr;
+      CreationSet *only = vals.size() == 1 ? vals[0] : nullptr;
       bool folded = only && only->sym && (only->sym->is_constant || only->sym->is_fun);
       if (av->live || folded) {
         attr.live = true;
@@ -3411,8 +3420,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         ca.all_same_const = false;
         all_same_const = false;
       }
-      for (int i = 0; i < av->out->n; ++i) {
-        CreationSet *cs = av->out->v[i];
+      for (CreationSet *cs : vals) {
         // Field constants (Step 16 M3): one constant per field name, across
         // every record this value may be.
         if (cs) {

@@ -265,6 +265,30 @@ class Workbench {
   // may erase what made a mode (Own's `drop` keeps its argument).
   std::unordered_map<uint64_t, std::vector<ifa_bridge::ParamModeAttr>> pre_hook_param_modes_;
   const std::vector<CloneCall> *checking_clone_calls_ = nullptr;
+  // Checks on what analysis macros wrote: the nodes checks have already
+  // seen (only nodes not among them, and made by a macro, are checked
+  // again), and the macros a `#lang` module declared (a language's checks
+  // don't check its own macros' output: that is its implementation).
+  // A node counts as seen by id, or, for a copy an analysis macro rebuilt
+  // under a new id, by where it is, what form, which callee and which
+  // macro wrote it.
+ public:
+  struct CheckedNodes {
+    std::unordered_set<uint64_t> ids;
+    std::unordered_set<std::string> places;
+    static std::string place(const syntax::SyntaxObj *n);
+    void add(const syntax::SyntaxObj *n);
+    bool seen(const syntax::SyntaxObj *n) const;
+    bool empty() const { return ids.empty(); }
+  };
+
+ private:
+  const CheckedNodes *checked_nodes_ = nullptr;
+  bool made_by_program_macro(const syntax::SyntaxObj *n) const;
+  bool has_new_check_target(const syntax::SyntaxObj *n, const CheckedNodes &seen) const;
+  bool check_analysis_stage_output(syntax::SyntaxObj *final_stx, const parse::DynamicGrammar &gram,
+                                   syntax::ScopeAllocator &scopes, const CheckedNodes &seen,
+                                   const ifa_bridge::AnalysisAttrs *attrs);
   // Records a contour-cloning decision while recording (Step 13 M3).
   void note_clone_decision(CloneDecision d) const;
   bool recording_clones() const { return compilation_ && compilation_->recorder; }
@@ -375,6 +399,7 @@ class Workbench {
   std::vector<std::pair<std::string, syntax::SyntaxObj *>> for_syntax_defs_;
   std::unordered_map<std::string, SyntaxExtDelta> syntax_exts_;
   std::unordered_map<std::string, std::vector<StaticCheckEntry>> static_checks_;
+  std::unordered_set<std::string> program_macro_names_;  // macros the program (not a `#lang`) declared
   std::vector<GrammarOp> *recording_gram_ops_ = nullptr;
   bool in_syntax_ext_ = false;
   std::vector<LangMacroReg> *recording_ext_macros_ = nullptr;

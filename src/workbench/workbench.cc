@@ -3682,6 +3682,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
                                          bool is_analysis_stage, std::string name,
                                          syntax::SyntaxObj *body_stx) {
   if (!body_stx) return false;
+  if (loading_lang_depth_ == 0) program_macro_names_.insert(name);
   if (is_analysis_stage && !is_form && !prims_.has(name)) {
     prims_.register_prim(name, ifa_bridge::PrimitiveHandler{
                                    .transfer =

@@ -320,6 +320,14 @@ some calls of a function but merged with others, the function is copied
 per call site and the checks run again (at most two rounds), so a check
 sees each call's own constants.
 
+Checks run first on the syntax stage's output, before analysis macros
+expand; once those have all decided, the checks run again, with a new
+analysis, on the code analysis macros wrote (a node a macro made that the
+checks have not seen: a spliced argument they saw is not checked twice).
+A language's checks (from its `#lang` module) check only what the
+program's own macros wrote, not the language's own macros' output, which
+is its implementation.
+
 ### 5.7 Interface of a check, macro or hook body
 
 In every phase-1 body: `syntax_form()` is the node; the syntax API (§7.1)
@@ -530,7 +538,7 @@ being expanded), unless it says otherwise.
 | `analysis_is_monomorphic(e)` | `e` has one type |
 | `analysis_has_field(e, f)` | `e` may be a record with field `f` |
 | `analysis_field_count(e)`, `analysis_field_name(e, i)` | the record's fields |
-| `analysis_type_count(e)`, `analysis_type_name(e, i)` | the types `e`'s values may have; an ADT variant's is `Type::Constructor` (`"List::Cons"`) |
+| `analysis_type_count(e)`, `analysis_type_name(e, i)` | the types `e`'s values may have; an ADT variant's is `Type::Constructor` (`"List::Cons"`). A closure nothing calls counts too (`"closure"`, with its function and closure type), though its function has no parameter modes |
 | `analysis_type_field_count(e, i)` | type `i`'s field count when it is a record or variant, else `-1` |
 | `analysis_record_field_count(t)` | record type `t`'s field count (by name, across the program), `-1` if `t` is not a record |
 | `analysis_record_field_type_count(t, k)`, `analysis_record_field_type_name(t, k, j)` | the types field `k` of record type `t` may hold, across the program |
