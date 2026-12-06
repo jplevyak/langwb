@@ -1,26 +1,31 @@
 ; ModuleID = 'ifa_output'
 source_filename = "<langwb-aot>"
 
+%_CG_TypeObject = type { i32, ptr, ptr }
 %"MList::MCons.82" = type { ptr, i64, ptr }
 %"MList::MNil.79" = type { ptr, i64 }
 
-@"MList::MNil" = internal global ptr null
-@"MList::MCons" = internal global ptr null
-@"_CG_type_MList::MNil_79" = internal global i64 0
-@"_CG_type_MList::MCons_82" = internal global i64 0
-@.str.lit = private constant <{ i64, [19 x i8] }> <{ i64 18, [19 x i8] c"assertion failed: \00" }>
-@.str.lit.1 = private constant <{ i64, [21 x i8] }> <{ i64 20, [21 x i8] c"clock went backwards\00" }>
-@.str.lit.2 = private constant <{ i64, [3 x i8] }> <{ i64 2, [3 x i8] c": \00" }>
-@.str.lit.3 = private constant <{ i64, [14 x i8] }> <{ i64 13, [14 x i8] c"mlite_version\00" }>
-@.str.lit.4 = private constant <{ i64, [11 x i8] }> <{ i64 10, [11 x i8] c"abs_i(-42)\00" }>
-@.str.lit.5 = private constant <{ i64, [7 x i8] }> <{ i64 6, [7 x i8] c"spread\00" }>
-@.str.lit.6 = private constant <{ i64, [10 x i8] }> <{ i64 9, [10 x i8] c"spread_sq\00" }>
-@.str.lit.7 = private constant <{ i64, [6 x i8] }> <{ i64 5, [6 x i8] c"cubes\00" }>
+@"g.MList::MNil" = internal global ptr null
+@"g.MList::MCons" = internal global ptr null
+@"_CG_class_MList::MNil_79" = internal global %_CG_TypeObject { i32 0, ptr getelementptr inbounds (<{ i64, [12 x i8] }>, ptr @.str.lit, i32 0, i32 1, i32 0), ptr @"_CG_class_MList::MNil_79" }
+@.str.lit = private constant <{ i64, [12 x i8] }> <{ i64 11, [12 x i8] c"MList::MNil\00" }>
+@"_CG_type_MList::MNil_79" = internal global %_CG_TypeObject { i32 0, ptr getelementptr inbounds (<{ i64, [12 x i8] }>, ptr @.str.lit, i32 0, i32 1, i32 0), ptr @"_CG_class_MList::MNil_79" }
+@"_CG_class_MList::MCons_82" = internal global %_CG_TypeObject { i32 0, ptr getelementptr inbounds (<{ i64, [13 x i8] }>, ptr @.str.lit.1, i32 0, i32 1, i32 0), ptr @"_CG_class_MList::MCons_82" }
+@.str.lit.1 = private constant <{ i64, [13 x i8] }> <{ i64 12, [13 x i8] c"MList::MCons\00" }>
+@"_CG_type_MList::MCons_82" = internal global %_CG_TypeObject { i32 0, ptr getelementptr inbounds (<{ i64, [13 x i8] }>, ptr @.str.lit.1, i32 0, i32 1, i32 0), ptr @"_CG_class_MList::MCons_82" }
+@.str.lit.2 = private constant <{ i64, [19 x i8] }> <{ i64 18, [19 x i8] c"assertion failed: \00" }>
+@.str.lit.3 = private constant <{ i64, [21 x i8] }> <{ i64 20, [21 x i8] c"clock went backwards\00" }>
+@.str.lit.4 = private constant <{ i64, [3 x i8] }> <{ i64 2, [3 x i8] c": \00" }>
+@.str.lit.5 = private constant <{ i64, [14 x i8] }> <{ i64 13, [14 x i8] c"mlite_version\00" }>
+@.str.lit.6 = private constant <{ i64, [11 x i8] }> <{ i64 10, [11 x i8] c"abs_i(-42)\00" }>
+@.str.lit.7 = private constant <{ i64, [7 x i8] }> <{ i64 6, [7 x i8] c"spread\00" }>
+@.str.lit.8 = private constant <{ i64, [10 x i8] }> <{ i64 9, [10 x i8] c"spread_sq\00" }>
+@.str.lit.9 = private constant <{ i64, [6 x i8] }> <{ i64 5, [6 x i8] c"cubes\00" }>
 @div.zero.msg = private unnamed_addr constant [66 x i8] c"examples/mlite/aot_cli.mlite:24: error: integer division by zero\0A\00", align 1
-@.str.lit.8 = private constant <{ i64, [5 x i8] }> <{ i64 4, [5 x i8] c"busy\00" }>
-@.str.lit.9 = private constant <{ i64, [22 x i8] }> <{ i64 21, [22 x i8] c"elapsed: non-negative\00" }>
-@.str.lit.10 = private constant <{ i64, [2 x i8] }> <{ i64 1, [2 x i8] c"\0A\00" }>
-@.str.lit.11 = private constant <{ i64, [18 x i8] }> <{ i64 17, [18 x i8] c"elapsed: negative\00" }>
+@.str.lit.10 = private constant <{ i64, [5 x i8] }> <{ i64 4, [5 x i8] c"busy\00" }>
+@.str.lit.11 = private constant <{ i64, [22 x i8] }> <{ i64 21, [22 x i8] c"elapsed: non-negative\00" }>
+@.str.lit.12 = private constant <{ i64, [2 x i8] }> <{ i64 1, [2 x i8] c"\0A\00" }>
+@.str.lit.13 = private constant <{ i64, [18 x i8] }> <{ i64 17, [18 x i8] c"elapsed: negative\00" }>
 
 define noundef i64 @_CG_f_86_0(ptr noundef %0, i64 noundef %1) {
 entry:
@@ -170,7 +175,7 @@ L12:                                              ; preds = %t_edge
   br label %L14
 
 L13:                                              ; preds = %f_edge
-  %strcall = call ptr @_CG_wb_str_concat(ptr getelementptr inbounds (<{ i64, [19 x i8] }>, ptr @.str.lit, i32 0, i32 1, i32 0), ptr getelementptr inbounds (<{ i64, [21 x i8] }>, ptr @.str.lit.1, i32 0, i32 1, i32 0))
+  %strcall = call ptr @_CG_wb_str_concat(ptr getelementptr inbounds (<{ i64, [19 x i8] }>, ptr @.str.lit.2, i32 0, i32 1, i32 0), ptr getelementptr inbounds (<{ i64, [21 x i8] }>, ptr @.str.lit.3, i32 0, i32 1, i32 0))
   %pr_beg = call ptr @_CG_wb_print_begin()
   call void @_CG_wb_emit_str_unquoted(ptr %strcall)
   %pr_end = call i64 @_CG_wb_print_end(ptr %pr_beg, i64 1)
@@ -189,7 +194,7 @@ f_edge:                                           ; preds = %entry
 
 define noundef i64 @_CG_f_229_4(ptr noundef %0, i64 noundef %1) {
 entry:
-  %strcall = call ptr @_CG_wb_str_concat(ptr %0, ptr getelementptr inbounds (<{ i64, [3 x i8] }>, ptr @.str.lit.2, i32 0, i32 1, i32 0))
+  %strcall = call ptr @_CG_wb_str_concat(ptr %0, ptr getelementptr inbounds (<{ i64, [3 x i8] }>, ptr @.str.lit.4, i32 0, i32 1, i32 0))
   %strcall1 = call ptr @_CG_wb_int_to_str(i64 %1)
   %strcall2 = call ptr @_CG_wb_str_concat(ptr %strcall, ptr %strcall1)
   %pr_beg = call ptr @_CG_wb_print_begin()
@@ -230,9 +235,9 @@ entry:
 define noundef ptr @_CG_f_78_9() {
 main_prelude:
   %proto = call ptr @GC_malloc(i64 16)
-  store ptr %proto, ptr @"MList::MNil", align 8
+  store ptr %proto, ptr @"g.MList::MNil", align 8
   %proto4 = call ptr @GC_malloc(i64 24)
-  store ptr %proto4, ptr @"MList::MCons", align 8
+  store ptr %proto4, ptr @"g.MList::MCons", align 8
   br label %entry
 
 entry:                                            ; preds = %main_prelude
@@ -250,13 +255,13 @@ entry:                                            ; preds = %main_prelude
   %5 = call ptr @_CG_f_92_2(i64 0, i64 100)
   %fprim1 = call i64 @clock()
   %6 = sub nsw i64 %fprim1, %fprim
-  %7 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [14 x i8] }>, ptr @.str.lit.3, i32 0, i32 1, i32 0), i64 4)
-  %8 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [11 x i8] }>, ptr @.str.lit.4, i32 0, i32 1, i32 0), i64 42)
+  %7 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [14 x i8] }>, ptr @.str.lit.5, i32 0, i32 1, i32 0), i64 4)
+  %8 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [11 x i8] }>, ptr @.str.lit.6, i32 0, i32 1, i32 0), i64 42)
   %9 = call i64 @_CG_f_230_6(ptr %5)
-  %10 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [7 x i8] }>, ptr @.str.lit.5, i32 0, i32 1, i32 0), i64 %9)
+  %10 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [7 x i8] }>, ptr @.str.lit.7, i32 0, i32 1, i32 0), i64 %9)
   %11 = call i64 @_CG_f_231_8(ptr %5)
-  %12 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [10 x i8] }>, ptr @.str.lit.6, i32 0, i32 1, i32 0), i64 %11)
-  %13 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [6 x i8] }>, ptr @.str.lit.7, i32 0, i32 1, i32 0), i64 35)
+  %12 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [10 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %11)
+  %13 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [6 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), i64 35)
   store i64 0, ptr %0, align 4
   store i64 1, ptr %1, align 4
   store i64 20000, ptr %2, align 4
@@ -273,18 +278,18 @@ L17:                                              ; preds = %t_edge
 
 L16:                                              ; preds = %f_edge
   %17 = load i64, ptr %0, align 4
-  %18 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %17)
+  %18 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.10, i32 0, i32 1, i32 0), i64 %17)
   %19 = icmp sge i64 %6, 0
   %20 = call i1 @_CG_f_99_3(i1 %19)
   %21 = icmp sge i64 %6, 0
   br i1 %21, label %t_edge2, label %f_edge3
 
 L18:                                              ; preds = %t_edge2
-  store ptr getelementptr inbounds (<{ i64, [22 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), ptr %4, align 8
+  store ptr getelementptr inbounds (<{ i64, [22 x i8] }>, ptr @.str.lit.11, i32 0, i32 1, i32 0), ptr %4, align 8
   br label %L20
 
 L19:                                              ; preds = %f_edge3
-  store ptr getelementptr inbounds (<{ i64, [18 x i8] }>, ptr @.str.lit.11, i32 0, i32 1, i32 0), ptr %4, align 8
+  store ptr getelementptr inbounds (<{ i64, [18 x i8] }>, ptr @.str.lit.13, i32 0, i32 1, i32 0), ptr %4, align 8
   br label %L20
 
 L20:                                              ; preds = %L19, %L18
@@ -294,7 +299,7 @@ L20:                                              ; preds = %L19, %L18
   %pr_end = call i64 @_CG_wb_print_end(ptr %pr_beg, i64 1)
   call void @_CG_wb_emit_dirty_marker()
   call void @_CG_wb_emit_i64(i64 0)
-  call void @_CG_wb_emit_raw(ptr getelementptr inbounds (<{ i64, [2 x i8] }>, ptr @.str.lit.10, i32 0, i32 1, i32 0))
+  call void @_CG_wb_emit_raw(ptr getelementptr inbounds (<{ i64, [2 x i8] }>, ptr @.str.lit.12, i32 0, i32 1, i32 0))
   ret ptr null
 
 t_edge:                                           ; preds = %L15
