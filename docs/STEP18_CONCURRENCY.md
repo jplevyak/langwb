@@ -60,6 +60,14 @@
 > Own's checker silenced each race twin traps. The LSP shows the twins'
 > errors with their notes; OWN.md and the reference manual document
 > sharing, tasks, cells and the new API (§10, M5).
+>
+> **M6 done (2026-12-07).** `OWN_THREADS=1` runs each task on a thread
+> from its spawn to its scope's end, and `lock` takes a pthread mutex; the
+> programs give the same output, sorted, under the JIT and AOT, and a
+> handshake shows the tasks run at once. Rule 11 rejects a scope that ends
+> inside a lock its task takes (`deadlock_bad.own`). Two general IFA
+> changes: a function passed to C stays live, and a function value in a
+> cloned function is the clone that function calls (§10, M6).
 
 ---
 
@@ -1007,6 +1015,61 @@ which now checks sharing and races. `run_tests.sh`: 1237 passed.
   *Sharing and tasks*; the reference manual has §5.12 (`separate`), the
   effect and unwritten queries, `syntax_note`, and the runtime's race
   oracle and `_CG_wb_mark_reach`.
+
+### M6: threads and rule 11 (2026-12-07)
+
+`OWN_THREADS=1` (when a program is compiled; not with the oracle) runs
+each task on a thread from its spawn to its scope's end. The six task
+programs give the same output, sorted, under the JIT and AOT; a handshake
+(the task the sequential schedule runs first waits for the other) only
+finishes on threads. `deadlock_bad.own` is rule 11's twin.
+`run_tests.sh`: 1256 passed.
+
+- **FT-32. The runtime calls a task through a runner.** C can't call a
+  closure (its function takes its captures first, in their types), so
+  each spawn binds `|t| { t(); 0 }`, a function of one pointer, and
+  `_CG_wb_spawn(runner, task)` runs `runner(task)` on a thread made by the
+  collector (`GC_pthread_create`, so it scans the stack); `_CG_wb_join`
+  waits. The scope's end is "join, or with no thread run it here": that
+  call is also what the analysis sees of the runner. One runner for every
+  task fails: IFA copies it per task, and its value is one copy (the
+  second task ran the first's body).
+- **FT-33. The checker sees the sequential program.** Threads change the
+  schedule, not what the checker must prove, so the spawn's expansion
+  keeps the task's call at the scope's end, marked `own_join`, and
+  `hook analysis_app` makes it the join after the checks (as drops are
+  made). Rewriting it before the checks made the runner keep tasks that
+  keep their captures (`par_read`), which rule 3 rejects.
+- **FT-34. A function passed to C is live** (IFA,
+  `RegisteredPrim::calls_functions`, set for every guest `c_call`). The
+  runner's only call (the fallback) was inlined, so it had no body and its
+  value was an identity token; `mark_live_funs` now keeps a function that
+  is an argument of such a primitive.
+- **FT-35. A function value in a clone is the clone it calls** (IFA's LLVM
+  codegen, `fun_clone_called_in`). `par_map` is copied per closure, and so
+  is its runner, but the clones share a Sym, and a function value was the
+  Sym's first clone: the second copy passed the first copy's runner. When
+  the function emitting the value calls one clone of it, that clone is the
+  value. pyc's suites are unchanged.
+- **FT-36. Locks are per object.** `_CG_wb_mutex_lock(m)` /
+  `_CG_wb_mutex_unlock(m)` keep a pthread mutex per mutex object (a table,
+  as the side table is); `lock m as x { b }` takes it around `b` with
+  threads, and is the borrow alone without. `println` holds a recursive
+  lock from `_CG_wb_print_begin` to `_CG_wb_print_end`, so lines don't
+  interleave.
+- **FT-37. Rule 11 is lexical.** A lock is `let __lk__ = m; ...
+  &mut __lk__.val ...`; every lock reads the mutex's `val`, so a task locks
+  `m` when its call's effects have `m`'s group. A task in a scope inside a
+  lock of a mutex it locks is an error at the spawn, with notes at the
+  lock and at the task's lock. `OwnMutex` is separated by site, as
+  `OwnCell` is, so two mutexes aren't one. A lock in a caller of the
+  function whose scope it is isn't seen.
+- **FT-38. A loop with no effect but not ending is dropped** (found here,
+  older than Step 18): `while d == 0 { d = f.set; f.spins = f.spins + 1 }`
+  on a flag nothing else writes is removed by IFA's dead-code pass, so the
+  program ends instead of hanging. With threads the lock's calls keep it.
+  Not fixed: a language with threads needs an IFA rule that a loop may not
+  terminate.
 
 ---
 

@@ -1,5 +1,12 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE  // PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP (Step 18 W7)
+#endif
 #include <stdbool.h>
+// Step 18 W7: threads (a language's tasks) are made through the collector,
+// so it scans their stacks.
+#define GC_THREADS
 #include <gc/gc.h>
+#include <pthread.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -30,7 +37,11 @@ int _CG_wb_consume_stdout_dirty(void) {
 
 // Note: _CG_wb_print_begin/_end save and restore g_wb_emit_sink via a single
 // slot, assuming value printers do not recursively invoke print().
+// Step 18 W7: one print at a time (threads print whole values); recursive,
+// so a printer that prints still works. Released by `_CG_wb_print_end`.
+static pthread_mutex_t wb_print_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 void *_CG_wb_print_begin(void) {
+  pthread_mutex_lock(&wb_print_lock);
   void *saved = (void *)(uintptr_t)g_wb_emit_sink;
   g_wb_emit_sink = NULL;
   return saved;
@@ -45,6 +56,7 @@ int64_t _CG_wb_print_end(void *saved, int64_t nl) {
     g_wb_stdout_dirty = 1;
   }
   fflush(stdout);
+  pthread_mutex_unlock(&wb_print_lock);
   return 0;
 }
 
@@ -623,6 +635,89 @@ int64_t _CG_wb_mark_reach(void *o, int64_t state) {
   }
   free(stack);
   return marked;
+}
+
+// ---------------------------------------------------------------------------
+// Step 18 W7: real threads for fork-join tasks. `_CG_wb_spawn(f, a)` runs
+// `f(a)` on a new thread (made by the collector, which scans its stack) and
+// returns a handle; `_CG_wb_join(h)` waits for it and returns 1 (0 for no
+// handle). `f` is a function of one pointer returning an int64 (a
+// language's entry for its tasks: Own's `own_run(t)` calls the task `t`).
+// A thread that can't be made runs `f(a)` at once. `_CG_wb_mutex_lock(m)`
+// and `_CG_wb_mutex_unlock(m)` lock a mutex named by an object (a lock
+// per object, made on first use, in the side table's way).
+typedef int64_t (*wb_task_fn)(void *);
+typedef struct {
+  wb_task_fn f;
+  void *a;
+  pthread_t th;
+  int started;
+} wb_thread;
+static void *wb_thread_main(void *p) {
+  wb_thread *t = (wb_thread *)p;
+  t->f(t->a);
+  return NULL;
+}
+int64_t _CG_wb_spawn(void *f, void *a) {
+  // Uncollectable: it holds the task's closure while the thread runs.
+  wb_thread *t = (wb_thread *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_thread));
+  t->f = (wb_task_fn)f;
+  t->a = a;
+  t->started = GC_pthread_create(&t->th, NULL, wb_thread_main, t) == 0;
+  if (!t->started) t->f(t->a);
+  return (int64_t)(intptr_t)t;
+}
+int64_t _CG_wb_join(int64_t h) {
+  if (!h) return 0;
+  wb_thread *t = (wb_thread *)(intptr_t)h;
+  if (t->started) GC_pthread_join(t->th, NULL);
+  GC_FREE(t);
+  return 1;
+}
+
+typedef struct {
+  intptr_t key;
+  pthread_mutex_t *m;
+} wb_mutex_slot;
+static wb_mutex_slot *wb_mutex_slots;
+static int64_t wb_mutex_cap, wb_mutex_used;
+static pthread_mutex_t wb_mutex_table_lock = PTHREAD_MUTEX_INITIALIZER;
+static int64_t wb_mutex_index(intptr_t key) {
+  uint64_t h = (uint64_t)key * 0x9E3779B97F4A7C15ull;
+  int64_t i = (int64_t)(h >> 20) & (wb_mutex_cap - 1);
+  while (wb_mutex_slots[i].key && wb_mutex_slots[i].key != key) i = (i + 1) & (wb_mutex_cap - 1);
+  return i;
+}
+static pthread_mutex_t *wb_mutex_of(void *o) {
+  pthread_mutex_lock(&wb_mutex_table_lock);
+  if ((wb_mutex_used + 1) * 2 > wb_mutex_cap) {
+    wb_mutex_slot *old = wb_mutex_slots;
+    int64_t old_cap = wb_mutex_cap;
+    wb_mutex_cap = old_cap ? old_cap * 2 : 64;
+    wb_mutex_slots = (wb_mutex_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
+    memset(wb_mutex_slots, 0, sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
+    for (int64_t i = 0; i < old_cap; ++i)
+      if (old[i].key) wb_mutex_slots[wb_mutex_index(old[i].key)] = old[i];
+    if (old) GC_FREE(old);
+  }
+  wb_mutex_slot *s = &wb_mutex_slots[wb_mutex_index((intptr_t)o)];
+  if (!s->key) {
+    s->key = (intptr_t)o;
+    s->m = (pthread_mutex_t *)malloc(sizeof(pthread_mutex_t));
+    pthread_mutex_init(s->m, NULL);
+    ++wb_mutex_used;
+  }
+  pthread_mutex_t *m = s->m;
+  pthread_mutex_unlock(&wb_mutex_table_lock);
+  return m;
+}
+int64_t _CG_wb_mutex_lock(void *o) {
+  if (o) pthread_mutex_lock(wb_mutex_of(o));
+  return 0;
+}
+int64_t _CG_wb_mutex_unlock(void *o) {
+  if (o) pthread_mutex_unlock(wb_mutex_of(o));
+  return 0;
 }
 
 int64_t _CG_wb_count_object_states(int64_t v) {

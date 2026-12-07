@@ -670,6 +670,16 @@ places differ in, they are in two tasks, or in task `i` and the parent's
 code after spawn `k >= i`: what may run at once, decided exactly in any
 order the tasks run.
 
+And **threads** (Step 18 M6): `_CG_wb_spawn(f, a)` runs `f(a)` on a new
+thread (made through the collector) and returns a handle; `_CG_wb_join(h)`
+waits for it and returns `1` (`0` for no handle). `f` is a function of one
+pointer returning an `int64`: a language passes a function of its own (Own
+passes a runner that calls the task's closure). A function passed to a
+guest `c_call` primitive is always compiled, and a function value inside a
+function the analysis copied is the copy that function calls.
+`_CG_wb_mutex_lock(o)` and `_CG_wb_mutex_unlock(o)` lock a pthread mutex
+kept per object `o`. Printing holds a lock, so threads print whole values.
+
 Minilang's library (§4.3) adds the list and demo primitives. Everything
 else a language binds itself, with `prim … c_call`.
 

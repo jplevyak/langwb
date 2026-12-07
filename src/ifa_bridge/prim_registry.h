@@ -40,6 +40,10 @@ struct PrimitiveHandler {
   // function's effects, or the code a type-only primitive stands for, are
   // not known).
   bool may_have_effects = false;
+  // Step 18 W7: a C function may call a function value passed to it (a
+  // task's runner, given to the runtime's thread spawn): IFA keeps such a
+  // function emitted (RegisteredPrim::calls_functions).
+  bool calls_functions = false;
   // The number of arguments a call must pass, checked when it is lowered
   // ("wrong number of arguments"); -1 for any (Step 16: a `c_call` with a
   // signature).

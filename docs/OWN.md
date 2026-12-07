@@ -28,6 +28,7 @@ make
 ./langwb examples/own/stack.own                   # run it (JIT)
 ./langwb build examples/own/files.own -o files && ./files   # a binary
 OWN_ORACLE=1 ./langwb examples/own/files.own      # with run-time checks
+OWN_THREADS=1 ./langwb examples/own/counter.own   # tasks on threads
 ./langwb explore examples/own/apply.own           # see the inferred modes
 ```
 
@@ -301,7 +302,19 @@ counter_bad.own:25:13: note: help: make it a mutex, or give each task its own ce
 ```
 
 A mutex's value should be data, not a cell: a cell inside a mutex is
-checked as if it weren't locked. A task that opens its own scope counts
+checked as if it weren't locked. A scope that ends inside a `lock` of a
+mutex one of its tasks locks would wait forever with threads, and is an
+error (rule 11, [`deadlock_bad.own`](../examples/own/deadlock_bad.own)):
+
+```text
+deadlock_bad.own:16:6: error: this task may wait forever: its scope ends inside a lock of the mutex made at 12:14, which the task locks (rule 11)
+deadlock_bad.own:13:2: note: it is locked here, until after the scope ends
+deadlock_bad.own:9:17: note: the task spawned at 16:6 locks it here
+```
+
+`OWN_THREADS=1`, when a program is compiled, runs each task on a thread
+from its spawn to its scope's end, and `lock` takes a lock. A program the
+checker accepts gives the same output, up to the order its tasks print in. A task that opens its own scope counts
 its subtasks' accesses as its own ([`nested.own`](../examples/own/nested.own)).
 
 ### The oracle
@@ -356,8 +369,7 @@ were found.
 ### What Own leaves out
 
 No `unsafe`, no shared ownership of values that are written (cells and
-mutexes aside), no threads (tasks run one after another), no
-`spawn` in a loop, no arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
+mutexes aside), no `spawn` in a loop, no arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
 lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
 whose borrow the call returns (`inner(&make("t")).name`) lives to the end
 of its statement, as in Rust
@@ -440,3 +452,11 @@ object side table (`_CG_wb_object_state`, bound with `prim … c_call`), and
 what it shares (`_CG_wb_mark_reach`) and a field store checks the mark;
 scopes, spawns and tasks tell the runtime's race oracle where the program
 is, and `get` and `set` record their accesses (`_CG_wb_access`).
+
+**Threads** (`OWN_THREADS=1`) change the schedule, not what the checker
+proves, so the checker sees the same program: a spawn's task call at the
+scope's end, marked; after the checks, `hook analysis_app` makes it a
+join. Each spawn binds a runner `|t| { t(); 0 }` that the runtime calls on
+a new thread (`_CG_wb_spawn`), and `lock` brackets its block with
+`_CG_wb_mutex_lock` and `_CG_wb_mutex_unlock`. Rule 11 is part of
+`own_races`: the locks around a scope against the mutexes its tasks lock.

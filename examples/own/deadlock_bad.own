@@ -1,0 +1,20 @@
+#lang own
+# deadlock_bad.own — rule 11 (docs/STEP18_CONCURRENCY.md §2.2, M6): the
+# parent locks `stats`, and inside the lock opens a scope whose task locks
+# it too. With threads the parent would wait for the task at the scope's
+# end while holding the lock the task waits for.
+
+type Stats = Stats(hits);
+
+fn bump(stats) { lock stats as s { s.hits = s.hits + 1; } }
+
+fn main() {
+  let stats = mutex(Stats(0));
+  lock stats as s {
+    s.hits = 1;
+    scope {
+      spawn { bump(stats); }
+    }
+  }
+  lock stats as s { println(s.hits); }
+}

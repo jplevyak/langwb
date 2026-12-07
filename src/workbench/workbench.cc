@@ -4470,6 +4470,8 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     return true;
   }
 
+  // C may call a function passed to it (Step 18 W7: Own's thread spawn).
+  handler.calls_functions = true;
   handler.emit_llvm = [sym_name = std::move(c_sym), has_sig, params, ret](PNode *pn, Fun * /*f*/) {
     llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
     llvm::Type *f64_ty = llvm::Type::getDoubleTy(*TheContext);

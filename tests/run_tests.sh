@@ -5918,6 +5918,80 @@ PY
 if [[ "$got" == *"written here, in the task spawned at 27:4"* && "$got" == *"help: make it a mutex"* ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [s18_m5_lsp_notes]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 18, M6 (W7, rule 11): `OWN_THREADS=1` runs each task on a thread from
+# its spawn to its scope's end, and `lock` takes a lock. Each program's
+# output is the same, sorted (the order tasks print in is the schedule's).
+for prog in par_sum par_read counter cells par_map nested; do
+  got="$(OWN_THREADS=1 timeout 60 "$LANGWB" "examples/own/$prog.own" 2>&1 | sort)" || true
+  if [[ "$got" == "$(sort "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m6_threads_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/s18_thr_$prog"
+  if OWN_THREADS=1 "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s18_thr_$prog" >/dev/null 2>&1 &&
+     [[ "$(timeout 60 "$AOT_TMP_DIR/s18_thr_$prog" 2>&1 | sort)" == "$(sort "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s18_m6_threads_${prog}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+done
+# The tasks run at once: the task spawned last (which the sequential
+# schedule runs first) waits for the other to set a flag.
+cat > "$STG/handshake.own" <<'OWN'
+#lang own
+type Flag = Flag(set, spins);
+fn wait(m) {
+  let done = 0;
+  while done == 0 { lock m as f { done = f.set; f.spins = f.spins + 1; } }
+  0
+}
+fn main() {
+  let m = mutex(Flag(0, 0));
+  scope {
+    spawn { lock m as f { f.set = 1; } }
+    spawn { wait(m); println("the other task ran at the same time"); lock m as f { println(f.spins > 0); } }
+  }
+}
+OWN
+got="$(OWN_THREADS=1 timeout 30 "$LANGWB" "$STG/handshake.own" 2>&1)" || true
+if [[ "$got" == *"the other task ran at the same time"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m6_handshake]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# A task with no captures, beside one with: each thread runs its own task.
+cat > "$STG/no_captures.own" <<'OWN'
+#lang own
+fn main() {
+  let c = shared(1);
+  scope {
+    spawn { println(get(c)); }
+    spawn { println(2); }
+  }
+}
+OWN
+got="$(OWN_THREADS=1 timeout 30 "$LANGWB" "$STG/no_captures.own" 2>&1 | sort | tr '\n' ' ')" || true
+if [[ "$got" == "0 1 2 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m6_no_captures]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# Rule 11: a scope that ends inside a lock of a mutex its task locks.
+_expect_file_error "s18_m6_deadlock" "examples/own/deadlock_bad.own" \
+  "16:6: error: this task may wait forever: its scope ends inside a lock of the mutex made at 12:14, which the task locks (rule 11)"
+_expect_file_error "s18_m6_deadlock_lock" "examples/own/deadlock_bad.own" "13:2: note: it is locked here, until after the scope ends"
+_expect_file_error "s18_m6_deadlock_task" "examples/own/deadlock_bad.own" "9:17: note: the task spawned at 16:6 locks it here"
+# ... but not of another mutex, even through a function that locks both.
+cat > "$STG/two_locks.own" <<'OWN'
+#lang own
+type Stats = Stats(hits);
+fn bump(m) { lock m as s { s.hits = s.hits + 1; } }
+fn main() {
+  let a = mutex(Stats(0));
+  let b = mutex(Stats(0));
+  lock a as s {
+    s.hits = 1;
+    scope { spawn { bump(b); } }
+  }
+  bump(a);
+  lock b as s { println(s.hits); }
+}
+OWN
+for env in "" "OWN_THREADS=1"; do
+  got="$(env $env timeout 30 "$LANGWB" "$STG/two_locks.own" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "1 0 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m6_two_locks${env:+_threads}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

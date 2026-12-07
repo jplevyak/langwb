@@ -51,6 +51,12 @@ for_syntax own_has_char => fn(s, ch, i) =>
   else own_has_char(s, ch, i + 1);
 # The oracle (W7, below) is on: `OWN_ORACLE=1` when the program is compiled.
 for_syntax own_oracle => fn(u) => string_equal(compile_time_environment("OWN_ORACLE"), "1");
+# Real threads (Step 18 M6, W7): `OWN_THREADS=1` when a program is compiled
+# runs each task on a thread from its spawn to its scope's end, and `lock`
+# takes a lock. Not with the oracle, whose checks are for the sequential
+# schedule.
+for_syntax own_threads => fn(u) =>
+  if own_oracle(0) then false else string_equal(compile_time_environment("OWN_THREADS"), "1");
 
 # ---------------------------------------------------------------------------
 # `match e { Pat => e, ... }`, lowered as MLite lowers `case`:
@@ -264,10 +270,15 @@ type OwnCell = OwnCell(val);
 type OwnMutex = OwnMutex(val);
 macro shared => syntax_template("expr", "OwnCell($1)", syntax_argument(syntax_form(), 0));
 macro mutex => syntax_template("expr", "OwnMutex($1)", syntax_argument(syntax_form(), 0));
+prim own_rt_mutex_lock c_call "_CG_wb_mutex_lock";
+prim own_rt_mutex_unlock c_call "_CG_wb_mutex_unlock";
 form_macro lock_e =>
   let c = syntax_form() in
-  syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
-                  syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4));
+  if own_threads(0) then
+    syntax_template("expr", "{ let __lk__ = $1; own_rt_mutex_lock(__lk__); let __lr__ = { let $2 = &mut __lk__.val; $3 }; own_rt_mutex_unlock(__lk__); __lr__ }",
+                    syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4))
+  else syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
+                       syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4));
 # A cell's or a mutex's handle.
 for_syntax own_is_handle_type => fn(t) =>
   if string_equal(t, "OwnCell::OwnCell") then true else string_equal(t, "OwnMutex::OwnMutex");
@@ -2176,10 +2187,16 @@ for_syntax own_has_effect => fn(l, g, src) =>
   if is_nil(l) != 0 then false
   else if (if own_nth(l, 0) == g then own_nth(l, 3) == src else false) then true
   else own_has_effect(own_skip5(l), g, src);
-for_syntax own_is_task_call => fn(n) =>
-  if syntax_core_form_is(n, "app") then
-    (let f = own_unwrap(syntax_core_child(n, "fn")) in if syntax_is_identifier(f) then own_is_task(f) else false)
-  else false;
+# A task's call `__task_X()` (with threads too: the checker sees the same
+# call, M6). `own_task_of` is the task's name in it, or 0.
+for_syntax own_task_of => fn(n) =>
+  if syntax_core_form_is(n, "app") == false then 0
+  else
+    let f = own_unwrap(syntax_core_child(n, "fn")) in
+    if syntax_is_identifier(f) == false then 0
+    else if own_is_task(f) then f
+    else 0;
+for_syntax own_is_task_call => fn(n) => own_task_of(n) != 0;
 for_syntax own_node_effects => fn(n, i, src, acc) =>
   if i >= analysis_effect_count(n) then acc
   else if string_equal(analysis_effect_type(n, i), "OwnCell::OwnCell") == false then own_node_effects(n, i + 1, src, acc)
@@ -2203,7 +2220,7 @@ for_syntax own_effects_children => fn(n, i, src, acc) =>
 # The call `name()` in `n`.
 for_syntax own_find_call => fn(n, name) =>
   if syntax_core_form_is(n, "lambda") then 0
-  else if (if own_is_task_call(n) then syntax_text_is(own_unwrap(syntax_core_child(n, "fn")), name) else false) then n
+  else if (if own_is_task_call(n) then syntax_text_is(own_task_of(n), name) else false) then n
   else own_find_call_from(n, 0, name);
 for_syntax own_find_call_from => fn(n, i, name) =>
   if i >= syntax_child_count(n) then 0
@@ -2216,6 +2233,9 @@ for_syntax own_task_rest => fn(body) =>
   else if syntax_text_is(own_unwrap(syntax_core_child(u, "bind")), "__rest") then syntax_core_child(u, "rhs")
   # The oracle's task number (W5) comes first.
   else if syntax_text_is(own_unwrap(syntax_core_child(u, "bind")), "__i__") then own_task_rest(syntax_core_child(u, "body"))
+  # ... and with threads, the task's runner and handle (M6).
+  else if own_index(syntax_text(own_unwrap(syntax_core_child(u, "bind"))), "__run__task_", 0) == 0 then own_task_rest(syntax_core_child(u, "body"))
+  else if own_index(syntax_text(own_unwrap(syntax_core_child(u, "bind"))), "__h__task_", 0) == 0 then own_task_rest(syntax_core_child(u, "body"))
   else 0;
 # The first entry of `b` on group `g` that races with an access writing
 # (`w` 1) or reading it, or [].
@@ -2233,7 +2253,7 @@ for_syntax own_loc_in_from => fn(n, i, loc) =>
   else if own_loc_in(syntax_child(n, i), loc) then true
   else own_loc_in_from(n, i + 1, loc);
 for_syntax own_race_who => fn(src, at, site) =>
-  if src != 0 then own_who(own_unwrap(syntax_core_child(src, "fn")))
+  if src != 0 then own_who(own_task_of(src))
   else if (if syntax_core_form_is(at, "app") then own_loc_in(at, syntax_location(site)) == false else false) then
     cat3("the call at ", syntax_location(at), " in the parent's code, while that task may run")
   else "the parent's code, while that task may run";
@@ -2246,7 +2266,7 @@ for_syntax own_race_report => fn(x, a, b) =>
     else if own_nth(a, 6) != 0 then syntax_note(own_nth(a, 6), "the race is in the calls from here (not every call races)")
     else 0;
     syntax_note(made, "help: make it a mutex, or give each task its own cell");
-    syntax_error(if src != 0 then own_unwrap(syntax_core_child(src, "fn")) else own_nth(b, 5),
+    syntax_error(if src != 0 then own_task_of(src) else own_nth(b, 5),
                  cat3(if src != 0 then "tasks may race on the shared cell made at "
                       else "a task and its parent may race on the shared cell made at ",
                       syntax_location(made), " (rule 10)"))
@@ -2266,16 +2286,71 @@ for_syntax own_race_task => fn(t) =>
   let call = own_find_call(body, syntax_text(x)) in
   if (if rest == 0 then true else call == 0) then 0
   else own_races_of(x, own_effects_of(call, call, []), own_effects_of(rest, 0, []), "");
+# Rule 11 (M6): a scope that ends inside a `lock` of a mutex one of its
+# tasks locks deadlocks with threads (the parent waits for the task at the
+# scope's end, holding the lock the task waits for). A lock is `let __lk__
+# = m; ... &mut __lk__.val ...` (`lock_e`), and every lock reads the
+# mutex's `val`, so a task locks `m` when its call's effects have `m`'s
+# group (an `OwnMutex`). `held` is the locks around the code, entries of
+# three: the group, the lock (a node), where the mutex is made.
+for_syntax own_lock_field => fn(n) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else if (if syntax_core_form_is(n, "field") then
+             (let o = own_unwrap(syntax_core_child(n, "obj")) in
+              if syntax_is_identifier(o) then syntax_text_is(o, "__lk__") else false)
+           else false) then n
+  else own_lock_field_from(n, 0);
+for_syntax own_lock_field_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0
+  else let f = own_lock_field(syntax_child(n, i)) in if f != 0 then f else own_lock_field_from(n, i + 1);
+for_syntax own_mutex_effect => fn(n, i) =>
+  if i >= analysis_effect_count(n) then 0 - 1
+  else if string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") then i
+  else own_mutex_effect(n, i + 1);
+# The locks `held` gains at `n` (a lock's `let __lk__`), or `held`.
+for_syntax own_held_at => fn(n, held) =>
+  if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__lk__") else false) then
+    (let f = own_lock_field(syntax_core_child(n, "body")) in
+     let i = if f != 0 then own_mutex_effect(f, 0) else 0 - 1 in
+     if i < 0 then held
+     else cons(analysis_effect_group(f, i), cons(n, cons(analysis_effect_made(f, i), held))))
+  else held;
+# A task (its call's effects `fx`) that locks a mutex in `held`.
+for_syntax own_deadlocks => fn(x, call, held) =>
+  if is_nil(held) != 0 then 0
+  else
+    let i = own_mutex_group_in(call, 0, own_nth(held, 0)) in
+    if i < 0 then own_deadlocks(x, call, tail(tail(tail(held))))
+    else {
+      syntax_note(own_nth(held, 1), "it is locked here, until after the scope ends");
+      syntax_note(analysis_effect_site(call, i), cat3("the task spawned at ", own_task_at(x), " locks it here"));
+      syntax_error(x, cat3("this task may wait forever: its scope ends inside a lock of the mutex made at ",
+                           syntax_location(own_nth(held, 2)), ", which the task locks (rule 11)"))
+    };
+for_syntax own_mutex_group_in => fn(n, i, g) =>
+  if i >= analysis_effect_count(n) then 0 - 1
+  else if (if analysis_effect_group(n, i) == g then string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") else false) then i
+  else own_mutex_group_in(n, i + 1, g);
+# Where a task was spawned, from its name (`__task_19_4`: 19:4).
+for_syntax own_task_at => fn(x) => syntax_location(x);
 # Every task in `n` (not in nested functions: each is checked as its own).
-for_syntax own_races => fn(n) =>
+for_syntax own_races => fn(n) => own_races_h(n, []);
+for_syntax own_races_h => fn(n, held) =>
   if syntax_core_form_is(n, "lambda") then 0
   else {
     if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false)
-    then own_race_task(n) else 0;
-    own_races_from(n, 0)
+    then {
+      own_race_task(n);
+      if is_nil(held) != 0 then 0
+      else
+        (let x = own_unwrap(syntax_core_child(n, "bind")) in
+         let call = own_find_call(syntax_core_child(n, "body"), syntax_text(x)) in
+         if call != 0 then own_deadlocks(x, call, held) else 0)
+    } else 0;
+    own_races_from(n, 0, own_held_at(n, held))
   };
-for_syntax own_races_from => fn(n, i) =>
-  if i >= syntax_child_count(n) then 0 else { own_races(syntax_child(n, i)); own_races_from(n, i + 1) };
+for_syntax own_races_from => fn(n, i, held) =>
+  if i >= syntax_child_count(n) then 0 else { own_races_h(syntax_child(n, i), held); own_races_from(n, i + 1, held) };
 
 check core lambda =>
   let lam = syntax_form() in
@@ -2572,7 +2647,8 @@ for_syntax own_app_drops => fn(c) =>
     own_call_reach(own_call_fill(syntax_replace(syntax_parse("expr", text), "__F__", syntax_core_child(c, "fn")), c, 0), c, 0);
 hook analysis_app =>
   own_keep_marks(syntax_form(),
-  if (if own_call_of(syntax_form(), "own_kept") then true else own_is_lend(syntax_form())) then
+  if syntax_property(syntax_form(), "own_join") != 0 then own_task_join(syntax_form())
+  else if (if own_call_of(syntax_form(), "own_kept") then true else own_is_lend(syntax_form())) then
     syntax_argument(syntax_form(), 0) else
   own_lam_args_set(syntax_form(), 0, own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form())))));
 # A hook's result keeps the node's FO-49 marks (the statement's rewrite
@@ -2596,8 +2672,40 @@ for_syntax own_task_lambda => fn(c) =>
 # Under the oracle (W5), the runtime is told where the program is: a
 # scope begins and ends, a spawn numbers its task, and a task runs between
 # `own_rt_task_begin` and `own_rt_task_end`.
+# With threads (M6), a spawn starts its task on a thread (`own_rt_spawn`)
+# and the scope's end joins it. The checker sees the task's call at the
+# scope's end, as without threads (rule 9 is the same), marked `own_join`;
+# after the checks, `hook analysis_app` makes it "join, or, with no
+# thread, run it here". The runtime calls the task through a runner bound
+# at the spawn, `|t| { t(); 0 }`: a function of one pointer (the task's
+# closure), so C can call it. One per spawn, called (when there is no
+# thread) with that task only, so the analysis's copy of it is the one its
+# value points to.
+prim own_rt_spawn c_call "_CG_wb_spawn";
+prim own_rt_join c_call "_CG_wb_join";
+# The task's handle and runner, named for the task (`__h__task_19_4`,
+# `__run__task_19_4`), with its scopes: the join names them from the task.
+for_syntax own_task_h => fn(x) => syntax_identifier_like(x, cat3("__h", syntax_text(x), ""));
+for_syntax own_task_run => fn(x) => syntax_identifier_like(x, cat3("__run", syntax_text(x), ""));
+for_syntax own_threaded_task => fn(c, rest) =>
+  let x = syntax_identifier_like(c, own_task_name(c)) in
+  syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+    syntax_parse("expr", "{ let __task__ = __L__; let __RUN__ = __R__; let __H__ = own_rt_spawn(__RUN__, __task__); { let __rest = __REST__; __CALL__; __rest } }"),
+    "__L__", own_task_lambda(c)), "__REST__", rest),
+    "__R__", syntax_set_property(syntax_parse("expr", "|t| { t(); 0 }"), "own_quiet", 1)),
+    "__CALL__", syntax_set_property(syntax_template("expr", "$1()", x), "own_join", 1)),
+    "__RUN__", own_task_run(x)), "__H__", own_task_h(x)),
+    "__task__", x);
+# The join (after the checks): the task's call `__task_X()` marked
+# `own_join` becomes "join it, or with no thread run it here".
+for_syntax own_task_join => fn(n) =>
+  let x = own_unwrap(syntax_core_child(n, "fn")) in
+  syntax_replace(syntax_replace(syntax_replace(
+    syntax_parse("expr", "if own_rt_join(__H__) == 0 { __R__(__T__) } else { 0 }"),
+    "__H__", own_task_h(x)), "__R__", own_task_run(x)), "__T__", x);
 form_macro spawn_last =>
   let c = syntax_form() in
+  if own_threads(0) then own_threaded_task(c, syntax_parse("expr", "0")) else
   syntax_replace(
     if own_oracle(0) then
       syntax_template("expr", "{ let __task__ = $1; let __i__ = own_rt_spawned(0); { let __rest = 0; own_rt_task_begin(__i__); __task__(); own_rt_task_end(__i__); __rest } }",
@@ -2606,6 +2714,7 @@ form_macro spawn_last =>
     "__task__", syntax_identifier_like(c, own_task_name(c)));
 form_macro spawn_more =>
   let c = syntax_form() in
+  if own_threads(0) then own_threaded_task(c, syntax_template("expr", "{ $1 }", syntax_child(c, 2))) else
   syntax_replace(
     if own_oracle(0) then
       syntax_template("expr", "{ let __task__ = $1; let __i__ = own_rt_spawned(0); { let __rest = { $2 }; own_rt_task_begin(__i__); __task__(); own_rt_task_end(__i__); __rest } }",
@@ -2742,4 +2851,4 @@ allow declarations import, export, type;
 # Step 18 (rule 8): the written objects of each type are kept apart from
 # the unwritten ones, so a value nothing writes can be shared.
 separate written objects;
-separate objects of OwnCell by site;
+separate objects of OwnCell, OwnMutex by site;
