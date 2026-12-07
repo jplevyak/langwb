@@ -515,6 +515,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_use_primitive", {}},
       {"decl_provide", {}},
       {"decl_allow", {}},
+      {"decl_separate", {}},
   };
   bool any_decl = false;
   auto add = [&](const std::string &prod, const std::string &rhs, const std::string &mod = "") {
@@ -554,6 +555,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl", "decl_use_primitive");
   add("decl", "decl_provide");
   add("decl", "decl_allow");
+  add("decl", "decl_separate");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -627,6 +629,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // Step 15 M3 (.lang only): `allow declarations import, export, type;`
   add("decl_allow", "'allow' 'declarations' allow_item (',' allow_item)* ';'");
   add("allow_item", "ident");
+  // Step 18 M1 (.lang only): `separate written objects;`
+  add("decl_separate", "'separate' 'written' 'objects' ';'");
   for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
                          "type", "import", "export", "prim", "hook", "check", "for_syntax",
                          "syntax_ext", "syntax_rule"}) {
@@ -1663,6 +1667,20 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
 
   if (d->symbol == "decl_allow") {
     if (!apply_allow(d)) return false;
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  // Step 18 M1: `separate written objects;` asks IFA to keep the written
+  // objects of each of this language's types apart from the unwritten ones
+  // (docs/STEP18_CONCURRENCY.md, W2). Languages built on this one inherit it.
+  if (d->symbol == "decl_separate") {
+    if (loading_lang_depth_ == 0) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "'separate written objects' is a .lang declaration\n");
+      return false;
+    }
+    prims_.set_separate_written(true);
     ++stats_->decls_applied;
     return true;
   }

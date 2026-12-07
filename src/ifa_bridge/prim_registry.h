@@ -182,6 +182,12 @@ class PrimRegistry {
     return language_aliases_;
   }
   const std::vector<std::string> &language_prefixes() const { return language_prefixes_; }
+  // Step 18 M1 (`separate written objects;` in a `.lang`): the analysis keeps
+  // the written objects of every type this language's programs declare apart
+  // from the unwritten ones (IFA's store-separation demand), so a value can
+  // be shared when nothing writes what it reaches.
+  void set_separate_written(bool on) { separate_written_ = on; }
+  bool separate_written() const { return separate_written_; }
   // Every registered name and alias.
   std::vector<std::string> names() const {
     std::vector<std::string> out;
@@ -322,6 +328,7 @@ class PrimRegistry {
   std::unordered_map<std::string, std::string> internal_;
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
+  bool separate_written_ = false;
   std::vector<uint32_t> language_scopes_;
   std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
   std::shared_ptr<const ModuleView> default_view_;

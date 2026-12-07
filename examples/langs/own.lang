@@ -2418,3 +2418,7 @@ provide print, println, true, false,
         int64_to_string as int_to_str,
         copy, replace, drop;
 allow declarations import, export, type;
+
+# Step 18 (rule 8): the written objects of each type are kept apart from
+# the unwritten ones, so a value nothing writes can be shared.
+separate written objects;

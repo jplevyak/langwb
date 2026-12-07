@@ -25,6 +25,13 @@
 > keep written objects apart from unwritten ones, one task's objects apart
 > from another's (two calls deep too), and Calc's records apart without
 > W11's flag, with pyc's suite and corpus unchanged (FT-7). The plan is revised (§11).
+>
+> **M1 in progress (2026-12-07): W2 is real.** A language declares
+> `separate written objects;` and IFA keeps the written objects of each of
+> its types apart from the unwritten ones; the store walk is call-context
+> matched (FT-2's helper case, `dag_helper`); a violation's reach undoes a
+> parent-first join by default, and Calc has no W11 flag. Next: rule 8 in
+> Own's move checker with `analysis_is_unwritten` (§10, M1).
 
 ---
 
@@ -687,7 +694,9 @@ actuators. `tests/run_tests.sh` pins the answers (`s18_m0_*`).
   from `leaf`, `a` and `b`, and after re-analysis `List::Cons` became
   unwritten too. The walk is not call-context matched (as route 4's is):
   a helper that passes both kinds through would merge them. None of the
-  programs does; M1's should include one.
+  programs does; M1's should include one. *(M1: it did merge them
+  (`dag_helper`, a `pass` both nodes go through); the walk now uses route
+  4's `callctx_step`, and they stay apart.)*
 - **FT-3. A task demand needs its own key, too.** IFA's per-caller split
   groups callers by the types they contribute, and its comments call an
   unconditional per-caller fan-out a defect. `split_css_by_roots` keys by
@@ -742,6 +751,31 @@ actuators. `tests/run_tests.sh` pins the answers (`s18_m0_*`).
   timeouts in one run (`collections_dict_subclasses`,
   `collections_more`) were load: alone, each compiles in 12 s both ways.
 
+### M1: sharing (from 2026-12-07)
+
+**W2 made real.** The two demands are IFA's API (`ifa.h`, `IFA.md` §6,
+`CS_DEF_PARTITION`), with no spike in their names. A language asks for
+the store demand with a `.lang` declaration, `separate written objects;`
+(`PrimRegistry::separate_written`, inherited by languages built on it),
+which names every ADT variant and record type its programs declare. The
+root demand stays behind `LANGWB_SPIKE_ROOT_SPLIT` until `spawn` names the
+roots (M3). The violation-reach JOINSPLIT (FT-5) is IFA's default
+(`PYC_JOINVIOL=0` turns it off), and Calc's record types no longer get
+`clone_methods_per_cs`: W11 is gone, and `s16_units_*` and `s16_w12_*` pass
+without it. `make test`'s suite: 120.8 s and 120.6 s before, 121.9 s and
+124.5 s after (within the noise of one machine). `own.lang` declares
+`separate written objects;`: every Own program, golden and
+drop-everything twin is unchanged with it. pyc (at `ea0c4fd7`, with this
+IFA): `make test` green, `test_pyc.py` 650/0 on both backends.
+`collections_more` timed out once under load (as in FT-7) and compiles in
+the same time alone with and without `PYC_JOINVIOL=0`.
+
+- **FT-8. The M0 programs are minilang, and the demand is a language's.**
+  `examples/own/m0_tasks/shared_ml.lang` is minilang with the declaration;
+  the tests run each program with `#lang shared_ml` in place of its first
+  line (a comment), so the line numbers the patterns name are the same with
+  and without the demand.
+
 **Not done in M0:** the race check itself (pairs of concurrent segments,
 §4), sharing in the move checker (rule 8), and the store walk through a
 shared helper (FT-2).
@@ -759,7 +793,7 @@ After M0 (2026-12-06):
   only where the program makes the distinction (FT-6). This replaces
   the check, rewrite, demand primitive and extra round in W2 as written.
   The third actuator is JOINSPLIT on a violation's reach (FT-5).
-- **M1 starts by making W2 real:** the two entry points as IFA API with
+- **M1 starts by making W2 real** *(done 2026-12-07, §10 M1)*: the two entry points as IFA API with
   their actuators (no `LANGWB_SPIKE_*`), a `.lang` declaration by which a
   language names its types (Own: all of them), the store walk
   call-context matched or shown not to need it (FT-2's helper case), and

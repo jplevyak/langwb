@@ -1,0 +1,4 @@
+# Step 18: minilang, with the written objects of each type kept apart from
+# the unwritten ones (IFA's store-separation demand, W2). The M0 programs
+# are run with `#lang shared_ml` prepended to see the demand's effect.
+separate written objects;

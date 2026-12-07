@@ -167,9 +167,9 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
         }
       }
       lctx.adt_variant_syms[v.name] = v_type;
-      // Step 18 M0 (spike of W2): ask IFA to keep written and unwritten
-      // objects of every variant apart.
-      if (std::getenv("LANGWB_SPIKE_STORE_SPLIT")) ifa_demand_store_separation(v_type);
+      // Step 18 W2: a language that declares `separate written objects;`
+      // has IFA keep each variant's written and unwritten objects apart.
+      if (prims->separate_written()) ifa_demand_store_separation(v_type);
     }
   }
 }
@@ -1601,11 +1601,12 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Sym *rec_type = new_Sym(rec_name.c_str());
       attach_loc(rec_type, node);
       rec_type->type_kind = Type_RECORD;
-      // Each contour that makes this record makes its own CreationSet
-      // (ifa/issues/045), so a contour split for constants keeps the
-      // fields it writes apart (Step 16, W11; units of measure).
-      // Step 18 M0 (spike): LANGWB_SPIKE_NO_W11 measures Calc without it.
-      if (!std::getenv("LANGWB_SPIKE_NO_W11")) rec_type->clone_methods_per_cs = 1;
+      // No CreationSet per contour (Step 16's W11 is gone): Calc's
+      // `same_constant` violation on a field undoes IFA's parent-first join
+      // of split contours' records (Step 18 FT-5). And, as for variants, a
+      // language with `separate written objects;` has the written records
+      // kept apart.
+      if (lctx.prims && lctx.prims->separate_written()) ifa_demand_store_separation(rec_type);
       rec_type->implements.add(sym_object);
       rec_type->specializes.add(sym_object);
 
