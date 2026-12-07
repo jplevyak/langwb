@@ -19,7 +19,12 @@
 > which objects code touches. As in Steps 11, 16 and 17, the work adds
 > **no Own-specific C++** and records every workaround in a friction log.
 >
-> **Status: proposal (2026-12-06). Not started.**
+> **Status: M0 done (2026-12-06).** The spike answered its questions
+> (§10): W1's effects are precise on the five programs and cost under
+> half a millisecond; three IFA demand actuators (behind spike variables)
+> keep written objects apart from unwritten ones, one task's objects apart
+> from another's (two calls deep too), and Calc's records apart without
+> W11's flag. The plan is revised (§11).
 
 ---
 
@@ -625,10 +630,126 @@ Same format as [STEP17_OWNERSHIP.md §10](STEP17_OWNERSHIP.md): each entry
 names the friction, the workaround, and the fix (or why there is none).
 Entries are numbered FT-1 onward.
 
-*(empty: M0 has not started)*
+### M0: the spike (2026-12-06)
+
+The programs are in [`examples/own/m0_tasks/`](../examples/own/m0_tasks/),
+written in minilang: `dag`, `dag_split`, `cells`, `cells_deep` (the cell
+made two calls deep), `counter_bad` and `par_map`. A task is a function
+named `task...` (the spike's stand-in for `spawn`), run in order; a cell
+is a `Shared` record. `LANGWB_DEBUG_EFFECTS=1` prints each object group
+(where it is made, and where it is written or `UNWRITTEN` deep) and each
+contour's reads, writes and callees, after every analysis. The spike's
+switches: `LANGWB_SPIKE_STORE_SPLIT` (the store demand on every variant
+type), `LANGWB_SPIKE_ROOT_SPLIT` (the root demand, with the `task...`
+functions as roots), `LANGWB_SPIKE_NO_W11` (no `clone_methods_per_cs` on
+records) and `IFA_SPIKE_JOINVIOL` (a violation's reach is a JOINSPLIT
+demand); `IFA_DBG_STORESPLIT` and `IFA_DBG_ROOTSPLIT` trace the two new
+actuators. `tests/run_tests.sh` pins the answers (`s18_m0_*`).
+
+**The answers.**
+
+1. **W1 is precise.** On the five programs every group's written or
+   unwritten verdict, and every contour's reads and writes, is what the
+   program's comments predict, after FT-4. `par_map`'s spawned
+   `task_each` reads only `Box` in its `show` contour and writes the cell
+   in its `tally` contour, so a race check would report the second only.
+   A store is construction when its object is the result of a `new` (how
+   constructors and record literals lower), and that is enough: no
+   constructor shows up as a writer.
+2. **The partitioner separates them, with new keys.** IFA's
+   `split_css_by_defs` keys creation points by the *types* written into a
+   group, which can't tell `root` from `leaf` (both get a string label).
+   Two small actuators in `ifa/analysis/fa.cc`, run in the same stage
+   when nothing else acted, do it: `split_css_by_stores` (FT-2) and
+   `split_css_by_roots` (FT-3). Calc needs neither: a third change lets
+   a violation's backward reach undo a parent-first join (FT-5), and
+   Calc passes without W11.
+3. **No field-to-setter walk** (STEP16 §4.3's dropped IFA change): Calc's
+   violation already reaches the merged record group.
+4. **Cost.** W1: 0.05 ms on MLite's `expr_eval` (37 contours), 0.36 ms on
+   Own's `tree` (202). W2: `dag_split` gains one contour (`size` sees two
+   `Node` groups); `cells` goes from 8 contours to 12 (`new_tally`,
+   `count`, `get` and `set` per cell); Calc's programs take the same
+   passes and time with the demand as with W11, give the same output, and
+   their bad twins the same errors. The whole suite passes with the store
+   demand on every variant type of every program.
+
+**Friction.**
+
+- **FT-1. Every value of a variant type is one group.** Confirmed: the
+  four `Node` constructor calls in `dag` are one `CreationSet`, and one
+  `rename` of `root` makes every `Node`, and every `Cons` holding one,
+  written. W2 is needed for sharing, not only for tasks.
+- **FT-2. A store demand needs its own key.** `split_css_by_stores`: for a
+  demanded type, walk `backward` from the object of every non-construction
+  store into a group; creation points the walk reaches are written, the
+  rest move to a new group. On `dag_split` it separated `root` (written)
+  from `leaf`, `a` and `b`, and after re-analysis `List::Cons` became
+  unwritten too. The walk is not call-context matched (as route 4's is):
+  a helper that passes both kinds through would merge them. None of the
+  programs does; M1's should include one.
+- **FT-3. A task demand needs its own key, too.** IFA's per-caller split
+  groups callers by the types they contribute, and its comments call an
+  unconditional per-caller fan-out a defect. `split_css_by_roots` keys by
+  *which roots reach a contour* (a bitmask over the front end's roots,
+  through live call edges): creation points in contours with different
+  root sets get a group each, and a creation point reached from two
+  roots climbs to the nearest contour whose callers differ in roots and
+  splits it by them. `cells`: `new_tally` split, then one group per task.
+  `cells_deep`: `make_counter` split on one pass, `new_tally` on the next,
+  then the groups. `counter_bad`'s cell is made by the parent (reached
+  from no root), so it stays one group and the race stays visible.
+- **FT-4. An `EntrySet`'s incoming `edges` keep edges from before a
+  split.** `task_each`'s `show` contour listed an edge to `tally`'s
+  closure, so W1's first version gave it `tally`'s writes. The fix:
+  callees from each caller's `out_edge_map`, and in the root actuator an
+  incoming edge counts only if its caller still lists it. Any langwb pass
+  that walks callers needs the same (Step 17's mode pass already used
+  `out_edge_map`, FO-3).
+- **FT-5. Calc without W11.** As STEP16 §4.1 found, three tests fail
+  (`s16_units_helper`, `s16_units_shared_function`, `s16_w12_kinematics`:
+  `invalid argument to 'same_constant'`): the constant demand splits
+  `qadd`'s contours, but each split contour's record joins its parent's
+  group (parent-first), so the exponents merge again. IFA's JOINSPLIT
+  undoes exactly that join, but only on an unrepresentable element. With
+  a violation's backward reach as a demand too (one condition), the whole
+  suite passes without W11.
+- **FT-6. Naming the demand up front is enough.** The design (W2) has a
+  check find the conflict, rewrite the use into a demand primitive, and
+  run the analysis again. In the spike the front end names the types (and
+  the roots) before the analysis, and the actuators act only where the
+  program makes the distinction (some objects written and others not; two
+  roots reaching one group): with every variant type demanded in every
+  program, the suite passes and nothing else splits. No primitive, no
+  extra round.
+
+**Not done in M0:** the race check itself (pairs of concurrent segments,
+§4), sharing in the move checker (rule 8), the store walk through a shared
+helper (FT-2), and pyc: `IFA_SPIKE_JOINVIOL` changes IFA for every front
+end and must be measured on pyc's suite and corpus before it is a
+default.
 
 ---
 
 ## 11. Revised Plan
 
-*(written after M0)*
+After M0 (2026-12-06):
+
+- **W2 is three IFA actuators, demanded by naming.** A front end names
+  the types whose written and unwritten objects must be apart
+  (`ifa_demand_store_separation`) and the roots whose objects must be
+  apart (`ifa_demand_root_separation`) before the analysis; IFA splits
+  only where the program makes the distinction (FT-6). This replaces
+  the check, rewrite, demand primitive and extra round in W2 as written.
+  The third actuator is JOINSPLIT on a violation's reach (FT-5).
+- **M1 starts by making W2 real:** the two entry points as IFA API with
+  their actuators (no `LANGWB_SPIKE_*`), a `.lang` declaration by which a
+  language names its types (Own: all of them), the store walk
+  call-context matched or shown not to need it (FT-2's helper case), and
+  JOINSPLIT on violations measured on pyc's suite and corpus before it is
+  IFA's default. Then Calc drops W11's flag (`s18_m0_calc_*` become the
+  `s16_units_*` tests again), and rule 8 goes into Own's move checker
+  with `analysis_is_unwritten` (W1 as a query), as planned.
+- **Roots come from `spawn`** (M3): each `spawn` site's closure is a
+  root. The spike's `task...` names go.
+- The milestones are otherwise unchanged.

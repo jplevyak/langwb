@@ -167,6 +167,9 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
         }
       }
       lctx.adt_variant_syms[v.name] = v_type;
+      // Step 18 M0 (spike of W2): ask IFA to keep written and unwritten
+      // objects of every variant apart.
+      if (std::getenv("LANGWB_SPIKE_STORE_SPLIT")) ifa_demand_store_separation(v_type);
     }
   }
 }
@@ -1601,7 +1604,8 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       // Each contour that makes this record makes its own CreationSet
       // (ifa/issues/045), so a contour split for constants keeps the
       // fields it writes apart (Step 16, W11; units of measure).
-      rec_type->clone_methods_per_cs = 1;
+      // Step 18 M0 (spike): LANGWB_SPIKE_NO_W11 measures Calc without it.
+      if (!std::getenv("LANGWB_SPIKE_NO_W11")) rec_type->clone_methods_per_cs = 1;
       rec_type->implements.add(sym_object);
       rec_type->specializes.add(sym_object);
 
@@ -2538,6 +2542,156 @@ void compute_purity(FA *fa) {
       std::fprintf(stderr, "purity %s: %s\n", f->sym->name ? f->sym->name : "?",
                    it == reason.end() ? "pure" : it->second.c_str());
     }
+  }
+}
+
+// Object effects (Step 18 M0, a prototype of W1; docs/STEP18_CONCURRENCY.md).
+// For each object group (a CreationSet of a record type): where it is made,
+// where it is written after construction, and whether it is unwritten deep
+// (neither it nor any group reachable through its fields is written). For
+// each contour: the groups it, and every contour it calls, reads and writes.
+// A store is construction when its object is the result of a `new` (how a
+// constructor call and a record literal lower). Debug output only, under
+// LANGWB_DEBUG_EFFECTS.
+const syntax::SyntaxObj *code_node(PNode *p);
+const syntax::SyntaxObj *ast_node(IFAAST *ast);
+void compute_effects(FA *fa, const char *label) {
+  if (!fa || !std::getenv("LANGWB_DEBUG_EFFECTS")) return;
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  auto is_record = [](CreationSet *cs) { return cs && cs->sym && cs->sym->type_kind == Type_RECORD; };
+  auto where = [](const syntax::SyntaxObj *n) {
+    return n ? std::to_string(n->line) + ":" + std::to_string(n->col) : std::string("?");
+  };
+  auto cs_name = [](CreationSet *cs) {
+    return std::string(cs->sym && cs->sym->name ? cs->sym->name : "?") + "#" + std::to_string(cs->id);
+  };
+  auto visible = [](Var *v, EntrySet *es) {
+    if (!v || !v->sym) return false;
+    const int depth = v->sym->nesting_depth;
+    return !(depth && depth != es->fun->sym->nesting_depth + 1 && es->display.n < depth);
+  };
+  auto objects = [&](Var *v, EntrySet *es, auto &&each) {
+    if (!visible(v, es)) return;
+    AVar *av = make_AVar(v, es);
+    if (!av || !av->out) return;
+    for (CreationSet *cs : *av->out) if (is_record(cs)) each(cs);
+  };
+  auto is_new = [](Var *v) {
+    return v && v->def && v->def->prim && v->def->prim->index == P_prim_new;
+  };
+  struct Eff {
+    std::set<CreationSet *> reads, writes;
+  };
+  std::unordered_map<EntrySet *, Eff> direct, total;
+  std::map<CreationSet *, std::vector<std::string>> written_at;
+  std::vector<EntrySet *> all;
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (EntrySet *es : f->ess) {
+      if (!es || !es->fun) continue;
+      all.push_back(es);
+      Eff &e = direct[es];
+      for (PNode *pn : f->fa_all_PNodes) {
+        if (!pn || !pn->code || pn->code->kind != Code_SEND || !pn->prim) continue;
+        const int k = pn->prim->index;
+        if ((k == P_prim_setter || k == P_prim_set_index_object) && pn->rvals.n > 1) {
+          if (is_new(pn->rvals[1])) continue;
+          objects(pn->rvals[1], es, [&](CreationSet *cs) {
+            e.writes.insert(cs);
+            auto &w = written_at[cs];
+            std::string at = where(code_node(pn)) + " in " + (f->sym && f->sym->name ? f->sym->name : "?");
+            if (std::find(w.begin(), w.end(), at) == w.end()) w.push_back(at);
+          });
+        } else if ((k == P_prim_period || k == P_prim_index_object) && pn->rvals.n > 1) {
+          objects(pn->rvals[1], es, [&](CreationSet *cs) { e.reads.insert(cs); });
+        }
+      }
+    }
+  }
+  // Callees: each contour's own outgoing edges (its incoming `edges` can
+  // keep edges from a contour IFA has since split).
+  std::unordered_map<EntrySet *, std::set<EntrySet *>> callees;
+  for (EntrySet *es : all) {
+    for (int i = 0; i < es->out_edge_map.n; ++i) {
+      Vec<AEdge *> *v = es->out_edge_map.v[i].value;
+      if (!es->out_edge_map.v[i].key || !v) continue;
+      for (AEdge *e : *v) if (e && e->to) callees[es].insert(e->to);
+    }
+  }
+  for (EntrySet *es : all) total[es] = direct[es];
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (EntrySet *es : all) {
+      Eff &t = total[es];
+      for (EntrySet *c : callees[es]) {
+        Eff &u = total[c];
+        size_t n = t.reads.size() + t.writes.size();
+        t.reads.insert(u.reads.begin(), u.reads.end());
+        t.writes.insert(u.writes.begin(), u.writes.end());
+        if (t.reads.size() + t.writes.size() != n) grew = true;
+      }
+    }
+  }
+  // Groups, with what their fields may hold.
+  std::map<int, CreationSet *> groups;
+  for (CreationSet *cs : fa->css) if (is_record(cs)) groups[cs->id] = cs;
+  std::map<CreationSet *, std::set<CreationSet *>> holds;
+  for (auto &[id, cs] : groups) {
+    for (AVar *fv : cs->vars) {
+      if (!fv || !fv->out) continue;
+      for (CreationSet *x : *fv->out) if (is_record(x)) holds[cs].insert(x);
+    }
+  }
+  std::set<CreationSet *> written_deep;
+  for (auto &[cs, w] : written_at) written_deep.insert(cs);
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (auto &[id, cs] : groups) {
+      if (written_deep.count(cs)) continue;
+      for (CreationSet *x : holds[cs]) {
+        if (written_deep.count(x)) {
+          written_deep.insert(cs);
+          grew = true;
+          break;
+        }
+      }
+    }
+  }
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  std::fprintf(stderr, "effects after %s: %zu groups, %zu contours, %.2f ms\n", label ? label : "?", groups.size(),
+               all.size(), (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6);
+  for (auto &[id, cs] : groups) {
+    std::string made;
+    std::set<std::string> seen;
+    for (AVar *d : cs->defs) {
+      if (!d || !d->var) continue;
+      std::string at = where(code_node(d->var->def));
+      if (seen.insert(at).second) made += (made.empty() ? "" : " ") + at;
+    }
+    std::string holds_s;
+    for (CreationSet *x : holds[cs]) holds_s += " " + cs_name(x);
+    std::fprintf(stderr, "  group %s made at [%s] holds [%s ] %s", cs_name(cs).c_str(), made.c_str(),
+                 holds_s.c_str(), written_deep.count(cs) ? "written" : "UNWRITTEN");
+    auto it = written_at.find(cs);
+    if (it != written_at.end()) {
+      std::fprintf(stderr, " at");
+      for (auto &w : it->second) std::fprintf(stderr, " [%s]", w.c_str());
+    }
+    std::fprintf(stderr, "\n");
+  }
+  for (EntrySet *es : all) {
+    const Eff &t = total[es];
+    if (t.reads.empty() && t.writes.empty()) continue;
+    std::string r, w;
+    for (CreationSet *cs : t.reads) r += " " + cs_name(cs);
+    for (CreationSet *cs : t.writes) w += " " + cs_name(cs);
+    const syntax::SyntaxObj *at = es->fun->sym ? ast_node(es->fun->sym->ast) : nullptr;
+    std::string cs_;
+    for (EntrySet *c : callees[es]) cs_ += " es" + std::to_string(c->id);
+    std::fprintf(stderr, "  contour %s/es%d (%s) reads [%s ] writes [%s ] calls [%s ]\n",
+                 es->fun->sym && es->fun->sym->name ? es->fun->sym->name : "?", es->id, where(at).c_str(),
+                 r.c_str(), w.c_str(), cs_.c_str());
   }
 }
 
@@ -4713,8 +4867,21 @@ int run_ifa_analyze(const char *label) {
   clock_gettime(CLOCK_MONOTONIC, &t0);
   clear_result_copies();
   assign_nesting_depths();
+  // Step 18 M0 (spike of W2): the functions named `task...` are tasks;
+  // every variant's objects are kept apart per task.
+  if (std::getenv("LANGWB_SPIKE_ROOT_SPLIT") && if1) {
+    std::vector<Sym *> roots, types;
+    for (Sym *s : if1->allsyms) {
+      if (!s || !s->name) continue;
+      if (s->is_fun && std::strncmp(s->name, "__wb_deffn_task", 15) == 0) roots.push_back(s);
+      if (s->type_kind == Type_RECORD && std::strstr(s->name, "::")) types.push_back(s);
+    }
+    for (Sym *t : types)
+      for (Sym *r : roots) ifa_demand_root_separation(t, r);
+  }
   const int r = ifa_analyze(label);
   clock_gettime(CLOCK_MONOTONIC, &t1);
+  if (r >= 0 && pdb) compute_effects(pdb->fa, label);
   const int passes = analysis_pass;
   auto ms = [](const timespec &a, const timespec &b) {
     return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) * 1e-6;

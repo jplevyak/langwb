@@ -5579,6 +5579,59 @@ for case in "abort|134|langwb: error: the program was killed by signal 6 (Aborte
     echo "FAIL [run_end_$name]: rc $rc, got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
+# Step 18, M0 (docs/STEP18_CONCURRENCY.md §10): the spike's answers, in
+# minilang (examples/own/m0_tasks/). LANGWB_DEBUG_EFFECTS prints each object
+# group (where it is made, written or not) and each contour's reads and
+# writes; the LANGWB_SPIKE_* / IFA_SPIKE_* variables turn on the spike's
+# demands. Each case: name | env | program | a line the output must have
+# (an extended regex) | a line it must not have.
+s18_effects() {
+  local env="$1" prog="$2"
+  env $env LANGWB_DEBUG_EFFECTS=1 "$LANGWB" "examples/own/m0_tasks/$prog.ml" 2>&1 </dev/null
+}
+SPLIT="LANGWB_SPIKE_STORE_SPLIT=1 LANGWB_SPIKE_ROOT_SPLIT=1"
+for case in \
+  "dag_unwritten||dag|group Node::Node#[0-9]+ made at \[9:13 10:10 11:10 12:13\] .* UNWRITTEN| written" \
+  "dag_split_one_group||dag_split|group Node::Node#[0-9]+ made at \[10:13 11:10 12:10 13:13\] .* written|UNWRITTEN.*Node::Node|" \
+  "dag_split_store_demand|$SPLIT|dag_split|group Node::Node#[0-9]+ made at \[10:13 11:10 12:10\] .* UNWRITTEN|" \
+  "dag_split_cons_unwritten|$SPLIT|dag_split|group List::Cons#[0-9]+ made at .* UNWRITTEN|" \
+  "cells_seen_unwritten|$SPLIT|cells|group Shared::Shared#[0-9]+ made at \[20:13\] .* UNWRITTEN|" \
+  "par_map_show_reads|$SPLIT|par_map|task_each_3/es[0-9]+ .* writes \[ \] calls|" \
+  "par_map_tally_writes|$SPLIT|par_map|task_each_3/es[0-9]+ .* writes \[ Shared::Shared#[0-9]+ \] calls|"; do
+  IFS='|' read -r name env prog want unwanted <<<"$case"
+  got="$(s18_effects "$env" "$prog")"
+  if grep -Eq -- "$want" <<<"$got" && { [[ -z "$unwanted" ]] || ! grep -Eq -- "$unwanted" <<<"$got"; }; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [s18_m0_$name]: wanted /$want/${unwanted:+, not /$unwanted/}; got:" >&2
+    echo "$got" | head -20 >&2
+    FAIL=$((FAIL + 1))
+  fi
+done
+# Whether two tasks write the same groups: one group for both before the
+# demand, one each after it; a real race (counter_bad) stays one.
+s18_writes() { s18_effects "$1" "$2" | grep -E "contour __wb_deffn_$3_[0-9]+/" | sed -E 's/.* writes \[([^]]*)\].*/\1/'; }
+for case in "cells_one_group||cells|same" "cells_root_demand|$SPLIT|cells|differ" \
+            "cells_deep_one_group||cells_deep|same" "cells_deep_root_demand|$SPLIT|cells_deep|differ" \
+            "counter_bad_stays_one|$SPLIT|counter_bad|same"; do
+  IFS='|' read -r name env prog want <<<"$case"
+  w1="$(s18_writes "$env" "$prog" task1)" w2="$(s18_writes "$env" "$prog" task2)"
+  if [[ -z "$w1" || -z "$w2" ]]; then got=missing; elif [[ "$w1" == "$w2" ]]; then got=same; else got=differ; fi
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m0_$name]: the tasks' writes are $got ('$w1' / '$w2'), expected $want" >&2; FAIL=$((FAIL + 1)); fi
+done
+# Calc without W11's structural flag: the units tests pass once a violation
+# that reaches a CreationSet is a demand to undo a parent-first join.
+S18_CALC="IFA_SPIKE_JOINVIOL=1 LANGWB_SPIKE_NO_W11=1"
+for case in "no_w11_helper|${S16_UNITS}let sum2 = fn(a, b) => qadd(a, b) in sum2(m, m).v + sum2(s, s).v|4" \
+            "no_w11_shared_function|${S16_UNITS}qadd(v1, v1).v + qadd(v2, v2).v|8" \
+            "no_w11_mismatch|${S16_UNITS}qadd(v1, v2).v|invalid argument to 'same_constant'"; do
+  IFS='|' read -r name prog want <<<"$case"
+  got="$(env $S18_CALC "$LANGWB" -e "$prog" 2>&1 </dev/null)" || true
+  if grep -Fq -- "$want" <<<"$got"; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m0_calc_$name]: wanted '$want', got: $got" >&2; FAIL=$((FAIL + 1)); fi
+done
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2
