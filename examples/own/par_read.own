@@ -1,0 +1,32 @@
+#lang own
+# par_read.own — a shared DAG read by four tasks (docs/STEP18_CONCURRENCY.md
+# §3, M2). Each task keeps `root` in its own Seen; nothing writes a Node or a
+# List, so rule 8 shares it with every task, and the tasks need no checks
+# against each other.
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+type Seen = Seen(node, size);
+
+fn size(n) { 1 + sizes(&n.kids) }
+fn sizes(l) { match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) } }
+
+fn see(s, n) { s.size = size(&n); s.node = n; 0 }    # keeps n
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let mid = Node("mid", Cons(leaf, Cons(leaf, Nil)));
+  let root = Node("root", Cons(mid, Cons(leaf, Nil)));
+  let s1 = Seen(Nil, 0);
+  let s2 = Seen(Nil, 0);
+  let s3 = Seen(Nil, 0);
+  let s4 = Seen(Nil, 0);
+  scope {
+    spawn { see(&mut s1, root); }
+    spawn { see(&mut s2, root); }
+    spawn { see(&mut s3, mid); }
+    spawn { see(&mut s4, root); }
+  }
+  println(s1.size + s2.size + s3.size + s4.size);   # 5 + 5 + 3 + 5
+  println(s3.node.label);                           # mid
+}

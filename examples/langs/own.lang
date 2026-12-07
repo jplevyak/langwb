@@ -750,7 +750,9 @@ for_syntax own_into => fn(e) =>
   if k >= 0 then own_q(syntax_text(syntax_core_child(into, "fn")))
   else if k == 0 - 2 then
     own_q(cat3(syntax_text(syntax_core_child(into, "obj")), ".", syntax_text(syntax_core_child(into, "field"))))
-  else if k == 0 - 3 then cat3("the closure at ", syntax_location(into), "")
+  else if k == 0 - 3 then
+    cat3(if syntax_property(own_unwrap(into), "own_task") != 0 then "the task spawned at " else "the closure at ",
+         syntax_location(into), "")
   else if syntax_text_is(into, "__m__") then "a match"
   else if syntax_text_is(into, "__t__") then "a replace"
   else own_q(syntax_text(into));
@@ -758,7 +760,8 @@ for_syntax own_why => fn(e) =>
   let k = own_nth(e, 4) in
   let why = if k >= 0 then analysis_param_mode_reason(own_nth(e, 3), k)
             else if k == 0 - 3 then
-              analysis_function_param_mode_reason(own_nth(e, 3), own_param_index(own_nth(e, 3), syntax_text(own_nth(e, 0)), 0))
+              own_task_reason(own_nth(e, 3),
+                analysis_function_param_mode_reason(own_nth(e, 3), own_param_index(own_nth(e, 3), syntax_text(own_nth(e, 0)), 0)))
             else if k == 0 - 4 then own_once_reason(own_nth(e, 3))
             else "" in
   if string_length(why) > 0 then why
@@ -919,10 +922,30 @@ for_syntax own_conflict_report => fn(id, e) =>
   syntax_error_note(own_nth(e, 5),
     cat3(cat3("can't ", own_action(ck), own_q(acted)),
          own_action_tail(ck),
-         cat3(cat3(" while ", own_q(syntax_text(id)), " borrows "),
+         cat3(cat3(" while ", own_who(id), " borrows "),
               if string_equal(acted, held) then "it" else own_q(held),
               cat3(if own_nth(e, 4) == 1 then " mutably" else "", " (rule 4)", ""))),
-    id, cat3(own_q(syntax_text(id)), " is used here, later", ""));
+    id, if own_is_task(id) then "spawned here: it may run until its scope ends (rule 9)"
+        else cat3(own_q(syntax_text(id)), " is used here, later", ""));
+# A closure's reason, for a task's closure: "the task spawned at 22:4 ...",
+# not "the function at 22:4 ...".
+for_syntax own_task_reason => fn(lam, why) =>
+  if syntax_property(own_unwrap(lam), "own_task") == 0 then why
+  else if string_length(why) < 16 then why
+  else if string_equal(string_slice(why, 0, 16), "the function at ")
+  then cat3("the task spawned at ", string_slice(why, 16, string_length(why)), "")
+  else why;
+# A borrower in a message: a task's closure (`__task_19_4`, Step 18) is
+# "the task spawned at 19:4".
+for_syntax own_is_task => fn(id) =>
+  let t = syntax_text(id) in
+  if string_length(t) > 7 then string_equal(string_slice(t, 0, 7), "__task_") else false;
+for_syntax own_who => fn(id) =>
+  if own_is_task(id) then
+    let at = string_slice(syntax_text(id), 7, string_length(syntax_text(id))) in
+    let i = own_index(at, "_", 0) in
+    cat3("the task spawned at ", string_slice(at, 0, i), cat3(":", string_slice(at, i + 1, string_length(at)), ""))
+  else own_q(syntax_text(id));
 
 # A use (not a move) of variable `id`: an error if it, or a field of it, was
 # moved. The entry is dropped, so a mistake is reported once.
@@ -1782,13 +1805,16 @@ for_syntax own_closure_actions => fn(lam, i, n, moved) =>
 for_syntax own_capture => fn(lam, i, u, moved) =>
   let mode = analysis_function_param_mode(lam, i) in
   if own_is_borrow_local(moved, u) then
-    (if mode == 2 then {
+    (if (if mode == 2 then own_borrow_is_value(u) else false) then own_borrow_use(u, moved)
+     else if mode == 2 then {
        let at = analysis_function_param_mode_site(lam, i) in
        syntax_error_note(u, cat3("the closure keeps ", own_q(syntax_text(u)), ", a borrow (rule 3)"),
                          if at != 0 then at else u, analysis_function_param_mode_reason(lam, i));
        moved
      } else own_touch_place(own_borrow_use(u, moved), own_resolve(u, moved), u, u, if mode == 1 then 1 else 2))
   else if own_owned(u) == false then moved
+  # Rule 8: a closure that keeps a value that may be shared shares it.
+  else if (if mode == 2 then own_shares(u) else false) then own_use(u, moved)
   else if mode == 2 then own_entry(u, 0, u, lam, 0 - 3, own_touch(own_use(u, moved), u, 0, u, u, 3))
   else own_touch(own_walk_lent(u, moved), u, 0, u, u, if mode == 1 then 1 else 2);
 # `let id = lam`: id borrows each place lam lends (`before` resolves
@@ -2356,11 +2382,27 @@ for_syntax own_keep_marks => fn(n, r) =>
 for_syntax own_keep_mark => fn(n, key, r) =>
   if syntax_property(n, key) == 0 then r else syntax_set_property(r, key, syntax_property(n, key));
 
+# A task's closure is named for where it is spawned (`__task_19_4`), so the
+# checker's messages can say "the task spawned at 19:4" (`own_who`).
+for_syntax own_task_name => fn(c) => cat3("__task_", own_sanitize(syntax_location(c), 0, ""), "");
+# The task's closure, marked (`own_task`) for the checker's messages.
+for_syntax own_task_lambda => fn(c) =>
+  syntax_set_property(syntax_copy_location(syntax_template("expr", "|| $1", syntax_child(c, 1)), c), "own_task", 1);
+form_macro spawn_last =>
+  let c = syntax_form() in
+  syntax_replace(syntax_template("expr", "{ let __task__ = $1; __task__() }", own_task_lambda(c)),
+                 "__task__", syntax_identifier_like(c, own_task_name(c)));
+form_macro spawn_more =>
+  let c = syntax_form() in
+  syntax_replace(syntax_template("expr", "{ let __task__ = $1; { let __rest = { $2 }; __task__(); __rest } }",
+                                 own_task_lambda(c), syntax_child(c, 2)),
+                 "__task__", syntax_identifier_like(c, own_task_name(c)));
+
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
 # and `stmt`, so every declaration after it is written in Own.
 grammar {
-  reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not';
+  reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not', 'scope', 'spawn';
   stmt := 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs                        core(define, bind=1, rhs=2)
         | main_item                                                    core(passthrough)
         | drop_item                                                    core(passthrough)
@@ -2372,6 +2414,7 @@ grammar {
   expr := if_e                                                         core(passthrough)
         | if1_e                                                        core(passthrough)
         | while_e                                                      core(passthrough)
+        | scope_e                                                      core(passthrough)
         | match_e                                                      core(passthrough)
         | block                                                        core(passthrough)
         | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
@@ -2416,7 +2459,20 @@ grammar {
   let_items : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' bitems   core(let, bind=1, rhs=3, body=5);
   bseq   : expr ';' bitems | blocky bitems;
   blast  : expr ';';
-  blocky : if_e | if1_e | while_e | match_e | block;
+  blocky : if_e | if1_e | while_e | scope_e | match_e | block;
+
+  # Step 18 (M2): `scope { ... spawn { ... } ... }`. A scope's items are a
+  # block's, and `spawn` may be one of them (directly in the scope).
+  scope_e : 'scope' '{' sitems '}';
+  sitems : spawn_more                                                  core(passthrough)
+         | spawn_last                                                  core(passthrough)
+         | 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' sitems          core(let, bind=1, rhs=3, body=5)
+         | sseq                                                        core(seq, inner=0)
+         | expr                                                        core(passthrough)
+         | blast                                                       core(seq, inner=0);
+  sseq   : expr ';' sitems | blocky sitems;
+  spawn_more : 'spawn' block sitems;
+  spawn_last : 'spawn' block;
 
   if_e    : 'if' expr block 'else' block                               core(if, test=1, then=2, else=4)
           | 'if' expr block 'else' if_e                                core(if, test=1, then=2, else=4)
@@ -2443,6 +2499,14 @@ syntax_rule form or_e($a:expr, _, $b:expr) => if $a { true } else { $b };
 syntax_rule form and_e($a:expr, _, $b:expr) => if $a { $b } else { false };
 syntax_rule form if1_e(_, $c:expr, $b:block) => if $c { $b } else { 0 };
 syntax_rule form empty_block(_, _) => 0;
+
+# Tasks (Step 18, M2; docs/STEP18_CONCURRENCY.md §2.5). A `spawn` is a
+# closure bound for the rest of its scope and called at the scope's end
+# (W4, the sequential schedule: the last spawned runs first). Its captures
+# are lent or moved as a closure's are, and the loan lasts while the
+# closure is used, to the scope's end (rule 9, W3): rule 4 then rejects a
+# `&mut` two tasks take, or the parent using what a task borrows.
+syntax_rule form scope_e(_, _, $s:sitems, _) => { $s };
 
 # ---------------------------------------------------------------------------
 # The interface: Own's programs see only these names, besides their own.

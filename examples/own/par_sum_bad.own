@@ -1,0 +1,39 @@
+#lang own
+# par_sum_bad.own — par_sum.own's twin: both tasks add into one total
+# (rule 4, through rule 9: the first task's `&mut` lasts to the scope's
+# end), and the parent reads a total a task is still writing.
+
+type List  = Nil | Cons(head, tail);
+type Total = Total(n);
+
+fn add_all(l, t) {
+  match &l {
+    Nil => 0,
+    Cons(h, rest) => { t.n = t.n + h; add_all(&rest, &mut t) },
+  }
+}
+
+fn both_write(left, right) {
+  let total = Total(0);
+  scope {
+    spawn { add_all(&left, &mut total); }
+    spawn { add_all(&right, &mut total); }
+  }
+  total.n
+}
+
+fn parent_reads(left) {
+  let total = Total(0);
+  scope {
+    spawn { add_all(&left, &mut total); }
+    println(total.n);
+  }
+  total.n
+}
+
+fn main() {
+  let left = Cons(1, Cons(2, Nil));
+  let right = Cons(3, Cons(4, Nil));
+  println(both_write(&left, &right));
+  println(parent_reads(&left));
+}

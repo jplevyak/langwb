@@ -1,0 +1,27 @@
+#lang own
+# par_read_bad.own — par_read.own's twin: one task renames the root, so it
+# can't be shared (rule 8): the first task moves it in, and the next
+# task's use is an error, with the write that stopped sharing.
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+type Seen = Seen(node, size);
+
+fn size(n) { 1 + sizes(&n.kids) }
+fn sizes(l) { match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) } }
+
+fn see(s, n) { s.size = size(&n); s.node = n; 0 }    # keeps n
+fn rename(n) { n.label = "renamed"; }
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let root = Node("root", Cons(leaf, Cons(leaf, Nil)));
+  let s1 = Seen(Nil, 0);
+  let s2 = Seen(Nil, 0);
+  scope {
+    spawn { see(&mut s1, root); }
+    spawn { rename(&mut root); }
+    spawn { see(&mut s2, root); }
+  }
+  println(s1.size + s2.size);
+}

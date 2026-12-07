@@ -28,7 +28,7 @@ fn closure_to_keeper(bag) {
 }
 
 fn use_after_capture(bag) {
-  let owned = Box(7);
+  let owned = Box(7); owned.v = 6;
   let take = |y| put(&mut bag, owned);   # owned moves into the closure
   take(0);
   owned.v

@@ -5667,6 +5667,49 @@ for prog in dag persist; do
     echo "FAIL [s18_m1_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
+# Step 18, M2: `scope` and `spawn`, run in order at the scope's end (W4). A
+# task's borrows last to the scope's end (rule 9), so rule 4 rejects a
+# `&mut` two tasks take, and the parent using what a task borrows; a value
+# rule 8 shares can be kept by every task.
+for prog in par_sum par_read; do
+  _expect_file "s18_m2_$prog" "examples/own/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m2_${prog}_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/s18_$prog"
+  if "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s18_$prog" >/dev/null 2>&1 &&
+     [[ "$("$AOT_TMP_DIR/s18_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s18_m2_${prog}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+done
+_expect_file_error "s18_m2_two_tasks_mut" "examples/own/par_sum_bad.own" \
+  "20:33: error: can't lend 'total' mutably while the task spawned at 19:4 borrows it mutably (rule 4)"
+_expect_file_error "s18_m2_scope_note" "examples/own/par_sum_bad.own" \
+  "19:4: note: spawned here: it may run until its scope ends (rule 9)"
+_expect_file_error "s18_m2_parent_reads" "examples/own/par_sum_bad.own" \
+  "29:12: error: can't use 'total.n' while the task spawned at 28:4 borrows 'total' mutably (rule 4)"
+_expect_file_error "s18_m2_task_moves" "examples/own/par_read_bad.own" \
+  "23:24: error: 'root' was moved into the task spawned at 22:4"
+_expect_file_error "s18_m2_task_reason" "examples/own/par_read_bad.own" \
+  "22:12: note: the task spawned at 22:4 passes it to 'see', which keeps it"
+_expect_file_error "s18_m2_task_unshared" "examples/own/par_read_bad.own" \
+  "14:17: note: it can't be shared: a Node it may be is written here"
+# Tasks run at the scope's end, the last spawned first, after the parent's
+# code in the scope.
+cat > "$STG/order.own" <<'OWN'
+#lang own
+fn main() {
+  scope {
+    spawn { println(1); }
+    println(0);
+    spawn { println(2); }
+  }
+  println(3);
+}
+OWN
+got="$("$LANGWB" "$STG/order.own" 2>&1 | tr '\n' ' ')"
+if [[ "$got" == "0 2 1 3 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m2_order]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

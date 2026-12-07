@@ -34,6 +34,11 @@
 > Own's move checker: `dag`, `dag_split` and `persist` run under the JIT,
 > AOT and the oracle, and the twins name the write that stops sharing
 > (§10, M1).
+>
+> **M2 done (2026-12-07).** `scope` and `spawn` lower to closures run at
+> the scope's end; a task's loans last to there (rule 9) by Own's closure
+> rules, so `par_sum`'s twin is rule 4's and `par_read`'s rule 8's, each
+> with a note at the spawn (§10, M2).
 
 ---
 
@@ -321,7 +326,7 @@ Own's references do.
 
 If a program is race-free, running its tasks one after another is one of
 its valid schedules, so the checker, the oracle and the target programs
-don't need real threads. Tasks run **at the scope's end, in spawn order**,
+don't need real threads. Tasks run **at the scope's end, the last spawned first** (M2's lowering nests each task around the rest of its scope),
 not when they are spawned: a parent that holds a lock while spawning
 would otherwise deadlock against its own task, which real threads would
 not do. Running at the end deadlocks only where real threads would also
@@ -819,6 +824,38 @@ drop-everything twins) nothing is shared. `make test`: 1185 passed.
   the tests run each program with `#lang shared_ml` in place of its first
   line (a comment), so the line numbers the patterns name are the same with
   and without the demand.
+
+### M2: scope and spawn (2026-12-07)
+
+`scope { ... }` and `spawn { ... }` are Own grammar (`scope_e`, `sitems`);
+`spawn` lowers to `{ let __task_19_4 = || { ... }; { let r = { rest of
+the scope }; __task_19_4(); r } }`. `par_sum.own` and `par_read.own` run
+the same under the JIT, AOT and the oracle; `par_sum_bad` is rule 4's
+(two tasks' `&mut total`, the parent reading `total`), `par_read_bad`
+rule 8's (a task writes `root`, so the first task moves it in). No C++.
+`make test`: 1198 passed.
+
+- **FT-13. Rule 9 and W4 are Own's closure rules.** A `let`-bound closure
+  lends its captures while it is used (OWN.md, *Closures*), and a task's
+  closure is used at its scope's end, so its loans last to there without
+  new checker code (W3). Nesting each task around the rest of its scope
+  runs the last spawned first; §2.6 is changed to say so (any order at
+  the scope's end is a valid schedule of a race-free program).
+- **FT-14. `spawn` only directly in a scope.** A scope's items mirror a
+  block's, with `spawn` among them; a `spawn` elsewhere (in a loop, a
+  branch, a nested block) is a syntax error. M4's `par_map` (a `spawn` in
+  a loop) needs a task list instead of nesting.
+- **FT-15. Messages name the task.** A task's closure is bound as
+  `__task_<line>_<col>` and marked `own_task`; `own_who`,
+  `own_task_reason` and `own_into` say "the task spawned at 19:4", and a
+  conflict's note is at the spawn ("spawned here: it may run until its
+  scope ends (rule 9)"), not at the scope's `}`: the spawn knows its
+  location, not its scope's end.
+- **FT-16. A closure that keeps a value shares it too.** Rule 8 had to be
+  in `own_capture` as well as `own_consume` (`par_read`'s tasks keep
+  `root`), and a borrow a closure keeps is the value when
+  `own_borrow_is_value`. `higher_order_bad`'s `use_after_capture` now
+  writes the `Box` it moves into its closure, on the same line (FT-10).
 
 **Not done in M0:** the race check itself (pairs of concurrent segments,
 §4), sharing in the move checker (rule 8), and the store walk through a

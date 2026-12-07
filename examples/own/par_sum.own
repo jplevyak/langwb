@@ -1,0 +1,27 @@
+#lang own
+# par_sum.own — tasks (docs/STEP18_CONCURRENCY.md §2.1, M2): two tasks sum
+# the halves of a list into their own totals. Each task borrows its half
+# (`&`) and its total (`&mut`) until the scope's end (rule 9), so the
+# parent can't touch them until then, and no two tasks share a `&mut`.
+
+type List  = Nil | Cons(head, tail);
+type Total = Total(n);
+
+fn add_all(l, t) {
+  match &l {
+    Nil => 0,
+    Cons(h, rest) => { t.n = t.n + h; add_all(&rest, &mut t) },
+  }
+}
+
+fn main() {
+  let left = Cons(1, Cons(2, Nil));
+  let right = Cons(3, Cons(4, Nil));
+  let lt = Total(0);
+  let rt = Total(0);
+  scope {
+    spawn { add_all(&left, &mut lt); }
+    spawn { add_all(&right, &mut rt); }
+  }
+  println(lt.n + rt.n);                  # 10
+}
