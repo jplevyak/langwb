@@ -585,7 +585,7 @@ with its friction-log entries written (§10).
 - **Structural splits for W2** (a group per contour or per allocation
   site for Own's types). Rejected: see W2.
 - **Reference counting** (deferred, and where Own is going). Own is meant
-  to end up with no collector (ROADMAP, *Programs without a collector*),
+  to end up with no collector (Step 19, [STEP19_NO_COLLECTOR.md](STEP19_NO_COLLECTOR.md)),
   and then shared values are reference counted: the share that rule 8
   accepts becomes an increment, and the end of a holder's scope a
   decrement. It needs no cycle collector: a value rule 8 shares is never

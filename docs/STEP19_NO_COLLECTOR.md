@@ -1,0 +1,287 @@
+# Step 19 — Programs Without a Collector
+
+> **Goal:** a language can choose to have its programs run without Boehm's
+> collector, and Own does: every value is freed when its owner drops it,
+> shared values and cell handles are reference counted, and a built
+> program neither links `libgc` nor leaks. The ownership checker (Steps 17
+> and 18) is what makes the frees safe; this step makes them happen.
+>
+> Two halves, as in earlier steps: **workbench work** (an allocator a
+> language chooses, a runtime that works without the collector, kinds and
+> counts for measuring), done generally and tested with minilang, MLite
+> and Calc unchanged; and **Own's work** (free glue for every owned value,
+> strings, reference counts), in `own.lang` with no Own-specific C++.
+> Workarounds go in a friction log (§9, FN-*).
+>
+> **Status: M0 done (2026-12-07).** The spike broke Own's allocations down
+> by kind and by what happens to them (§1, §9): with collection off, the 20
+> programs as written leak 64% of what they allocate (5,066 of 7,972
+> bytes); records are 72% of the leak, strings 16%, closures 12%. With a
+> drop on every constructor, half the programs are rejected and the rest
+> still leak a third (§1.2). The plan (§2–§5) follows from the four causes.
+
+---
+
+## 0. Why
+
+Every program langwb builds allocates from Boehm's collector: code
+generation calls `GC_malloc` for records, closures, clones, globals and
+coroutine frames (`ifa/codegen/cg_emit_llvm.cc`, relying on its zeroing),
+and the runtime allocates strings and cons cells with `GC_MALLOC`
+(`src/runtime/langwb_rt.c`). A language can't choose otherwise.
+
+Own is a language whose checker proves when each value's last owner lets
+go: Step 17's moves, borrows and drops, Step 18's sharing (rule 8) and
+tasks. Its drops already free (FO-50), but only values whose type has a
+`drop`, and into the collector's heap. A language like Own should be able
+to say what Rust says: memory is freed where ownership ends, with no
+collector, no pauses and no `libgc`. That is the use case the ROADMAP's
+*Programs without a collector* (a deferred item until now) waited for (a systems or embedded target,
+and Own's programs measured), and Step 18's rule 8 already named its
+other half: values nothing writes can be reference counted with no cycle
+collector, since they can't contain themselves.
+
+## 1. What a Program Allocates Today (M0)
+
+The spike (§9, FN-1) tagged each allocation with its kind in code
+generation (closure, clone, record, partial application, global,
+coroutine frame) and in the runtime (cons cell, string), disabled the
+collector until exit, then counted what the program's drops freed, what
+was still reachable from globals at exit (a disappearing link per block,
+one collection), and what was neither: the leak.
+
+### 1.1 The programs as written
+
+| kind | bytes | freed by drops | live at exit | leaked |
+|---|---:|---:|---:|---:|
+| record | 5,112 | 1,320 | 144 | 3,648 |
+| closure (partial application) | 680 | 56 | 0 | 624 |
+| string | 804 | 0 | 10 | 794 |
+| global | 1,376 | 0 | 1,376 | 0 |
+| **total (20 programs)** | **7,972** | **1,376** | **1,530** | **5,066** |
+
+No clones, coroutine frames or cons cells: Own's lists are records, its
+closures are partial applications, and it has no `async`. Globals are
+allocated once, at the start, and live to the end; they are not leaks.
+
+### 1.2 With a drop on every constructor
+
+`tests/own_drop_everything.py` gives every constructor with fields a
+silent `drop`. Ten of the 20 programs are then rejected: the five that
+share values (`dag`, `dag_split`, `persist`, `par_read`, `nested`: rule 8
+shares only values with no `drop`), and the five that take lists apart
+(`buffer`, `callbacks`, `callbacks_differ`, `files`, `stack`: moving a
+part out of a value with a `drop` is Rust's E0509). The ten accepted
+leak 1,154 of 3,714 bytes:
+
+| cause | where | leaked |
+|---|---|---:|
+| nullary variants, allocated at each use | `Leaf`, `None`, `Nil` (16 bytes each; the script skips them, having no fields) | most of 472 (records) |
+| cell and mutex handles | `OwnCell`, `OwnMutex` (copied, never dropped: FT-20) | the rest of 472 |
+| closures | every partial application but one | 352 |
+| strings | `str_concat`, `int_to_str` results | 330 |
+
+### 1.3 What follows
+
+1. **Free glue is not `drop`.** Freeing a value's memory is the compiler's
+   job, for every owned value; `drop` is user code that runs first.
+   Rust's E0509 is about user `Drop` impls only: a type without one can be
+   destructured, and its shell freed. So Own frees every owned value at
+   its drop point, with or without a `drop`, and only a type with a user
+   `drop` forbids moving parts out. That accepts the five list programs
+   and frees their records.
+2. **Nullary variants are constants.** `Leaf` needs no memory: one
+   instance per variant, made once, never freed. This helps every
+   language (allocation and time), not only Own.
+3. **Closures are owned values.** Own's closure rules (Step 17 M3)
+   already move, lend or keep them; dropping one frees it, after dropping
+   the captures it keeps.
+4. **What has many holders is counted.** Shared values (rule 8), cell and
+   mutex handles, and strings (values that are copied) are reference
+   counted; none can form a cycle except through a cell (§7.1).
+
+## 2. Design
+
+### 2.1 The allocator is the language's
+
+A `.lang` declares
+
+```text
+no collector;
+```
+
+and its programs allocate with `calloc` and free with `free`, through one
+interface that code generation and the runtime share:
+
+- **IFA:** code generation calls an allocator the front end names
+  (`ifa_cg_set_allocator(name, tagged)`), by default `GC_malloc`, so pyc
+  is unchanged. With `tagged`, each call passes its kind (§1), which the
+  front end's allocator may count. The allocator must zero, as
+  `GC_malloc` does (code generation relies on it).
+- **langwb:** `_CG_wb_alloc(size, kind)` and `_CG_wb_free(p)` in the
+  runtime, `GC_malloc` / `GC_free` or `calloc` / `free` by the program's
+  mode, set at start (`_CG_gc_init`, from a flag code generation passes).
+  Runtime helpers (strings, cons cells) use the same pair. LTO inlines
+  both, so a program pays one predictable branch or nothing.
+- **Built programs** of a `no collector` language don't link `libgc`;
+  under the JIT the program shares langwb's process (whose own heap is
+  Boehm's) but allocates from `calloc`.
+- **Measurement:** `LANGWB_ALLOC_STATS=1` reports by kind (the spike's
+  table, permanent): allocated, freed, live at exit (with the collector)
+  or still allocated at exit (without), per kind.
+
+### 2.2 The runtime without the collector
+
+Everything the runtime takes from the collector has a plain replacement
+when there is none: side tables (`GC_MALLOC_UNCOLLECTABLE`) become
+`malloc`; threads (`GC_pthread_create`) become `pthread_create`;
+`_CG_wb_free`'s `GC_base` test (is this a heap block?) becomes the type's
+knowledge (free glue never frees a constant), with a table of live
+blocks only under the oracle and the stats.
+
+### 2.3 Own frees every owned value
+
+Own's drop points (Step 17 M4: the end of the owner's scope, an
+overwritten value, a call that doesn't keep its argument) run the drop
+glue for every owned value, not only those with a `drop`: the type's
+`drop` if it has one, the fields' glue, then the free. A match that moves
+parts out of a value frees the shell (unless the type has a `drop`:
+E0509 stays). Closures: the captures the closure keeps, then the
+closure. Nullary variants and globals: nothing. Under the collector (the
+default) the glue frees too, as FO-50 does now, so the oracle and the
+scribbled-memory tests check it everywhere.
+
+### 2.4 Counts
+
+A value with many holders carries a count, in a header word before the
+object (so a pointer to it is unchanged for code generation):
+
+- **Shared values (rule 8):** a share (a use after a move) is an
+  increment, a drop a decrement; the last frees, running the `drop` if
+  the type has one, which lifts rule 8's "no `drop`" condition.
+- **Cell and mutex handles:** a copy of the handle is an increment.
+- **Strings:** a copy is an increment; literals are static, with a count
+  that never reaches zero.
+- **With threads** (`OWN_THREADS=1`), counts on values reached from two
+  tasks are atomic; rule 10's effects say which.
+
+Shared values can't form cycles (nothing writes them after
+construction). A cell can hold a value that holds the cell (§7.1).
+
+## 3. Target
+
+The 20 programs of `examples/own/`, built with `no collector`:
+
+- print the same as with the collector, under the JIT and AOT, and with
+  freed memory scribbled over (`LANGWB_FREE_SCRIBBLE=1`);
+- leak nothing: `LANGWB_ALLOC_STATS=1` shows every kind's bytes freed
+  but globals, and LeakSanitizer (or valgrind) finds no leak, no double
+  free and no use after free;
+- link no `libgc` (`ldd`);
+- and every twin is still rejected with the same messages.
+
+MLite, Calc and minilang programs are unchanged (they keep the
+collector); pyc's suites are unchanged (`GC_malloc` stays its default).
+
+## 4. Workbench Work This Needs
+
+- **W1. The allocator interface** (§2.1): IFA's allocator name and kind
+  tags; the runtime's `_CG_wb_alloc` / `_CG_wb_free` by mode;
+  `no collector;`; `langwb build` without `-lgc`.
+- **W2. The runtime without the collector** (§2.2).
+- **W3. Nullary variants as constants**, for every language (bridge and
+  code generation): one global instance per variant; matches compare as
+  before.
+- **W4. Stats by kind** (§2.1), from the spike.
+- **W5. Counts** in the runtime: a header word, increment, decrement,
+  static strings; atomic when threaded.
+- **W6. The oracle without `GC_base`**: a live-block table for the oracle
+  and the stats.
+
+Own's own work (no C++): free glue for every owned value and closure,
+partial moves, string and handle counts, rule 8 with counts.
+
+## 5. Milestones
+
+| | Work | Done when |
+|---|---|---|
+| **M0** | spike: allocations by kind and fate | the breakdown (§1). **Done** |
+| **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged |
+| **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean |
+| **M3** | W5; strings and handles counted | those 15 leak nothing |
+| **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop` |
+| **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector |
+
+## 6. Alternatives Considered
+
+- **Keep the collector, free eagerly** (FO-50's design, extended): drops
+  free into Boehm's heap. It works today, but the program still links
+  and initializes the collector, still scans conservatively, and a leak
+  is invisible (the collector picks it up). The point is a program that
+  needs none.
+- **Regions or arenas per scope.** Simple and fast for scoped data, but
+  Own's values move out of their scopes (returned, stored), which is what
+  its checker tracks; ownership already says when each value dies.
+- **Reference count everything** (Swift, Lobster). Simpler (no free
+  glue distinct from counts), but it puts a count on every move and
+  throws away what the checker proves. Counts only where there are many
+  holders.
+- **A per-language allocator in IFA only** (codegen calls `malloc`).
+  The runtime's strings and the oracle's tables would still be the
+  collector's; the mode has to be the program's, shared by both.
+
+## 7. Open Questions
+
+1. **Cycles through cells.** `set(c, Holder(c))` makes a cell that holds
+   itself: counts never reach zero. Options: accept the leak (Rust's
+   `Rc<RefCell>` does), or reject a cell whose value can reach a handle
+   of the same site (W1's effects can tell). M3 decides with a program.
+2. **Strings: counted or copied.** Own copies strings today by sharing
+   the pointer. Counting keeps that cheap; copying on each copy is
+   simpler and needs no header. M3 measures.
+3. **Values made at compile time.** Constants folded into globals are
+   allocated by the program at start and never freed (they are live to
+   the end); a string literal is static. Anything else crossing from
+   compile time must be one of these.
+4. **Moves out of a value with a `drop`** stay E0509. A program that
+   wants both writes a function that takes the parts.
+5. **Coroutine frames** (pyc's `async`, not Own's) are left to the
+   collector: a `no collector` language with coroutines is an error
+   until a language needs it.
+
+---
+
+## 8. Measurements
+
+`GC_DONT_GC=1 LANGWB_ALLOC_STATS=1` (ROADMAP, 2026-12-06) gave totals
+only; M0's breakdown is §1. M5 compares run time and peak memory with and
+without the collector.
+
+---
+
+## 9. Friction Log
+
+### M0: the spike (2026-12-07)
+
+The spike (a patch, not committed; M1 makes it permanent as W1 and W4)
+replaced code generation's `GC_malloc` calls with
+`_CG_spike_alloc(size, kind)` under `LANGWB_SPIKE_ALLOC=1`, and the
+runtime counted each kind's allocations, what `_CG_wb_free` freed, and,
+with the collector disabled until exit, what one collection at exit still
+reached (a disappearing link per block not freed). Leaked blocks were
+traced to their allocating function (`LANGWB_SPIKE_SITES=1`, symbolized),
+and from there to the variant in the `.ll`.
+
+- **FN-1. Kinds and fates are enough to plan from.** Four causes account
+  for every leaked byte (§1.2), and each is one piece of work (§1.3).
+- **FN-2. Nullary variants allocate.** `Leaf`, `None` and `Nil` are
+  16-byte records (a class tag and `_tag`), made at each use. Most of the
+  records the drop-everything programs leak are these.
+- **FN-3. Half the programs can't have a drop on every type**, for two
+  reasons: rule 8 (sharing needs no `drop`) and E0509 (moving parts out
+  needs no `drop`). Both are about user `drop`s; neither applies to
+  freeing memory (§1.3).
+- **FN-4. Closures are never freed.** All but one of the partial
+  applications leak, though Own's closure rules know when each dies.
+- **FN-5. Globals are live at exit, not leaked**: the program's
+  prototypes, allocated once by `main`'s prelude.
