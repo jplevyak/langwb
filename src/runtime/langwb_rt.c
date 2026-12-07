@@ -466,6 +466,165 @@ int64_t _CG_wb_free(void *o) {
   return 1;
 }
 
+// ---------------------------------------------------------------------------
+// Step 18 W5: a race oracle for fork-join tasks run one after another (a
+// language's `scope` and `spawn`, in a sequential schedule). The runtime
+// keeps where the program is: a stack of (scope instance, branch), a
+// branch being the parent's code after its k-th spawn (2k) or the i-th
+// task (2i+1). Each access to a checked object records where it was; two
+// accesses may run at once when, at the first level their places differ
+// in branch (within one scope instance), they are two tasks, or task i and
+// the parent's code after spawn k >= i. A write involved makes a race. As
+// the language's checker decides it, exactly, with no threads or timing.
+typedef struct {
+  int64_t scope, branch, spawns;
+} wb_place;
+static wb_place *wb_here;
+static int64_t wb_here_n, wb_here_cap, wb_scope_ids;
+
+int64_t _CG_wb_scope_begin(int64_t unused) {
+  (void)unused;
+  if (wb_here_n == wb_here_cap) {
+    wb_here_cap = wb_here_cap ? wb_here_cap * 2 : 16;
+    wb_here = (wb_place *)realloc(wb_here, sizeof(wb_place) * (size_t)wb_here_cap);
+  }
+  wb_here[wb_here_n].scope = ++wb_scope_ids;
+  wb_here[wb_here_n].branch = 0;
+  wb_here[wb_here_n].spawns = 0;
+  ++wb_here_n;
+  return 0;
+}
+int64_t _CG_wb_scope_end(int64_t unused) {
+  (void)unused;
+  if (wb_here_n > 0) --wb_here_n;
+  return 0;
+}
+// A spawn in the innermost scope: its task's number (from 1); the
+// parent's code after it is that scope's branch 2k.
+int64_t _CG_wb_spawned(int64_t unused) {
+  (void)unused;
+  if (!wb_here_n) return 0;
+  wb_place *p = &wb_here[wb_here_n - 1];
+  p->branch = 2 * ++p->spawns;
+  return p->spawns;
+}
+int64_t _CG_wb_task_begin(int64_t i) {
+  if (wb_here_n) wb_here[wb_here_n - 1].branch = 2 * i + 1;
+  return 0;
+}
+int64_t _CG_wb_task_end(int64_t i) {
+  (void)i;
+  if (wb_here_n) wb_here[wb_here_n - 1].branch = 2 * wb_here[wb_here_n - 1].spawns;
+  return 0;
+}
+
+typedef struct {
+  int64_t write, n;
+  int64_t *path;  // n pairs: scope, branch
+} wb_access;
+typedef struct {
+  intptr_t key;
+  wb_access *acc;
+  int64_t n, cap;
+} wb_acc_slot;
+static wb_acc_slot *wb_acc_slots;
+static int64_t wb_acc_cap, wb_acc_used;
+
+static int64_t wb_acc_index(intptr_t key) {
+  uint64_t h = (uint64_t)key * 0x9E3779B97F4A7C15ull;
+  int64_t i = (int64_t)(h >> 20) & (wb_acc_cap - 1);
+  while (wb_acc_slots[i].key && wb_acc_slots[i].key != key) i = (i + 1) & (wb_acc_cap - 1);
+  return i;
+}
+static void wb_acc_grow(void) {
+  wb_acc_slot *old = wb_acc_slots;
+  int64_t old_cap = wb_acc_cap;
+  wb_acc_cap = old_cap ? old_cap * 2 : 256;
+  // Uncollectable: it holds its objects, so an address isn't reused.
+  wb_acc_slots = (wb_acc_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_acc_slot) * (size_t)wb_acc_cap);
+  memset(wb_acc_slots, 0, sizeof(wb_acc_slot) * (size_t)wb_acc_cap);
+  for (int64_t i = 0; i < old_cap; ++i)
+    if (old[i].key) wb_acc_slots[wb_acc_index(old[i].key)] = old[i];
+  if (old) GC_FREE(old);
+}
+static int wb_may_run_at_once(const wb_access *a) {
+  for (int64_t d = 0; d < a->n && d < wb_here_n; ++d) {
+    if (a->path[2 * d] != wb_here[d].scope) return 0;
+    int64_t x = a->path[2 * d + 1], y = wb_here[d].branch;
+    if (x == y) continue;
+    if ((x & 1) && (y & 1)) return 1;      // two tasks
+    if (!(x & 1) && !(y & 1)) return 0;    // the parent's code, in order
+    int64_t task = (x & 1) ? x : y, parent = (x & 1) ? y : x;
+    return parent / 2 >= task / 2;         // after the task's spawn (k >= i)
+  }
+  return 0;  // one place is within the other's segment: in order
+}
+static int wb_same_place(const wb_access *a, int64_t write) {
+  if (a->write != write || a->n != wb_here_n) return 0;
+  for (int64_t d = 0; d < a->n; ++d)
+    if (a->path[2 * d] != wb_here[d].scope || a->path[2 * d + 1] != wb_here[d].branch) return 0;
+  return 1;
+}
+// An access to `o` (`write` 1 or 0): 0, or 1 when it races with a write
+// before it, 2 when (a write) it races with a read before it.
+int64_t _CG_wb_access(void *o, int64_t write) {
+  if (!o) return 0;
+  if ((wb_acc_used + 1) * 2 > wb_acc_cap) wb_acc_grow();
+  wb_acc_slot *s = &wb_acc_slots[wb_acc_index((intptr_t)o)];
+  if (!s->key) {
+    s->key = (intptr_t)o;
+    ++wb_acc_used;
+  }
+  int64_t race = 0;
+  for (int64_t i = 0; i < s->n && !race; ++i) {
+    if (!s->acc[i].write && !write) continue;
+    if (wb_may_run_at_once(&s->acc[i])) race = s->acc[i].write ? 1 : 2;
+  }
+  for (int64_t i = 0; i < s->n; ++i)
+    if (wb_same_place(&s->acc[i], write)) return race;
+  if (s->n == s->cap) {
+    s->cap = s->cap ? s->cap * 2 : 4;
+    s->acc = (wb_access *)realloc(s->acc, sizeof(wb_access) * (size_t)s->cap);
+  }
+  wb_access *a = &s->acc[s->n++];
+  a->write = write;
+  a->n = wb_here_n;
+  a->path = (int64_t *)malloc(sizeof(int64_t) * 2 * (size_t)(wb_here_n ? wb_here_n : 1));
+  for (int64_t d = 0; d < wb_here_n; ++d) {
+    a->path[2 * d] = wb_here[d].scope;
+    a->path[2 * d + 1] = wb_here[d].branch;
+  }
+  return race;
+}
+
+// Step 18 W5 (sharing): marks `o` and every heap block it reaches (words
+// that point at the start of one, conservatively) that has no state yet
+// with `state`. A language's oracle marks what it shares, and traps on a
+// store into it.
+int64_t _CG_wb_mark_reach(void *o, int64_t state) {
+  int64_t marked = 0, n = 0, cap = 64;
+  void **stack = (void **)malloc(sizeof(void *) * (size_t)cap);
+  if (o) stack[n++] = o;
+  while (n > 0) {
+    void *p = stack[--n];
+    if (!p || GC_base(p) != p || _CG_wb_object_state(p) != 0) continue;
+    _CG_wb_set_object_state(p, state);
+    ++marked;
+    size_t words = GC_size(p) / sizeof(void *);
+    for (size_t w = 0; w < words; ++w) {
+      void *q = ((void **)p)[w];
+      if (!q || GC_base(q) != q) continue;
+      if (n == cap) {
+        cap *= 2;
+        stack = (void **)realloc(stack, sizeof(void *) * (size_t)cap);
+      }
+      stack[n++] = q;
+    }
+  }
+  free(stack);
+  return marked;
+}
+
 int64_t _CG_wb_count_object_states(int64_t v) {
   int64_t n = 0;
   for (int64_t i = 0; i < wb_obj_cap; ++i) {

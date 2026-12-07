@@ -264,10 +264,6 @@ type OwnCell = OwnCell(val);
 type OwnMutex = OwnMutex(val);
 macro shared => syntax_template("expr", "OwnCell($1)", syntax_argument(syntax_form(), 0));
 macro mutex => syntax_template("expr", "OwnMutex($1)", syntax_argument(syntax_form(), 0));
-macro get => syntax_template("expr", "{ let __c__ = $1; copy(&__c__.val) }", syntax_argument(syntax_form(), 0));
-macro set =>
-  syntax_template("expr", "{ let __c__ = $1; __c__.val = $2; 0 }",
-                  syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1));
 form_macro lock_e =>
   let c = syntax_form() in
   syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
@@ -324,6 +320,38 @@ for_syntax own_frees => fn(u) =>
   if own_oracle(0) then false else string_equal(compile_time_environment("OWN_FREE"), "0") == false;
 for_syntax own_trap => fn(what, at) =>
   cat3(cat3("{ println(", quote(cat3("own oracle: ", what, cat3(" (", at, ")"))), "); own_rt_exit(70); 0 }"), "", "");
+
+# `get` and `set` (M3). The oracle (W5, Step 18 M5) records each access to
+# a cell where the program is in its scopes and tasks (the runtime's race
+# oracle, `_CG_wb_access`), and traps on two that may run at once with a
+# write among them: rule 10, checked exactly in the sequential schedule.
+prim own_rt_access c_call "_CG_wb_access";
+prim own_rt_scope_begin c_call "_CG_wb_scope_begin";
+prim own_rt_scope_end c_call "_CG_wb_scope_end";
+prim own_rt_spawned c_call "_CG_wb_spawned";
+prim own_rt_task_begin c_call "_CG_wb_task_begin";
+prim own_rt_task_end c_call "_CG_wb_task_end";
+prim own_rt_mark_reach c_call "_CG_wb_mark_reach";
+for_syntax own_race_trap => fn(what, other, c) =>
+  own_trap(cat3(cat3("a race (rule 10): a shared cell ", what, " while code that may run at the same time "),
+                other, " it"), syntax_location(c));
+macro get =>
+  let c = syntax_form() in
+  if own_oracle(0) == false then syntax_template("expr", "{ let __c__ = $1; copy(&__c__.val) }", syntax_argument(c, 0))
+  else syntax_replace(
+    syntax_parse("expr", cat3("{ let __c__ = __C__; if own_rt_access(__c__, 0) != 0 ",
+                              own_race_trap("read", "writes", c), " else { 0 }; copy(&__c__.val) }")),
+    "__C__", syntax_argument(c, 0));
+macro set =>
+  let c = syntax_form() in
+  if own_oracle(0) == false then
+    syntax_template("expr", "{ let __c__ = $1; __c__.val = $2; 0 }", syntax_argument(c, 0), syntax_argument(c, 1))
+  else syntax_replace(syntax_replace(
+    syntax_parse("expr", cat3(cat3("{ let __c__ = __C__; let __v__ = __V__; let __r__ = own_rt_access(__c__, 1); ",
+                                   "if __r__ == 1 ", own_race_trap("written", "writes", c)),
+                              cat3(" else if __r__ == 2 ", own_race_trap("written", "reads", c), " else { 0 }; "),
+                              "__c__.val = __v__; 0 }")),
+    "__C__", syntax_argument(c, 0)), "__V__", syntax_argument(c, 1));
 macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_form(), 0));
 # `drop(x)` expanded still keeps `x` to the analysis (so a function that
 # drops its parameter keeps it in every round); the last hook erases it.
@@ -1022,7 +1050,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     (if own_is_borrow_local(moved, u) then own_borrow_use(u, moved)
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
-     else if own_owned(u) then (if own_shares(u) then own_use(u, moved) else {
+     else if own_owned(u) then (if own_shares(u) then { syntax_annotate(u, "own_shared", 1); own_use(u, moved) } else {
        own_mv_moves(u);
        own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
      })
@@ -1035,7 +1063,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     let f = syntax_core_child(u, "field") in
     let m = own_use_field(id, f, u, moved) in
     if own_is_borrow_local(moved, id) then m
-    else if own_shares(u) then m
+    else if own_shares(u) then { syntax_annotate(u, "own_shared", 1); m }
     else if own_owned(u) then own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3)) else m
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
@@ -2186,6 +2214,8 @@ for_syntax own_task_rest => fn(body) =>
   let u = own_unwrap(body) in
   if syntax_core_form_is(u, "let") == false then 0
   else if syntax_text_is(own_unwrap(syntax_core_child(u, "bind")), "__rest") then syntax_core_child(u, "rhs")
+  # The oracle's task number (W5) comes first.
+  else if syntax_text_is(own_unwrap(syntax_core_child(u, "bind")), "__i__") then own_task_rest(syntax_core_child(u, "body"))
   else 0;
 # The first entry of `b` on group `g` that races with an access writing
 # (`w` 1) or reading it, or [].
@@ -2382,9 +2412,16 @@ for_syntax own_mv_declare => fn(names, at, body) =>
 
 # A use of a variable the oracle tracks: not after a move; a move sets it.
 # A move marked for a drop flag sets it (FO-39).
+# The oracle (W5, Step 18 M5): a use rule 8 shared marks the value, and
+# what it reaches, shared (state 3); a store into a shared value traps.
+# Only a bug in the analysis or the checker can make it trap.
+for_syntax own_share_wrap => fn(n, o) =>
+  if own_oracle(0) == false then o
+  else if syntax_property(n, "own_shared") == 0 then o
+  else syntax_template("expr", "{ let __s__ = $1; own_rt_mark_reach(__s__, 3); __s__ }", o);
 hook analysis_ident =>
   let n = syntax_form() in
-  let o = own_mv_ident(n) in
+  let o = own_share_wrap(n, own_mv_ident(n)) in
   own_keep_marks(n,
   if syntax_property(n, "own_dset") == 0 then o
   else syntax_replace(syntax_replace(syntax_parse("expr", "{ __D__ = 1; __X__ }"),
@@ -2414,9 +2451,24 @@ for_syntax own_mv_ident => fn(n) =>
         "__F__", own_mv_flag(n, name)), "__W__", own_mv_writes(n, name)), "__U__", own_mv_uses(n, name)), "__X__", n);
 
 # `o.f = e` the checker marked: the old value is dropped once `e` is made.
+for_syntax own_store_check => fn(n) =>
+  cat3("if own_rt_state(__O__) == 3 ",
+       own_trap(cat3("a shared value written: ", own_q(cat3(syntax_text(syntax_core_child(n, "obj")), ".",
+                                                            syntax_text(syntax_core_child(n, "field")))), ""),
+                syntax_location(syntax_core_child(n, "field"))),
+       " else { 0 }; ");
 analysis_form_macro setf_e =>
   let n = syntax_form() in
-  if syntax_property(n, "own_drop") == 0 then n
+  if (if own_oracle(0) then syntax_property(n, "own_drop") == 0 else false) then
+    (if syntax_text_is(own_unwrap(syntax_core_child(n, "obj")), "__own_store__") then n
+     else
+       let f = syntax_text(syntax_core_child(n, "field")) in
+       syntax_replace(syntax_replace(syntax_replace(
+         syntax_parse("expr", cat3("{ let __O__ = __obj__; let __n__ = __rhs__; ", own_store_check(n),
+                                   cat3("__O__.", f, " = __n__ }"))),
+         "__O__", syntax_identifier_like(syntax_core_child(n, "obj"), "__own_store__")),
+         "__obj__", syntax_core_child(n, "obj")), "__rhs__", syntax_core_child(n, "rhs")))
+  else if syntax_property(n, "own_drop") == 0 then n
   else
     let f = syntax_text(syntax_core_child(n, "field")) in
     # The object's local is named as the program would, so the drop's glue
@@ -2467,7 +2519,7 @@ for_syntax own_read_text => fn(n) =>
 hook analysis_field =>
   let n = syntax_form() in own_keep_marks(n,
   if own_oracle(0) == false then n
-  else if own_droppable_user(syntax_core_child(n, "obj")) == false then n
+  else if own_droppable_user(syntax_core_child(n, "obj")) == false then own_share_wrap(n, n)
   else
     syntax_replace(
       syntax_parse("expr", cat3(cat3("{ let __o__ = __obj__; if own_rt_state(__o__) == 2 ",
@@ -2541,15 +2593,31 @@ for_syntax own_task_lambda => fn(c) =>
   syntax_set_property(syntax_set_property(
     syntax_copy_location(syntax_template("expr", "|| $1", syntax_child(c, 1)), c), "own_task", 1),
     "analysis_root", 1);
+# Under the oracle (W5), the runtime is told where the program is: a
+# scope begins and ends, a spawn numbers its task, and a task runs between
+# `own_rt_task_begin` and `own_rt_task_end`.
 form_macro spawn_last =>
   let c = syntax_form() in
-  syntax_replace(syntax_template("expr", "{ let __task__ = $1; __task__() }", own_task_lambda(c)),
-                 "__task__", syntax_identifier_like(c, own_task_name(c)));
+  syntax_replace(
+    if own_oracle(0) then
+      syntax_template("expr", "{ let __task__ = $1; let __i__ = own_rt_spawned(0); { let __rest = 0; own_rt_task_begin(__i__); __task__(); own_rt_task_end(__i__); __rest } }",
+                      own_task_lambda(c))
+    else syntax_template("expr", "{ let __task__ = $1; __task__() }", own_task_lambda(c)),
+    "__task__", syntax_identifier_like(c, own_task_name(c)));
 form_macro spawn_more =>
   let c = syntax_form() in
-  syntax_replace(syntax_template("expr", "{ let __task__ = $1; { let __rest = { $2 }; __task__(); __rest } }",
-                                 own_task_lambda(c), syntax_child(c, 2)),
-                 "__task__", syntax_identifier_like(c, own_task_name(c)));
+  syntax_replace(
+    if own_oracle(0) then
+      syntax_template("expr", "{ let __task__ = $1; let __i__ = own_rt_spawned(0); { let __rest = { $2 }; own_rt_task_begin(__i__); __task__(); own_rt_task_end(__i__); __rest } }",
+                      own_task_lambda(c), syntax_child(c, 2))
+    else syntax_template("expr", "{ let __task__ = $1; { let __rest = { $2 }; __task__(); __rest } }",
+                         own_task_lambda(c), syntax_child(c, 2)),
+    "__task__", syntax_identifier_like(c, own_task_name(c)));
+form_macro scope_e =>
+  let c = syntax_form() in
+  if own_oracle(0) then
+    syntax_template("expr", "{ own_rt_scope_begin(0); let __sr__ = { $1 }; own_rt_scope_end(0); __sr__ }", syntax_child(c, 2))
+  else syntax_template("expr", "{ $1 }", syntax_child(c, 2));
 
 # ---------------------------------------------------------------------------
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
@@ -2661,7 +2729,6 @@ syntax_rule form empty_block(_, _) => 0;
 # are lent or moved as a closure's are, and the loan lasts while the
 # closure is used, to the scope's end (rule 9, W3): rule 4 then rejects a
 # `&mut` two tasks take, or the parent using what a task borrows.
-syntax_rule form scope_e(_, _, $s:sitems, _) => { $s };
 
 # ---------------------------------------------------------------------------
 # The interface: Own's programs see only these names, besides their own.

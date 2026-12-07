@@ -53,6 +53,13 @@
 > (`analysis_effect_via`); hover shows what a task reads and writes and
 > whether a value is shared, and the explorer's record has an `effect`
 > table (§10, M4).
+>
+> **M5 done (2026-12-07).** The oracle checks rule 8 (a store into a
+> shared value traps) and rule 10 (two accesses to a cell that may run at
+> once, one a write, trap), in the runtime's general race oracle; with
+> Own's checker silenced each race twin traps. The LSP shows the twins'
+> errors with their notes; OWN.md and the reference manual document
+> sharing, tasks, cells and the new API (§10, M5).
 
 ---
 
@@ -965,6 +972,41 @@ own sibling, read. `run_tests.sh`: 1228 passed.
   Other functions' hovers are unchanged. The record's `effect` table (run,
   node, group, type, read or write, access, where made, the call per
   contour) is in the explorer's module JSON as `effects`.
+
+### M5: the oracle, the LSP, the documentation (2026-12-07)
+
+Every Step 18 program runs the same under the JIT, AOT and the oracle,
+which now checks sharing and races. `run_tests.sh`: 1237 passed.
+
+- **FT-27. A race oracle in the runtime, general.** `_CG_wb_scope_begin/
+  end`, `_CG_wb_spawned`, `_CG_wb_task_begin/end` keep where the program is
+  (a stack of scope instance and branch: the parent's code after its
+  k-th spawn, or task i); `_CG_wb_access(o, write)` records each access's
+  place and compares it with the object's earlier ones: two tasks, or
+  task i and the parent after spawn k >= i, at the first scope instance
+  their places differ in, may run at once. It is exact for any order the
+  tasks run in (no vector clocks: the structure is fork-join), so the
+  sequential schedule needs no threads. Own emits the calls only under
+  `OWN_ORACLE=1`; `scope_e` became a `form_macro` to (it was a
+  `syntax_rule`), and `own_task_rest` skips the task number's `let`.
+- **FT-28. The sharing trap.** The checker marks each use it shares
+  (`syntax_annotate(u, "own_shared", 1)`, a move or a field's); under the
+  oracle the identifier and field hooks give the value, and every heap
+  block it reaches, state 3 (`_CG_wb_mark_reach`, conservative by words),
+  and every field store checks it. Shared values have no drop, so state 3
+  never meets the drop states. It can only fire on a bug: the test forces
+  the checker to share every moved value.
+- **FT-29. The race twins trap with the checker silenced** (FO-43's quiet
+  Own): `counter_bad`, `cells_bad`, `par_map_bad` and `nested_bad` each
+  stop at an access that races (the read of `seen` in the first task to
+  run after the second wrote it, for `counter_bad`).
+- **FT-30. The LSP needed nothing.** The twins' errors are diagnostics,
+  their notes `relatedInformation`; hover is W6's (M4).
+- **FT-31. Documentation.** OWN.md has *Sharing (rule 8)*, *Tasks (rule
+  9)*, *Cells and mutexes (rule 10)*, the oracle's new checks and Part 2's
+  *Sharing and tasks*; the reference manual has §5.12 (`separate`), the
+  effect and unwritten queries, `syntax_note`, and the runtime's race
+  oracle and `_CG_wb_mark_reach`.
 
 ---
 

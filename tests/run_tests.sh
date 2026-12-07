@@ -5847,6 +5847,77 @@ got="$(python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.e
 if [[ "$got" =~ ^[1-9] ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s18_m4_record_effects]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 18, M5 (W5): the oracle checks rule 10 and rule 8 at run time. With
+# a checker that reports nothing (FO-43's quiet Own), each race twin traps
+# at an access that races; with one that shares every value it moves, a
+# store into the shared value traps. (The programs run the same under the
+# oracle: the s18_m1..m4 tests.)
+mkdir -p "$STG/w5"
+{ printf 'for_syntax own_noerr4 => fn(a, b, c, d) => 0;\nfor_syntax own_noerr2 => fn(a, b) => 0;\n'
+  sed 's/syntax_error_note(/own_noerr4(/g; s/syntax_error(/own_noerr2(/g' examples/langs/own.lang; } > "$STG/w5/quiet.lang"
+for case in \
+  "counter_bad|a shared cell read while code that may run at the same time writes it (27:46)" \
+  "cells_bad|a shared cell read while code that may run at the same time writes it (18:16)" \
+  "par_map_bad|a shared cell read while code that may run at the same time writes it (24:29)" \
+  "nested_bad|a shared cell written while code that may run at the same time reads it (17:45)"; do
+  IFS='|' read -r prog want <<<"$case"
+  sed "1s|.*|#lang $STG/w5/quiet|" "examples/own/$prog.own" > "$STG/w5/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "$STG/w5/$prog.own" 2>&1)" || true
+  if [[ "$got" == *"own oracle: a race (rule 10): $want"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m5_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+sed 's/(if own_shares(u) then { syntax_annotate(u, "own_shared", 1)/(if true then { syntax_annotate(u, "own_shared", 1)/' \
+  "$STG/w5/quiet.lang" > "$STG/w5/allshare.lang"
+cat > "$STG/w5/share_bug.own" <<OWN
+#lang $STG/w5/allshare
+type Node = Node(label, n);
+type List = Nil | Cons(head, tail);
+fn rename(n) { n.label = "renamed"; }
+fn main() {
+  let a = Node("a", 1);
+  let l = Cons(a, Nil);
+  rename(&mut a);
+  println(a.label);
+}
+OWN
+got="$(OWN_ORACLE=1 "$LANGWB" "$STG/w5/share_bug.own" 2>&1)" || true
+if [[ "$got" == *"own oracle: a shared value written: 'n.label' (4:17)"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m5_oracle_shared_write]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# The LSP shows the twins' errors, with their notes.
+for case in \
+  "counter_bad|DIAG 27:4 tasks may race on the shared cell made at 25:13 (rule 10)" \
+  "par_map_bad|DIAG 14:6 a task and its parent may race on the shared cell made at 22:14 (rule 10)" \
+  "par_sum_bad|DIAG 19:33 can't lend 'total' mutably while the task spawned at 19:4 borrows it mutably (rule 4) | 28:12 can't use 'total.n' while the task spawned at 28:4 borrows 'total' mutably (rule 4)"; do
+  IFS='|' read -r prog want <<<"$case"
+  want="${case#*|}"
+  got="$(cd examples/own && python3 "$AOT_TMP_DIR/lsp_query.py" "$LANGWB_ABS" "$prog.own" '[]' 2>&1)"
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m5_lsp_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+got="$(cd examples/own && python3 - "$LANGWB_ABS" <<'PY' 2>&1
+import json, os, subprocess, sys
+p = subprocess.Popen([sys.argv[1], "--lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+def send(m):
+    b = json.dumps(m).encode(); p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(b) + b); p.stdin.flush()
+def recv():
+    n = 0
+    while True:
+        l = p.stdout.readline().decode()
+        if l in ("\r\n", "\n"): break
+        if l.lower().startswith("content-length"): n = int(l.split(":")[1])
+    return json.loads(p.stdout.read(n))
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}); recv()
+send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {
+    "uri": "file://" + os.path.abspath("counter_bad.own"), "languageId": "x", "version": 1,
+    "text": open("counter_bad.own").read()}}})
+d = recv()["params"]["diagnostics"][0]
+print(" | ".join(r["message"] for r in d.get("relatedInformation", [])))
+send({"jsonrpc": "2.0", "id": 9, "method": "shutdown"}); recv(); send({"jsonrpc": "2.0", "method": "exit"}); p.wait()
+PY
+)"
+if [[ "$got" == *"written here, in the task spawned at 27:4"* && "$got" == *"help: make it a mutex"* ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s18_m5_lsp_notes]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

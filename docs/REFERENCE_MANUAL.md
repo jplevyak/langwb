@@ -422,6 +422,28 @@ back to the language's grammar (so `check` can be an ordinary identifier).
 
 ---
 
+### 5.12 `separate`: object groups a language needs apart (`.lang` only)
+
+IFA keeps the objects of a type in one group until something splits it.
+A language that decides by group can ask for finer ones before the
+analysis (Step 18; [STEP18_CONCURRENCY.md](STEP18_CONCURRENCY.md)):
+
+```text
+separate written objects;            # every type's written objects apart from its unwritten ones
+separate objects of OwnCell by site; # a type's objects made at different places apart, and per root
+```
+
+`separate written objects;` is what `analysis_is_unwritten` needs to be
+precise: one written `Node` doesn't make every `Node` written (Own's rule 8).
+`separate objects of T, … by site;` keeps the objects of each named type
+(or variant) made at different creation points apart, and those reached
+from different roots: a lambda whose node has the property `analysis_root`
+(`syntax_set_property`) is a root, so two tasks that call one helper get
+objects of their own (Own's cells). Languages built on one inherit its
+declarations. IFA splits only where the program makes the distinction;
+it is IFA's `ifa_demand_store_separation`, `ifa_demand_site_separation`
+and `ifa_demand_root_separation` ([ifa/IFA.md](../ifa/IFA.md) §6).
+
 ## 6. Grammar rules
 
 ### 6.1 Syntax
@@ -528,6 +550,7 @@ function*).
 | `syntax_describe(n, what)` | a description of `n` for messages |
 | `syntax_error(n, msg)` | reports `msg` at `n` |
 | `syntax_error_note(n, msg, m, note)` | reports `msg` at `n`, with `note` at `m` |
+| `syntax_note(n, msg)` | queues a note at `n` for the next error reported, after that error's own note: an error with several notes (Step 18) |
 | `syntax_warning(n, msg)` | reports `msg` at `n` as a warning; expansion and checking go on (Step 17, FO-30) |
 | `syntax_location(n)` | `"line:column"`, as diagnostics print it |
 | `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros (`syntax_set_property` returns a copy with the property) |
@@ -576,6 +599,12 @@ being expanded), unless it says otherwise.
 | `analysis_function_capture_count(f)` | how many of a function value's first parameters are a closure's captures (`0` for one that captures nothing, `-1` when `f` is not one function, or a closure never called) |
 | `analysis_result_borrow(c, k)` | call `c`'s result is a borrow of argument `k`: `1` shared, `2` mutable (`3` either, by target), `0` not. A function returns a borrow of a parameter when its result comes from a primitive that lends it (`transfer_result_lends`), from a part of one, or from a call that returns one; such a parameter is read (or write, for a mutable borrow), not kept, and hover says "returns a borrow of it" (Step 17 M5) |
 | `analysis_param_mode_site(c, k)` | where: the node in the callee (a store, a return, a call) that made the mode, for a note (`syntax_error_note`); `0` if none (Step 17 M2) |
+| `analysis_is_unwritten(n)` | `1` when nothing in the program writes any record `n`'s value may be, nor what it reaches, after construction (joined over contours); `0` otherwise, or for a value that is no record. Precise with `separate written objects;` (§5.12). LSP hover shows it for such a language (Step 18 M1) |
+| `analysis_unwritten_site(n)`, `analysis_unwritten_call(n)`, `analysis_unwritten_reason(n)` | when it is written: a write that stops it (a node); the call in `n`'s function that reaches that write (`0` when the write is there); why, as text (`"a Node it may be is written here"`, `"a Cons it reaches is written here"`) |
+| `analysis_effect_count(n)` | how many object groups evaluating `n` reads or writes, through every function it calls (each contour's effects joined with its callees', over contours and targets). A field store's effect is on its field name (Step 18 W1) |
+| `analysis_effect_group(n, i)`, `analysis_effect_type(n, i)`, `analysis_effect_writes(n, i)` | effect `i`'s group (an id, the same for one group wherever it is asked), its type's name, and `1` when it is written |
+| `analysis_effect_site(n, i)`, `analysis_effect_made(n, i)` | an access (a node: the write, when there is one) and where the group is made |
+| `analysis_effect_via(n, i)` | when only some contours of `n`'s function have the effect: a call from outside the function (climbing its recursive calls) that reaches one of them; `0` otherwise (Step 18 M4) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)
@@ -625,7 +654,21 @@ does): `_CG_wb_object_state(o)` (an object's int64 state, `0` if none),
 `_CG_wb_set_object_state(o, v)` (returns the old state) and
 `_CG_wb_count_object_states(v)` (how many objects have state `v`). The table
 holds its objects, so an address is not reused while it has a state (Step
-17 M4).
+17 M4). `_CG_wb_mark_reach(o, v)` gives state `v` to `o` and to every heap
+block it reaches that has none (conservatively, by the words that point at
+one; Own's oracle marks a shared value, Step 18).
+
+And a **race oracle** for fork-join tasks run one after another (Own's
+`scope` and `spawn` under its oracle, Step 18 M5): `_CG_wb_scope_begin(0)`
+and `_CG_wb_scope_end(0)` around a scope instance; `_CG_wb_spawned(0)`
+at a spawn (it returns the task's number, from 1); `_CG_wb_task_begin(i)`
+and `_CG_wb_task_end(i)` around task `i`'s run; and `_CG_wb_access(o,
+write)` at each access to a checked object, which returns `1` when it
+races with an earlier write, `2` when (a write) it races with an earlier
+read, else `0`. Two accesses race when, at the first scope instance their
+places differ in, they are in two tasks, or in task `i` and the parent's
+code after spawn `k >= i`: what may run at once, decided exactly in any
+order the tasks run.
 
 Minilang's library (§4.3) adds the list and demo primitives. Everything
 else a language binds itself, with `prim … c_call`.

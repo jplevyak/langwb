@@ -14,7 +14,8 @@ This page has two parts. The first shows how to write Own. The second shows
 how [`own.lang`](../examples/langs/own.lang) implements it, with no
 Own-specific C++, for readers writing their own language after the
 [tutorial](TUTORIAL.md). The design, its milestones and its friction log
-are in [STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md).
+are in [STEP17_OWNERSHIP.md](STEP17_OWNERSHIP.md), and for sharing and
+tasks in [STEP18_CONCURRENCY.md](STEP18_CONCURRENCY.md).
 
 ---
 
@@ -30,7 +31,8 @@ OWN_ORACLE=1 ./langwb examples/own/files.own      # with run-time checks
 ./langwb explore examples/own/apply.own           # see the inferred modes
 ```
 
-Editors get diagnostics, hover (with each function's parameter modes) and
+Editors get diagnostics, hover (with each function's parameter modes,
+whether a value is shared, and what a task reads and writes) and
 go-to-definition from `langwb --lsp`. The examples are in
 [`examples/own/`](../examples/own/), each with its `.expected` output; each
 `_bad` twin has one mistake per function.
@@ -226,6 +228,82 @@ fn main() {
   run (`OWN_FREE=0` leaves it to the collector). Values without a drop are
   left to the collector.
 
+### Sharing (rule 8)
+
+A value that nothing in the program writes, nor anything it reaches, and
+whose type has no `drop`, may be used again after it is moved: it is
+shared, not moved. DAGs, persistent lists and shared subtrees need no
+`Rc` and nothing declared ([`dag.own`](../examples/own/dag.own),
+[`persist.own`](../examples/own/persist.own)):
+
+```text
+let leaf = Node("leaf", Nil);
+let a = Node("a", Cons(leaf, Nil));
+let b = Node("b", Cons(leaf, Nil));   # fine: nothing writes a Node
+```
+
+What is written is decided per object, not per type: one `Node` written
+elsewhere doesn't stop this one being shared
+([`dag_split.own`](../examples/own/dag_split.own)). When a write does stop
+it, the error after the move says where:
+
+```text
+dag_bad.own:23:25: error: 'leaf' was moved into 'Cons' at 22:25
+dag_bad.own:22:25: note: moved here
+dag_bad.own:17:17: note: it can't be shared: a Node it may be is written here
+dag_bad.own:21:2: note: the write is reached through this call
+```
+
+### Tasks (rule 9)
+
+`scope { … }` runs its `spawn { … }` tasks, which may all run at the same
+time as each other and as the scope's code after them; the scope ends
+when they all have. `spawn` goes directly in a scope (not in a loop or a
+branch: recurse instead, as `par_map` does). A task borrows what it uses
+until its scope ends, so the borrow rules keep tasks apart: two tasks
+can't both lend `total` mutably, and the parent can't use what a task
+borrows mutably before the scope ends
+([`par_sum.own`](../examples/own/par_sum.own)):
+
+```text
+par_sum_bad.own:20:33: error: can't lend 'total' mutably while the task spawned at 19:4 borrows it mutably (rule 4)
+par_sum_bad.own:19:4: note: spawned here: it may run until its scope ends (rule 9)
+```
+
+Values nothing writes (rule 8) are shared by every task that reads them
+([`par_read.own`](../examples/own/par_read.own)). Tasks run one after
+another at the scope's end, the last spawned first: one valid schedule of
+a program with no races, so a program's output doesn't depend on it.
+
+### Cells and mutexes (rule 10)
+
+What tasks share and write goes in a cell or a mutex, whose handle is
+copied, not moved or lent:
+
+- `shared(v)` makes a cell; `get(c)` reads a copy of its value and
+  `set(c, v)` replaces it.
+- `mutex(v)` makes a mutex; `lock m as x { … }` lends `x` mutably to its
+  value for the block.
+
+Two pieces of code that may run at once (two tasks of a scope, or a task
+and its parent's code after the spawn) can't touch one cell with a write
+among them, directly or through any function they call. Each cell is told
+apart by where it is made and by the task that makes it: a cell each task
+makes with one helper is its own ([`cells.own`](../examples/own/cells.own)),
+and a race in only some calls of a function names the call
+([`par_map.own`](../examples/own/par_map.own)):
+
+```text
+counter_bad.own:28:4: error: tasks may race on the shared cell made at 25:13 (rule 10)
+counter_bad.own:27:36: note: written here, in the task spawned at 27:4
+counter_bad.own:28:37: note: written here, in the task spawned at 28:4
+counter_bad.own:25:13: note: help: make it a mutex, or give each task its own cell
+```
+
+A mutex's value should be data, not a cell: a cell inside a mutex is
+checked as if it weren't locked. A task that opens its own scope counts
+its subtasks' accesses as its own ([`nested.own`](../examples/own/nested.own)).
+
 ### The oracle
 
 `OWN_ORACLE=1`, when a program is compiled, adds run-time checks: each
@@ -253,6 +331,17 @@ Uses inside a closure aren't checked (a closure captures its variables by
 reference, so it would read its maker's flags), nor borrows passed straight
 to a call (they last only for the call), nor moves of a field (`x.f`).
 
+It checks sharing and tasks too (Step 18). A value the checker shared is
+marked, with what it reaches, and a store into it traps. Each `get` and
+`set` is recorded with where the program is in its scopes and tasks, and
+two that may run at once, one a write, trap: rule 10, checked exactly in
+the order the tasks run:
+
+```text
+own oracle: a race (rule 10): a shared cell read while code that may run at the same time writes it (27:46)
+own oracle: a shared value written: 'n.label' (4:17)
+```
+
 The checker accepts every program in `examples/own/`, and each runs the same
 under the oracle. A trap in an accepted program is a bug in Own. Under the
 JIT, `langwb` exits with the trap's status (70) as a built program does,
@@ -266,8 +355,9 @@ were found.
 
 ### What Own leaves out
 
-No `unsafe`, no shared ownership or interior mutability, no threads, no
-arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
+No `unsafe`, no shared ownership of values that are written (cells and
+mutexes aside), no threads (tasks run one after another), no
+`spawn` in a loop, no arrays, and no lifetimes beyond "a borrow of this parameter". A temporary
 lent to a call (`name_of(&lookup(&m, 2))`) is dropped after the call; one
 whose borrow the call returns (`inner(&make("t")).name`) lives to the end
 of its statement, as in Rust
@@ -328,8 +418,25 @@ declarations, named with the program's scopes (`syntax_identifier_like`).
 A `drop` declaration registers its type in the compilation's compile-time
 store (`compile_time_set`), which the checker and the glue read.
 
+**Sharing and tasks** (Step 18). Rule 8 asks the analysis whether a value
+is written (`analysis_is_unwritten`, with the write and the call that
+reaches it for the notes), and `separate written objects;` keeps one
+type's written objects apart from its unwritten ones. `scope` and `spawn`
+are grammar and `form_macro`s: a spawn is a closure bound for the rest of
+its scope and called at its end, so Own's closure rules make its loans
+last to there (rule 9), with no new checker code. A task's closure is
+marked `analysis_root`. `shared` and `mutex` make records (`OwnCell`,
+`OwnMutex`) whose handles `own_owned` treats as copyable; `separate
+objects of OwnCell by site;` keeps cells apart by where they are made and
+by task. Rule 10 is part of the checker (`own_races`): for each task, the
+cells its call reads and writes (`analysis_effect_*`, through every call)
+against those of the code after its spawn.
+
 **The oracle** is the same file with `OWN_ORACLE=1`
 (`compile_time_environment`): the glue and two more hooks (`analysis_app`
 on constructors, `analysis_field`) keep a state per value in the runtime's
 object side table (`_CG_wb_object_state`, bound with `prim … c_call`), and
-`main` checks for values never dropped.
+`main` checks for values never dropped. For Step 18, a shared use marks
+what it shares (`_CG_wb_mark_reach`) and a field store checks the mark;
+scopes, spawns and tasks tell the runtime's race oracle where the program
+is, and `get` and `set` record their accesses (`_CG_wb_access`).
