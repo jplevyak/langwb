@@ -5992,6 +5992,54 @@ for env in "" "OWN_THREADS=1"; do
     echo "FAIL [s18_m6_two_locks${env:+_threads}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
+# FT-38: a loop or a recursion that never ends, with no effect used, is
+# kept (the program hangs, as written) unless the language declares
+# `assume loops terminate;` (C's and C++'s rule), when IFA removes it and
+# LLVM functions are `mustprogress`.
+cat > "$STG/spin.own" <<'OWN'
+#lang own
+type Flag = Flag(set, spins);
+fn spin(f) {
+  let d = 0;
+  while d == 0 { d = f.set; f.spins = f.spins + 1; }
+  0
+}
+fn main() {
+  let f = Flag(0, 0);
+  spin(&mut f);
+  println("removed");
+}
+OWN
+cat > "$STG/rec.own" <<'OWN'
+#lang own
+fn r(n) { if n == 0 { r(n) } else { 0 } }
+fn main() { r(0); println("removed"); }
+OWN
+{ echo "assume loops terminate;"; cat examples/langs/own.lang; } > "$STG/ownc.lang"
+for prog in spin rec; do
+  rc=0; timeout 5 "$LANGWB" "$STG/$prog.own" >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" == 124 ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [ft38_${prog}_hangs]: exit $rc" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/ft38_$prog"
+  "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/ft38_$prog" >/dev/null 2>&1 || true
+  rc=0; timeout 5 "$AOT_TMP_DIR/ft38_$prog" >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" == 124 ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [ft38_${prog}_hangs_aot]: exit $rc" >&2; FAIL=$((FAIL + 1)); fi
+  sed 's/^#lang own$/#lang ownc/' "$STG/$prog.own" > "$STG/${prog}_c.own"
+  got="$(LANGWB_LANG_PATH="$STG" timeout 30 "$LANGWB" "$STG/${prog}_c.own" 2>&1 | head -1)" || true
+  if [[ "$got" == "removed" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [ft38_${prog}_assume]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+if LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/spin_c.own" -o "$AOT_TMP_DIR/ft38_spin.ll" --emit-llvm >/dev/null 2>&1 &&
+   grep -q mustprogress "$AOT_TMP_DIR/ft38_spin.ll"; then PASS=$((PASS + 1)); else
+  echo "FAIL [ft38_mustprogress]" >&2; FAIL=$((FAIL + 1)); fi
+if grep -q mustprogress <("$LANGWB" build "$STG/spin.own" -o /dev/stdout --emit-llvm 2>/dev/null); then
+  echo "FAIL [ft38_no_mustprogress]" >&2; FAIL=$((FAIL + 1)); else PASS=$((PASS + 1)); fi
+printf 'assume loops terminate;\n1;\n' > "$STG/assume.mini"
+got="$("$LANGWB" "$STG/assume.mini" 2>&1)" || true
+if [[ "$got" == *"'assume loops terminate' is a .lang declaration"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [ft38_lang_only]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

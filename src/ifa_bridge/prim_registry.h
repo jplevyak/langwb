@@ -193,6 +193,12 @@ class PrimRegistry {
   // be shared when nothing writes what it reaches.
   void set_separate_written(bool on) { separate_written_ = on; }
   bool separate_written() const { return separate_written_; }
+  // FT-38 (`assume loops terminate;` in a `.lang`): the language's loops may
+  // be assumed to finish, as C's and C++'s are, so IFA (and LLVM, by
+  // `mustprogress`) may remove a loop with no effect that is used. Without
+  // it a loop that never ends hangs, as written.
+  void set_assume_loops_terminate(bool on) { assume_loops_terminate_ = on; }
+  bool assume_loops_terminate() const { return assume_loops_terminate_; }
   // Step 18 M3: types whose objects IFA keeps apart by creation site.
   void add_separate_sites(const std::string &type) { separate_sites_.insert(type); }
   bool separate_sites(const std::string &type) const { return separate_sites_.count(type) != 0; }
@@ -337,6 +343,7 @@ class PrimRegistry {
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   bool separate_written_ = false;
+  bool assume_loops_terminate_ = false;
   std::set<std::string> separate_sites_;
   std::vector<uint32_t> language_scopes_;
   std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;

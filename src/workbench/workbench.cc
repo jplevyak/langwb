@@ -517,6 +517,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_allow", {}},
       {"decl_separate", {}},
       {"decl_separate_sites", {}},
+      {"decl_assume_loops", {}},
   };
   bool any_decl = false;
   auto add = [&](const std::string &prod, const std::string &rhs, const std::string &mod = "") {
@@ -558,6 +559,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl", "decl_allow");
   add("decl", "decl_separate");
   add("decl", "decl_separate_sites");
+  add("decl", "decl_assume_loops");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -636,6 +638,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // Step 18 M3 (.lang only): `separate objects of OwnCell by site;`
   add("decl_separate_sites", "'separate' 'objects' 'of' separate_site_type (',' separate_site_type)* 'by' 'site' ';'");
   add("separate_site_type", "ident");
+  // FT-38 (.lang only): `assume loops terminate;` (C's and C++'s rule)
+  add("decl_assume_loops", "'assume' 'loops' 'terminate' ';'");
   for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
                          "type", "import", "export", "prim", "hook", "check", "for_syntax",
                          "syntax_ext", "syntax_rule"}) {
@@ -1702,6 +1706,21 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     std::vector<const parse::CstNode *> items;
     collect_cst_sym(d, "separate_site_type", items);
     for (const parse::CstNode *item : items) prims_.add_separate_sites(std::string(trim_ws(item->text)));
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  // FT-38: `assume loops terminate;` lets the analysis and LLVM remove a
+  // loop with no effect that is used, as C and C++ allow; without it such a
+  // loop is kept, and one that never ends hangs. Languages built on this
+  // one inherit it.
+  if (d->symbol == "decl_assume_loops") {
+    if (loading_lang_depth_ == 0) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "'assume loops terminate' is a .lang declaration\n");
+      return false;
+    }
+    prims_.set_assume_loops_terminate(true);
     ++stats_->decls_applied;
     return true;
   }

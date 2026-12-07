@@ -1064,12 +1064,32 @@ finishes on threads. `deadlock_bad.own` is rule 11's twin.
   lock and at the task's lock. `OwnMutex` is separated by site, as
   `OwnCell` is, so two mutexes aren't one. A lock in a caller of the
   function whose scope it is isn't seen.
-- **FT-38. A loop with no effect but not ending is dropped** (found here,
-  older than Step 18): `while d == 0 { d = f.set; f.spins = f.spins + 1 }`
-  on a flag nothing else writes is removed by IFA's dead-code pass, so the
-  program ends instead of hanging. With threads the lock's calls keep it.
-  Not fixed: a language with threads needs an IFA rule that a loop may not
-  terminate.
+- **FT-38. A loop that never ends was removed** (found here, older than
+  Step 18; fixed after M6). `while d == 0 { d = f.set; f.spins =
+  f.spins + 1 }` on a flag nothing writes, and `fn r(n) { if n == 0
+  { r(n) } else { 0 } }` called for no result, were removed by IFA's
+  dead-code pass, so the program ended instead of hanging. The bug is not
+  about threads, and escape doesn't decide it: `f` there is a local
+  `&mut` nothing else can write, and the program as written hangs. IFA
+  kept code only for what it computes (a store when something reads it, a
+  test when live code depends on it); whether a loop ends was not
+  observable. Now a test that can leave a loop (a natural loop: a back
+  edge to a node that dominates it) is live, and so is a call to a
+  function in a cycle of the call graph, so the loop and the recursion
+  hang. IFA no longer removes a dead loop it can't prove finite; LLVM
+  still removes one it can (langwb's functions aren't `mustprogress`).
+  Threads need nothing more in Own: another task's write can only be seen
+  through a lock or a cell (rule 10), and those are calls IFA can't see
+  into, so they keep the loop and reload each time. A language without
+  Own's checks (free aliasing with threads) would need escape facts, or
+  C11's rule that unsynchronized sharing is undefined.
+  
+  C's and C++'s rule (a loop with no I/O, `volatile` or atomic access may
+  be assumed to end, C11 6.8.5p6) is an option: IFA's
+  `fassume_loops_terminate`, which a `.lang` sets with `assume loops
+  terminate;`. Then IFA removes such loops and recursions as before, and
+  every LLVM function is `mustprogress`, so LLVM may too. pyc keeps the
+  default: Python's loops don't assume it.
 
 ---
 

@@ -167,6 +167,8 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
   lctx.prims = prims;
   g_site_types.clear();
   g_separate_written = prims && prims->separate_written();
+  // FT-38: set for every program (one process compiles many).
+  fassume_loops_terminate = prims && prims->assume_loops_terminate();
   if (!prims) return;
   for (const AdtDef &adt : prims->adts()) {
     for (const AdtVariant &v : adt.variants) {

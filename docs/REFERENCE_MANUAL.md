@@ -444,6 +444,23 @@ declarations. IFA splits only where the program makes the distinction;
 it is IFA's `ifa_demand_store_separation`, `ifa_demand_site_separation`
 and `ifa_demand_root_separation` ([ifa/IFA.md](../ifa/IFA.md) §6).
 
+### 5.13 `assume loops terminate` (`.lang` only)
+
+By default a loop or a recursion that never ends is kept, even when
+nothing it computes is used: the program hangs, as written. A language
+with C's and C++'s rule (a loop with no I/O, `volatile` or atomic access
+may be assumed to end) declares
+
+```text
+assume loops terminate;
+```
+
+and then the analysis may remove such a loop or recursion when its result
+isn't used, and every generated LLVM function is `mustprogress`, so LLVM
+may too. Languages built on one inherit it. It is IFA's
+`fassume_loops_terminate` ([STEP18_CONCURRENCY.md](STEP18_CONCURRENCY.md),
+FT-38).
+
 ## 6. Grammar rules
 
 ### 6.1 Syntax
