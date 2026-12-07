@@ -57,7 +57,7 @@ class SqliteRecorder : public CompileRecorder, public syntax::ExpansionObserver 
   explore::RecordDb &db_;
   std::string argv_;
   explore::RecordDb::Stmt form_, grammar_, choice_, node_, node_scope_, step_, amb_;
-  explore::RecordDb::Stmt run_, pass_, attr_, param_mode_, clone_, probe_;
+  explore::RecordDb::Stmt run_, pass_, attr_, param_mode_, effect_, clone_, probe_;
   int64_t next_clone_ = 1;
   int64_t next_occ_ = 1;
   std::vector<int64_t> modules_;  // modules being read, innermost last

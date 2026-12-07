@@ -1,0 +1,23 @@
+#lang own
+# nested_bad.own — nested.own's twin: the second subtask also writes
+# `limit`, which the first task's sibling reads, and its own sibling
+# too, while they may run (rule 10). What a task's subtasks touch is
+# the task's own.
+
+fn count_to(c, n) { if get(c) < n { set(c, get(c) + 1); count_to(c, n) } else { get(c) } }
+
+fn main() {
+  let limit = shared(3);
+  let a = shared(0);
+  let b = shared(0);
+  scope {
+    spawn {
+      scope {
+        spawn { count_to(a, get(limit)); }
+        spawn { count_to(b, get(limit) + 1); set(limit, 0); }
+      }
+      println(get(a) + get(b));          # 7
+    }
+    spawn { println(get(limit)); }       # 3
+  }
+}

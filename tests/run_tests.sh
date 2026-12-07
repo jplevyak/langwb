@@ -5805,6 +5805,48 @@ got="$("$LANGWB" "$STG/reads.own" 2>&1 | tr '\n' ' ')"
 if [[ "$got" == "7 7 7 3 1 0 " ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s18_m3_reads_and_locks]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 18, M4: per-cell and per-contour races, nested scopes, and W6. Each
+# program runs the same under the JIT, AOT and the oracle.
+for prog in cells par_map nested; do
+  _expect_file "s18_m4_$prog" "examples/own/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m4_${prog}_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/s18_$prog"
+  if "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s18_$prog" >/dev/null 2>&1 &&
+     [[ "$("$AOT_TMP_DIR/s18_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s18_m4_${prog}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+done
+_expect_file_error "s18_m4_cells_bad" "examples/own/cells_bad.own" \
+  "28:4: error: a task and its parent may race on the shared cell made at 24:13 (rule 10)"
+_expect_file_error "s18_m4_cells_bad_read" "examples/own/cells_bad.own" "18:16: note: read here, in the task spawned at 27:4"
+_expect_file_error "s18_m4_par_map_bad" "examples/own/par_map_bad.own" \
+  "15:6: error: a task and its parent may race on the shared cell made at 22:14 (rule 10)"
+_expect_file_error "s18_m4_par_map_bad_call" "examples/own/par_map_bad.own" \
+  "24:18: note: written here, in the call at 15:6 in the parent's code, while that task may run"
+_expect_file_error "s18_m4_par_map_bad_contour" "examples/own/par_map_bad.own" \
+  "24:2: note: the race is in the calls from here (not every call races)"
+_expect_file_error "s18_m4_nested_bad" "examples/own/nested_bad.own" \
+  "21:4: error: tasks may race on the shared cell made at 10:14 (rule 10)"
+_expect_file_error "s18_m4_nested_bad_subtasks" "examples/own/nested_bad.own" \
+  "17:8: error: tasks may race on the shared cell made at 10:14 (rule 10)"
+# W6: hover on a spawn shows what its task reads and writes; on a value,
+# whether nothing writes it or the write that stops it.
+got="$(cd examples/own && python3 "$AOT_TMP_DIR/lsp_query.py" "$LANGWB_ABS" cells.own '[["h",27,4]]' 2>&1)"
+if grep -q "^- OwnCell::OwnCell made at 9:17, written at line 14" <<<"$got" &&
+   grep -q "^- OwnCell::OwnCell made at 26:13, read at line 20" <<<"$got"; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m4_hover_task]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$(cd examples/own && python3 "$AOT_TMP_DIR/lsp_query.py" "$LANGWB_ABS" dag_split.own '[["h",20,6],["h",23,6]]' 2>&1)"
+if grep -q "^Unwritten: nothing writes it, or anything it reaches." <<<"$got" &&
+   grep -q "^Written: a Node it may be is written (line 18), through the call at line 25." <<<"$got"; then
+  PASS=$((PASS + 1)); else echo "FAIL [s18_m4_hover_sharing]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# The explorer's record has the effects, with the call per contour.
+rm -f "$STG/pm.db"
+"$LANGWB" explore --record "$STG/pm.db" examples/own/par_map_bad.own >/dev/null 2>&1 </dev/null || true
+got="$(python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from effect where kind='write' and type like 'OwnCell%' and via_line=24\").fetchone()[0])" "$STG/pm.db" 2>&1)"
+if [[ "$got" =~ ^[1-9] ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m4_record_effects]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

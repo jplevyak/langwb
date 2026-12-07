@@ -2135,10 +2135,19 @@ for_syntax own_quiet_lambdas => fn(n, i) =>
 # inner scopes. If both may touch one cell and one writes it, it's a race.
 # What code touches is W1's (`analysis_effect_*`, through every call).
 #
-# Effects are entries of five: group, written (1/0), the access, the task
-# call it is under (0: the parent's code), and where the group is made.
-for_syntax own_e5 => fn(g, w, site, src, made, l) => cons(g, cons(w, cons(site, cons(src, cons(made, l)))));
-for_syntax own_skip5 => fn(l) => tail(tail(tail(tail(tail(l)))));
+# Effects are entries of seven: group, written (1/0), the access, the task
+# call it is under (0: the parent's code), where the group is made, the
+# outermost node of the code checked that has it, and a call that reaches
+# the contour with it when only some contours have it (0 otherwise).
+for_syntax own_e5 => fn(g, w, site, src, made, at, via, l) =>
+  cons(g, cons(w, cons(site, cons(src, cons(made, cons(at, cons(via, l)))))));
+for_syntax own_skip5 => fn(l) => tail(tail(tail(tail(tail(tail(tail(l)))))));
+# Whether `l` has group `g` under `src` already (an outer node's entry: it
+# includes its children's).
+for_syntax own_has_effect => fn(l, g, src) =>
+  if is_nil(l) != 0 then false
+  else if (if own_nth(l, 0) == g then own_nth(l, 3) == src else false) then true
+  else own_has_effect(own_skip5(l), g, src);
 for_syntax own_is_task_call => fn(n) =>
   if syntax_core_form_is(n, "app") then
     (let f = own_unwrap(syntax_core_child(n, "fn")) in if syntax_is_identifier(f) then own_is_task(f) else false)
@@ -2146,17 +2155,20 @@ for_syntax own_is_task_call => fn(n) =>
 for_syntax own_node_effects => fn(n, i, src, acc) =>
   if i >= analysis_effect_count(n) then acc
   else if string_equal(analysis_effect_type(n, i), "OwnCell::OwnCell") == false then own_node_effects(n, i + 1, src, acc)
+  else if own_has_effect(acc, analysis_effect_group(n, i), src) then own_node_effects(n, i + 1, src, acc)
   else own_node_effects(n, i + 1, src,
          own_e5(analysis_effect_group(n, i), analysis_effect_writes(n, i), analysis_effect_site(n, i), src,
-                analysis_effect_made(n, i), acc));
+                analysis_effect_made(n, i), n, analysis_effect_via(n, i), acc));
 # What evaluating `n` touches, not inside closures (a call of one carries
-# its effects). Every node is asked: a node with one child answers for it
-# too, and a race is reported once per group.
+# its effects). Calls and leaves are asked (a field store's effect is on
+# its field's name), the outermost first.
 for_syntax own_effects_of => fn(n, src, acc) =>
   if syntax_core_form_is(n, "lambda") then acc
   else
     let s = if own_is_task_call(n) then n else src in
-    own_effects_children(n, 0, s, own_node_effects(n, 0, s, acc));
+    let here = if (if syntax_core_form_is(n, "app") then true else syntax_child_count(n) == 0)
+               then own_node_effects(n, 0, s, acc) else acc in
+    own_effects_children(n, 0, s, here);
 for_syntax own_effects_children => fn(n, i, src, acc) =>
   if i >= syntax_child_count(n) then acc
   else own_effects_children(n, i + 1, src, own_effects_of(syntax_child(n, i), src, acc));
@@ -2182,16 +2194,29 @@ for_syntax own_race_with => fn(b, g, w) =>
   else if (if own_nth(b, 0) == g then (if w != 0 then true else own_nth(b, 1) != 0) else false) then b
   else own_race_with(own_skip5(b), g, w);
 for_syntax own_rw => fn(w) => if w != 0 then "written" else "read";
-for_syntax own_race_who => fn(src) =>
-  if src == 0 then "the parent's code, while that task may run"
-  else own_who(own_unwrap(syntax_core_child(src, "fn")));
+# Whether a node in `n` is at `loc` (an access written in the code checked,
+# not in a function it calls).
+for_syntax own_loc_in => fn(n, loc) =>
+  if string_equal(syntax_location(n), loc) then true else own_loc_in_from(n, 0, loc);
+for_syntax own_loc_in_from => fn(n, i, loc) =>
+  if i >= syntax_child_count(n) then false
+  else if own_loc_in(syntax_child(n, i), loc) then true
+  else own_loc_in_from(n, i + 1, loc);
+for_syntax own_race_who => fn(src, at, site) =>
+  if src != 0 then own_who(own_unwrap(syntax_core_child(src, "fn")))
+  else if (if syntax_core_form_is(at, "app") then own_loc_in(at, syntax_location(site)) == false else false) then
+    cat3("the call at ", syntax_location(at), " in the parent's code, while that task may run")
+  else "the parent's code, while that task may run";
 for_syntax own_race_report => fn(x, a, b) =>
   let made = own_nth(a, 4) in
   let src = own_nth(b, 3) in {
     syntax_note(own_nth(a, 2), cat3(own_rw(own_nth(a, 1)), " here, in ", own_who(x)));
-    syntax_note(own_nth(b, 2), cat3(own_rw(own_nth(b, 1)), " here, in ", own_race_who(src)));
+    syntax_note(own_nth(b, 2), cat3(own_rw(own_nth(b, 1)), " here, in ", own_race_who(src, own_nth(b, 5), own_nth(b, 2))));
+    if own_nth(b, 6) != 0 then syntax_note(own_nth(b, 6), "the race is in the calls from here (not every call races)")
+    else if own_nth(a, 6) != 0 then syntax_note(own_nth(a, 6), "the race is in the calls from here (not every call races)")
+    else 0;
     syntax_note(made, "help: make it a mutex, or give each task its own cell");
-    syntax_error(if src != 0 then own_unwrap(syntax_core_child(src, "fn")) else own_nth(b, 2),
+    syntax_error(if src != 0 then own_unwrap(syntax_core_child(src, "fn")) else own_nth(b, 5),
                  cat3(if src != 0 then "tasks may race on the shared cell made at "
                       else "a task and its parent may race on the shared cell made at ",
                       syntax_location(made), " (rule 10)"))

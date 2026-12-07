@@ -46,6 +46,13 @@
 > between each task and what may run with it. IFA keeps cells apart by
 > site and by task (`separate objects of OwnCell by site;`, roots from
 > `spawn`), and `counter.own` and its twin pass (§10, M3).
+>
+> **M4 done (2026-12-07).** `cells`, `par_map` and `nested` run under the
+> JIT, AOT and the oracle, and their twins are rule 10's. A race found in
+> some of a function's contours names the call that reaches them
+> (`analysis_effect_via`); hover shows what a task reads and writes and
+> whether a value is shared, and the explorer's record has an `effect`
+> table (§10, M4).
 
 ---
 
@@ -915,6 +922,49 @@ under the JIT, AOT and the oracle; `counter_bad` is §2.4's error.
   be copied out of a lock block, so `mutex(shared(0))` locked by two
   tasks is reported. A mutex's value should be data (a record), not a
   cell; a lockset analysis would be the fix if a program needs it.
+
+### M4: per contour, nested scopes, and showing it (2026-12-07)
+
+`cells.own` (a cell per task from one helper; a cell the parent makes and
+the tasks only read), `par_map.own` (a task per element) and `nested.own`
+(a task with its own scope) run the same under the JIT, AOT and the
+oracle. `cells_bad` writes the read-only cell in the parent after the
+spawns; `par_map_bad` maps a closure that counts into a cell made outside;
+`nested_bad` has a subtask write a cell its parent task's sibling, and its
+own sibling, read. `run_tests.sh`: 1228 passed.
+
+- **FT-22. `par_map` without a loop.** FT-14 kept `spawn` directly in a
+  scope, so `par_map` is recursive: `Cons(h, t) => scope { spawn { f(h); }
+  par_map(t, f) }`. Each element's task may run with the rest of the list's
+  (the recursive call is the code after the spawn), which is §3's "a spawn
+  in a loop races with itself". A `spawn` in a `while` still waits for a
+  task list.
+- **FT-23. Effects per contour.** IFA gives `par_map` a contour per
+  closure passed; W1's effect on a node joins them, so a race shows in
+  `par_map`'s body whichever call causes it. `analysis_effect_via` gives,
+  when only some contours have the effect, a call from outside the
+  function (climbing its recursive calls) that reaches one, and the error
+  says "the race is in the calls from here (not every call races)". IFA's
+  clones of a function are `Fun`s of their own: the contours are counted
+  by the function's sym.
+- **FT-24. Where a race is reported.** At the outermost call or access in
+  the code after the spawn that has the effect (the recursive `par_map(t,
+  f)`), not the scope's rest as a whole (whose location is the spawn's).
+  When the access is in a function that call reaches, the note says "in
+  the call at 15:6 in the parent's code".
+- **FT-25. Nested scopes need nothing.** A task's call carries the effects
+  of the closures it runs, its subtasks' included, and each scope's tasks
+  are checked where they are, so `nested_bad`'s two races are both found.
+  A recursive function that spawns joins its instances' effects (§9.5): not
+  seen to be false yet.
+- **FT-26. W6.** Hover on a `spawn` (its task's closure, a lambda marked
+  `analysis_root`) lists the groups it writes and only reads, each with
+  where it is made and an access; hover on a value says "Unwritten: nothing
+  writes it, or anything it reaches", or the write that stops it and the
+  call that reaches it, for a language with `separate written objects;`.
+  Other functions' hovers are unchanged. The record's `effect` table (run,
+  node, group, type, read or write, access, where made, the call per
+  contour) is in the explorer's module JSON as `effects`.
 
 ---
 

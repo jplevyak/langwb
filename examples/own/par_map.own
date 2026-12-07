@@ -1,0 +1,26 @@
+#lang own
+# par_map.own — a task per element (docs/STEP18_CONCURRENCY.md §3, M4).
+# `par_map` spawns `f(h)` for the head and maps the tail in the same scope,
+# so every element's task may run at once. IFA gives `par_map` a contour
+# per function passed; each is checked: `show` only reads, `add` locks.
+
+type List = Nil | Cons(head, tail);
+type Box = Box(v);
+
+fn par_map(l, f) {
+  match l {
+    Nil => 0,
+    Cons(h, t) => scope {
+      spawn { f(h); }
+      par_map(t, f)
+    }
+  }
+}
+
+fn main() {
+  let l = Cons(Box(1), Cons(Box(2), Cons(Box(3), Nil)));
+  let sum = mutex(Box(0));
+  par_map(&l, |b| println(b.v));
+  par_map(&l, |b| lock sum as s { s.v = s.v + b.v; });
+  lock sum as s { println(s.v); }        # 6
+}

@@ -1,0 +1,32 @@
+#lang own
+# cells.own — per-cell precision (docs/STEP18_CONCURRENCY.md §3, M4). Each
+# task makes its own tally with `new_tally()`: one place in the program,
+# one cell per task, so the tasks don't race. `seen` is made by the parent
+# and only read by the tasks.
+
+type List = Nil | Cons(head, tail);
+
+fn new_tally() { shared(0) }
+
+fn count(t, l) {
+  match l {
+    Nil => get(t),
+    Cons(h, rest) => { set(t, get(t) + h); count(t, rest) }
+  }
+}
+
+fn work(l, seen) {
+  let t = new_tally();
+  count(t, l) + get(seen)
+}
+
+fn main() {
+  let xs = Cons(1, Cons(2, Nil));
+  let ys = Cons(4, Nil);
+  let seen = shared(10);
+  scope {
+    spawn { println(work(&xs, seen)); }
+    spawn { println(work(&ys, seen)); }
+  }
+  println(get(seen));
+}

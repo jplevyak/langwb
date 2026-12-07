@@ -225,6 +225,14 @@ std::string ExploreSite::module_json(int64_t id) {
              "WHERE p.syntax_id IN (SELECT syntax_id FROM node WHERE stage = 'parsed' AND module_id = ?) "
              "ORDER BY p.run_id, p.syntax_id, p.contour, p.param",
              {id});
+  // Step 18 W6: what the nodes written here read and write.
+  out += ",\"effects\":" +
+         db_.rows_json(
+             "SELECT e.syntax_id, e.run_id, e.grp, e.type, e.kind, e.site_line, e.site_col, e.made_line, "
+             "e.made_col, e.via_line, e.via_col FROM effect e "
+             "WHERE e.syntax_id IN (SELECT syntax_id FROM node WHERE stage = 'parsed' AND module_id = ?) "
+             "ORDER BY e.run_id, e.syntax_id, e.grp",
+             {id});
   return out + "}";
 }
 

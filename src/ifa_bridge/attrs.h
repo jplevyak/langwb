@@ -118,9 +118,15 @@ struct NodeAttr {
     bool writes = false;
     const syntax::SyntaxObj *site = nullptr;
     const syntax::SyntaxObj *made = nullptr;
+    // When only some contours of the function have it: a call reaching one.
+    const syntax::SyntaxObj *via = nullptr;
   };
   std::vector<Effect> effects;
+  // Step 18 W6: for a node that is one function, what calling it reads and
+  // writes (its contours joined), for hover.
+  std::vector<Effect> fn_effects;
   bool unwritten_known = false;
+  bool unwritten_shown = false;  // hover shows it (the language shares, W6)
   bool unwritten = false;
   const syntax::SyntaxObj *unwritten_site = nullptr;
   const syntax::SyntaxObj *unwritten_call = nullptr;

@@ -449,6 +449,50 @@ void hover_param_modes(std::ostringstream &md, const syntax::SyntaxObj *node, co
   for (const std::string &e : shown) md << "\n\n" << e;
 }
 
+// Step 18 W6: whether nothing writes the value (its objects, and what they
+// reach), or the write that stops it, for a language that shares unwritten
+// values (Own's rule 8).
+void hover_sharing(std::ostringstream &md, const ifa_bridge::NodeAttr *a) {
+  if (!a->unwritten_known || !a->unwritten_shown) return;
+  if (a->unwritten) {
+    md << "\n\nUnwritten: nothing writes it, or anything it reaches.";
+    return;
+  }
+  md << "\n\nWritten";
+  if (!a->unwritten_reason.empty()) {
+    std::string why = a->unwritten_reason;  // a note's text: "... written here"
+    if (why.size() > 5 && why.compare(why.size() - 5, 5, " here") == 0) why.resize(why.size() - 5);
+    md << ": " << why;
+  }
+  if (a->unwritten_site && a->unwritten_site->line > 0)
+    md << " (line " << a->unwritten_site->line << ")";
+  if (a->unwritten_call && a->unwritten_call->line > 0)
+    md << ", through the call at line " << a->unwritten_call->line;
+  md << ".";
+}
+
+// Step 18 W6: what a task (a lambda marked `analysis_root`) reads and
+// writes when it runs, each object group by its type and where it is made.
+void hover_effects(std::ostringstream &md, const ifa_bridge::NodeAttr *a) {
+  if (a->fn_effects.empty()) return;
+  auto list = [&](bool writes) {
+    std::string out;
+    for (const auto &e : a->fn_effects) {
+      if (e.writes != writes) continue;
+      out += "\n- " + ifa_bridge::display_type_name(e.type);
+      if (e.made && e.made->line > 0)
+        out += " made at " + std::to_string(e.made->line) + ":" + std::to_string(e.made->col);
+      if (e.site && e.site->line > 0)
+        out += std::string(writes ? ", written" : ", read") + " at line " + std::to_string(e.site->line);
+    }
+    return out;
+  };
+  const std::string w = list(true), r = list(false);
+  md << "\n\nWhen it runs:";
+  if (!w.empty()) md << "\n\nwrites" << w;
+  if (!r.empty()) md << "\n\nreads (only)" << r;
+}
+
 std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::NodeAttr *a) {
   std::ostringstream md;
   md << "```langwb\n" << node->text.str() << " : ";
@@ -468,6 +512,8 @@ std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::Node
   }
   md << "\n```";
   hover_param_modes(md, node, a);
+  hover_sharing(md, a);
+  hover_effects(md, a);
   return md.str();
 }
 

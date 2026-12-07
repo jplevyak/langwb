@@ -43,6 +43,9 @@ CREATE TABLE attr (run_id INTEGER, syntax_id INTEGER, types TEXT, constant,
 CREATE TABLE param_mode (run_id INTEGER, syntax_id INTEGER, function TEXT, contour INTEGER,
                          param INTEGER, name TEXT, mode TEXT, returns INTEGER, reason TEXT,
                          site_syntax_id INTEGER, site_line INTEGER, site_col INTEGER);
+CREATE TABLE effect (run_id INTEGER, syntax_id INTEGER, grp INTEGER, type TEXT, kind TEXT,
+                     site_syntax_id INTEGER, site_line INTEGER, site_col INTEGER,
+                     made_line INTEGER, made_col INTEGER, via_line INTEGER, via_col INTEGER);
 CREATE TABLE clone_decision (id INTEGER PRIMARY KEY, strategy TEXT, function TEXT,
                              call_sites INTEGER, groups INTEGER, redirected INTEGER,
                              outcome TEXT, reason TEXT, keys TEXT, clone_names TEXT,
@@ -153,6 +156,9 @@ SqliteRecorder::SqliteRecorder(explore::RecordDb &db, std::string argv)
   param_mode_ = db_.prepare(
       "INSERT INTO param_mode (run_id, syntax_id, function, contour, param, name, mode, returns, reason, "
       "site_syntax_id, site_line, site_col) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  effect_ = db_.prepare(
+      "INSERT INTO effect (run_id, syntax_id, grp, type, kind, site_syntax_id, site_line, site_col, "
+      "made_line, made_col, via_line, via_col) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   clone_ = db_.prepare(
       "INSERT INTO clone_decision (id, strategy, function, call_sites, groups, redirected, outcome, "
       "reason, keys, clone_names, probe_run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -467,6 +473,23 @@ void SqliteRecorder::analysis_attrs(const Compilation &, int id,
     if (a.live_known) attr_.bind(9, int64_t{a.live ? 1 : 0}); else attr_.bind_null(9);
     if (a.call_targets.empty()) attr_.bind_null(10); else attr_.bind(10, json_list(a.call_targets));
     attr_.run();
+    // Step 18 W6: what evaluating the node reads and writes (W1), with the
+    // call that reaches the contour when only some contours do.
+    for (const ifa_bridge::NodeAttr::Effect &e : a.effects) {
+      effect_.bind_id(1, id).bind(2, static_cast<int64_t>(syntax_id)).bind(3, static_cast<int64_t>(e.group));
+      effect_.bind(4, e.type).bind(5, e.writes ? "write" : "read");
+      auto at = [&](int col, const syntax::SyntaxObj *n, bool with_id) {
+        if (with_id) {
+          if (n) effect_.bind(col++, static_cast<int64_t>(n->node_id)); else effect_.bind_null(col++);
+        }
+        if (n && n->line > 0) effect_.bind(col, static_cast<int64_t>(n->line)).bind(col + 1, static_cast<int64_t>(n->col));
+        else effect_.bind_null(col).bind_null(col + 1);
+      };
+      at(6, e.site, true);
+      at(9, e.made, false);
+      at(11, e.via, false);
+      effect_.run();
+    }
     // Step 17 M2 (W6): a function's parameter modes, per contour, where it
     // is written (not at each reference to it).
     const bool any_owned = std::any_of(a.param_modes.begin(), a.param_modes.end(),

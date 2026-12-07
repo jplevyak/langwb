@@ -2487,6 +2487,7 @@ constexpr Rename kRenames[] = {
     {"attr_effect_writes", "analysis_effect_writes", RenameKind::Meta},
     {"attr_effect_site", "analysis_effect_site", RenameKind::Meta},
     {"attr_effect_made", "analysis_effect_made", RenameKind::Meta},
+    {"attr_effect_via", "analysis_effect_via", RenameKind::Meta},
     {"attr_unwritten_site", "analysis_unwritten_site", RenameKind::Meta},
     {"attr_unwritten_call", "analysis_unwritten_call", RenameKind::Meta},
     {"attr_unwritten_reason", "analysis_unwritten_reason", RenameKind::Meta},

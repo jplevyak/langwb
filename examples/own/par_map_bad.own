@@ -1,0 +1,26 @@
+#lang own
+# par_map_bad.own — par_map.own's twin: `tally` counts into a cell made
+# outside `par_map`, so the task for each element races with the next
+# element's. Only the contour of `par_map(&l, tally)` races; the error
+# says which call (rule 10).
+
+type List = Nil | Cons(head, tail);
+type Box = Box(v);
+
+fn par_map(l, f) {
+  match l {
+    Nil => 0,
+    Cons(h, t) => scope {
+      spawn { f(h); }
+      par_map(t, f)
+    }
+  }
+}
+
+fn main() {
+  let l = Cons(Box(1), Cons(Box(2), Cons(Box(3), Nil)));
+  let total = shared(0);
+  par_map(&l, |b| println(b.v));
+  par_map(&l, |b| set(total, get(total) + b.v));
+  println(get(total));
+}

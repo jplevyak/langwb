@@ -149,10 +149,24 @@ struct LowerCtx {
 // T by site;`); their objects are also kept apart per root (a lambda with
 // the syntax property `analysis_root`: Own's tasks).
 static std::vector<Sym *> g_site_types;
+// Whether the language shares unwritten values (`separate written objects;`):
+// hover shows sharing then (W6).
+static bool g_separate_written = false;
+// Whether a lambda node (or the node it is wrapped in) is marked
+// `analysis_root` (a language's task).
+static bool is_analysis_root(const syntax::SyntaxObj *n) {
+  for (int depth = 0; n && depth < 4; ++depth) {
+    auto it = n->props.find("analysis_root");
+    if (it != n->props.end() && it->second != 0) return true;
+    n = n->children.size() == 1 ? n->children[0] : nullptr;
+  }
+  return false;
+}
 
 void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
   lctx.prims = prims;
   g_site_types.clear();
+  g_separate_written = prims && prims->separate_written();
   if (!prims) return;
   for (const AdtDef &adt : prims->adts()) {
     for (const AdtVariant &v : adt.variants) {
@@ -3856,6 +3870,32 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     attr.fn_captures = fn_captures;
     attr.fn_id = fun_origin_id(g);
     add_function_param_modes(attr, fn_at);
+    // Step 18 W6: what calling a task (a root) reads and writes, over its
+    // contours.
+    std::map<CreationSet *, EsEffect> fx;
+    if (is_analysis_root(fn_at))
+    for (Fun *h : fn_vals)
+      for (EntrySet *es : h->ess) {
+        auto it = g_es_total.find(es);
+        if (it == g_es_total.end()) continue;
+        for (auto &[cs, ce] : it->second) {
+          EsEffect &x = fx[cs];
+          if (ce.read && !x.read) x.read = ce.read;
+          if (ce.write && !x.write) x.write = ce.write;
+        }
+      }
+    for (auto &[cs, x] : fx) {
+      NodeAttr::Effect ef;
+      ef.group = cs->id;
+      ef.type = cs->sym && cs->sym->name ? cs->sym->name : "?";
+      ef.writes = x.write != nullptr;
+      ef.site = code_node(x.write ? x.write : x.read);
+      for (AVar *d : cs->defs)
+        if (d && d->var && d->var->def) { ef.made = code_node(d->var->def); if (ef.made) break; }
+      attr.fn_effects.push_back(std::move(ef));
+    }
+    std::sort(attr.fn_effects.begin(), attr.fn_effects.end(),
+              [](const NodeAttr::Effect &a, const NodeAttr::Effect &b) { return a.group < b.group; });
   } else if (fn_vals.size() > 1) {
     // FO-40: a value that may be one of several functions (closures held
     // in one field): their modes, joined (a query takes a parameter's
@@ -3882,7 +3922,11 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   // what it calls), or a field read's or write's own.
   {
     std::map<CreationSet *, EsEffect> eff;
+    std::map<CreationSet *, std::set<EntrySet *>> eff_es;  // the contours with it
+    std::map<Sym *, std::set<EntrySet *>> fun_es;  // by function (clones joined)
+    EntrySet *cur_es = nullptr;
     auto add = [&](CreationSet *cs, PNode *rd, PNode *wr) {
+      eff_es[cs].insert(cur_es);
       EsEffect &x = eff[cs];
       if (rd && !x.read) x.read = rd;
       if (wr && !x.write) x.write = wr;
@@ -3890,6 +3934,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     for (auto &[pn, f] : def_pnodes) {
       for (EntrySet *es : f->ess) {
         if (!es) continue;
+        cur_es = es;
+        fun_es[f->sym].insert(es);
         if (Vec<AEdge *> *edges = es->out_edge_map.get(pn)) {
           for (AEdge *e : *edges) {
             if (!e || !e->to) continue;
@@ -3922,12 +3968,29 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       ef.site = code_node(x.write ? x.write : x.read);
       for (AVar *d : cs->defs)
         if (d && d->var && d->var->def) { ef.made = code_node(d->var->def); if (ef.made) break; }
+      // Per contour (M4): when only some of the function's contours have
+      // the effect, the call from outside the function (through its own
+      // recursive calls) that reaches one of them.
+      const std::set<EntrySet *> &with = eff_es[cs];
+      EntrySet *e0 = with.empty() ? nullptr : *with.begin();
+      if (e0 && e0->fun && with.size() < fun_es[e0->fun->sym].size()) {
+        std::vector<EntrySet *> climb{e0};
+        std::set<EntrySet *> seen{e0};
+        for (size_t at = 0; at < climb.size() && at < 256 && !ef.via; ++at) {
+          for (AEdge *e : climb[at]->edges) {
+            if (!e || !e->from || !e->pnode) continue;
+            if (!e->from->fun || e->from->fun->sym != e0->fun->sym) { ef.via = code_node(e->pnode); if (ef.via) break; }
+            else if (seen.insert(e->from).second) climb.push_back(e->from);
+          }
+        }
+      }
       attr.effects.push_back(std::move(ef));
     }
   }
   // Step 18 W1 (rule 8): unwritten when no record it may be is written
   // deep. Otherwise the write that stops it, for the record of lowest id
   // (a stable choice), and the call that reaches it from the node's contour.
+  attr.unwritten_shown = g_separate_written;
   if (!record_vals.empty()) {
     attr.unwritten_known = true;
     attr.unwritten = true;
@@ -5134,16 +5197,8 @@ int run_ifa_analyze(const char *label) {
   // root too, so two tasks calling one helper get cells of their own.
   if (!g_site_types.empty()) {
     std::vector<Sym *> roots;
-    for (auto &[fn, node] : fn_lambda_nodes()) {
-      const syntax::SyntaxObj *n = node;
-      bool root = false;
-      for (int depth = 0; n && depth < 4 && !root; ++depth) {
-        auto it = n->props.find("analysis_root");
-        root = it != n->props.end() && it->second != 0;
-        n = n->children.size() == 1 ? n->children[0] : nullptr;
-      }
-      if (root) roots.push_back(fn);
-    }
+    for (auto &[fn, node] : fn_lambda_nodes())
+      if (is_analysis_root(node)) roots.push_back(fn);
     std::sort(roots.begin(), roots.end(), [](Sym *a, Sym *b) { return a->id < b->id; });
     for (Sym *t : g_site_types)
       for (Sym *r : roots) ifa_demand_root_separation(t, r);

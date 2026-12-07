@@ -770,6 +770,11 @@ extern "C" int64_t _CG_attr_effect_made(int64_t h, int64_t i) {
   const auto *e = effect_at(h, i);
   return e && e->made ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->made)) : 0;
 }
+extern "C" int64_t _CG_attr_effect_via(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_via")) return 0;
+  const auto *e = effect_at(h, i);
+  return e && e->via ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->via)) : 0;
+}
 static const char *gc_string(const std::string &out);
 extern "C" const char *_CG_attr_effect_type(int64_t h, int64_t i) {
   std::string out;
@@ -1929,6 +1934,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_effect_writes", true);
   reg_i64("attr_effect_site", true);
   reg_i64("attr_effect_made", true);
+  reg_i64("attr_effect_via", true);
   reg_i64("attr_unwritten_site", true);
   reg_i64("attr_unwritten_call", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{

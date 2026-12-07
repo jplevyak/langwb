@@ -1,0 +1,23 @@
+#lang own
+# nested.own — a task opens its own scope (docs/STEP18_CONCURRENCY.md §3,
+# M4). What its subtasks touch counts as the task's own: here the first
+# task's subtasks each count into a cell of their own, and the second task
+# reads `limit`, which nothing writes while they may run.
+
+fn count_to(c, n) { if get(c) < n { set(c, get(c) + 1); count_to(c, n) } else { get(c) } }
+
+fn main() {
+  let limit = shared(3);
+  let a = shared(0);
+  let b = shared(0);
+  scope {
+    spawn {
+      scope {
+        spawn { count_to(a, get(limit)); }
+        spawn { count_to(b, get(limit) + 1); }
+      }
+      println(get(a) + get(b));          # 7
+    }
+    spawn { println(get(limit)); }       # 3
+  }
+}

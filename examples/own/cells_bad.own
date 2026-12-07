@@ -1,0 +1,31 @@
+#lang own
+# cells_bad.own — cells.own's twin: the parent writes `seen` after the
+# spawns, while the tasks, which read it, may still run (rule 10).
+
+type List = Nil | Cons(head, tail);
+
+fn new_tally() { shared(0) }
+
+fn count(t, l) {
+  match l {
+    Nil => get(t),
+    Cons(h, rest) => { set(t, get(t) + h); count(t, rest) }
+  }
+}
+
+fn work(l, seen) {
+  let t = new_tally();
+  count(t, l) + get(seen)
+}
+
+fn main() {
+  let xs = Cons(1, Cons(2, Nil));
+  let ys = Cons(4, Nil);
+  let seen = shared(10);
+  scope {
+    spawn { println(work(&xs, seen)); }
+    spawn { println(work(&ys, seen)); }
+    set(seen, 0);
+  }
+  println(get(seen));
+}
