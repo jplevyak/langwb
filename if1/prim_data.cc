@@ -61,8 +61,77 @@ Prim *prim_await = 0;
 Prim *prim_copy = 0;
 Prim *prim_make_seq = 0;  // issues/110
 Prim *prim_class_name = 0;  // issues/219
+Prim *prim_has_attr = 0;    // issues/219
+Prim *prim_to_symbol = 0;   // issues/219
 Prim *prim_yield = 0;
 Prim *prim_id = 0;
+
+// Every primitive's name, for a front end that must not reuse one.
+const char *const prim_names[] = {
+  "operator",
+  ".",
+  ".=",
+  "**",
+  "*",
+  "/",
+  "%",
+  "+",
+  "-",
+  "<<",
+  ">>",
+  "<",
+  "<=",
+  ">",
+  ">=",
+  "==",
+  "!=",
+  "&",
+  "^",
+  "|",
+  "&&",
+  "||",
+  "=",
+  "^^",
+  "by",
+  "#",
+  "+",
+  "-",
+  "~",
+  "!",
+  "*",
+  "(",
+  "::",
+  "&",
+  "primitive",
+  "reply",
+  "make",
+  "make_seq",
+  "class_name",
+  "make_vector",
+  "new",
+  "clone",
+  "clone_vector",
+  "isinstance",
+  "issubclass",
+  "index_object",
+  "set_index_object",
+  "meta_apply",
+  "destruct",
+  "coerce",
+  "merge",
+  "merge_in",
+  "type_assert",
+  "len",
+  "sizeof",
+  "sizeof_element",
+  "typeof",
+  "typeof_element",
+  "is",
+  "await",
+  "copy",
+  "yield",
+  "id",
+  nullptr};
 
 void prim_init(Primitives *p, IF1 *if1) {
   char *n;
@@ -278,7 +347,7 @@ void prim_init(Primitives *p, IF1 *if1) {
   p->prims.add(prim_cast);
   p->prim_map[1][0].put(n, prim_cast);
   static PrimType prim_strcat_arg_types[] = {PRIM_TYPE_STRING, PRIM_TYPE_STRING};
-  static PrimType prim_strcat_ret_types[] = {PRIM_TYPE_STRING};
+  static PrimType prim_strcat_ret_types[] = {PRIM_TYPE_ANY};
   prim_strcat = new Prim(32, "::", "prim_strcat", 3, 1, 1, prim_strcat_arg_types, prim_strcat_ret_types, 0);
   n = (char *)if1->strings.put((char *)"::");
   p->prims.add(prim_strcat);
@@ -497,4 +566,19 @@ void prim_init(Primitives *p, IF1 *if1) {
   n = (char *)if1->strings.put((char *)"class_name");
   p->prims.add(prim_class_name);
   p->prim_map[0][0].put(n, prim_class_name);
+
+  static PrimType prim_has_attr_arg_types[] = {PRIM_TYPE_ANY, PRIM_TYPE_ANY};
+  static PrimType prim_has_attr_ret_types[] = {PRIM_TYPE_ANY};
+  prim_has_attr = new Prim(63, "has_attr", "prim_has_attr", 3, 0, 1, prim_has_attr_arg_types,
+                           prim_has_attr_ret_types, 0);
+  n = (char *)if1->strings.put((char *)"has_attr");
+  p->prims.add(prim_has_attr);
+  p->prim_map[0][0].put(n, prim_has_attr);
+  static PrimType prim_to_symbol_arg_types[] = {PRIM_TYPE_ANY};
+  static PrimType prim_to_symbol_ret_types[] = {PRIM_TYPE_ANY};
+  prim_to_symbol = new Prim(64, "to_symbol", "prim_to_symbol", 2, 0, 1, prim_to_symbol_arg_types,
+                            prim_to_symbol_ret_types, 0);
+  n = (char *)if1->strings.put((char *)"to_symbol");
+  p->prims.add(prim_to_symbol);
+  p->prim_map[0][0].put(n, prim_to_symbol);
 }
