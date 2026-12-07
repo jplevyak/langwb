@@ -1,0 +1,33 @@
+#lang own
+# counter.own — cells and mutexes (docs/STEP18_CONCURRENCY.md §2.4, M3).
+# Two tasks classify their halves of a list into one mutex; one task counts
+# what it saw in a shared cell. No two tasks can race: `stats` is a mutex,
+# and `seen` is written by one task only (rule 10).
+
+type List  = Nil | Cons(head, tail);
+type Stats = Stats(hits, misses);
+
+fn classify(xs, stats) {
+  match xs {
+    Nil => 0,
+    Cons(x, rest) => {
+      lock stats as s {
+        if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
+      }
+      classify(rest, stats)
+    }
+  }
+}
+
+fn main() {
+  let left = Cons(1, Cons(0, Nil));
+  let right = Cons(3, Nil);
+  let stats = mutex(Stats(0, 0));
+  let seen = shared(0);
+  scope {
+    spawn { classify(&left, stats); set(seen, get(seen) + 1); }
+    spawn { classify(&right, stats); }
+  }
+  println(get(seen));                    # 1
+  lock stats as s { println(s.hits); println(s.misses); }   # 2, 1
+}

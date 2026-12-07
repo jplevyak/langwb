@@ -516,6 +516,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_provide", {}},
       {"decl_allow", {}},
       {"decl_separate", {}},
+      {"decl_separate_sites", {}},
   };
   bool any_decl = false;
   auto add = [&](const std::string &prod, const std::string &rhs, const std::string &mod = "") {
@@ -556,6 +557,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl", "decl_provide");
   add("decl", "decl_allow");
   add("decl", "decl_separate");
+  add("decl", "decl_separate_sites");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -631,6 +633,9 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("allow_item", "ident");
   // Step 18 M1 (.lang only): `separate written objects;`
   add("decl_separate", "'separate' 'written' 'objects' ';'");
+  // Step 18 M3 (.lang only): `separate objects of OwnCell by site;`
+  add("decl_separate_sites", "'separate' 'objects' 'of' separate_site_type (',' separate_site_type)* 'by' 'site' ';'");
+  add("separate_site_type", "ident");
   for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
                          "type", "import", "export", "prim", "hook", "check", "for_syntax",
                          "syntax_ext", "syntax_rule"}) {
@@ -1685,6 +1690,22 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     return true;
   }
 
+  // Step 18 M3: `separate objects of T, ... by site;` asks IFA to keep the
+  // objects of each named type (a variant) made at different places apart,
+  // for a language that names an object by where it is made (Own's cells).
+  if (d->symbol == "decl_separate_sites") {
+    if (loading_lang_depth_ == 0) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "'separate objects ... by site' is a .lang declaration\n");
+      return false;
+    }
+    std::vector<const parse::CstNode *> items;
+    collect_cst_sym(d, "separate_site_type", items);
+    for (const parse::CstNode *item : items) prims_.add_separate_sites(std::string(trim_ws(item->text)));
+    ++stats_->decls_applied;
+    return true;
+  }
+
   if (d->symbol == "decl_provide") {
     if (!apply_provide(d)) return false;
     ++stats_->decls_applied;
@@ -2460,6 +2481,12 @@ constexpr Rename kRenames[] = {
     {"attr_fn_param_mode_reason", "analysis_function_param_mode_reason", RenameKind::Meta},
     {"attr_fn_param_mode_site", "analysis_function_param_mode_site", RenameKind::Meta},
     {"attr_is_unwritten", "analysis_is_unwritten", RenameKind::Predicate},
+    {"attr_effect_count", "analysis_effect_count", RenameKind::Meta},
+    {"attr_effect_group", "analysis_effect_group", RenameKind::Meta},
+    {"attr_effect_type", "analysis_effect_type", RenameKind::Meta},
+    {"attr_effect_writes", "analysis_effect_writes", RenameKind::Meta},
+    {"attr_effect_site", "analysis_effect_site", RenameKind::Meta},
+    {"attr_effect_made", "analysis_effect_made", RenameKind::Meta},
     {"attr_unwritten_site", "analysis_unwritten_site", RenameKind::Meta},
     {"attr_unwritten_call", "analysis_unwritten_call", RenameKind::Meta},
     {"attr_unwritten_reason", "analysis_unwritten_reason", RenameKind::Meta},

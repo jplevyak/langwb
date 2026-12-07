@@ -145,8 +145,14 @@ struct LowerCtx {
   int anon_counter = 0;
 };
 
+// Step 18 M3: the types a language separates by site (`separate objects of
+// T by site;`); their objects are also kept apart per root (a lambda with
+// the syntax property `analysis_root`: Own's tasks).
+static std::vector<Sym *> g_site_types;
+
 void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
   lctx.prims = prims;
+  g_site_types.clear();
   if (!prims) return;
   for (const AdtDef &adt : prims->adts()) {
     for (const AdtVariant &v : adt.variants) {
@@ -170,6 +176,11 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
       // Step 18 W2: a language that declares `separate written objects;`
       // has IFA keep each variant's written and unwritten objects apart.
       if (prims->separate_written()) ifa_demand_store_separation(v_type);
+      // Step 18 M3: `separate objects of T by site;` (T a type or a variant).
+      if (prims->separate_sites(v.name) || prims->separate_sites(adt.name)) {
+        ifa_demand_site_separation(v_type);
+        g_site_types.push_back(v_type);
+      }
     }
   }
 }
@@ -2309,6 +2320,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Code *set_send = if1_send(if1, code, 5, 1, sym_operator, obj, sym_setter,
                                 if1_make_symbol(if1, fld->text.c_str()), val, res);
       attach_loc(set_send, fld, res);
+      // Step 18 W1: the field's name node is the store (its effects: a
+      // write); the form's value is the value stored.
+      if (lctx.node_syms && fld->node_id != 0) (*lctx.node_syms)[fld->node_id] = res;
       return record(val);
     }
 
@@ -2712,6 +2726,12 @@ struct UnwrittenWrite {
 std::unordered_map<CreationSet *, UnwrittenWrite> g_cs_write;
 std::unordered_map<CreationSet *, CreationSet *> g_cs_written_deep;
 std::unordered_map<EntrySet *, std::set<CreationSet *>> g_es_writes;
+// Step 18 W1: each contour's reads and writes of record groups, through
+// what it calls, with an access each (the first found).
+struct EsEffect {
+  PNode *read = nullptr, *write = nullptr;
+};
+std::unordered_map<EntrySet *, std::map<CreationSet *, EsEffect>> g_es_direct, g_es_total;
 
 static bool is_record_cs(CreationSet *cs) { return cs && cs->sym && cs->sym->type_kind == Type_RECORD; }
 
@@ -2742,6 +2762,51 @@ void compute_unwritten(FA *fa) {
           if (!is_record_cs(cs)) continue;
           g_es_writes[es].insert(cs);
           g_cs_write.emplace(cs, UnwrittenWrite{pn, es});
+        }
+      }
+    }
+  }
+  // Reads, and each contour's effects through its callees, to a fixed point.
+  g_es_direct.clear();
+  g_es_total.clear();
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (EntrySet *es : f->ess) {
+      if (!es || !es->fun) continue;
+      auto &d = g_es_direct[es];
+      for (PNode *pn : f->fa_all_PNodes) {
+        if (!pn || !pn->code || pn->code->kind != Code_SEND || !pn->prim || pn->rvals.n < 2) continue;
+        const int k = pn->prim->index;
+        const bool rd = k == P_prim_period || k == P_prim_index_object;
+        const bool wr = (k == P_prim_setter || k == P_prim_set_index_object) && !is_new(pn->rvals[1]);
+        if ((!rd && !wr) || !visible(pn->rvals[1], es)) continue;
+        AVar *av = make_AVar(pn->rvals[1], es);
+        if (!av || !av->out) continue;
+        for (CreationSet *cs : *av->out) {
+          if (!is_record_cs(cs)) continue;
+          EsEffect &e = d[cs];
+          if (rd && !e.read) e.read = pn;
+          if (wr && !e.write) e.write = pn;
+        }
+      }
+    }
+  }
+  for (auto &[es, d] : g_es_direct) g_es_total[es] = d;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (auto &[es, t] : g_es_total) {
+      for (int i = 0; i < es->out_edge_map.n; ++i) {
+        Vec<AEdge *> *v = es->out_edge_map.v[i].value;
+        if (!es->out_edge_map.v[i].key || !v) continue;
+        for (AEdge *e : *v) {
+          if (!e || !e->to || e->to == es) continue;
+          auto it = g_es_total.find(e->to);
+          if (it == g_es_total.end()) continue;
+          for (auto &[cs, ce] : it->second) {
+            EsEffect &x = t[cs];
+            if (ce.read && !x.read) { x.read = ce.read; grew = true; }
+            if (ce.write && !x.write) { x.write = ce.write; grew = true; }
+          }
         }
       }
     }
@@ -3757,12 +3822,16 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   };
 
   // Search across all Funs (so attributes inside closures are also captured).
+  std::vector<std::pair<PNode *, Fun *>> def_pnodes;  // Step 18 W1
   for (Fun *f : pdb->fa->funs) {
     if (!f) continue;
     for (PNode *pn : f->fa_all_PNodes) {
       if (!pn) continue;
       for (int i = 0; i < pn->lvals.n; ++i) {
-        if (pn->lvals[i] && pn->lvals[i]->sym == s) inspect_var(pn->lvals[i], f);
+        if (pn->lvals[i] && pn->lvals[i]->sym == s) {
+          inspect_var(pn->lvals[i], f);
+          def_pnodes.push_back({pn, f});
+        }
       }
       for (int i = 0; i < pn->rvals.n; ++i) {
         if (pn->rvals[i] && pn->rvals[i]->sym == s) inspect_var(pn->rvals[i], f);
@@ -3808,6 +3877,53 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   for (const std::string &ct : closure_types) {
     if (!attr.closure_type.empty()) attr.closure_type += ' ';
     attr.closure_type += ct;
+  }
+  // Step 18 W1: the node's effects: a call's (each target contour's, with
+  // what it calls), or a field read's or write's own.
+  {
+    std::map<CreationSet *, EsEffect> eff;
+    auto add = [&](CreationSet *cs, PNode *rd, PNode *wr) {
+      EsEffect &x = eff[cs];
+      if (rd && !x.read) x.read = rd;
+      if (wr && !x.write) x.write = wr;
+    };
+    for (auto &[pn, f] : def_pnodes) {
+      for (EntrySet *es : f->ess) {
+        if (!es) continue;
+        if (Vec<AEdge *> *edges = es->out_edge_map.get(pn)) {
+          for (AEdge *e : *edges) {
+            if (!e || !e->to) continue;
+            auto it = g_es_total.find(e->to);
+            if (it != g_es_total.end())
+              for (auto &[cs, ce] : it->second) add(cs, ce.read, ce.write);
+          }
+        }
+        if (!pn->code || pn->code->kind != Code_SEND || !pn->prim || pn->rvals.n < 2) continue;
+        const int k = pn->prim->index;
+        const bool rd = k == P_prim_period || k == P_prim_index_object;
+        const bool wr = (k == P_prim_setter || k == P_prim_set_index_object) && pn->rvals[1] &&
+                        !(pn->rvals[1]->def && pn->rvals[1]->def->prim && pn->rvals[1]->def->prim->index == P_prim_new);
+        if (!rd && !wr) continue;
+        AVar *av = make_AVar(pn->rvals[1], es);
+        if (!av || !av->out) continue;
+        for (CreationSet *cs : *av->out)
+          if (is_record_cs(cs)) add(cs, rd ? pn : nullptr, wr ? pn : nullptr);
+      }
+    }
+    std::vector<CreationSet *> order;
+    for (auto &[cs, x] : eff) order.push_back(cs);
+    std::sort(order.begin(), order.end(), [](CreationSet *a, CreationSet *b) { return a->id < b->id; });
+    for (CreationSet *cs : order) {
+      const EsEffect &x = eff[cs];
+      NodeAttr::Effect ef;
+      ef.group = cs->id;
+      ef.type = cs->sym && cs->sym->name ? cs->sym->name : "?";
+      ef.writes = x.write != nullptr;
+      ef.site = code_node(x.write ? x.write : x.read);
+      for (AVar *d : cs->defs)
+        if (d && d->var && d->var->def) { ef.made = code_node(d->var->def); if (ef.made) break; }
+      attr.effects.push_back(std::move(ef));
+    }
   }
   // Step 18 W1 (rule 8): unwritten when no record it may be is written
   // deep. Otherwise the write that stops it, for the record of lowest id
@@ -5013,16 +5129,23 @@ int run_ifa_analyze(const char *label) {
   clock_gettime(CLOCK_MONOTONIC, &t0);
   clear_result_copies();
   assign_nesting_depths();
-  // Step 18 M0 (spike of W2): the functions named `task...` are tasks;
-  // every variant's objects are kept apart per task.
-  if (std::getenv("LANGWB_SPIKE_ROOT_SPLIT") && if1) {
-    std::vector<Sym *> roots, types;
-    for (Sym *s : if1->allsyms) {
-      if (!s || !s->name) continue;
-      if (s->is_fun && std::strncmp(s->name, "__wb_deffn_task", 15) == 0) roots.push_back(s);
-      if (s->type_kind == Type_RECORD && std::strstr(s->name, "::")) types.push_back(s);
+  // Step 18 M3: a lambda marked `analysis_root` (a language's task) is a
+  // root; the objects of the types separated by site are kept apart per
+  // root too, so two tasks calling one helper get cells of their own.
+  if (!g_site_types.empty()) {
+    std::vector<Sym *> roots;
+    for (auto &[fn, node] : fn_lambda_nodes()) {
+      const syntax::SyntaxObj *n = node;
+      bool root = false;
+      for (int depth = 0; n && depth < 4 && !root; ++depth) {
+        auto it = n->props.find("analysis_root");
+        root = it != n->props.end() && it->second != 0;
+        n = n->children.size() == 1 ? n->children[0] : nullptr;
+      }
+      if (root) roots.push_back(fn);
     }
-    for (Sym *t : types)
+    std::sort(roots.begin(), roots.end(), [](Sym *a, Sym *b) { return a->id < b->id; });
+    for (Sym *t : g_site_types)
       for (Sym *r : roots) ifa_demand_root_separation(t, r);
   }
   const int r = ifa_analyze(label);

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -188,6 +189,9 @@ class PrimRegistry {
   // be shared when nothing writes what it reaches.
   void set_separate_written(bool on) { separate_written_ = on; }
   bool separate_written() const { return separate_written_; }
+  // Step 18 M3: types whose objects IFA keeps apart by creation site.
+  void add_separate_sites(const std::string &type) { separate_sites_.insert(type); }
+  bool separate_sites(const std::string &type) const { return separate_sites_.count(type) != 0; }
   // Every registered name and alias.
   std::vector<std::string> names() const {
     std::vector<std::string> out;
@@ -329,6 +333,7 @@ class PrimRegistry {
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   bool separate_written_ = false;
+  std::set<std::string> separate_sites_;
   std::vector<uint32_t> language_scopes_;
   std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
   std::shared_ptr<const ModuleView> default_view_;

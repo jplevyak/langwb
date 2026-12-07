@@ -253,6 +253,33 @@ for_syntax own_bind_ctors => fn(t, types) =>
     own_bind_ctors(syntax_replace(t, own_ctor_hole(ty), syntax_unhygienic_identifier(own_ctor_of(ty))),
                    own_rest(types, " "));
 macro copy => syntax_template("expr", "own_copy($1)", syntax_argument(syntax_form(), 0));
+
+# Cells and mutexes (Step 18, M3; docs/STEP18_CONCURRENCY.md §2.1). A cell
+# or a mutex is a record whose handle is copied, like a number, never
+# moved or lent (`own_owned`): tasks share it. `get(c)` reads a copy of the
+# cell's value and `set(c, v)` replaces it; `lock m as x { b }` lends `x`
+# mutably to the mutex's value for the block. A race on a cell (two tasks
+# that may run at once, one writing) is rule 10's (`own_races`).
+type OwnCell = OwnCell(val);
+type OwnMutex = OwnMutex(val);
+macro shared => syntax_template("expr", "OwnCell($1)", syntax_argument(syntax_form(), 0));
+macro mutex => syntax_template("expr", "OwnMutex($1)", syntax_argument(syntax_form(), 0));
+macro get => syntax_template("expr", "{ let __c__ = $1; copy(&__c__.val) }", syntax_argument(syntax_form(), 0));
+macro set =>
+  syntax_template("expr", "{ let __c__ = $1; __c__.val = $2; 0 }",
+                  syntax_argument(syntax_form(), 0), syntax_argument(syntax_form(), 1));
+form_macro lock_e =>
+  let c = syntax_form() in
+  syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
+                  syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4));
+# A cell's or a mutex's handle.
+for_syntax own_is_handle_type => fn(t) =>
+  if string_equal(t, "OwnCell::OwnCell") then true else string_equal(t, "OwnMutex::OwnMutex");
+for_syntax own_all_handles => fn(set) =>
+  if string_length(set) == 0 then false
+  else if own_is_handle_type(own_first(set, " ")) == false then false
+  else if string_length(own_rest(set, " ")) == 0 then true
+  else own_all_handles(own_rest(set, " "));
 analysis_macro own_copy =>
   let e = syntax_argument(syntax_form(), 0) in
   let set = own_node_set(e, 0, "") in
@@ -316,7 +343,8 @@ for_syntax own_types_need_drop => fn(ts, seen) =>
   if string_length(ts) == 0 then false
   else
     let t = own_first(ts, " ") in
-    if own_has_user_drop(t) then true
+    if own_is_handle_type(t) then own_types_need_drop(own_rest(ts, " "), seen)
+    else if own_has_user_drop(t) then true
     else if own_fields_need_drop(t, 0, seen) then true
     else own_types_need_drop(own_rest(ts, " "), seen);
 for_syntax own_fields_need_drop => fn(t, k, seen) =>
@@ -977,7 +1005,8 @@ for_syntax own_use_field => fn(id, f, u, moved) =>
 # A value ownership moves: of a record type (records and variants).
 # A closure that keeps a value with a drop owns it, and so moves (FO-40).
 for_syntax own_owned => fn(e) =>
-  if analysis_field_count(e) > 0 then true
+  if own_all_handles(own_node_set(e, 0, "")) then false
+  else if analysis_field_count(e) > 0 then true
   else
     let c = analysis_closure_type_name(e) in
     if string_length(c) == 0 then false else own_set_needs_drop(c, "");
@@ -2099,6 +2128,100 @@ for_syntax own_quiet_lambdas => fn(n, i) =>
     };
     own_quiet_lambdas(n, i + 1)
   };
+# ---------------------------------------------------------------------------
+# Rule 10 (Step 18, M3): no races on cells. A task (`let __task_X = || ...`,
+# called at its scope's end) may run at the same time as everything after
+# its `spawn` in the scope: the parent's code, later tasks (their calls),
+# inner scopes. If both may touch one cell and one writes it, it's a race.
+# What code touches is W1's (`analysis_effect_*`, through every call).
+#
+# Effects are entries of five: group, written (1/0), the access, the task
+# call it is under (0: the parent's code), and where the group is made.
+for_syntax own_e5 => fn(g, w, site, src, made, l) => cons(g, cons(w, cons(site, cons(src, cons(made, l)))));
+for_syntax own_skip5 => fn(l) => tail(tail(tail(tail(tail(l)))));
+for_syntax own_is_task_call => fn(n) =>
+  if syntax_core_form_is(n, "app") then
+    (let f = own_unwrap(syntax_core_child(n, "fn")) in if syntax_is_identifier(f) then own_is_task(f) else false)
+  else false;
+for_syntax own_node_effects => fn(n, i, src, acc) =>
+  if i >= analysis_effect_count(n) then acc
+  else if string_equal(analysis_effect_type(n, i), "OwnCell::OwnCell") == false then own_node_effects(n, i + 1, src, acc)
+  else own_node_effects(n, i + 1, src,
+         own_e5(analysis_effect_group(n, i), analysis_effect_writes(n, i), analysis_effect_site(n, i), src,
+                analysis_effect_made(n, i), acc));
+# What evaluating `n` touches, not inside closures (a call of one carries
+# its effects). Every node is asked: a node with one child answers for it
+# too, and a race is reported once per group.
+for_syntax own_effects_of => fn(n, src, acc) =>
+  if syntax_core_form_is(n, "lambda") then acc
+  else
+    let s = if own_is_task_call(n) then n else src in
+    own_effects_children(n, 0, s, own_node_effects(n, 0, s, acc));
+for_syntax own_effects_children => fn(n, i, src, acc) =>
+  if i >= syntax_child_count(n) then acc
+  else own_effects_children(n, i + 1, src, own_effects_of(syntax_child(n, i), src, acc));
+# The call `name()` in `n`.
+for_syntax own_find_call => fn(n, name) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else if (if own_is_task_call(n) then syntax_text_is(own_unwrap(syntax_core_child(n, "fn")), name) else false) then n
+  else own_find_call_from(n, 0, name);
+for_syntax own_find_call_from => fn(n, i, name) =>
+  if i >= syntax_child_count(n) then 0
+  else let c = own_find_call(syntax_child(n, i), name) in if c != 0 then c else own_find_call_from(n, i + 1, name);
+# The rest of a task's scope: `{ let __rest = { REST }; ... }`'s REST, or 0
+# (the last task in its scope).
+for_syntax own_task_rest => fn(body) =>
+  let u = own_unwrap(body) in
+  if syntax_core_form_is(u, "let") == false then 0
+  else if syntax_text_is(own_unwrap(syntax_core_child(u, "bind")), "__rest") then syntax_core_child(u, "rhs")
+  else 0;
+# The first entry of `b` on group `g` that races with an access writing
+# (`w` 1) or reading it, or [].
+for_syntax own_race_with => fn(b, g, w) =>
+  if is_nil(b) != 0 then b
+  else if (if own_nth(b, 0) == g then (if w != 0 then true else own_nth(b, 1) != 0) else false) then b
+  else own_race_with(own_skip5(b), g, w);
+for_syntax own_rw => fn(w) => if w != 0 then "written" else "read";
+for_syntax own_race_who => fn(src) =>
+  if src == 0 then "the parent's code, while that task may run"
+  else own_who(own_unwrap(syntax_core_child(src, "fn")));
+for_syntax own_race_report => fn(x, a, b) =>
+  let made = own_nth(a, 4) in
+  let src = own_nth(b, 3) in {
+    syntax_note(own_nth(a, 2), cat3(own_rw(own_nth(a, 1)), " here, in ", own_who(x)));
+    syntax_note(own_nth(b, 2), cat3(own_rw(own_nth(b, 1)), " here, in ", own_race_who(src)));
+    syntax_note(made, "help: make it a mutex, or give each task its own cell");
+    syntax_error(if src != 0 then own_unwrap(syntax_core_child(src, "fn")) else own_nth(b, 2),
+                 cat3(if src != 0 then "tasks may race on the shared cell made at "
+                      else "a task and its parent may race on the shared cell made at ",
+                      syntax_location(made), " (rule 10)"))
+  };
+# Each group of `a` (task x's effects) that races with `b`, once.
+for_syntax own_races_of => fn(x, a, b, done) =>
+  if is_nil(a) != 0 then 0
+  else if own_has_word(done, int64_to_string(own_nth(a, 0)), " ") then own_races_of(x, own_skip5(a), b, done)
+  else
+    let r = own_race_with(b, own_nth(a, 0), own_nth(a, 1)) in
+    if is_nil(r) != 0 then own_races_of(x, own_skip5(a), b, done)
+    else { own_race_report(x, a, r); own_races_of(x, own_skip5(a), b, own_add_word(done, int64_to_string(own_nth(a, 0)), " ")) };
+for_syntax own_race_task => fn(t) =>
+  let x = own_unwrap(syntax_core_child(t, "bind")) in
+  let body = syntax_core_child(t, "body") in
+  let rest = own_task_rest(body) in
+  let call = own_find_call(body, syntax_text(x)) in
+  if (if rest == 0 then true else call == 0) then 0
+  else own_races_of(x, own_effects_of(call, call, []), own_effects_of(rest, 0, []), "");
+# Every task in `n` (not in nested functions: each is checked as its own).
+for_syntax own_races => fn(n) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else {
+    if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false)
+    then own_race_task(n) else 0;
+    own_races_from(n, 0)
+  };
+for_syntax own_races_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0 else { own_races(syntax_child(n, i)); own_races_from(n, i + 1) };
+
 check core lambda =>
   let lam = syntax_form() in
   let body = syntax_core_child(lam, "body") in
@@ -2116,6 +2239,7 @@ check core lambda =>
     own_mv_mark_lambda(lam, body, ps);
     own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
     own_result(body, [], [], ps);
+    own_races(body);
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m);
       own_dassign_params(lam, body, ps, m);
@@ -2386,8 +2510,12 @@ for_syntax own_keep_mark => fn(n, key, r) =>
 # checker's messages can say "the task spawned at 19:4" (`own_who`).
 for_syntax own_task_name => fn(c) => cat3("__task_", own_sanitize(syntax_location(c), 0, ""), "");
 # The task's closure, marked (`own_task`) for the checker's messages.
+# A task's closure is an analysis root (Step 18 M3): the cells each task
+# makes, through any helper, are its own.
 for_syntax own_task_lambda => fn(c) =>
-  syntax_set_property(syntax_copy_location(syntax_template("expr", "|| $1", syntax_child(c, 1)), c), "own_task", 1);
+  syntax_set_property(syntax_set_property(
+    syntax_copy_location(syntax_template("expr", "|| $1", syntax_child(c, 1)), c), "own_task", 1),
+    "analysis_root", 1);
 form_macro spawn_last =>
   let c = syntax_form() in
   syntax_replace(syntax_template("expr", "{ let __task__ = $1; __task__() }", own_task_lambda(c)),
@@ -2402,7 +2530,7 @@ form_macro spawn_more =>
 # The grammar: Rust-like, brace and semicolon. Replaces minilang's `expr`
 # and `stmt`, so every declaration after it is written in Own.
 grammar {
-  reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not', 'scope', 'spawn';
+  reserve 'else', 'fn', 'if', 'let', 'match', 'mut', 'while', 'and', 'or', 'not', 'scope', 'spawn', 'lock', 'as';
   stmt := 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs                        core(define, bind=1, rhs=2)
         | main_item                                                    core(passthrough)
         | drop_item                                                    core(passthrough)
@@ -2415,6 +2543,7 @@ grammar {
         | if1_e                                                        core(passthrough)
         | while_e                                                      core(passthrough)
         | scope_e                                                      core(passthrough)
+        | lock_e                                                       core(passthrough)
         | match_e                                                      core(passthrough)
         | block                                                        core(passthrough)
         | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
@@ -2459,7 +2588,8 @@ grammar {
   let_items : 'let' "[a-zA-Z_][a-zA-Z0-9_]*" '=' expr ';' bitems   core(let, bind=1, rhs=3, body=5);
   bseq   : expr ';' bitems | blocky bitems;
   blast  : expr ';';
-  blocky : if_e | if1_e | while_e | scope_e | match_e | block;
+  blocky : if_e | if1_e | while_e | scope_e | lock_e | match_e | block;
+  lock_e : 'lock' expr 'as' "[a-zA-Z_][a-zA-Z0-9_]*" block;
 
   # Step 18 (M2): `scope { ... spawn { ... } ... }`. A scope's items are a
   # block's, and `spawn` may be one of them (directly in the scope).
@@ -2514,9 +2644,10 @@ provide print, println, true, false,
         string_concat as str_concat, string_length as str_len,
         string_slice as str_slice, string_equal as str_eq,
         int64_to_string as int_to_str,
-        copy, replace, drop;
+        copy, replace, drop, shared, get, set, mutex;
 allow declarations import, export, type;
 
 # Step 18 (rule 8): the written objects of each type are kept apart from
 # the unwritten ones, so a value nothing writes can be shared.
 separate written objects;
+separate objects of OwnCell by site;

@@ -39,6 +39,13 @@
 > the scope's end; a task's loans last to there (rule 9) by Own's closure
 > rules, so `par_sum`'s twin is rule 4's and `par_read`'s rule 8's, each
 > with a note at the spawn (§10, M2).
+>
+> **M3 done (2026-12-07).** Cells (`shared`, `get`, `set`) and mutexes
+> (`mutex`, `lock`) are Own records with copyable handles; rule 10 is a
+> guest-code check over W1's effects (`analysis_effect_*`), through calls,
+> between each task and what may run with it. IFA keeps cells apart by
+> site and by task (`separate objects of OwnCell by site;`, roots from
+> `spawn`), and `counter.own` and its twin pass (§10, M3).
 
 ---
 
@@ -292,7 +299,8 @@ fn main() {
     spawn { classify(&left, stats); set(seen, get(seen) + 1); }
     spawn { classify(&right, stats); }
   }
-  println(get(seen));
+  println(get(seen));                    # 1
+  lock stats as s { println(s.hits); println(s.misses); }   # 2, 1
 }
 ```
 
@@ -300,11 +308,15 @@ The program is accepted: `stats` is a mutex, and `seen` is written by one
 task only. Its twin's second task also does `set(seen, get(seen) + 1)`:
 
 ```text
-counter_bad.own:25:5: error: tasks may race on the shared cell made at 22:14
-  24:37: note: written here, in the task spawned at 24:5
-  25:38: note: written here, in the task spawned at 25:5
-  help: make it a mutex, or give each task its own cell
+counter_bad.own:28:4: error: tasks may race on the shared cell made at 25:13 (rule 10)
+counter_bad.own:27:36: note: written here, in the task spawned at 27:4
+counter_bad.own:28:37: note: written here, in the task spawned at 28:4
+counter_bad.own:25:13: note: help: make it a mutex, or give each task its own cell
 ```
+
+(M3's message; a race with the parent's code after the spawn says "a task
+and its parent may race", with the parent's access "in the parent's
+code, while that task may run".)
 
 ### 2.5 Lowering
 
@@ -861,6 +873,49 @@ rule 8's (a task writes `root`, so the first task moves it in). No C++.
 §4), sharing in the move checker (rule 8), and the store walk through a
 shared helper (FT-2).
 
+### M3: cells, mutexes and races (2026-12-07)
+
+`shared(v)` is an `OwnCell(v)`, `mutex(v)` an `OwnMutex(v)`; `get` and
+`set` are a copied field read and a field store, and `lock m as x { b }`
+lends `x` mutably to the mutex's value for the block. Rule 10 is guest
+code (`own_races`, from `check core lambda`): for each task, its call's
+effects against those of the rest of its scope (the parent's code after
+the spawn, later tasks' calls, inner scopes). `counter.own` runs the same
+under the JIT, AOT and the oracle; `counter_bad` is §2.4's error.
+`run_tests.sh`: 1209 passed.
+
+- **FT-17. W1 is a query per node.** `analysis_effect_count/group/type/
+  writes/site/made`: what evaluating a node reads and writes, through
+  every call (each contour's effects joined with its callees', to a fixed
+  point), with an access site and where the group is made. A field
+  store's effect is on its field name node (the form's value is the value
+  stored, so the bridge records the store there; two dump goldens gained
+  a typed field name).
+- **FT-18. Cells are named by site.** Every cell is one `OwnCell` group
+  until something splits it, so `c` and a cell in another variable looked
+  like one. A third demand, `ifa_demand_site_separation(type)`
+  (`split_css_by_sites`), keeps a type's objects made at different
+  creation points apart; a language asks for it with `separate objects of
+  T by site;`. The same declaration demands root separation for those
+  types, with the roots the lambdas marked `analysis_root`: Own's `spawn`
+  marks its closure, so `LANGWB_SPIKE_ROOT_SPLIT` and the spike's
+  `task...` names are gone (as are the two M0 tests that used them; Own
+  tests take their place: `s18_m3_own_cells`).
+- **FT-19. The root split climbs over every caller.** It climbed from a
+  creation contour only while there was one caller, so a cell made in
+  `fresh`, called from `work` and from `deeper` (both under both tasks),
+  never reached the contours whose callers differ. The climb is now
+  breadth first over live callers (bounded at 256 contours).
+- **FT-20. Handles are copied.** A cell's or a mutex's handle is not
+  owned (`own_owned` is false for them, and they need no drop), so tasks
+  can each use one without a move or a loan; the `__m__` name was the
+  match lowering's (the lock uses `__lk__`).
+- **FT-21. A cell inside a mutex is checked as if unlocked.** Rule 10
+  doesn't know which accesses are under a lock, and a cell's handle can
+  be copied out of a lock block, so `mutex(shared(0))` locked by two
+  tasks is reported. A mutex's value should be data (a record), not a
+  cell; a lockset analysis would be the fix if a program needs it.
+
 ---
 
 ## 11. Revised Plan
@@ -882,6 +937,6 @@ After M0 (2026-12-06):
   and corpus are unchanged by it: FT-7). Then Calc drops W11's flag (`s18_m0_calc_*` become the
   `s16_units_*` tests again), and rule 8 goes into Own's move checker
   with `analysis_is_unwritten` (W1 as a query), as planned.
-- **Roots come from `spawn`** (M3): each `spawn` site's closure is a
+- **Roots come from `spawn`** (M3) *(done, FT-18)*: each `spawn` site's closure is a
   root. The spike's `task...` names go.
 - The milestones are otherwise unchanged.

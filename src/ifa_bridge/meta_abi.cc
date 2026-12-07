@@ -724,6 +724,62 @@ extern "C" int64_t _CG_attr_param_mode_site(int64_t h, int64_t k) {
   return site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(site)) : 0;
 }
 
+// Step 18 W1: what evaluating `h` reads and writes (`analysis_effect_*`):
+// the count, and for effect `i` its object group (an id), the group's type
+// name, 1 when it is written, the access (a node) and where the group is
+// made (a node).
+static const langwb::ifa_bridge::NodeAttr *effect_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->effects.empty()) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+static const langwb::ifa_bridge::NodeAttr::Effect *effect_at(int64_t h, int64_t i) {
+  const auto *a = effect_attr(h);
+  if (!a || i < 0 || static_cast<size_t>(i) >= a->effects.size()) return nullptr;
+  return &a->effects[static_cast<size_t>(i)];
+}
+extern "C" int64_t _CG_attr_effect_count(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_effect_count")) return 0;
+  const auto *a = effect_attr(h);
+  return a ? static_cast<int64_t>(a->effects.size()) : 0;
+}
+extern "C" int64_t _CG_attr_effect_group(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_group")) return 0;
+  const auto *e = effect_at(h, i);
+  return e ? e->group : 0;
+}
+extern "C" int64_t _CG_attr_effect_writes(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_writes")) return 0;
+  const auto *e = effect_at(h, i);
+  return e && e->writes ? 1 : 0;
+}
+extern "C" int64_t _CG_attr_effect_site(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_site")) return 0;
+  const auto *e = effect_at(h, i);
+  return e && e->site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->site)) : 0;
+}
+extern "C" int64_t _CG_attr_effect_made(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_made")) return 0;
+  const auto *e = effect_at(h, i);
+  return e && e->made ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->made)) : 0;
+}
+static const char *gc_string(const std::string &out);
+extern "C" const char *_CG_attr_effect_type(int64_t h, int64_t i) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_effect_type")) {
+    const auto *e = effect_at(h, i);
+    if (e) out = e->type;
+  }
+  return gc_string(out);
+}
+
 // Step 18 (W1, rule 8): whether the value of `h` may be shared because
 // nothing in the program writes any object it may be, or reaches, after
 // construction (joined over contours): 1 yes, 0 no or not a record value.
@@ -1831,7 +1887,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
-                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason"}) {
+                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =
                                     [](PNode *pn, EntrySet *es) {
@@ -1868,6 +1924,11 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_fn_param_mode", true);
   reg_i64("attr_fn_param_mode_site", true);
   reg_i64("attr_is_unwritten", true);
+  reg_i64("attr_effect_count", true);
+  reg_i64("attr_effect_group", true);
+  reg_i64("attr_effect_writes", true);
+  reg_i64("attr_effect_site", true);
+  reg_i64("attr_effect_made", true);
   reg_i64("attr_unwritten_site", true);
   reg_i64("attr_unwritten_call", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{

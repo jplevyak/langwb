@@ -108,6 +108,18 @@ struct NodeAttr {
   // (joined over contours). Otherwise a write that prevents it, why ("a
   // Node it may be is written here"), and the call in the node's own
   // function that reaches the write (null when the write is there).
+  // Step 18 W1: what evaluating the node reads and writes, through every
+  // function it calls (joined over contours and targets): an object group
+  // (a CreationSet id), its type, whether it is written, the access (a
+  // node; the write when there is one), and where the group is made.
+  struct Effect {
+    int group = 0;
+    std::string type;
+    bool writes = false;
+    const syntax::SyntaxObj *site = nullptr;
+    const syntax::SyntaxObj *made = nullptr;
+  };
+  std::vector<Effect> effects;
   bool unwritten_known = false;
   bool unwritten = false;
   const syntax::SyntaxObj *unwritten_site = nullptr;

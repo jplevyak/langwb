@@ -5583,8 +5583,8 @@ done
 # minilang (examples/own/m0_tasks/). LANGWB_DEBUG_EFFECTS prints each object
 # group (where it is made, written or not) and each contour's reads and
 # writes. SEP runs the program as `#lang shared_ml` (`separate written
-# objects;`, the store demand); LANGWB_SPIKE_ROOT_SPLIT names the `task...`
-# functions as roots until `spawn` does (M3). Each case: name | env |
+# objects;`, the store demand). The spike's root demand (the `task...`
+# functions) is gone: Own's `spawn` names the roots (s18_m3_own_cells). Each case: name | env |
 # program | a line the output must have (an extended regex) | a line it
 # must not have.
 cp examples/own/m0_tasks/shared_ml.lang "$STG/"
@@ -5598,7 +5598,7 @@ s18_effects() {
   fi
   env $env LANGWB_DEBUG_EFFECTS=1 "$LANGWB" "$file" 2>&1 </dev/null
 }
-SPLIT="SEP LANGWB_SPIKE_ROOT_SPLIT=1"
+SPLIT="SEP"
 for case in \
   "dag_unwritten||dag|group Node::Node#[0-9]+ made at \[9:13 10:10 11:10 12:13\] .* UNWRITTEN| written" \
   "dag_split_one_group||dag_split|group Node::Node#[0-9]+ made at \[10:13 11:10 12:10 13:13\] .* written|UNWRITTEN.*Node::Node|" \
@@ -5622,8 +5622,7 @@ done
 # Whether two tasks write the same groups: one group for both before the
 # demand, one each after it; a real race (counter_bad) stays one.
 s18_writes() { s18_effects "$1" "$2" | grep -E "contour __wb_deffn_$3_[0-9]+/" | sed -E 's/.* writes \[([^]]*)\].*/\1/'; }
-for case in "cells_one_group||cells|same" "cells_root_demand|$SPLIT|cells|differ" \
-            "cells_deep_one_group||cells_deep|same" "cells_deep_root_demand|$SPLIT|cells_deep|differ" \
+for case in "cells_one_group||cells|same" "cells_deep_one_group||cells_deep|same" \
             "counter_bad_stays_one|$SPLIT|counter_bad|same"; do
   IFS='|' read -r name env prog want <<<"$case"
   w1="$(s18_writes "$env" "$prog" task1)" w2="$(s18_writes "$env" "$prog" task2)"
@@ -5709,6 +5708,102 @@ OWN
 got="$("$LANGWB" "$STG/order.own" 2>&1 | tr '\n' ' ')"
 if [[ "$got" == "0 2 1 3 0 " ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s18_m2_order]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Step 18, M3: cells (`shared`, `get`, `set`), mutexes (`mutex`, `lock`), and
+# rule 10: two pieces of code that may run at once (two tasks of a scope, or
+# a task and its parent's code after the spawn) can't touch one cell with a
+# write among them, directly or through calls (W1's effects).
+_expect_file "s18_m3_counter" "examples/own/counter.own"
+got="$(OWN_ORACLE=1 "$LANGWB" examples/own/counter.own 2>&1)" || true
+if [[ "$got" == "$(cat examples/own/counter.expected)" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m3_counter_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+rm -f "$AOT_TMP_DIR/s18_counter"
+if "$LANGWB" build examples/own/counter.own -o "$AOT_TMP_DIR/s18_counter" >/dev/null 2>&1 &&
+   [[ "$("$AOT_TMP_DIR/s18_counter" 2>&1)" == "$(cat examples/own/counter.expected)" ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s18_m3_counter_aot]" >&2; FAIL=$((FAIL + 1)); fi
+_expect_file_error "s18_m3_race" "examples/own/counter_bad.own" \
+  "28:4: error: tasks may race on the shared cell made at 25:13 (rule 10)"
+_expect_file_error "s18_m3_race_first" "examples/own/counter_bad.own" "27:36: note: written here, in the task spawned at 27:4"
+_expect_file_error "s18_m3_race_second" "examples/own/counter_bad.own" "28:37: note: written here, in the task spawned at 28:4"
+_expect_file_error "s18_m3_race_help" "examples/own/counter_bad.own" \
+  "25:13: note: help: make it a mutex, or give each task its own cell"
+cat > "$STG/races.own" <<'OWN'
+#lang own
+fn bump(c) { set(c, get(c) + 1) }
+fn parent_writes() {
+  let c = shared(0);
+  scope {
+    spawn { println(get(c)); }
+    set(c, 5);
+  }
+  get(c)
+}
+fn through_call() {
+  let c = shared(0);
+  scope {
+    spawn { bump(c); }
+    spawn { println(get(c)); }
+  }
+  get(c)
+}
+fn main() { parent_writes(); through_call() }
+OWN
+_expect_file_error "s18_m3_parent_writes" "$STG/races.own" \
+  "7:4: error: a task and its parent may race on the shared cell made at"
+_expect_file_error "s18_m3_parent_note" "$STG/races.own" "7:4: note: written here, in the parent's code, while that task may run"
+_expect_file_error "s18_m3_through_call" "$STG/races.own" "2:13: note: written here, in the task spawned at 14:4"
+cat > "$STG/reads.own" <<'OWN'
+#lang own
+type Count = Count(n);
+fn main() {
+  let c = shared(7);
+  let m = mutex(Count(0));
+  scope {
+    spawn { println(get(c)); lock m as x { x.n = x.n + 1; } }
+    spawn { println(get(c)); lock m as x { x.n = x.n + 2; } }
+    println(get(c));
+  }
+  set(c, 1);
+  lock m as x { println(x.n); }
+  println(get(c));
+}
+OWN
+# Each task's cells are its own, even made by one helper, one or two calls
+# deep (W2's root demand: a `spawn`'s closure is a root, M3); a cell the
+# parent makes with that helper is still one cell.
+cat > "$STG/own_cells.own" <<'OWN'
+#lang own
+fn fresh() { shared(0) }
+fn deeper() { fresh() }
+fn work(k) { let c = fresh(); set(c, get(c) + k); get(c) }
+fn work2(k) { let c = deeper(); set(c, get(c) + k); get(c) }
+fn main() {
+  scope {
+    spawn { println(work(1)); println(work2(3)); }
+    spawn { println(work(2)); println(work2(4)); }
+  }
+}
+OWN
+got="$("$LANGWB" "$STG/own_cells.own" 2>&1 | tr '\n' ' ')"
+if [[ "$got" == "2 4 1 3 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m3_own_cells]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+cat > "$STG/shared_fresh.own" <<'OWN'
+#lang own
+fn fresh() { shared(0) }
+fn main() {
+  let c = fresh();
+  scope {
+    spawn { set(c, 1); }
+    spawn { set(c, 2); }
+  }
+  println(get(c));
+}
+OWN
+_expect_file_error "s18_m3_shared_fresh" "$STG/shared_fresh.own" \
+  "7:4: error: tasks may race on the shared cell made at 2:13 (rule 10)"
+got="$("$LANGWB" "$STG/reads.own" 2>&1 | tr '\n' ' ')"
+if [[ "$got" == "7 7 7 3 1 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m3_reads_and_locks]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
