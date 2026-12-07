@@ -5,6 +5,7 @@ source_filename = "<langwb-aot>"
 %"MList::MCons.82" = type { ptr, i64, ptr }
 %"MList::MNil.79" = type { ptr, i64 }
 
+@g.__nullary_MNil = internal global ptr null
 @"g.MList::MNil" = internal global ptr null
 @"g.MList::MCons" = internal global ptr null
 @"_CG_class_MList::MNil_79" = internal global %_CG_TypeObject { i32 0, ptr getelementptr inbounds (<{ i64, [12 x i8] }>, ptr @.str.lit, i32 0, i32 1, i32 0), ptr @"_CG_class_MList::MNil_79" }
@@ -68,7 +69,7 @@ L0:                                               ; preds = %L4
   %17 = getelementptr inbounds nuw %"MList::MCons.82", ptr %16, i32 0, i32 1
   %18 = load i64, ptr %17, align 4
   %19 = load i64, ptr %2, align 4
-  %20 = call i64 @_CG_f_272_7(i64 %19, i64 %18)
+  %20 = call i64 @_CG_f_270_7(i64 %19, i64 %18)
   %21 = call i64 @_CG_f_86_0(ptr %15, i64 %20)
   store i64 %21, ptr %4, align 4
   %22 = load i64, ptr %4, align 4
@@ -125,7 +126,7 @@ L9:                                               ; preds = %t_edge
 L10:                                              ; preds = %f_edge
   %11 = load i64, ptr %5, align 4
   %12 = sub nsw i64 %11, 1
-  %new = call ptr @GC_malloc(i64 24)
+  %new = call ptr @_CG_wb_alloc(i64 24, i64 3)
   %13 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MCons_82", ptr %13, align 8
   %14 = load i64, ptr %5, align 4
@@ -160,11 +161,9 @@ f_edge:                                           ; preds = %entry
 
 define noundef ptr @_CG_f_92_2(i64 noundef %0, i64 noundef %1) {
 entry:
-  %new = call ptr @GC_malloc(i64 16)
-  %2 = getelementptr inbounds nuw %"MList::MNil.79", ptr %new, i32 0, i32 0
-  store ptr @"_CG_type_MList::MNil_79", ptr %2, align 8
-  %3 = call ptr @_CG_f_91_11(i64 0, i64 99, ptr %new)
-  ret ptr %3
+  %g = load ptr, ptr @g.__nullary_MNil, align 8
+  %2 = call ptr @_CG_f_91_11(i64 0, i64 99, ptr %g)
+  ret ptr %2
 }
 
 define noundef i1 @_CG_f_99_3(i1 noundef %0) {
@@ -192,7 +191,7 @@ f_edge:                                           ; preds = %entry
   br label %L13
 }
 
-define noundef i64 @_CG_f_229_4(ptr noundef %0, i64 noundef %1) {
+define noundef i64 @_CG_f_227_4(ptr noundef %0, i64 noundef %1) {
 entry:
   %strcall = call ptr @_CG_wb_str_concat(ptr %0, ptr getelementptr inbounds (<{ i64, [3 x i8] }>, ptr @.str.lit.4, i32 0, i32 1, i32 0))
   %strcall1 = call ptr @_CG_wb_int_to_str(i64 %1)
@@ -203,7 +202,7 @@ entry:
   ret i64 0
 }
 
-define noundef i64 @_CG_f_256_5(i64 noundef %0, i64 noundef %1) {
+define noundef i64 @_CG_f_254_5(i64 noundef %0, i64 noundef %1) {
 entry:
   %2 = sub nsw i64 %1, 50
   %fprim = call i64 @llabs(i64 %2)
@@ -211,13 +210,13 @@ entry:
   ret i64 %3
 }
 
-define noundef i64 @_CG_f_230_6(ptr noundef %0) {
+define noundef i64 @_CG_f_228_6(ptr noundef %0) {
 entry:
   %1 = call i64 @_CG_f_86_10(ptr %0, i64 0)
   ret i64 %1
 }
 
-define noundef i64 @_CG_f_272_7(i64 noundef %0, i64 noundef %1) {
+define noundef i64 @_CG_f_270_7(i64 noundef %0, i64 noundef %1) {
 entry:
   %2 = sub nsw i64 %1, 50
   %fprim = call i64 @llabs(i64 %2)
@@ -226,7 +225,7 @@ entry:
   ret i64 %4
 }
 
-define noundef i64 @_CG_f_231_8(ptr noundef %0) {
+define noundef i64 @_CG_f_229_8(ptr noundef %0) {
 entry:
   %1 = call i64 @_CG_f_86_0(ptr %0, i64 0)
   ret i64 %1
@@ -234,10 +233,12 @@ entry:
 
 define noundef ptr @_CG_f_78_9() {
 main_prelude:
-  %proto = call ptr @GC_malloc(i64 16)
+  %proto = call ptr @_CG_wb_alloc(i64 16, i64 5)
   store ptr %proto, ptr @"g.MList::MNil", align 8
-  %proto4 = call ptr @GC_malloc(i64 24)
-  store ptr %proto4, ptr @"g.MList::MCons", align 8
+  %proto4 = call ptr @_CG_wb_alloc(i64 16, i64 5)
+  store ptr %proto4, ptr @g.__nullary_MNil, align 8
+  %proto5 = call ptr @_CG_wb_alloc(i64 24, i64 5)
+  store ptr %proto5, ptr @"g.MList::MCons", align 8
   br label %entry
 
 entry:                                            ; preds = %main_prelude
@@ -251,38 +252,42 @@ entry:                                            ; preds = %main_prelude
   store i64 0, ptr %3, align 4
   %4 = alloca ptr, align 8
   store ptr null, ptr %4, align 8
+  %new = call ptr @_CG_wb_alloc(i64 16, i64 3)
+  %5 = getelementptr inbounds nuw %"MList::MNil.79", ptr %new, i32 0, i32 0
+  store ptr @"_CG_type_MList::MNil_79", ptr %5, align 8
+  store ptr %new, ptr @g.__nullary_MNil, align 8
   %fprim = call i64 @clock()
-  %5 = call ptr @_CG_f_92_2(i64 0, i64 100)
+  %6 = call ptr @_CG_f_92_2(i64 0, i64 100)
   %fprim1 = call i64 @clock()
-  %6 = sub nsw i64 %fprim1, %fprim
-  %7 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [14 x i8] }>, ptr @.str.lit.5, i32 0, i32 1, i32 0), i64 4)
-  %8 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [11 x i8] }>, ptr @.str.lit.6, i32 0, i32 1, i32 0), i64 42)
-  %9 = call i64 @_CG_f_230_6(ptr %5)
-  %10 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [7 x i8] }>, ptr @.str.lit.7, i32 0, i32 1, i32 0), i64 %9)
-  %11 = call i64 @_CG_f_231_8(ptr %5)
-  %12 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [10 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %11)
-  %13 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [6 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), i64 35)
+  %7 = sub nsw i64 %fprim1, %fprim
+  %8 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [14 x i8] }>, ptr @.str.lit.5, i32 0, i32 1, i32 0), i64 4)
+  %9 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [11 x i8] }>, ptr @.str.lit.6, i32 0, i32 1, i32 0), i64 42)
+  %10 = call i64 @_CG_f_228_6(ptr %6)
+  %11 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [7 x i8] }>, ptr @.str.lit.7, i32 0, i32 1, i32 0), i64 %10)
+  %12 = call i64 @_CG_f_229_8(ptr %6)
+  %13 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [10 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %12)
+  %14 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [6 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), i64 35)
   store i64 0, ptr %0, align 4
   store i64 1, ptr %1, align 4
   store i64 20000, ptr %2, align 4
   br label %L15
 
 L15:                                              ; preds = %div.ok, %entry
-  %14 = load i64, ptr %1, align 4
-  %15 = icmp sle i64 %14, 20000
-  br i1 %15, label %t_edge, label %f_edge
+  %15 = load i64, ptr %1, align 4
+  %16 = icmp sle i64 %15, 20000
+  br i1 %16, label %t_edge, label %f_edge
 
 L17:                                              ; preds = %t_edge
-  %16 = load i64, ptr %1, align 4
+  %17 = load i64, ptr %1, align 4
   br i1 false, label %div.by_zero, label %div.ok, !prof !5
 
 L16:                                              ; preds = %f_edge
-  %17 = load i64, ptr %0, align 4
-  %18 = call i64 @_CG_f_229_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.10, i32 0, i32 1, i32 0), i64 %17)
-  %19 = icmp sge i64 %6, 0
-  %20 = call i1 @_CG_f_99_3(i1 %19)
-  %21 = icmp sge i64 %6, 0
-  br i1 %21, label %t_edge2, label %f_edge3
+  %18 = load i64, ptr %0, align 4
+  %19 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.10, i32 0, i32 1, i32 0), i64 %18)
+  %20 = icmp sge i64 %7, 0
+  %21 = call i1 @_CG_f_99_3(i1 %20)
+  %22 = icmp sge i64 %7, 0
+  br i1 %22, label %t_edge2, label %f_edge3
 
 L18:                                              ; preds = %t_edge2
   store ptr getelementptr inbounds (<{ i64, [22 x i8] }>, ptr @.str.lit.11, i32 0, i32 1, i32 0), ptr %4, align 8
@@ -293,9 +298,9 @@ L19:                                              ; preds = %f_edge3
   br label %L20
 
 L20:                                              ; preds = %L19, %L18
-  %22 = load ptr, ptr %4, align 8
+  %23 = load ptr, ptr %4, align 8
   %pr_beg = call ptr @_CG_wb_print_begin()
-  call void @_CG_wb_emit_str_unquoted(ptr %22)
+  call void @_CG_wb_emit_str_unquoted(ptr %23)
   %pr_end = call i64 @_CG_wb_print_end(ptr %pr_beg, i64 1)
   call void @_CG_wb_emit_dirty_marker()
   call void @_CG_wb_emit_i64(i64 0)
@@ -303,16 +308,16 @@ L20:                                              ; preds = %L19, %L18
   ret ptr null
 
 t_edge:                                           ; preds = %L15
-  %23 = load i64, ptr %0, align 4
-  store i64 %23, ptr %0, align 4
-  %24 = load i64, ptr %1, align 4
-  store i64 %24, ptr %1, align 4
+  %24 = load i64, ptr %0, align 4
+  store i64 %24, ptr %0, align 4
+  %25 = load i64, ptr %1, align 4
+  store i64 %25, ptr %1, align 4
   store i64 20000, ptr %3, align 4
   br label %L17
 
 f_edge:                                           ; preds = %L15
-  %25 = load i64, ptr %0, align 4
-  store i64 %25, ptr %0, align 4
+  %26 = load i64, ptr %0, align 4
+  store i64 %26, ptr %0, align 4
   br label %L16
 
 div.by_zero:                                      ; preds = %L17
@@ -320,24 +325,24 @@ div.by_zero:                                      ; preds = %L17
   unreachable
 
 div.ok:                                           ; preds = %L17
-  %26 = srem i64 %16, 7
-  %27 = select i1 false, i64 0, i64 %26
-  %28 = icmp ne i64 %27, 0
-  %29 = icmp slt i64 %27, 0
-  %30 = xor i1 %29, false
-  %31 = and i1 %28, %30
-  %32 = add i64 %27, 7
-  %33 = select i1 %31, i64 %32, i64 %27
-  %34 = load i64, ptr %0, align 4
-  %35 = add nsw i64 %34, %33
-  store i64 %35, ptr %0, align 4
-  %36 = load i64, ptr %1, align 4
-  %37 = add nsw i64 %36, 1
-  store i64 %37, ptr %1, align 4
-  %38 = load i64, ptr %0, align 4
-  store i64 %38, ptr %0, align 4
-  %39 = load i64, ptr %1, align 4
-  store i64 %39, ptr %1, align 4
+  %27 = srem i64 %17, 7
+  %28 = select i1 false, i64 0, i64 %27
+  %29 = icmp ne i64 %28, 0
+  %30 = icmp slt i64 %28, 0
+  %31 = xor i1 %30, false
+  %32 = and i1 %29, %31
+  %33 = add i64 %28, 7
+  %34 = select i1 %32, i64 %33, i64 %28
+  %35 = load i64, ptr %0, align 4
+  %36 = add nsw i64 %35, %34
+  store i64 %36, ptr %0, align 4
+  %37 = load i64, ptr %1, align 4
+  %38 = add nsw i64 %37, 1
+  store i64 %38, ptr %1, align 4
+  %39 = load i64, ptr %0, align 4
+  store i64 %39, ptr %0, align 4
+  %40 = load i64, ptr %1, align 4
+  store i64 %40, ptr %1, align 4
   store i64 20000, ptr %2, align 4
   br label %L15
 
@@ -389,7 +394,7 @@ L0:                                               ; preds = %L4
   %17 = getelementptr inbounds nuw %"MList::MCons.82", ptr %16, i32 0, i32 1
   %18 = load i64, ptr %17, align 4
   %19 = load i64, ptr %2, align 4
-  %20 = call i64 @_CG_f_256_5(i64 %19, i64 %18)
+  %20 = call i64 @_CG_f_254_5(i64 %19, i64 %18)
   %21 = call i64 @_CG_f_86_10(ptr %15, i64 %20)
   store i64 %21, ptr %4, align 4
   %22 = load i64, ptr %4, align 4
@@ -438,7 +443,7 @@ entry:
   br label %L10
 
 L10:                                              ; preds = %entry
-  %new = call ptr @GC_malloc(i64 24)
+  %new = call ptr @_CG_wb_alloc(i64 24, i64 3)
   %8 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MCons_82", ptr %8, align 8
   %9 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 1
@@ -457,7 +462,7 @@ L11:                                              ; preds = %L10
   ret ptr %14
 }
 
-declare ptr @GC_malloc(i64)
+declare ptr @_CG_wb_alloc(i64, i64)
 
 declare ptr @_CG_wb_str_concat(ptr, ptr)
 

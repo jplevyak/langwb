@@ -2,10 +2,12 @@
 #define _GNU_SOURCE  // PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP (Step 18 W7)
 #endif
 #include <stdbool.h>
+#ifndef WB_NO_COLLECTOR
 // Step 18 W7: threads (a language's tasks) are made through the collector,
 // so it scans their stacks.
 #define GC_THREADS
 #include <gc/gc.h>
+#endif
 #include <pthread.h>
 #include <math.h>
 #include <stddef.h>
@@ -90,32 +92,194 @@ static void wb_emit_cstr(const char *s) {
   if (s) wb_emit_bytes(s, strlen(s));
 }
 
-// `LANGWB_ALLOC_STATS=1`: at exit, the bytes the program allocated and the
-// bytes its drops freed (`_CG_wb_free`), on stderr. With the collector off
-// (Boehm's `GC_DONT_GC=1`), the rest is what a program without a collector
-// would leak (plus what is live at exit).
+// ---------------------------------------------------------------------------
+// Memory (Step 19). A program allocates through `_CG_wb_alloc(size, kind)`
+// (code generation's allocator, IFA's `ifa_cg_set_allocator`) and the
+// runtime's own `wb_alloc`, and frees through `_CG_wb_free`. With the
+// collector (the default) that is Boehm's heap; a program of a language
+// that declares `no collector;` uses calloc and free: a built one links
+// this file compiled with WB_NO_COLLECTOR (liblangwb_rt_nc.a, no libgc),
+// and one run by the JIT (in langwb's process, whose heap is Boehm's) has
+// `_CG_wb_no_collector` set by langwb.
+#ifdef WB_NO_COLLECTOR
+#define WB_NC 1
+#else
+int _CG_wb_no_collector = 0;
+#define WB_NC _CG_wb_no_collector
+#endif
+
+// The kinds an allocation is counted by: IFA's (ifa.h, IFAAllocKind), then
+// the runtime's.
+enum { WB_KINDS = 9 };
+static const char *wb_kind_names[WB_KINDS] = {"other",   "closure", "clone",  "record", "partial",
+                                              "global",  "coro",    "cons",   "string"};
+enum { WB_KIND_CONS = 7, WB_KIND_STRING = 8 };
+
+// The runtime's own tables (never the program's objects): uncollectable
+// with the collector, so it scans what they hold.
+static void *wb_table_alloc(size_t n) {
+#ifdef WB_NO_COLLECTOR
+  return calloc(1, n);
+#else
+  void *p = GC_MALLOC_UNCOLLECTABLE(n);
+  memset(p, 0, n);
+  return p;
+#endif
+}
+static void wb_table_free(void *p) {
+#ifdef WB_NO_COLLECTOR
+  free(p);
+#else
+  if (p) GC_FREE(p);
+#endif
+}
+
+// The blocks a program without a collector has (address -> size and kind),
+// so `_CG_wb_free` frees only a block's start (not a constant, a global or
+// a stack object) and the stats know each block's kind. Kept with the
+// collector too while counting (`LANGWB_ALLOC_STATS=1`).
+typedef struct {
+  void *p;  // 0 empty, 1 removed
+  uint32_t size;
+  uint32_t kind;
+} wb_block;
+static wb_block *wb_blocks;
+static size_t wb_blocks_cap, wb_blocks_used;
+static pthread_mutex_t wb_blocks_lock = PTHREAD_MUTEX_INITIALIZER;
+static int wb_counting;  // LANGWB_ALLOC_STATS=1 in a built program
+static uint64_t wb_kind_n[WB_KINDS], wb_kind_bytes[WB_KINDS], wb_kind_freed[WB_KINDS],
+    wb_kind_freed_n[WB_KINDS];
 static uint64_t wb_freed_bytes, wb_freed_blocks;
+#define WB_REMOVED ((void *)1)
+static size_t wb_block_slot(void *p) {
+  size_t h = (size_t)(((uintptr_t)p * 0x9E3779B97F4A7C15ull) >> 20) & (wb_blocks_cap - 1);
+  size_t tomb = (size_t)-1;
+  while (wb_blocks[h].p && wb_blocks[h].p != p) {
+    if (wb_blocks[h].p == WB_REMOVED && tomb == (size_t)-1) tomb = h;
+    h = (h + 1) & (wb_blocks_cap - 1);
+  }
+  return wb_blocks[h].p == p || tomb == (size_t)-1 ? h : tomb;
+}
+static void wb_blocks_add(void *p, size_t size, int kind) {
+  pthread_mutex_lock(&wb_blocks_lock);
+  if ((wb_blocks_used + 1) * 2 > wb_blocks_cap) {
+    wb_block *old = wb_blocks;
+    size_t old_cap = wb_blocks_cap;
+    wb_blocks_cap = old_cap ? old_cap * 2 : 1024;
+    wb_blocks = (wb_block *)calloc(wb_blocks_cap, sizeof(wb_block));
+    wb_blocks_used = 0;
+    for (size_t i = 0; i < old_cap; ++i)
+      if (old[i].p && old[i].p != WB_REMOVED) {
+        wb_blocks[wb_block_slot(old[i].p)] = old[i];
+        ++wb_blocks_used;
+      }
+    free(old);
+  }
+  size_t i = wb_block_slot(p);
+  if (!wb_blocks[i].p || wb_blocks[i].p == WB_REMOVED) ++wb_blocks_used;
+  wb_blocks[i].p = p;
+  wb_blocks[i].size = (uint32_t)size;
+  wb_blocks[i].kind = (uint32_t)kind;
+  pthread_mutex_unlock(&wb_blocks_lock);
+}
+// The size of the block that starts at `p` (0: none); `take` removes it.
+static size_t wb_blocks_find(void *p, int take, int *kind) {
+  if (!p || !wb_blocks_cap) return 0;
+  pthread_mutex_lock(&wb_blocks_lock);
+  size_t i = wb_block_slot(p), size = 0;
+  if (wb_blocks[i].p == p) {
+    size = wb_blocks[i].size ? wb_blocks[i].size : 1;
+    if (kind) *kind = (int)wb_blocks[i].kind;
+    if (take) wb_blocks[i].p = WB_REMOVED;
+  }
+  pthread_mutex_unlock(&wb_blocks_lock);
+  return size;
+}
+
+static void *wb_alloc_kind(size_t size, int kind, int atomic) {
+  void *p;
+  if (WB_NC) {
+    p = calloc(1, size ? size : 1);
+  } else {
+#ifndef WB_NO_COLLECTOR
+    p = atomic ? GC_MALLOC_ATOMIC(size) : GC_MALLOC(size);
+    if (atomic && p) memset(p, 0, size);
+#else
+    (void)atomic;
+    p = NULL;
+#endif
+  }
+  if (!p) {
+    fprintf(stderr, "out of memory (%zu bytes)\n", size);
+    abort();
+  }
+  if (kind < 0 || kind >= WB_KINDS) kind = 0;
+  if (WB_NC || wb_counting) wb_blocks_add(p, size, kind);
+  if (wb_counting) {
+    __atomic_fetch_add(&wb_kind_n[kind], 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&wb_kind_bytes[kind], size, __ATOMIC_RELAXED);
+  }
+  return p;
+}
+// Code generation's allocator: zeroed, as GC_malloc's.
+void *_CG_wb_alloc(int64_t size, int64_t kind) { return wb_alloc_kind((size_t)size, (int)kind, 0); }
+static void *wb_alloc(size_t size, int kind) { return wb_alloc_kind(size, kind, 0); }
+static void *wb_alloc_atomic(size_t size, int kind) { return wb_alloc_kind(size, kind, 1); }
+
+// The size of the heap block that starts at `p`, or 0 (a constant, a
+// global's static, a stack object, or inside a block).
+static size_t wb_block_size(void *p) {
+  if (!p) return 0;
+  if (WB_NC) return wb_blocks_find(p, 0, NULL);
+#ifndef WB_NO_COLLECTOR
+  return GC_base(p) == p ? GC_size(p) : 0;
+#else
+  return 0;
+#endif
+}
+
+// `LANGWB_ALLOC_STATS=1`: at exit, the bytes the program allocated and the
+// bytes its drops freed (`_CG_wb_free`), on stderr, then the same by kind.
+// With the collector off (Boehm's `GC_DONT_GC=1`), or with no collector,
+// the rest is what the program leaks plus what is live at exit (globals,
+// allocated once, are live to the end).
 // Set by langwb itself: under the JIT a program shares langwb's heap (and
 // compile-time code runs there too), so only a built program reports.
 int _CG_wb_hosted = 0;
-static uint64_t wb_alloc_base;
+#ifndef WB_NO_COLLECTOR
 static unsigned long wb_gc_base;
+#endif
 static pid_t wb_stats_pid;
 static void wb_alloc_stats(void) {
   if (getpid() != wb_stats_pid) return;
-  uint64_t total = (uint64_t)GC_get_total_bytes() - wb_alloc_base;
+  uint64_t total = 0;
+  for (int k = 0; k < WB_KINDS; ++k) total += wb_kind_bytes[k];
+  unsigned long collections = 0;
+#ifndef WB_NO_COLLECTOR
+  if (!WB_NC) collections = (unsigned long)(GC_get_gc_no() - wb_gc_base);
+#endif
   fprintf(stderr, "alloc bytes=%llu freed_by_drops=%llu (%llu blocks) not_freed=%llu collections=%lu\n",
           (unsigned long long)total, (unsigned long long)wb_freed_bytes,
           (unsigned long long)wb_freed_blocks,
-          (unsigned long long)(total > wb_freed_bytes ? total - wb_freed_bytes : 0),
-          (unsigned long)(GC_get_gc_no() - wb_gc_base));
+          (unsigned long long)(total > wb_freed_bytes ? total - wb_freed_bytes : 0), collections);
+  for (int k = 0; k < WB_KINDS; ++k) {
+    if (!wb_kind_n[k]) continue;
+    fprintf(stderr, "alloc %-7s blocks=%llu bytes=%llu freed=%llu (%llu blocks) not_freed=%llu\n", wb_kind_names[k],
+            (unsigned long long)wb_kind_n[k], (unsigned long long)wb_kind_bytes[k],
+            (unsigned long long)wb_kind_freed[k], (unsigned long long)wb_kind_freed_n[k],
+            (unsigned long long)(wb_kind_bytes[k] - wb_kind_freed[k]));
+  }
 }
 void _CG_gc_init(void) {
+#ifndef WB_NO_COLLECTOR
   GC_INIT();
+#endif
   const char *e = getenv("LANGWB_ALLOC_STATS");
   if (e && e[0] == '1' && !_CG_wb_hosted) {
-    wb_alloc_base = (uint64_t)GC_get_total_bytes();
+    wb_counting = 1;
+#ifndef WB_NO_COLLECTOR
     wb_gc_base = (unsigned long)GC_get_gc_no();
+#endif
     wb_stats_pid = getpid();
     atexit(wb_alloc_stats);
   }
@@ -148,7 +312,7 @@ typedef struct WbCons {
 int64_t _CG_wb_nil(void) { return 0; }
 
 int64_t _CG_wb_cons_tagged(int64_t tag, int64_t h, int64_t t) {
-  WbCons *c = (WbCons *)GC_MALLOC(sizeof(WbCons));
+  WbCons *c = (WbCons *)wb_alloc(sizeof(WbCons), WB_KIND_CONS);
   c->elem_tag = tag;
   c->head = h;
   c->tail = (WbCons *)(uintptr_t)t;
@@ -361,7 +525,7 @@ int64_t _CG_wb_print_list(int64_t xs, int64_t nl) {
 const char *_CG_wb_str_concat(const char *a, const char *b) {
   size_t la = a ? strlen(a) : 0;
   size_t lb = b ? strlen(b) : 0;
-  char *out = (char *)GC_MALLOC_ATOMIC(la + lb + 1);
+  char *out = (char *)wb_alloc_atomic(la + lb + 1, WB_KIND_STRING);
   if (la > 0) memcpy(out, a, la);
   if (lb > 0) memcpy(out + la, b, lb);
   out[la + lb] = '\0';
@@ -384,7 +548,7 @@ const char *_CG_wb_str_slice(const char *s, int64_t start, int64_t end) {
   if ((size_t)end > len) end = (int64_t)len;
   if (end < start) end = start;
   size_t n = (size_t)(end - start);
-  char *out = (char *)GC_MALLOC_ATOMIC(n + 1);
+  char *out = (char *)wb_alloc_atomic(n + 1, WB_KIND_STRING);
   if (n > 0) memcpy(out, s + start, n);
   out[n] = '\0';
   return out;
@@ -394,7 +558,7 @@ const char *_CG_wb_int_to_str(int64_t v) {
   char buf[32];
   int n = snprintf(buf, sizeof(buf), "%lld", (long long)v);
   if (n < 0) n = 0;
-  char *out = (char *)GC_MALLOC_ATOMIC((size_t)n + 1);
+  char *out = (char *)wb_alloc_atomic((size_t)n + 1, WB_KIND_STRING);
   memcpy(out, buf, (size_t)n);
   out[n] = '\0';
   return out;
@@ -434,12 +598,11 @@ static void wb_obj_grow(void) {
   wb_obj_slot *old = wb_obj_slots;
   int64_t old_cap = wb_obj_cap;
   wb_obj_cap = old_cap ? old_cap * 2 : 1024;
-  wb_obj_slots = (wb_obj_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
-  memset(wb_obj_slots, 0, sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
+  wb_obj_slots = (wb_obj_slot *)wb_table_alloc(sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
   for (int64_t i = 0; i < old_cap; ++i) {
     if (old[i].key) wb_obj_slots[wb_obj_index(old[i].key)] = old[i];
   }
-  if (old) GC_FREE(old);
+  wb_table_free(old);
 }
 
 int64_t _CG_wb_object_state(void *o) {
@@ -470,11 +633,38 @@ int64_t _CG_wb_free(void *o) {
     const char *e = getenv("LANGWB_FREE_SCRIBBLE");
     scribble = e && e[0] == '1';
   }
-  if (!o || GC_base(o) != o) return 0;
-  wb_freed_bytes += GC_size(o);
-  ++wb_freed_blocks;
-  if (scribble) memset(o, 0xdb, GC_size(o));
-  GC_FREE(o);
+  if (!o) return 0;
+  int kind = 0;
+  size_t size;
+  if (WB_NC) {
+    size = wb_blocks_find(o, 1, &kind);
+    if (!size) return 0;
+  } else {
+#ifndef WB_NO_COLLECTOR
+    if (GC_base(o) != o) return 0;
+    size = GC_size(o);
+    if (wb_counting) {
+      size_t counted = wb_blocks_find(o, 1, &kind);
+      if (counted) size = counted;
+    }
+#else
+    return 0;
+#endif
+  }
+  __atomic_fetch_add(&wb_freed_bytes, size, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&wb_freed_blocks, 1, __ATOMIC_RELAXED);
+  if (wb_counting) {
+    __atomic_fetch_add(&wb_kind_freed[kind], size, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&wb_kind_freed_n[kind], 1, __ATOMIC_RELAXED);
+  }
+  if (scribble) memset(o, 0xdb, size);
+  if (WB_NC) {
+    free(o);
+  } else {
+#ifndef WB_NO_COLLECTOR
+    GC_FREE(o);
+#endif
+  }
   return 1;
 }
 
@@ -553,11 +743,10 @@ static void wb_acc_grow(void) {
   int64_t old_cap = wb_acc_cap;
   wb_acc_cap = old_cap ? old_cap * 2 : 256;
   // Uncollectable: it holds its objects, so an address isn't reused.
-  wb_acc_slots = (wb_acc_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_acc_slot) * (size_t)wb_acc_cap);
-  memset(wb_acc_slots, 0, sizeof(wb_acc_slot) * (size_t)wb_acc_cap);
+  wb_acc_slots = (wb_acc_slot *)wb_table_alloc(sizeof(wb_acc_slot) * (size_t)wb_acc_cap);
   for (int64_t i = 0; i < old_cap; ++i)
     if (old[i].key) wb_acc_slots[wb_acc_index(old[i].key)] = old[i];
-  if (old) GC_FREE(old);
+  wb_table_free(old);
 }
 static int wb_may_run_at_once(const wb_access *a) {
   for (int64_t d = 0; d < a->n && d < wb_here_n; ++d) {
@@ -619,13 +808,14 @@ int64_t _CG_wb_mark_reach(void *o, int64_t state) {
   if (o) stack[n++] = o;
   while (n > 0) {
     void *p = stack[--n];
-    if (!p || GC_base(p) != p || _CG_wb_object_state(p) != 0) continue;
+    size_t size = wb_block_size(p);
+    if (!size || _CG_wb_object_state(p) != 0) continue;
     _CG_wb_set_object_state(p, state);
     ++marked;
-    size_t words = GC_size(p) / sizeof(void *);
+    size_t words = size / sizeof(void *);
     for (size_t w = 0; w < words; ++w) {
       void *q = ((void **)p)[w];
-      if (!q || GC_base(q) != q) continue;
+      if (!q || !wb_block_size(q)) continue;
       if (n == cap) {
         cap *= 2;
         stack = (void **)realloc(stack, sizeof(void *) * (size_t)cap);
@@ -660,18 +850,26 @@ static void *wb_thread_main(void *p) {
 }
 int64_t _CG_wb_spawn(void *f, void *a) {
   // Uncollectable: it holds the task's closure while the thread runs.
-  wb_thread *t = (wb_thread *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_thread));
+  wb_thread *t = (wb_thread *)wb_table_alloc(sizeof(wb_thread));
   t->f = (wb_task_fn)f;
   t->a = a;
+#ifdef WB_NO_COLLECTOR
+  t->started = pthread_create(&t->th, NULL, wb_thread_main, t) == 0;
+#else
   t->started = GC_pthread_create(&t->th, NULL, wb_thread_main, t) == 0;
+#endif
   if (!t->started) t->f(t->a);
   return (int64_t)(intptr_t)t;
 }
 int64_t _CG_wb_join(int64_t h) {
   if (!h) return 0;
   wb_thread *t = (wb_thread *)(intptr_t)h;
+#ifdef WB_NO_COLLECTOR
+  if (t->started) pthread_join(t->th, NULL);
+#else
   if (t->started) GC_pthread_join(t->th, NULL);
-  GC_FREE(t);
+#endif
+  wb_table_free(t);
   return 1;
 }
 
@@ -694,11 +892,10 @@ static pthread_mutex_t *wb_mutex_of(void *o) {
     wb_mutex_slot *old = wb_mutex_slots;
     int64_t old_cap = wb_mutex_cap;
     wb_mutex_cap = old_cap ? old_cap * 2 : 64;
-    wb_mutex_slots = (wb_mutex_slot *)GC_MALLOC_UNCOLLECTABLE(sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
-    memset(wb_mutex_slots, 0, sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
+    wb_mutex_slots = (wb_mutex_slot *)wb_table_alloc(sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
     for (int64_t i = 0; i < old_cap; ++i)
       if (old[i].key) wb_mutex_slots[wb_mutex_index(old[i].key)] = old[i];
-    if (old) GC_FREE(old);
+    wb_table_free(old);
   }
   wb_mutex_slot *s = &wb_mutex_slots[wb_mutex_index((intptr_t)o)];
   if (!s->key) {

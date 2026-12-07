@@ -19,6 +19,18 @@
 > bytes); records are 72% of the leak, strings 16%, closures 12%. With a
 > drop on every constructor, half the programs are rejected and the rest
 > still leak a third (§1.2). The plan (§2–§5) follows from the four causes.
+>
+> **M1 done (2026-12-07).** A `.lang` that declares `no collector;` has
+> its programs allocate with `calloc` and free with `free`: under the JIT
+> by a runtime flag, and built against `liblangwb_rt_nc.a`, which needs no
+> `libgc`. IFA's code generation calls the allocator the front end names
+> (`ifa_cg_set_allocator`; langwb's is `_CG_wb_alloc(size, kind)`, pyc
+> keeps `GC_malloc`), and `LANGWB_ALLOC_STATS=1` reports by kind. Every
+> nullary variant is one object, made once: Own's records fall from
+> 5,112 to 4,552 bytes. Own with `no collector;` runs every program the
+> same under the JIT and AOT, with threads, the oracle and scribbled
+> frees, and valgrind finds no misuse; it still leaks what M2–M4 free
+> (§9, M1).
 
 ---
 
@@ -206,7 +218,7 @@ partial moves, string and handle counts, rule 8 with counts.
 | | Work | Done when |
 |---|---|---|
 | **M0** | spike: allocations by kind and fate | the breakdown (§1). **Done** |
-| **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged |
+| **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged. **Done** |
 | **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean |
 | **M3** | W5; strings and handles counted | those 15 leak nothing |
 | **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop` |
@@ -285,3 +297,52 @@ and from there to the variant in the `.ll`.
   applications leak, though Own's closure rules know when each dies.
 - **FN-5. Globals are live at exit, not leaked**: the program's
   prototypes, allocated once by `main`'s prelude.
+
+### M1: the allocator, the runtime, nullary variants (2026-12-07)
+
+Own with `no collector;` prepended (`ownnc`, in the tests) runs all 20
+programs as Own does, under the JIT and AOT, with `OWN_THREADS=1`, the
+oracle and `LANGWB_FREE_SCRIBBLE=1`; its built programs link no `libgc`,
+and valgrind finds no invalid read, write or free in them.
+`run_tests.sh`: 1295 passed. By kind (no collector, the 20 programs):
+
+| kind | bytes | freed | not freed |
+|---|---:|---:|---:|
+| record | 4,552 | 1,320 | 3,232 |
+| closure (partial) | 680 | 56 | 624 |
+| string | 804 | 0 | 804 |
+| global | 1,664 | 0 | 1,664 (live to the end) |
+
+- **FN-6. The allocator is named, and tagged.** IFA's code generation had
+  six `GC_malloc` calls (records, closures, partial applications, clones,
+  globals, coroutine frames and their state); they go through one
+  `cg_alloc`, which calls the allocator the front end names
+  (`ifa_cg_set_allocator(name, tagged)`, `ifa.h`), with the kind when
+  tagged. pyc names none and is unchanged.
+- **FN-7. One runtime source, two archives.** `langwb_rt.c` compiled
+  with `WB_NO_COLLECTOR` (`liblangwb_rt_nc.a`) has no `GC_*` reference:
+  calloc and free, `pthread_create`, malloc'd tables. The collector build
+  keeps a run-time flag, `_CG_wb_no_collector`, for programs the JIT runs
+  in a child of langwb's process (whose heap stays Boehm's); compile-time
+  code keeps the collector. `_CG_wb_free` and the oracle's reach ask a
+  table of live blocks instead of `GC_base`, so a constant, a global or a
+  stack object is never freed.
+- **FN-8. The build didn't know the program's language.** A `#lang`
+  program is compiled in a session of its own, so `langwb build`'s
+  registry never saw `no collector;`: the bridge records it for the
+  program it last wrote (`last_program_no_collector`).
+- **FN-9. A nullary variant is a global** (`__nullary_Leaf`), made at the
+  start of `main`, before the program's code; `Leaf` and `Leaf()` read it.
+  This exposed an IFA bug: flattening a group of one added `sub[1]` (past
+  the end, a null) instead of `sub[0]`; fixed. Own's drop glue never
+  frees a value with no fields, so the one object stays; the oracle's
+  state by address can't tell one value's drop from another's, so it
+  doesn't keep states for them (a `drop Tok { ... }` runs per value).
+- **FN-10. Stats by kind are permanent.** `LANGWB_ALLOC_STATS=1` prints
+  the old summary line, then a line per kind (blocks, bytes, freed, not
+  freed), with or without the collector; the counts come from the
+  runtime's own allocator, not Boehm's totals.
+- **FN-11. A global's prototype is allocated too.** IFA's `main` prelude
+  allocates an object for every global of a record type, which the
+  nullary globals' own `new` then replaces (16 bytes each, once). Not
+  worth a special case.

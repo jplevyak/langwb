@@ -38,7 +38,8 @@ INCLUDES += -Isrc \
             -I$(IFA_DIR)/analysis -I$(IFA_DIR)/codegen -I$(IFA_DIR)/optimize \
             $(addprefix -I,$(EXTRA_INC_DIRS))
 
-CXXFLAGS += $(INCLUDES) -DLANGWB_RT_LIB="\"$(CURDIR)/liblangwb_rt.a\""
+CXXFLAGS += $(INCLUDES) -DLANGWB_RT_LIB="\"$(CURDIR)/liblangwb_rt.a\"" \
+            -DLANGWB_RT_NC_LIB="\"$(CURDIR)/liblangwb_rt_nc.a\""
 
 LDFLAGS  += $(addprefix -L,$(EXTRA_LIB_DIRS))
 LIBS     += $(IFA_LIB) $(DPARSER_LIBS) -lgc -lgccpp -lm
@@ -100,13 +101,16 @@ DEPS = $(OBJS:%.o=%.d)
 TARGET = langwb
 RT_LIB = liblangwb_rt.a
 RT_OBJ = src/runtime/langwb_rt.o
+# Step 19: the runtime for a language with no collector (no libgc).
+RT_NC_LIB = liblangwb_rt_nc.a
+RT_NC_OBJ = src/runtime/langwb_rt_nc.o
 
 # Targets ---------------------------------------------------------------------
 
 .PHONY: all clean distclean deps test \
         pull-ifa push-ifa pull-dparser push-dparser
 
-all: $(TARGET) $(RT_LIB)
+all: $(TARGET) $(RT_LIB) $(RT_NC_LIB)
 
 # Each explorer asset wrapped in a C++ raw string literal that
 # src/workbench/explore_site.cc #includes.
@@ -145,13 +149,19 @@ $(RT_OBJ): src/runtime/langwb_rt.c
 $(RT_LIB): $(RT_OBJ)
 	$(AR) rcs $@ $<
 
+$(RT_NC_OBJ): src/runtime/langwb_rt.c
+	$(CC) -O2 -Wall -DWB_NO_COLLECTOR $(addprefix -I,$(EXTRA_INC_DIRS)) -c $< -o $@
+
+$(RT_NC_LIB): $(RT_NC_OBJ)
+	$(AR) rcs $@ $<
+
 $(TARGET): $(OBJS) $(RT_OBJ) $(IFA_LIB) $(DPARSER_LIBS) $(RT_LIB)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(RT_OBJ) $(LIBS)
 
 %.o: %.cc
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-test: $(TARGET) $(RT_LIB)
+test: $(TARGET) $(RT_LIB) $(RT_NC_LIB)
 	./$(TARGET) --smoke
 	@test "$$(./$(TARGET) examples/minilang/hello.ml)" = "13"
 	@test "$$(./$(TARGET) examples/minilang/reflect.ml)" = "42"
@@ -170,7 +180,7 @@ test: $(TARGET) $(RT_LIB)
 	bash tests/run_tests.sh ./$(TARGET)
 
 clean:
-	rm -f $(OBJS) $(DEPS) $(TARGET) $(RT_OBJ) $(RT_LIB) $(SITE_INC)
+	rm -f $(OBJS) $(DEPS) $(TARGET) $(RT_OBJ) $(RT_LIB) $(RT_NC_OBJ) $(RT_NC_LIB) $(SITE_INC)
 
 distclean: clean
 	$(MAKE) -C $(DPARSER_DIR) clean

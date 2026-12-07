@@ -42,6 +42,18 @@ int64_t g_in_process_result = 0;
 }  // namespace
 
 extern "C" void _CG_wb_set_emit_sink(void (*fn)(const char *, size_t));
+// Step 19: a program of a language with no collector, run by the JIT (in a
+// child of langwb's process), allocates with calloc (langwb_rt.c).
+extern "C" int _CG_wb_no_collector;
+namespace {
+struct ProgramMemory {
+  int saved;
+  explicit ProgramMemory(const langwb::ifa_bridge::PrimRegistry *prims) : saved(_CG_wb_no_collector) {
+    _CG_wb_no_collector = prims && prims->no_collector() ? 1 : 0;
+  }
+  ~ProgramMemory() { _CG_wb_no_collector = saved; }
+};
+}  // namespace
 
 extern "C" void _CG_wb_result(int64_t value) {
   if (g_in_process_mode) {
@@ -149,6 +161,31 @@ struct LowerCtx {
 // T by site;`); their objects are also kept apart per root (a lambda with
 // the syntax property `analysis_root`: Own's tasks).
 static std::vector<Sym *> g_site_types;
+static bool g_last_no_collector = false;
+// Step 19 W3: a variant with no fields is one object, a global made once at
+// the start of the program (the code below, put before the program's), so
+// `Leaf`, `None` and `Nil` allocate nothing where they are used.
+static std::unordered_map<Sym *, Sym *> g_nullary_globals;
+static Code *g_nullary_init = nullptr;
+static Sym *nullary_global(Sym *v_type, const std::string &name) {
+  auto it = g_nullary_globals.find(v_type);
+  if (it != g_nullary_globals.end()) return it->second;
+  Sym *g = new_Sym(("__nullary_" + name).c_str());
+  if1_send(if1, &g_nullary_init, 3, 1, sym_primitive, sym_new, v_type, g);
+  Sym *sres = new_Sym();
+  if1_send(if1, &g_nullary_init, 5, 1, sym_operator, g, sym_setter, if1_make_symbol(if1, "_tag"),
+           if1_const(if1, sym_int64, "0"), sres);
+  g_nullary_globals[v_type] = g;
+  return g;
+}
+// The program's code, after the nullary variants are made.
+static Code *with_nullary_init(Code *code) {
+  if (!g_nullary_init) return code;
+  Code *all = g_nullary_init;
+  g_nullary_init = nullptr;
+  if1_gen(if1, &all, code);
+  return all;
+}
 // Whether the language shares unwritten values (`separate written objects;`):
 // hover shows sharing then (W6).
 static bool g_separate_written = false;
@@ -166,9 +203,14 @@ static bool is_analysis_root(const syntax::SyntaxObj *n) {
 void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
   lctx.prims = prims;
   g_site_types.clear();
+  g_nullary_globals.clear();
+  g_nullary_init = nullptr;
   g_separate_written = prims && prims->separate_written();
   // FT-38: set for every program (one process compiles many).
   fassume_loops_terminate = prims && prims->assume_loops_terminate();
+  // Step 19: generated code allocates through the runtime, which counts by
+  // kind and uses the collector or calloc by the program's mode.
+  ifa_cg_set_allocator("_CG_wb_alloc", true);
   if (!prims) return;
   for (const AdtDef &adt : prims->adts()) {
     for (const AdtVariant &v : adt.variants) {
@@ -1593,15 +1635,11 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
             v && v->fields.empty() && v->visible_to(id->scopes)) {
           auto vit = lctx.adt_variant_syms.find(v->name);
           if (vit != lctx.adt_variant_syms.end()) {
+            // The variant's one object, read into a local (Step 19 W3).
             Sym *obj = new_local(lctx);
             attach_loc(obj, node);
-            Code *new_send = if1_send(if1, code, 3, 1, sym_primitive, sym_new, vit->second, obj);
-            attach_loc(new_send, node, obj);
-            Sym *sres = new_local(lctx);
-            Code *set_send = if1_send(if1, code, 5, 1, sym_operator, obj, sym_setter,
-                                      if1_make_symbol(if1, "_tag"),
-                                      if1_const(if1, sym_int64, "0"), sres);
-            attach_loc(set_send, node, sres);
+            Code *mv = if1_move(if1, code, nullary_global(vit->second, v->name), obj);
+            attach_loc(mv, node, obj);
             return record(obj);
           }
         }
@@ -1854,15 +1892,15 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
               }
               Sym *obj = new_local(lctx);
               attach_loc(obj, node);
+              if (v->fields.empty()) {
+                // `Leaf()`: the variant's one object, as `Leaf` (W3).
+                Code *mv = if1_move(if1, code, nullary_global(vit->second, v->name), obj);
+                attach_loc(mv, node, obj);
+                return record(obj);
+              }
               Code *new_send = if1_send(if1, code, 3, 1, sym_primitive, sym_new, vit->second, obj);
               attach_loc(new_send, node, obj);
-              if (v->fields.empty()) {
-                Sym *sres = new_local(lctx);
-                Code *set_send = if1_send(if1, code, 5, 1, sym_operator, obj, sym_setter,
-                                          if1_make_symbol(if1, "_tag"),
-                                          if1_const(if1, sym_int64, "0"), sres);
-                attach_loc(set_send, node, sres);
-              } else {
+              {
                 for (size_t i = 0; i < v->fields.size(); ++i) {
                   Sym *sres = new_local(lctx);
                   Code *set_send = if1_send(if1, code, 5, 1, sym_operator, obj, sym_setter,
@@ -5341,6 +5379,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
                 .resolved = &resolved};
   init_adt_types(lctx, prims);
   Sym *val = lower_expr(root, &code, env, lctx);
+  code = with_nullary_init(code);
   if (!val) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
@@ -5609,6 +5648,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
   LowerCtx lctx{.enclosing_fn = sym___main__, .node_syms = nullptr, .resolved = &resolved};
   init_adt_types(lctx, prims);
   Sym *val = lower_expr(root, &code, env, lctx);
+  code = with_nullary_init(code);
   if (!val) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
@@ -5673,6 +5713,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
       return false;
     }
     g_jit_result_fd = fds[1];
+    ProgramMemory memory(PrimRegistry::active());
     int status = llvm_jit_execute(1, argv);
     g_jit_result_fd = -1;
     ::close(fds[1]);
@@ -5737,6 +5778,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   LowerCtx lctx{.enclosing_fn = sym___main__, .node_syms = nullptr, .resolved = &resolved};
   init_adt_types(lctx, prims);
   Sym *val = lower_expr(root, &code, env, lctx);
+  code = with_nullary_init(code);
   if (!val) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
@@ -5785,6 +5827,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
   }
   g_jit_result_fd = fds[1];
   _CG_wb_set_emit_sink(jit_emit_sink);
+  ProgramMemory memory(PrimRegistry::active());
   int status = llvm_jit_execute(1, argv);
   _CG_wb_set_emit_sink(nullptr);
   g_jit_result_fd = -1;
@@ -5853,6 +5896,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
   LowerCtx lctx{.enclosing_fn = sym___main__, .node_syms = nullptr, .resolved = &resolved};
   init_adt_types(lctx, prims);
   Sym *val = lower_expr(root, &code, env, lctx);
+  code = with_nullary_init(code);
   if (!val) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
@@ -5898,6 +5942,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
     end_ifa_run();
     return false;
   }
+  g_last_no_collector = prims && prims->no_collector();
   llvm_codegen_print_ir(ll_fp, pdb->fa, if1->top->fun, "<langwb-aot>");
   std::fclose(ll_fp);
   if (g_pending.active && g_run_capture) {
@@ -6147,6 +6192,7 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
   LowerCtx lctx{.enclosing_fn = sym___main__, .node_syms = nullptr, .resolved = &resolved};
   init_adt_types(lctx, prims);
   Sym *val = lower_expr(root, &code, env, lctx);
+  code = with_nullary_init(code);
   if (!val) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
@@ -6238,4 +6284,8 @@ bool compile_staged_i64(syntax::SyntaxObj *root, const parse::DynamicGrammar &gr
   return compile_and_jit_i64(stx1, out_result, prims, out_info);
 }
 
+}  // namespace langwb::ifa_bridge
+
+namespace langwb::ifa_bridge {
+bool last_program_no_collector() { return g_last_no_collector; }
 }  // namespace langwb::ifa_bridge

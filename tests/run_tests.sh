@@ -5229,7 +5229,7 @@ if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" 
 # LANGWB_ALLOC_STATS=1: a built program reports what it allocated and what
 # its drops freed (with the collector off, the rest would leak); under the
 # JIT, which shares langwb's heap, nothing is reported.
-got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null)"
+got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null | head -1)"
 if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(27\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_built]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 got="$(LANGWB_ALLOC_STATS=1 "$LANGWB" examples/own/drop_flags.own 2>&1 >/dev/null)"
@@ -6039,6 +6039,80 @@ printf 'assume loops terminate;\n1;\n' > "$STG/assume.mini"
 got="$("$LANGWB" "$STG/assume.mini" 2>&1)" || true
 if [[ "$got" == *"'assume loops terminate' is a .lang declaration"* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [ft38_lang_only]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Step 19 M1: a language with `no collector;` (here Own with it, `ownnc`)
+# allocates with calloc and frees with free; its programs print the same
+# under the JIT and AOT, a built one links no libgc, and its drops free
+# memory valgrind finds no misuse of. Nullary variants are one object each.
+{ echo "no collector;"; cat examples/langs/own.lang; } > "$STG/ownnc.lang"
+for prog in tree counter drop_flags stack persist par_map; do
+  sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
+  got="$(LANGWB_LANG_PATH="$STG" timeout 60 "$LANGWB" "$STG/$prog.own" 2>&1 | sed "s|$STG/|examples/own/|")" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m1_nc_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/s19_nc_$prog"
+  if LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_nc_$prog" >/dev/null 2>&1 &&
+     [[ "$(LANGWB_FREE_SCRIBBLE=1 timeout 60 "$AOT_TMP_DIR/s19_nc_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s19_m1_nc_${prog}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+  if command -v ldd >/dev/null && ldd "$AOT_TMP_DIR/s19_nc_$prog" 2>/dev/null | grep -q libgc; then
+    echo "FAIL [s19_m1_nc_${prog}_no_libgc]" >&2; FAIL=$((FAIL + 1)); else PASS=$((PASS + 1)); fi
+done
+if command -v valgrind >/dev/null; then
+  for prog in drop_flags stack; do
+    if LANGWB_FREE_SCRIBBLE=1 valgrind -q --error-exitcode=9 "$AOT_TMP_DIR/s19_nc_$prog" >/dev/null 2>&1; then
+      PASS=$((PASS + 1)); else echo "FAIL [s19_m1_nc_${prog}_valgrind]" >&2; FAIL=$((FAIL + 1)); fi
+  done
+fi
+for mode in OWN_ORACLE=1 LANGWB_FREE_SCRIBBLE=1; do
+  got="$(env $mode LANGWB_LANG_PATH="$STG" "$LANGWB" "$STG/drop_flags.own" 2>&1)" || true
+  if [[ "$got" == "$(cat examples/own/drop_flags.expected)" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m1_nc_drop_flags_$mode]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+got="$(OWN_THREADS=1 LANGWB_LANG_PATH="$STG" timeout 60 "$LANGWB" build "$STG/par_map.own" -o "$AOT_TMP_DIR/s19_nc_thr" >/dev/null 2>&1 &&
+       timeout 60 "$AOT_TMP_DIR/s19_nc_thr" 2>&1 | sort)" || true
+if [[ "$got" == "$(sort examples/own/par_map.expected)" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m1_nc_threads]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# ... a program with the collector still links it.
+rm -f "$AOT_TMP_DIR/s19_gc_tree"
+if "$LANGWB" build examples/own/tree.own -o "$AOT_TMP_DIR/s19_gc_tree" >/dev/null 2>&1 &&
+   { ! command -v ldd >/dev/null || ldd "$AOT_TMP_DIR/s19_gc_tree" | grep -q libgc; }; then
+  PASS=$((PASS + 1)); else echo "FAIL [s19_m1_gc_links_libgc]" >&2; FAIL=$((FAIL + 1)); fi
+# Stats by kind (W4), with and without the collector.
+got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_nc_tree" 2>&1 >/dev/null)"
+if [[ "$got" == *"collections=0"* && "$got" == *"alloc record  blocks="* && "$got" == *"alloc global  blocks="* ]]; then
+  PASS=$((PASS + 1)); else echo "FAIL [s19_m1_stats_nc]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null)"
+if [[ "$got" == *"alloc record  blocks="*"freed="[1-9]* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m1_stats_gc]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# W3: `None` made in a loop allocates nothing.
+cat > "$STG/nullary.own" <<'OWN'
+#lang own
+type Option = None | Some(val);
+fn pick(i) { if i > 100 { Some(i) } else { None } }
+fn count(i, n) { if i == 0 { n } else { match pick(i) { None => count(i - 1, n + 1), Some(v) => count(i - 1, n) } } }
+fn main() { println(count(50, 0)); }
+OWN
+rm -f "$AOT_TMP_DIR/s19_nullary"
+"$LANGWB" build "$STG/nullary.own" -o "$AOT_TMP_DIR/s19_nullary" >/dev/null 2>&1 || true
+got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_nullary" 2>&1)" || true
+if [[ "$got" == "50"* && "$got" != *"alloc record  blocks="[2-9][0-9]* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m1_nullary_once]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# ... and a drop on one runs per value, under the oracle too.
+cat > "$STG/tok.own" <<'OWN'
+#lang own
+type Tok = Tok;
+drop Tok { println("drop") }
+fn main() { let a = Tok; let b = Tok; 0 }
+OWN
+for env in "" "OWN_ORACLE=1"; do
+  got="$(env $env "$LANGWB" "$STG/tok.own" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "drop drop 0 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m1_nullary_drop${env:+_oracle}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+printf 'no collector;\n1;\n' > "$STG/nc.mini"
+got="$("$LANGWB" "$STG/nc.mini" 2>&1)" || true
+if [[ "$got" == *"'no collector' is a .lang declaration"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m1_lang_only]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

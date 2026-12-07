@@ -119,6 +119,10 @@ bool compile_and_jit_value(const langwb::syntax::SyntaxObj *root, EvalValue *out
                            PrimRegistry *prims = nullptr, CompileInfo *out_info = nullptr);
 
 // Emits optimized LLVM IR for `root` to `out_ll_path` for AOT native compilation.
+// Step 19: whether the program compile_to_llvm_ir last wrote is of a
+// language with no collector (`no collector;`): `langwb build` links the
+// runtime without libgc then.
+bool last_program_no_collector();
 bool compile_to_llvm_ir(const langwb::syntax::SyntaxObj *root, const std::string &out_ll_path,
                         PrimRegistry *prims = nullptr);
 

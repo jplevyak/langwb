@@ -199,6 +199,11 @@ class PrimRegistry {
   // it a loop that never ends hangs, as written.
   void set_assume_loops_terminate(bool on) { assume_loops_terminate_ = on; }
   bool assume_loops_terminate() const { return assume_loops_terminate_; }
+  // Step 19 (`no collector;` in a `.lang`): the language's programs allocate
+  // with calloc and free with free, not from Boehm's collector; a built one
+  // links the runtime without libgc (liblangwb_rt_nc.a).
+  void set_no_collector(bool on) { no_collector_ = on; }
+  bool no_collector() const { return no_collector_; }
   // Step 18 M3: types whose objects IFA keeps apart by creation site.
   void add_separate_sites(const std::string &type) { separate_sites_.insert(type); }
   bool separate_sites(const std::string &type) const { return separate_sites_.count(type) != 0; }
@@ -344,6 +349,7 @@ class PrimRegistry {
   std::vector<std::string> language_prefixes_;
   bool separate_written_ = false;
   bool assume_loops_terminate_ = false;
+  bool no_collector_ = false;
   std::set<std::string> separate_sites_;
   std::vector<uint32_t> language_scopes_;
   std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;

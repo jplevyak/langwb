@@ -518,6 +518,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_separate", {}},
       {"decl_separate_sites", {}},
       {"decl_assume_loops", {}},
+      {"decl_no_collector", {}},
   };
   bool any_decl = false;
   auto add = [&](const std::string &prod, const std::string &rhs, const std::string &mod = "") {
@@ -560,6 +561,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl", "decl_separate");
   add("decl", "decl_separate_sites");
   add("decl", "decl_assume_loops");
+  add("decl", "decl_no_collector");
 
   // Native DParser `.g`-style grammar declarations:
   //   grammar expr += expr '+' expr $left 3 core(binop, lhs=0, op=1, rhs=2);
@@ -640,6 +642,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("separate_site_type", "ident");
   // FT-38 (.lang only): `assume loops terminate;` (C's and C++'s rule)
   add("decl_assume_loops", "'assume' 'loops' 'terminate' ';'");
+  // Step 19 (.lang only): `no collector;`
+  add("decl_no_collector", "'no' 'collector' ';'");
   for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
                          "type", "import", "export", "prim", "hook", "check", "for_syntax",
                          "syntax_ext", "syntax_rule"}) {
@@ -1721,6 +1725,20 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
       return false;
     }
     prims_.set_assume_loops_terminate(true);
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  // Step 19: `no collector;` has the language's programs allocate with
+  // calloc and free with free (docs/STEP19_NO_COLLECTOR.md). Languages
+  // built on this one inherit it.
+  if (d->symbol == "decl_no_collector") {
+    if (loading_lang_depth_ == 0) {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "'no collector' is a .lang declaration\n");
+      return false;
+    }
+    prims_.set_no_collector(true);
     ++stats_->decls_applied;
     return true;
   }
@@ -4763,6 +4781,22 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
   if (rt_lib.empty() && std::filesystem::exists("liblangwb_rt.a")) {
     rt_lib = "liblangwb_rt.a";
   }
+  // Step 19: a language with no collector links the runtime built without
+  // it, and no libgc.
+  const bool no_collector = prims_.no_collector() || ifa_bridge::last_program_no_collector();
+  if (no_collector && !rt_lib.empty()) {
+    std::string nc = (std::filesystem::path(rt_lib).parent_path() / "liblangwb_rt_nc.a").string();
+#ifdef LANGWB_RT_NC_LIB
+    if (!std::filesystem::exists(nc) && std::filesystem::exists(LANGWB_RT_NC_LIB)) nc = LANGWB_RT_NC_LIB;
+#endif
+    if (!std::filesystem::exists(nc)) {
+      diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                  "AOT runtime archive 'liblangwb_rt_nc.a' (no collector) not found\n");
+      std::filesystem::remove(ll_path);
+      return false;
+    }
+    rt_lib = nc;
+  }
   if (rt_lib.empty()) {
     diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "AOT runtime archive 'liblangwb_rt.a' not found\n");
     std::filesystem::remove(ll_path);
@@ -4792,9 +4826,10 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
       output_path,
       "-L/opt/homebrew/lib",
       "-L/usr/local/lib",
-      "-lgc",
       "-lm",  // libm primitives (`prim sqrt c_call "sqrt" (float64) -> float64;`)
+      "-lpthread",
   };
+  if (!no_collector) args.push_back("-lgc");
   std::vector<char *> argv;
   argv.reserve(args.size() + 1);
   for (auto &a : args) argv.push_back(a.data());
