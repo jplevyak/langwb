@@ -2696,6 +2696,126 @@ void compute_effects(FA *fa, const char *label) {
   }
 }
 
+// Unwritten objects (Step 18 W1, rule 8; docs/STEP18_CONCURRENCY.md §4).
+// Which object groups (CreationSets of record types) are written after
+// construction anywhere in the program, and which reach a written one
+// through their fields. A store is construction when its object is the
+// result of a `new` (how a constructor call and a record literal lower).
+// For each written group, its first write (by function and node order);
+// for each group written deep, a written group it reaches (itself if it is
+// written). Per contour, the groups it writes directly, so a query can
+// name the call that reaches a write.
+struct UnwrittenWrite {
+  PNode *pn = nullptr;
+  EntrySet *es = nullptr;
+};
+std::unordered_map<CreationSet *, UnwrittenWrite> g_cs_write;
+std::unordered_map<CreationSet *, CreationSet *> g_cs_written_deep;
+std::unordered_map<EntrySet *, std::set<CreationSet *>> g_es_writes;
+
+static bool is_record_cs(CreationSet *cs) { return cs && cs->sym && cs->sym->type_kind == Type_RECORD; }
+
+void compute_unwritten(FA *fa) {
+  g_cs_write.clear();
+  g_cs_written_deep.clear();
+  g_es_writes.clear();
+  if (!fa) return;
+  auto visible = [](Var *v, EntrySet *es) {
+    if (!v || !v->sym) return false;
+    const int depth = v->sym->nesting_depth;
+    return !(depth && depth != es->fun->sym->nesting_depth + 1 && es->display.n < depth);
+  };
+  auto is_new = [](Var *v) { return v && v->def && v->def->prim && v->def->prim->index == P_prim_new; };
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (EntrySet *es : f->ess) {
+      if (!es || !es->fun) continue;
+      for (PNode *pn : f->fa_all_PNodes) {
+        if (!pn || !pn->code || pn->code->kind != Code_SEND || !pn->prim) continue;
+        const int k = pn->prim->index;
+        if ((k != P_prim_setter && k != P_prim_set_index_object) || pn->rvals.n < 2) continue;
+        Var *obj = pn->rvals[1];
+        if (is_new(obj) || !visible(obj, es)) continue;
+        AVar *av = make_AVar(obj, es);
+        if (!av || !av->out) continue;
+        for (CreationSet *cs : *av->out) {
+          if (!is_record_cs(cs)) continue;
+          g_es_writes[es].insert(cs);
+          g_cs_write.emplace(cs, UnwrittenWrite{pn, es});
+        }
+      }
+    }
+  }
+  for (auto &[cs, w] : g_cs_write) g_cs_written_deep[cs] = cs;
+  // Deep: a group whose fields may hold a group written deep, to a fixed
+  // point (fields are the CreationSet's `vars`).
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (CreationSet *cs : fa->css) {
+      if (!is_record_cs(cs) || g_cs_written_deep.count(cs)) continue;
+      for (AVar *fv : cs->vars) {
+        if (!fv || !fv->out) continue;
+        for (CreationSet *x : *fv->out) {
+          auto it = g_cs_written_deep.find(x);
+          if (it == g_cs_written_deep.end()) continue;
+          g_cs_written_deep[cs] = it->second;
+          grew = true;
+          break;
+        }
+        if (g_cs_written_deep.count(cs)) break;
+      }
+    }
+  }
+}
+
+// The call in contour `from` through which the program reaches a write
+// into `target`: the first edge out of `from` on a shortest path of calls
+// to a contour that writes it. Null when `from` writes it itself, or no
+// call of `from` reaches a write.
+static PNode *unwritten_call_from(EntrySet *from, CreationSet *target) {
+  if (!from) return nullptr;
+  auto writes = [&](EntrySet *es) {
+    auto it = g_es_writes.find(es);
+    return it != g_es_writes.end() && it->second.count(target);
+  };
+  if (writes(from)) return nullptr;
+  std::unordered_map<EntrySet *, PNode *> first;  // contour -> the call out of `from` that reached it
+  std::vector<EntrySet *> work;
+  auto out = [](EntrySet *es, auto &&each) {
+    for (int i = 0; i < es->out_edge_map.n; ++i) {
+      Vec<AEdge *> *v = es->out_edge_map.v[i].value;
+      if (!es->out_edge_map.v[i].key || !v) continue;
+      for (AEdge *e : *v)
+        if (e && e->to) each(e);
+    }
+  };
+  out(from, [&](AEdge *e) {
+    if (!first.count(e->to)) {
+      first[e->to] = e->pnode;
+      work.push_back(e->to);
+    }
+  });
+  for (size_t i = 0; i < work.size(); ++i) {
+    EntrySet *es = work[i];
+    if (writes(es)) return first[es];
+    out(es, [&](AEdge *e) {
+      if (!first.count(e->to)) {
+        first[e->to] = first[es];
+        work.push_back(e->to);
+      }
+    });
+  }
+  return nullptr;
+}
+
+// "Node" for `Node::Node`, "Cons" for `List::Cons`, "record" for a record literal's type.
+static std::string unwritten_type_shown(CreationSet *cs) {
+  std::string n = cs && cs->sym && cs->sym->name ? cs->sym->name : "?";
+  if (n.rfind("record", 0) == 0) return "record";
+  size_t c = n.rfind("::");
+  return c == std::string::npos ? n : n.substr(c + 2);
+}
+
 // Parameter modes (Step 17 M0, a prototype of W1; docs/STEP17_OWNERSHIP.md).
 // For each contour (EntrySet) of each function, what it does with each
 // positional parameter's value, as ownership sees it:
@@ -3367,6 +3487,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
 
   // Deduplicate repeated Var* / (Fun*, EntrySet*) observations across PNodes.
   std::set<Var *> seen_vars;
+  std::vector<std::pair<EntrySet *, CreationSet *>> record_vals;  // Step 18 W1: the records it may be, by contour
   std::unordered_map<EntrySet *, size_t> es_slot;
   std::set<std::string> targets;  // Step 14 A1
   bool any_pure_call = false, any_impure_call = false;  // Step 14 A4
@@ -3444,6 +3565,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       if (vals.empty()) continue;
       saw_av = true;
       saw_any_value = true;
+      for (CreationSet *cs : vals)
+        if (is_record_cs(cs)) record_vals.push_back({es, cs});  // Step 18 W1
       for (CreationSet *cs : vals) {
         if (cs && cs->sym && cs->sym->fun) {
           fn_vals.insert(cs->sym->fun);  // Step 17 M2 (W6)
@@ -3685,6 +3808,28 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   for (const std::string &ct : closure_types) {
     if (!attr.closure_type.empty()) attr.closure_type += ' ';
     attr.closure_type += ct;
+  }
+  // Step 18 W1 (rule 8): unwritten when no record it may be is written
+  // deep. Otherwise the write that stops it, for the record of lowest id
+  // (a stable choice), and the call that reaches it from the node's contour.
+  if (!record_vals.empty()) {
+    attr.unwritten_known = true;
+    attr.unwritten = true;
+    std::sort(record_vals.begin(), record_vals.end(), [](const auto &a, const auto &b) {
+      return a.second->id != b.second->id ? a.second->id < b.second->id : a.first->id < b.first->id;
+    });
+    for (auto &[es, cs] : record_vals) {
+      auto it = g_cs_written_deep.find(cs);
+      if (it == g_cs_written_deep.end()) continue;
+      attr.unwritten = false;
+      CreationSet *target = it->second;
+      auto w = g_cs_write.find(target);
+      if (w != g_cs_write.end()) attr.unwritten_site = code_node(w->second.pn);
+      if (PNode *call = unwritten_call_from(es, target)) attr.unwritten_call = code_node(call);
+      attr.unwritten_reason = "a " + unwritten_type_shown(target) +
+                              (target == cs ? " it may be is written here" : " it reaches is written here");
+      break;
+    }
   }
   attr.call_targets.assign(targets.begin(), targets.end());
   attr.pure_known = any_pure_call || any_impure_call;
@@ -5044,6 +5189,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   }
   compute_purity(pdb->fa);
   compute_param_modes(pdb->fa);
+  compute_unwritten(pdb->fa);
 
   for (const auto &[ref_id, binder_node] : resolved.ref_to_binder) {
     if (binder_node) out_attrs->set_ref_binder(ref_id, binder_node->node_id);

@@ -724,6 +724,52 @@ extern "C" int64_t _CG_attr_param_mode_site(int64_t h, int64_t k) {
   return site ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(site)) : 0;
 }
 
+// Step 18 (W1, rule 8): whether the value of `h` may be shared because
+// nothing in the program writes any object it may be, or reaches, after
+// construction (joined over contours): 1 yes, 0 no or not a record value.
+static const langwb::ifa_bridge::NodeAttr *unwritten_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && a->unwritten_known) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+extern "C" int64_t _CG_attr_is_unwritten(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_is_unwritten")) return 0;
+  const auto *a = unwritten_attr(h);
+  return a && a->unwritten ? 1 : 0;
+}
+// A write that stops it (a node), or 0.
+extern "C" int64_t _CG_attr_unwritten_site(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_unwritten_site")) return 0;
+  const auto *a = unwritten_attr(h);
+  if (!a || a->unwritten || !a->unwritten_site) return 0;
+  return g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(a->unwritten_site));
+}
+// The call in `h`'s function that reaches that write, or 0 (the write is
+// there, or not reached from it).
+extern "C" int64_t _CG_attr_unwritten_call(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_unwritten_call")) return 0;
+  const auto *a = unwritten_attr(h);
+  if (!a || a->unwritten || !a->unwritten_call) return 0;
+  return g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(a->unwritten_call));
+}
+static const char *gc_string(const std::string &out);
+// Why: "a Node it may be is written here", "a Cons it reaches is written here", or "".
+extern "C" const char *_CG_attr_unwritten_reason(int64_t h) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_unwritten_reason")) {
+    const auto *a = unwritten_attr(h);
+    if (a && !a->unwritten) out = a->unwritten_reason;
+  }
+  return gc_string(out);
+}
+
 // Step 17 M3: what a function does with each of its parameters, by a node
 // whose value is the function (a lambda, or a name bound to one): the
 // count, names and modes (joined over its contours: the strictest), why,
@@ -867,6 +913,8 @@ extern "C" int64_t _CG_stx_error(int64_t h, const char *msg) {
     langwb::diag::Builder b(langwb::diag::Severity::Error, "check", langwb::syntax::range_of(stx),
                             stx->node_id);
     b.printf("%s", msg ? msg : "static check failed");
+    for (langwb::diag::Diagnostic &n : g_meta_session->pending_notes) b.note(std::move(n));
+    g_meta_session->pending_notes.clear();
     for (langwb::diag::Diagnostic &n : langwb::syntax::expansion_notes(stx)) b.note(std::move(n));
   } else {
     langwb::diag::emitf(langwb::diag::Severity::Error, "check", langwb::diag::SourceRange{},
@@ -938,6 +986,19 @@ extern "C" const char *_CG_stx_location(int64_t h) {
   return gc_string(out);
 }
 
+// Step 18: a note at `at` for the next error this session reports
+// (`syntax_note`), after that error's own note: an error with several.
+extern "C" int64_t _CG_stx_note(int64_t at, const char *msg) {
+  if (!g_meta_session || !msg || !*msg) return 0;
+  langwb::diag::Diagnostic n;
+  n.severity = langwb::diag::Severity::Note;
+  n.code = "check";
+  n.range = langwb::syntax::range_of(g_meta_session->lookup(at));
+  n.message = msg;
+  g_meta_session->pending_notes.push_back(std::move(n));
+  return 0;
+}
+
 // Step 17 M1: an error at `h` with a note at `at` (`syntax_error_note`).
 extern "C" int64_t _CG_stx_error_note(int64_t h, const char *msg, int64_t at, const char *note) {
   if (!g_meta_session) return 0;
@@ -956,6 +1017,8 @@ extern "C" int64_t _CG_stx_error_note(int64_t h, const char *msg, int64_t at, co
       n.message = note;
       b.note(std::move(n));
     }
+    for (langwb::diag::Diagnostic &n : g_meta_session->pending_notes) b.note(std::move(n));
+    g_meta_session->pending_notes.clear();
     if (stx) {
       for (langwb::diag::Diagnostic &n : langwb::syntax::expansion_notes(stx)) b.note(std::move(n));
     }
@@ -1441,17 +1504,25 @@ AVar *transfer_arg(int64_t idx) {
 }
 }  // namespace
 
-extern "C" int64_t _CG_fa_emit_arg(int64_t idx) {
+// The result is argument `idx`'s value. When it is the same value (not a
+// copy), it also flows there (Step 18): a walk back from the result, as
+// IFA's store demand makes, reaches where the argument was made.
+static int64_t emit_arg(int64_t idx, bool same_value) {
   AVar *av = transfer_arg(idx);
   if (!av || !av->out || av->out->n == 0) return 0;
-  langwb::ifa_bridge::prim_emit_result(g_transfer_session->pn, g_transfer_session->es, av->out);
+  PNode *pn = g_transfer_session->pn;
+  EntrySet *es = g_transfer_session->es;
+  langwb::ifa_bridge::prim_emit_result(pn, es, av->out);
+  if (same_value)
+    if (AVar *res = langwb::ifa_bridge::prim_result_avar(pn, es, 0)) flow_vars(av, res);
   return 1;
 }
+extern "C" int64_t _CG_fa_emit_arg(int64_t idx) { return emit_arg(idx, true); }
 
 // Step 17 M2: `transfer_result_copy(k)`: argument `k`'s value, as a copy.
 extern "C" int64_t _CG_fa_emit_copy(int64_t idx) {
   if (g_transfer_session && g_transfer_session->pn) langwb::ifa_bridge::note_result_is_copy(g_transfer_session->pn);
-  return _CG_fa_emit_arg(idx);
+  return emit_arg(idx, false);
 }
 
 // Step 17 M5: `transfer_result_lends(k, mutable)`: the result is argument
@@ -1747,6 +1818,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_free_id_eq", true);
   reg_i64("stx_error", false);
   reg_i64("stx_error_note", false);
+  reg_i64("stx_note", false);
   reg_i64("stx_warning", false);
   reg_i64("stx_core_child", true);
   reg_i64("attr_type_count", true);
@@ -1759,7 +1831,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
-                           "attr_fn_param_name", "attr_fn_param_mode_reason"}) {
+                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =
                                     [](PNode *pn, EntrySet *es) {
@@ -1795,6 +1867,9 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_result_borrow", true);
   reg_i64("attr_fn_param_mode", true);
   reg_i64("attr_fn_param_mode_site", true);
+  reg_i64("attr_is_unwritten", true);
+  reg_i64("attr_unwritten_site", true);
+  reg_i64("attr_unwritten_call", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
                                                   .transfer =
                                                       [](PNode *pn, EntrySet *es) {

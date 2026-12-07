@@ -1,0 +1,26 @@
+#lang own
+# dag_bad.own — dag.own's twin: `leaf` is renamed, so it can't be shared
+# (rule 8): renaming it would rename the leaf of both `a` and `b`. The
+# error names the write that stops sharing, and the call that reaches it.
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+
+fn size(n) {
+  1 + sizes(&n.kids)
+}
+
+fn sizes(l) {
+  match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) }
+}
+
+fn rename(n) { n.label = "renamed"; }
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  rename(&mut leaf);
+  let a = Node("a", Cons(leaf, Nil));
+  let b = Node("b", Cons(leaf, Nil));
+  let root = Node("root", Cons(a, Cons(b, Nil)));
+  println(size(&root));
+}

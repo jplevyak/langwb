@@ -1,0 +1,28 @@
+#lang own
+# dag_split.own — sharing when only some values of a type are written
+# (docs/STEP18_CONCURRENCY.md §2.3): `root` is renamed, `leaf` is not. IFA
+# keeps the written Node apart from the others (`separate written objects;`
+# in own.lang, W2), so `leaf` is still shared by `a` and `b`.
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+
+fn size(n) {
+  1 + sizes(&n.kids)
+}
+
+fn sizes(l) {
+  match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) }
+}
+
+fn rename(n) { n.label = "renamed"; }
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let a = Node("a", Cons(leaf, Nil));
+  let b = Node("b", Cons(leaf, Nil));   # shared: nothing writes this Node
+  let root = Node("root", Cons(a, Cons(b, Nil)));
+  rename(&mut root);
+  println(root.label);                  # renamed
+  println(size(&root));                 # 5
+}

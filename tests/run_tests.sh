@@ -5021,9 +5021,9 @@ _expect_file "s17_m1_buffer" "examples/own/buffer.own"
 _expect_file "s17_m1_apply" "examples/own/apply.own"
 _expect_file_error "s17_m1_use_after_move" "examples/own/stack_bad.own" "19:2: error: 'p' was moved into 'push' at 18:15"
 # The note is the callee's reason, where it happens (M2: the store in push).
-_expect_file_error "s17_m1_move_reason" "examples/own/stack_bad.own" "10:17: note: push stores it into field 'head' of a new object"
+_expect_file_error "s17_m1_move_reason" "examples/own/stack_bad.own" "10:4: note: push stores it into field 'items' of another object"
 _expect_file_error "s17_m1_shared_to_writer" "examples/own/stack_bad.own" "23:7: error: needs &mut, not &"
-_expect_file_error "s17_m2_writer_note" "examples/own/stack_bad.own" "10:4: note: push stores into its field 'items'"
+_expect_file_error "s17_m2_writer_note" "examples/own/stack_bad.own" "11:4: note: push stores into its field 'size'"
 _expect_file_error "s17_m1_borrow_to_keeper" "examples/own/stack_bad.own" "28:15: error: needs an owned value, not a borrow"
 _expect_file_error "s17_m1_moved_in_branch" "examples/own/stack_bad.own" "error: 'r' was moved into 't' at 33:28"
 _expect_file_error "s17_m1_field_not_put_back" "examples/own/stack_bad.own" "error: 's.items' is moved out and never put back"
@@ -5302,7 +5302,7 @@ mkdir -p "$AOT_TMP_DIR/oracle_moves"
   > "$AOT_TMP_DIR/oracle_moves/quiet.lang"
 fo43_case() {
   local name="$1" body="$2" want="$3"
-  printf '#lang %s/oracle_moves/quiet\ntype Box = Box(v);\ntype Holder = Holder(b);\nfn keep(b) { Holder(b) }\nfn twice(b) { let h = keep(b); b.v }\nfn main() { %s }\n' \
+  printf '#lang %s/oracle_moves/quiet\ntype Box = Box(v);\ntype Holder = Holder(b);\nfn keep(b) { b.v = b.v; Holder(b) }\nfn twice(b) { let h = keep(b); b.v }\nfn main() { %s }\n' \
     "$AOT_TMP_DIR" "$body" > "$AOT_TMP_DIR/oracle_moves/$name.own"
   local got
   got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/oracle_moves/$name.own" 2>&1)" || true
@@ -5630,6 +5630,41 @@ for case in "cells_one_group||cells|same" "cells_root_demand|$SPLIT|cells|differ
   if [[ -z "$w1" || -z "$w2" ]]; then got=missing; elif [[ "$w1" == "$w2" ]]; then got=same; else got=differ; fi
   if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s18_m0_$name]: the tasks' writes are $got ('$w1' / '$w2'), expected $want" >&2; FAIL=$((FAIL + 1)); fi
+done
+
+# Step 18, M1 (rule 8): a value nothing writes, with no drop, is shared, not
+# moved (docs/STEP18_CONCURRENCY.md §2.2). Each program runs the same under
+# the JIT, AOT and the oracle; each twin's error names the write that stops
+# sharing, and the call that reaches it.
+for prog in dag dag_split persist; do
+  _expect_file "s18_m1_$prog" "examples/own/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
+  if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m1_${prog}_oracle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  rm -f "$AOT_TMP_DIR/s18_$prog"
+  if "$LANGWB" build "examples/own/$prog.own" -o "$AOT_TMP_DIR/s18_$prog" >/dev/null 2>&1 &&
+     [[ "$("$AOT_TMP_DIR/s18_$prog" 2>&1)" == "$(cat "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s18_m1_${prog}_aot]" >&2; FAIL=$((FAIL + 1)); fi
+done
+_expect_file_error "s18_m1_dag_bad" "examples/own/dag_bad.own" "23:25: error: 'leaf' was moved into 'Cons' at 22:25"
+_expect_file_error "s18_m1_dag_bad_write" "examples/own/dag_bad.own" \
+  "17:17: note: it can't be shared: a Node it may be is written here"
+_expect_file_error "s18_m1_dag_bad_call" "examples/own/dag_bad.own" "21:2: note: the write is reached through this call"
+_expect_file_error "s18_m1_persist_bad" "examples/own/persist_bad.own" "16:18: error: 'tail' was moved into 'Cons' at 15:18"
+_expect_file_error "s18_m1_persist_bad_write" "examples/own/persist_bad.own" \
+  "11:22: note: it can't be shared: a Cons it may be is written here"
+# A borrow of a value that may be shared can be stored, as the value can
+# (persist.own's `insert` builds new nodes from a `match`'s borrowed parts).
+got="$("$LANGWB" examples/own/persist.own 2>&1 | grep -c "can't be stored" || true)"
+if [[ "$got" == "0" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s18_m1_store_shared_borrow]: $got rule 3 errors in persist.own" >&2; FAIL=$((FAIL + 1)); fi
+# With every type given a drop, nothing is shared: the twins' moves are
+# errors again (and the oracle agrees with the checker).
+for prog in dag persist; do
+  python3 -I tests/own_drop_everything.py "examples/own/$prog.own" > "$AOT_TMP_DIR/drop_everything/$prog.own"
+  got="$(OWN_ORACLE=1 "$LANGWB" "$AOT_TMP_DIR/drop_everything/$prog.own" 2>&1)" || true
+  if [[ "$got" == *"error: "* && "$got" != *"own oracle"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s18_m1_drop_everything_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
 rm -rf "$STG"

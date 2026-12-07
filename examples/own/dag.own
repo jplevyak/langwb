@@ -1,0 +1,23 @@
+#lang own
+# dag.own — sharing (docs/STEP18_CONCURRENCY.md §2.3, rule 8): `leaf` has
+# two parents. Nothing in the program writes a Node or a List, so using
+# `leaf` again after it is moved into `a` shares it: no Rc, no copy.
+
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+
+fn size(n) {                            # nodes reached, a shared one twice
+  1 + sizes(&n.kids)
+}
+
+fn sizes(l) {
+  match &l { Nil => 0, Cons(k, rest) => size(&k) + sizes(&rest) }
+}
+
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let a = Node("a", Cons(leaf, Nil));
+  let b = Node("b", Cons(leaf, Nil));   # leaf is shared: nothing writes a Node
+  let root = Node("root", Cons(a, Cons(b, Nil)));
+  println(size(&root));                 # 5
+}

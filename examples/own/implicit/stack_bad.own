@@ -16,7 +16,7 @@ fn push(s, x) {
 fn size(s) { s.size }
 
 fn use_after_move(s) {
-  let p = Point(1, 2);
+  let p = Point(1, 2); p.y = 3;       # written: rule 8 doesn't share it
   push(s, p);
   p.x                                # p moved into push
 }
@@ -27,13 +27,13 @@ fn shared_to_writer(s) {
 }
 
 fn borrow_to_keeper(s) {
-  let q = Point(5, 6);
+  let q = Point(5, 6); q.y = 7;
   let r = &q;
   push(s, r)                        # push keeps x: r is a borrow
 }
 
 fn moved_in_branch(s) {
-  let r = Point(7, 8);
+  let r = Point(7, 8); r.y = 9;
   let t = if size(s) > 1 { r } else { Point(0, 0) };
   r.y                                # r moved in one branch
 }
@@ -51,7 +51,7 @@ fn whole_after_field(s) {
 }
 
 fn moved_in_loop(s) {
-  let p = Point(9, 9);
+  let p = Point(9, 9); p.y = 0;
   let i = 0;
   while i < 2 {
     push(s, p);                 # p moved in the first iteration

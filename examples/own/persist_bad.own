@@ -1,0 +1,20 @@
+#lang own
+# persist_bad.own — persist.own's twin: `set_head` writes a list cell in
+# place, so the lists that share `tail` can't share it (rule 8): writing
+# it through `a` would change `b` too. The error names the write.
+
+type List = Nil | Cons(head, tail);
+type Tree = Leaf | Node(key, val, left, right);
+
+fn sum(l) { match &l { Nil => 0, Cons(h, t) => h + sum(&t) } }
+
+fn set_head(l, h) { l.head = h; }
+
+fn main() {
+  let tail = Cons(3, Cons(4, Nil));
+  let a = Cons(1, tail);
+  let b = Cons(2, tail);                 # tail was moved into a
+  set_head(&mut tail, 5);
+  println(sum(&a));
+  println(sum(&b));
+}

@@ -4,6 +4,7 @@
 #include <functional>
 #include <vector>
 
+#include "diag/diagnostic.h"
 #include "ifa_bridge/prim_registry.h"
 #include "macro/expander.h"
 #include "parse/grammar_def.h"
@@ -31,6 +32,9 @@ struct MetaSession {
   std::unordered_map<std::string, std::string> hygienic_nterms;
   // Set by `stx_error(node, msg)` to abort expansion or static checking cleanly.
   bool had_error = false;
+  // Step 18: notes `syntax_note` queued for the next error this session
+  // reports (`syntax_error`, `syntax_error_note`), after its own note.
+  std::vector<diag::Diagnostic> pending_notes;
   // Running a syntax macro or hook, which has no analysis results: an
   // `attr_*` call (through a `for_syntax` helper, which may use them) is an
   // error rather than a silent 0.

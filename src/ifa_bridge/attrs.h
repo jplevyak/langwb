@@ -102,6 +102,17 @@ struct NodeAttr {
   // name them (`closure:<function>`, space-separated when it may be a
   // closure of several functions; `analysis_closure_type_name`).
   std::string closure_type;
+  // Step 18 (W1, rule 8): `unwritten_known` when the node's value may be a
+  // record; then `unwritten` when no object it may be, nor any it reaches
+  // through fields, is written after construction anywhere in the program
+  // (joined over contours). Otherwise a write that prevents it, why ("a
+  // Node it may be is written here"), and the call in the node's own
+  // function that reaches the write (null when the write is there).
+  bool unwritten_known = false;
+  bool unwritten = false;
+  const syntax::SyntaxObj *unwritten_site = nullptr;
+  const syntax::SyntaxObj *unwritten_call = nullptr;
+  std::string unwritten_reason;
   const int64_t *field_const(const std::string &name) const {
     for (const auto &[n, v] : field_const_i64) {
       if (n == name) return &v;

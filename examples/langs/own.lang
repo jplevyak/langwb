@@ -774,6 +774,30 @@ for_syntax own_why_at => fn(e) =>
            else if k == 0 - 4 then own_once_site(own_nth(e, 3))
            else 0 in
   if at != 0 then at else own_nth(e, 2);
+# Rule 8 (Step 18): a value that nothing in the program writes after it is
+# built (nor anything it reaches), and that reaches no type with a `drop`,
+# is shared, not moved: using it again is fine.
+for_syntax own_shares => fn(u) =>
+  if analysis_is_unwritten(u) then own_set_needs_drop(own_node_set(u, 0, ""), "") == false else false;
+# A borrow `a` that is as good as its value (rule 8): of a value that may
+# be shared, or of one that holds no record and is not a closure.
+for_syntax own_borrow_is_value => fn(a) =>
+  if own_is_lambda(a) then false
+  else if own_shares(a) then true
+  else if analysis_field_count(a) > 0 then false
+  else string_length(analysis_closure_type_name(a)) == 0;
+# Why the value moved at `site` couldn't be shared: the write that stops
+# it, and the call that reaches the write (rule 8's notes), queued for the
+# next error.
+for_syntax own_unshared_notes => fn(site) =>
+  let w = analysis_unwritten_site(site) in
+  if w == 0 then 0
+  else if own_set_needs_drop(own_node_set(site, 0, ""), "") then 0
+  else {
+    syntax_note(w, cat3("it can't be shared: ", analysis_unwritten_reason(site), ""));
+    let c = analysis_unwritten_call(site) in
+    if c != 0 then syntax_note(c, "the write is reached through this call") else 0
+  };
 # A use of a moved place `e` at `n`.
 for_syntax own_report => fn(n, e, how) =>
   let site = own_nth(e, 2) in
@@ -783,8 +807,12 @@ for_syntax own_report => fn(n, e, how) =>
              else if own_nth(e, 1) == 0
              then cat3(own_q(own_place(e)), " was moved into ", own_into(e))
              else cat3(own_q(own_place(e)), " was moved out", "") in
-  let where = if own_nth(e, 4) == 0 - 3 then "" else cat3(" at ", syntax_location(site), "") in
-  syntax_error_note(n, cat3(what, how, where), own_why_at(e), own_why(e));
+  let where = if own_nth(e, 4) == 0 - 3 then "" else cat3(" at ", syntax_location(site), "") in {
+    if own_nth(e, 4) == 0 - 4 then 0
+    else if (if own_nth(e, 4) >= 0 then own_call_of(own_nth(e, 3), "own_drop") else false) then 0
+    else own_unshared_notes(site);
+    syntax_error_note(n, cat3(what, how, where), own_why_at(e), own_why(e))
+  };
 
 # Single-child wrappers (passthrough, paren) are transparent.
 for_syntax own_unwrap => fn(n) =>
@@ -942,10 +970,10 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     (if own_is_borrow_local(moved, u) then own_borrow_use(u, moved)
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
-     else if own_owned(u) then {
+     else if own_owned(u) then (if own_shares(u) then own_use(u, moved) else {
        own_mv_moves(u);
        own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
-     }
+     })
      # A closure that keeps a value with a drop moves too (FO-40): it
      # owns what it keeps.
      else if own_closure_droppable(u, moved) then { own_mv_moves(u); own_entry(u, 0, u, into, k, own_use(u, moved)) }
@@ -955,6 +983,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     let f = syntax_core_child(u, "field") in
     let m = own_use_field(id, f, u, moved) in
     if own_is_borrow_local(moved, id) then m
+    else if own_shares(u) then m
     else if own_owned(u) then own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3)) else m
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
@@ -1403,7 +1432,12 @@ for_syntax own_arg => fn(call, i, a, moved) =>
   else if own_implicit_lend(call, i, a, moved) != 0 then own_walk_lent(own_unwrap(a), moved)
   else if own_is_borrow_arg(a, moved) then {
     let shared = if own_is_lend(a) then own_call_of(a, "own_ref") else own_borrow_kind(a, moved) == 0 in
-    if own_is_constructor_call(call) then own_store_error(a, "in a new object")
+    # Rule 8: a borrow of a value that may be shared is the value: it can
+    # be stored, or kept, like the value. So is a borrow of a number or a
+    # string (a value with no record in it, or none at all: code a copy of
+    # the function never reaches).
+    if own_borrow_is_value(a) then 0
+    else if own_is_constructor_call(call) then own_store_error(a, "in a new object")
     else if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
     else if (if mode == 1 then shared else false) then own_mode_error(call, i, a, "needs &mut, not &")
     else own_check_mut_through(a, moved);

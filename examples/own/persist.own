@@ -1,0 +1,41 @@
+#lang own
+# persist.own — persistent data (docs/STEP18_CONCURRENCY.md §3, rule 8):
+# nothing writes a List or a Tree, so they are shared. Two lists share a
+# tail; `insert` returns a new map that shares every subtree it doesn't
+# touch, and the old map is still there.
+
+type List = Nil | Cons(head, tail);
+type Tree = Leaf | Node(key, val, left, right);
+
+fn sum(l) { match &l { Nil => 0, Cons(h, t) => h + sum(&t) } }
+
+fn insert(t, k, v) {                     # a new path to k; the rest is shared
+  match t {
+    Leaf => Node(k, v, Leaf, Leaf),
+    Node(key, val, l, r) =>
+      if k < key { Node(key, val, insert(l, k, v), r) }
+      else if k > key { Node(key, val, l, insert(r, k, v)) }
+      else { Node(k, v, l, r) },
+  }
+}
+
+fn find(t, k) {
+  match &t {
+    Leaf => 0 - 1,
+    Node(key, val, l, r) =>
+      if k == key { val } else if k < key { find(&l, k) } else { find(&r, k) },
+  }
+}
+
+fn main() {
+  let tail = Cons(3, Cons(4, Nil));
+  let a = Cons(1, tail);
+  let b = Cons(2, tail);                 # shares a's tail
+  println(sum(&a));                      # 8
+  println(sum(&b));                      # 9
+  let m1 = insert(insert(insert(Leaf, 5, 50), 2, 20), 8, 80);
+  let m2 = insert(m1, 2, 21);            # shares m1's right subtree
+  println(find(&m1, 2));                 # 20: m1 is unchanged
+  println(find(&m2, 2));                 # 21
+  println(find(&m2, 8));                 # 80
+}

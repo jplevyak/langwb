@@ -54,7 +54,7 @@ fn make_adder(bag) {
 
 fn main() {
   let bag = Bag(Nil, 0);
-  lend_to_keeper(Box(1));
+  let b = Box(1); b.v = 2; lend_to_keeper(b);
   closure_in_record(&bag);
   closure_to_keeper(&bag);
   use_after_capture(&mut bag);

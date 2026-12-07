@@ -55,14 +55,14 @@ fn insert_at(n) { n.key = n.key + 1; 0 }
 
 fn main() {
   let m = Map(Leaf, 0);
-  let e = Entry("x");
+  let e = Entry("x"); e.name = "w";
   local_ref();
   root_of_local();
   alias_local();
   root_while_reset(m);
   root_ref(Map(Leaf, 0));                # needs a borrow: the result borrows it
   keep_entry(m, e);
-  detach_left(Node(1, Entry("y"), Leaf, Leaf));
+  let t = Node(2, Entry("z"), Leaf, Leaf); t.key = 3; detach_left(Node(1, Entry("y"), t, Leaf));
   grow_shared(m);
   0
 }

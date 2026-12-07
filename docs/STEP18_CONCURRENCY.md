@@ -26,12 +26,14 @@
 > from another's (two calls deep too), and Calc's records apart without
 > W11's flag, with pyc's suite and corpus unchanged (FT-7). The plan is revised (§11).
 >
-> **M1 in progress (2026-12-07): W2 is real.** A language declares
+> **M1 done (2026-12-07).** W2 is real: A language declares
 > `separate written objects;` and IFA keeps the written objects of each of
 > its types apart from the unwritten ones; the store walk is call-context
 > matched (FT-2's helper case, `dag_helper`); a violation's reach undoes a
-> parent-first join by default, and Calc has no W11 flag. Next: rule 8 in
-> Own's move checker with `analysis_is_unwritten` (§10, M1).
+> parent-first join by default, and Calc has no W11 flag. Rule 8 is in
+> Own's move checker: `dag`, `dag_split` and `persist` run under the JIT,
+> AOT and the oracle, and the twins name the write that stops sharing
+> (§10, M1).
 
 ---
 
@@ -238,15 +240,16 @@ fn main() {
 }
 ```
 
-Its twin adds `fn rename(n) { n.label = "renamed"; }` (and a blank line)
-at line 14, and calls `rename(&mut leaf);` after `root` is made (line 21). Renaming `leaf`
+Its twin (`dag_bad.own`) adds `fn rename(n) { n.label = "renamed"; }` and
+calls `rename(&mut leaf);` right after `leaf` is made. Renaming `leaf`
 would rename the leaf of both `a` and `b`, which is the aliasing rule 1
 exists to prevent:
 
 ```text
-dag_bad.own:19:26: error: 'leaf' used after it was moved (18:26)
-  14:16: note: it can't be shared: a Node it may be is written here
-  21:3: note: called here, on 'leaf'
+dag_bad.own:23:25: error: 'leaf' was moved into 'Cons' at 22:25
+dag_bad.own:22:25: note: moved here
+dag_bad.own:17:17: note: it can't be shared: a Node it may be is written here
+dag_bad.own:21:2: note: the write is reached through this call
 ```
 
 A third program, `dag_split.own`, renames `root` instead of `leaf`. It is
@@ -770,6 +773,47 @@ IFA): `make test` green, `test_pyc.py` 650/0 on both backends.
 `collections_more` timed out once under load (as in FT-7) and compiles in
 the same time alone with and without `PYC_JOINVIOL=0`.
 
+**Rule 8** (2026-12-07). Three queries (W1 as a query, per node, joined
+over contours): `analysis_is_unwritten(n)`, `analysis_unwritten_site(n)`
+and `analysis_unwritten_reason(n)` (the write that stops sharing, and
+"a Node it may be is written here" or "a Cons it reaches ..."), and
+`analysis_unwritten_call(n)` (the call in `n`'s function that reaches the
+write). `compute_unwritten` in `bridge.cc` finds each group's writes and
+which groups reach a written one. In `own.lang`, `own_consume` doesn't
+record a move of a value `own_shares` (unwritten, and reaching no type
+with a `drop`), so the oracle (FO-43) doesn't mark it either, and
+`own_report` adds the two notes. `dag.own`, `dag_split.own` and
+`persist.own` run the same under the JIT, AOT and the oracle; `dag_bad`
+and `persist_bad` name the write; with every type given a drop (the
+drop-everything twins) nothing is shared. `make test`: 1185 passed.
+
+- **FT-9. A primitive's result that is its argument didn't flow from it.**
+  `transfer_result_argument` and `transfer_result_lends` gave the result
+  the argument's types, with no link, so the store walk stopped at
+  `own_mut(root)` and `dag_split` stayed one group. Now the argument flows
+  into the result (`flow_vars`); `transfer_result_copy` doesn't (a copy is
+  another object). With rule 8 off, the whole suite is unchanged by it.
+- **FT-10. Step 17's twins moved values nothing writes.** Under rule 8
+  those moves are shares, and 14 tests lost their errors: `stack_bad`'s
+  `Point`s, `tree_bad`'s `Leaf` (`detach_left`) and `Entry`, the FO-43
+  oracle's `Box`. Each twin now writes what it moves, on the line that
+  makes it (`let p = Point(1, 2); p.y = 3;`), so every line number the
+  tests name is the same; the FO-43 template's `keep` writes its `Box`. A
+  write elsewhere wouldn't do: W2 keeps a written object apart from the
+  twin's. Two of `push`'s notes changed: its `Point`s are now two groups,
+  so it has two contours, and the join reports another true reason
+  (`10:4 ... field 'items' of another object`, `11:4 ... its field
+  'size'`).
+- **FT-11. A borrow of a shared value is the value.** `persist.own`'s
+  `insert` matches its parameter, so the parts are borrows (Step 17 M5),
+  and rule 3 refused storing them in the new node. A borrow is now stored
+  or kept like its value when the value may be shared, or holds no record
+  (a number, a string). The checker also runs on contour copies a check's
+  split made; in the copy for `insert(Leaf, ...)` the `Node` arm is never
+  reached, has no analysis facts, and counts as holding no record.
+- **FT-12. An error with two notes.** `syntax_error_note` takes one.
+  `syntax_note(at, msg)` queues a note for the session's next error,
+  after its own note.
 - **FT-8. The M0 programs are minilang, and the demand is a language's.**
   `examples/own/m0_tasks/shared_ml.lang` is minilang with the declaration;
   the tests run each program with `#lang shared_ml` in place of its first
