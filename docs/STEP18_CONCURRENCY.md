@@ -24,7 +24,7 @@
 > half a millisecond; three IFA demand actuators (behind spike variables)
 > keep written objects apart from unwritten ones, one task's objects apart
 > from another's (two calls deep too), and Calc's records apart without
-> W11's flag. The plan is revised (§11).
+> W11's flag, with pyc's suite and corpus unchanged (FT-7). The plan is revised (§11).
 
 ---
 
@@ -712,8 +712,10 @@ actuators. `tests/run_tests.sh` pins the answers (`s18_m0_*`).
   `qadd`'s contours, but each split contour's record joins its parent's
   group (parent-first), so the exponents merge again. IFA's JOINSPLIT
   undoes exactly that join, but only on an unrepresentable element. With
-  a violation's backward reach as a demand too (one condition), the whole
-  suite passes without W11.
+  a violation's backward reach as a demand too, when every creation point
+  is in a contour the constant demand split (`es_wants_any_constants`),
+  the whole suite passes without W11. (Any violation was too broad for
+  pyc: FT-7.)
 - **FT-6. Naming the demand up front is enough.** The design (W2) has a
   check find the conflict, rewrite the use into a demand primitive, and
   run the analysis again. In the spike the front end names the types (and
@@ -723,11 +725,26 @@ actuators. `tests/run_tests.sh` pins the answers (`s18_m0_*`).
   program, the suite passes and nothing else splits. No primitive, no
   extra round.
 
+- **FT-7. pyc.** `IFA_SPIKE_JOINVIOL` changes IFA for every front end,
+  so pyc (at `ea0c4fd7`, with the spike's IFA diff applied) was run with
+  the same binary both ways. Without the variable everything is as on
+  pyc's main: `ifa --test` 58/0, `test-ir` 0 failed, `test_pyc.py` 650/0
+  on both backends, the explorer smoke and DParser checks
+  (`test-links` needs a git checkout and was skipped). With the first
+  version (any violation's reach a demand), two programs no longer
+  compiled: `itertools_more` (`expression has no type` in
+  `combinations`) and `pathlib_glob` (`illegal call argument type`).
+  Adding `higher_stages_idle` fixed only the second. Tying it to the
+  constant demand (FT-5's condition) fixed both: `test_pyc.py` 650/0 on
+  both backends, and the shedskin sweep (77 programs) identical program
+  for program, 76 compiled and `othello3` timing out both ways. The other
+  two spike actuators are inert on pyc (it names no demands). Two compile
+  timeouts in one run (`collections_dict_subclasses`,
+  `collections_more`) were load: alone, each compiles in 12 s both ways.
+
 **Not done in M0:** the race check itself (pairs of concurrent segments,
-§4), sharing in the move checker (rule 8), the store walk through a shared
-helper (FT-2), and pyc: `IFA_SPIKE_JOINVIOL` changes IFA for every front
-end and must be measured on pyc's suite and corpus before it is a
-default.
+§4), sharing in the move checker (rule 8), and the store walk through a
+shared helper (FT-2).
 
 ---
 
@@ -746,8 +763,8 @@ After M0 (2026-12-06):
   their actuators (no `LANGWB_SPIKE_*`), a `.lang` declaration by which a
   language names its types (Own: all of them), the store walk
   call-context matched or shown not to need it (FT-2's helper case), and
-  JOINSPLIT on violations measured on pyc's suite and corpus before it is
-  IFA's default. Then Calc drops W11's flag (`s18_m0_calc_*` become the
+  JOINSPLIT on a constant-split violation as IFA's default (pyc's suite
+  and corpus are unchanged by it: FT-7). Then Calc drops W11's flag (`s18_m0_calc_*` become the
   `s16_units_*` tests again), and rule 8 goes into Own's move checker
   with `analysis_is_unwritten` (W1 as a query), as planned.
 - **Roots come from `spawn`** (M3): each `spawn` site's closure is a
