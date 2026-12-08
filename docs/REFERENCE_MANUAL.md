@@ -640,6 +640,8 @@ being expanded), unless it says otherwise.
 | `analysis_effect_group(n, i)`, `analysis_effect_type(n, i)`, `analysis_effect_writes(n, i)` | effect `i`'s group (an id, the same for one group wherever it is asked), its type's name, and `1` when it is written |
 | `analysis_effect_site(n, i)`, `analysis_effect_made(n, i)` | an access (a node: the write, when there is one) and where the group is made |
 | `analysis_effect_via(n, i)` | when only some contours of `n`'s function have the effect: a call from outside the function (climbing its recursive calls) that reaches one of them; `0` otherwise (Step 18 M4) |
+| `analysis_value_group_count(n)`, `analysis_value_group(n, i)`, `analysis_value_group_type(n, i)` | the record groups `n`'s value may be (ids, as an effect's: by where they are made), and their types' names (Step 19) |
+| `analysis_group_reaches(g, h)` | `1` when an object of group `g` may hold one of group `h` through one or more fields (records only; `g == h`: a cycle through `g`) (Step 19) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)
@@ -703,7 +705,11 @@ takes one away and returns `1` when it was the last, and
 string). The counts are kept beside each block's size, not in a header,
 so a static value is never counted; they change under a lock once a
 program has started a thread (Step 19, Own's strings, handles and shared
-values).
+values). `_CG_wb_cells(n)` allocates `n` int64 cells, zeroed, which
+`_CG_wb_cell(p, i)` reads and `_CG_wb_set_cell(p, i, v)` writes; freed
+with `_CG_wb_free` (a run-time check's counters that a closure reads
+while they change: a captured variable assigned later is boxed by code
+generation, and nothing frees the box; Own's oracle, Step 19).
 
 And a **race oracle** for fork-join tasks run one after another (Own's
 `scope` and `spawn` under its oracle, Step 18 M5): `_CG_wb_scope_begin(0)`

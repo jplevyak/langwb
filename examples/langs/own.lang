@@ -739,9 +739,9 @@ analysis_form_macro assign_e =>
   if syntax_property(n, "own_mv_reset") == 0 then set
   else
     let x = syntax_text(own_unwrap(lhs)) in
-    syntax_replace(syntax_replace(syntax_replace(
-      syntax_template("expr", "{ $1; __F__ = 0; __W__ = __W__ + 1; __U__ = __U__ + 1 }", set),
-      "__F__", own_mv_flag(lhs, x)), "__W__", own_mv_writes(lhs, x)), "__U__", own_mv_uses(lhs, x));
+    syntax_replace(syntax_replace(
+      syntax_parse("expr", cat3("{ __SET__; own_rt_set_cell(__S__, 0, 0); ", own_mv_bump("1"), cat3(own_mv_bump("2"), "0 }", ""))),
+      "__S__", own_mv_state(lhs, x)), "__SET__", set);
 
 # ---------------------------------------------------------------------------
 # The oracle on moves (FO-43): a flag per variable, set where the checker
@@ -762,23 +762,34 @@ for_syntax own_leaf => fn(n) =>
 # on, the writes (every use) when it is made; its flag is a closure that
 # reads `x`'s, so a use of `r` traps if `x` was moved, or used in a way
 # that conflicts with `r`, since.
+# A tracked variable's flag and counts are three cells on the heap
+# (`__own_st_x__`: 0 moved, 1 writes, 2 uses), made with it and freed at
+# its scope's end. (Plain variables a borrow's closure reads while they
+# change would be boxed by code generation, and the boxes never freed:
+# Step 19.) A borrow's flag (`__own_mv_r__`) is a closure that reads them.
+prim own_rt_cells c_call "_CG_wb_cells";
+prim own_rt_cell c_call "_CG_wb_cell";
+prim own_rt_set_cell c_call "_CG_wb_set_cell";
 for_syntax own_mv_flag => fn(n, name) => syntax_identifier_like(n, cat3("__own_mv_", name, "__"));
-for_syntax own_mv_writes => fn(n, name) => syntax_identifier_like(n, cat3("__own_wr_", name, "__"));
-for_syntax own_mv_uses => fn(n, name) => syntax_identifier_like(n, cat3("__own_us_", name, "__"));
+for_syntax own_mv_state => fn(n, name) => syntax_identifier_like(n, cat3("__own_st_", name, "__"));
 for_syntax own_mv_seen => fn(n, name) => syntax_identifier_like(n, cat3("__own_g_", name, "__"));
-# A tracked variable's flag and counts, declared: `{ let M = 0; let W = 0; let U = 0; $1 }`.
+# Text reading and updating cell `i` of the state `__S__`.
+for_syntax own_mv_get => fn(i) => cat3("own_rt_cell(__S__, ", i, ")");
+for_syntax own_mv_bump => fn(i) => cat3(cat3("own_rt_set_cell(__S__, ", i, ", "), own_mv_get(i), " + 1); ");
 for_syntax own_mv_vars => fn(at, name, rest) =>
-  syntax_replace(syntax_replace(syntax_replace(
-    syntax_template("expr", "{ let __M__ = 0; let __W__ = 0; let __U__ = 0; $1 }", rest),
-    "__M__", own_mv_flag(at, name)), "__W__", own_mv_writes(at, name)), "__U__", own_mv_uses(at, name));
+  syntax_replace(
+    syntax_template("expr", "{ let __S__ = own_rt_cells(3); let __r__ = { $1 }; own_rt_free(__S__); __r__ }", rest),
+    "__S__", own_mv_state(at, name));
 # The borrow's flag: 1 when what it borrows was moved, 2 when it was used
 # in a conflicting way (`x` the borrowed variable's use in the `&`).
 for_syntax own_mv_borrow_vars => fn(b, name, x, mutable, rest) =>
   let xn = syntax_text(x) in
-  let count = if mutable then own_mv_uses(x, xn) else own_mv_writes(x, xn) in
+  let c = own_mv_get(if mutable then "2" else "1") in
+  let flag = cat3(cat3("let __F__ = |u| if ", own_mv_get("0"), " != 0 { 1 } else { if "), c, " != __G__ { 2 } else { 0 } }; ") in
   syntax_replace(syntax_replace(syntax_replace(syntax_replace(
-    syntax_template("expr", "{ let __G__ = __C__; let __F__ = |u| if __M__ != 0 { 1 } else { if __C__ != __G__ { 2 } else { 0 } }; $1 }", rest),
-    "__G__", own_mv_seen(b, name)), "__C__", count), "__M__", own_mv_flag(x, xn)), "__F__", own_mv_flag(b, name));
+    syntax_parse("expr", cat3(cat3("{ let __G__ = ", c, "; "), flag,
+                              if own_frees(0) then "let __r__ = { __REST__ }; own_rt_free(__F__); __r__ }" else "__REST__ }")),
+    "__G__", own_mv_seen(b, name)), "__S__", own_mv_state(x, xn)), "__F__", own_mv_flag(b, name)), "__REST__", rest);
 # `&x` or `&mut x` of a tracked variable: the variable, else 0.
 for_syntax own_mv_lent_var => fn(rhs, sc) =>
   let u = own_unwrap(rhs) in
@@ -2115,12 +2126,15 @@ for_syntax own_find_ident_from => fn(n, i, name) =>
     if r != 0 then r else own_find_ident_from(n, i + 1, name);
 for_syntax own_capture_at => fn(lam, i) =>
   own_find_ident(syntax_core_child(lam, "body"), analysis_function_param_name(lam, i));
-# Capture `i` is lent (read or write) and is an owner or a borrow.
+# Capture `i` is lent (read or write) and is an owner or a borrow, or a
+# counted value (a string, a handle: Step 19, FN-34) the closure reads
+# through its variable, which its owner drops.
 for_syntax own_lends_capture => fn(lam, i) =>
   let u = own_capture_at(lam, i) in
   if u == 0 then false
   else if analysis_function_param_mode(lam, i) == 2 then false
-  else own_owned(u);
+  else if own_owned(u) then true
+  else own_lent_counted(u);
 for_syntax own_lent_captures => fn(lam, i, n) =>
   if i >= n then 0 else (if own_lends_capture(lam, i) then 1 else 0) + own_lent_captures(lam, i + 1, n);
 for_syntax own_is_borrowing_closure => fn(a, moved) =>
@@ -2607,6 +2621,27 @@ for_syntax own_mutex_group_in => fn(n, i, g) =>
 # Where a task was spawned, from its name (`__task_19_4`: 19:4).
 for_syntax own_task_at => fn(x) => syntax_location(x);
 # Every task in `n` (not in nested functions: each is checked as its own).
+# ---------------------------------------------------------------------------
+# No cycles through cells (Step 19): a cell or a mutex is counted, and one
+# whose value can reach a handle to itself would never be freed. The
+# analysis keeps objects apart by where they are made, and its result
+# holds for the whole program: a cell (made here) whose group can reach
+# itself through fields may come to hold itself, and is an error.
+for_syntax own_cycles => fn(n) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else {
+    if (if syntax_core_form_is(n, "app") then own_is_constructor_call(n) else false) then own_cycle_groups(n, 0) else 0;
+    own_cycles_from(n, 0)
+  };
+for_syntax own_cycles_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then 0 else { own_cycles(syntax_child(n, i)); own_cycles_from(n, i + 1) };
+for_syntax own_cycle_groups => fn(n, i) =>
+  if i >= analysis_value_group_count(n) then 0
+  else if (if own_is_handle_type(analysis_value_group_type(n, i))
+           then analysis_group_reaches(analysis_value_group(n, i), analysis_value_group(n, i)) != 0 else false)
+  then syntax_error(n, cat3("this ", if string_equal(analysis_value_group_type(n, i), "OwnCell::OwnCell") then "cell" else "mutex",
+                            " may come to hold a handle to itself (a cycle through it): counted, it would never be freed"))
+  else own_cycle_groups(n, i + 1);
 for_syntax own_races => fn(n) => own_races_h(n, []);
 for_syntax own_races_h => fn(n, held) =>
   if syntax_core_form_is(n, "lambda") then 0
@@ -2643,6 +2678,7 @@ check core lambda =>
     own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
     own_result(body, [], [], ps);
     own_races(body);
+    own_cycles(body);
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m);
       own_dassign_params(lam, body, ps, m);
@@ -2814,12 +2850,12 @@ for_syntax own_mv_ident => fn(n) =>
         "__F__", own_mv_flag(n, name)), "__X__", n)
     else
       let write = if syntax_property(n, "own_mv_move") != 0 then true else syntax_property(n, "own_mv_write") != 0 in
-      let check = cat3("if __F__ != 0 ", own_trap(cat3(own_q(name), " used after it was moved", ""), at), " else { 0 }; ") in
-      let count = cat3(if write then "__W__ = __W__ + 1; " else "", "__U__ = __U__ + 1; ",
-                       if syntax_property(n, "own_mv_move") != 0 then "__F__ = 1; " else "") in
-      syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+      let check = cat3(cat3("if ", own_mv_get("0"), " != 0 "), own_trap(cat3(own_q(name), " used after it was moved", ""), at), " else { 0 }; ") in
+      let count = cat3(if write then own_mv_bump("1") else "", own_mv_bump("2"),
+                       if syntax_property(n, "own_mv_move") != 0 then "own_rt_set_cell(__S__, 0, 1); " else "") in
+      syntax_replace(syntax_replace(
         syntax_parse("expr", cat3("{ ", check, cat3(count, "__X__ }", ""))),
-        "__F__", own_mv_flag(n, name)), "__W__", own_mv_writes(n, name)), "__U__", own_mv_uses(n, name)), "__X__", n);
+        "__S__", own_mv_state(n, name)), "__X__", n);
 
 # `o.f = e` the checker marked: the old value is dropped once `e` is made.
 for_syntax own_store_check => fn(n) =>
@@ -2901,16 +2937,19 @@ for_syntax own_read_text => fn(n) =>
   then cat3("... . ", syntax_text(syntax_core_child(n, "field")), "")
   else syntax_text(n);
 hook analysis_field =>
-  let n = syntax_form() in own_keep_marks(n, own_retain_wrap(n,
+  # (A field read of a value made for it is rewritten: the call it is an
+  # argument of still drops it after, FN-35.)
+  let n = syntax_form() in own_keep_mark(n, "own_drop", own_keep_marks(n, own_retain_wrap(n,
   if own_oracle(0) == false then own_tmp_field(n)
-  else if own_droppable_user(syntax_core_child(n, "obj")) == false then own_share_wrap(n, n)
+  # (Under the oracle too, now it frees: M5.)
+  else if own_droppable_user(syntax_core_child(n, "obj")) == false then own_share_wrap(n, own_tmp_field(n))
   else
     syntax_replace(
       syntax_parse("expr", cat3(cat3("{ let __o__ = __obj__; if own_rt_state(__o__) == 2 ",
                                      own_trap(cat3("a field of a dropped value read: ", own_q(own_read_text(n)), ""),
                                               syntax_location(n)), " else { 0 }; "),
                                 cat3("__o__.", syntax_text(syntax_core_child(n, "field")), " }"), "")),
-      "__obj__", syntax_core_child(n, "obj"))));
+      "__obj__", syntax_core_child(n, "obj")))));
 # A field read of a value made for it (`copy(&b).v`, `get(c).v`): the
 # value is dropped once the field is read (a counted field is retained
 # first). A field that is an owned record is left (the temporary is not
@@ -2926,14 +2965,21 @@ for_syntax own_tmp_field => fn(n) =>
     if string_length(text) == 0 then n
     else if (if own_all_records(fs) then own_counted(fs) == false else false) then n
     else
-      let f = syntax_text(syntax_core_child(n, "field")) in
-      own_bind_drops(
-        syntax_replace(
-          syntax_parse("expr", cat3(cat3("{ let __t__ = __O__; let __f__ = __t__.", f, "; "),
+      # The read is a copy of the node (so of its analysis) reading `__t__`,
+      # marked so a call it is an argument of finds it (`own_born`, FN-35).
+      let k = own_born_id(0) in
+      let mo = syntax_annotate(syntax_core_child(n, "obj"), "own_tobj", k) in
+      let read = syntax_replace_marked(n, "own_tobj", k, syntax_identifier_like(n, "__t__")) in
+      let mr = syntax_annotate(read, "own_born_src", k) in
+      # (One `__t__`, as the copied read names it.)
+      let w = own_bind_drops(
+        syntax_replace(syntax_replace(syntax_replace(
+          syntax_parse("expr", cat3("{ let __t__ = __O__; let __f__ = __F__; ",
                                     if own_counted(fs) then "own_rt_retain(__f__); " else "",
                                     cat3(text, "; __f__ }", ""))),
-          "__O__", syntax_core_child(n, "obj")),
-        own_reach_of(src), src);
+          "__t__", syntax_identifier_like(n, "__t__")),
+          "__O__", syntax_core_child(n, "obj")), "__F__", read),
+        own_reach_of(src), src) in { syntax_annotate(w, "own_born", k); w };
 # A value no place holds: a call's (not a borrow it returns), a block's
 # last value, a constructor's.
 for_syntax own_is_fresh => fn(o) =>
@@ -3036,9 +3082,25 @@ hook analysis_app =>
   own_once_free(syntax_form(),
   own_lam_args_set(syntax_form(), 0, own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form())))))));
 # A call that used its closure up frees it (Step 19 M2).
+# (The closure by its variable's name: the call's `fn` may be the oracle's
+# wrapper by now, `{ checks; f }`, which mustn't run, or count, twice.)
 for_syntax own_once_free => fn(orig, c) =>
   if syntax_property(orig, "own_once_free") == 0 then c
-  else syntax_template("expr", "{ let __r__ = $1; own_rt_free($2); __r__ }", c, own_unwrap(syntax_core_child(orig, "fn")));
+  else
+    let f = own_unwrap(syntax_core_child(orig, "fn")) in
+    syntax_template("expr", "{ let __r__ = $1; own_rt_free($2); __r__ }", c,
+                    # (Unmarked: the oracle's hook won't wrap it again.)
+                    syntax_set_property(if syntax_is_identifier(f) then f else own_tail_ident(f), "own_mv_ref", 0));
+# The rightmost identifier in `e` (the wrapper's value), else `e`.
+for_syntax own_tail_ident => fn(e) =>
+  let f = own_tail_ident_from(e, syntax_child_count(e) - 1) in if f == 0 then e else f;
+for_syntax own_tail_ident_from => fn(e, i) =>
+  if (if syntax_core_form_is(e, "ident") then true else syntax_is_identifier(e)) then e
+  else if i < 0 then 0
+  else
+    let c = syntax_child(e, i) in
+    let f = own_tail_ident_from(c, syntax_child_count(c) - 1) in
+    if f != 0 then f else own_tail_ident_from(e, i - 1);
 # A hook's result keeps the node's FO-49 marks (the statement's rewrite
 # finds them after the hooks).
 for_syntax own_keep_marks => fn(n, r) =>

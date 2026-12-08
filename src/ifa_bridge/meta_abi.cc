@@ -775,7 +775,46 @@ extern "C" int64_t _CG_attr_effect_via(int64_t h, int64_t i) {
   const auto *e = effect_at(h, i);
   return e && e->via ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->via)) : 0;
 }
+// Step 19: the record groups `h`'s value may be (`analysis_value_group_*`),
+// and whether a group's objects may reach another's through fields, one
+// or more (`analysis_group_reaches`).
+namespace langwb::ifa_bridge { bool group_reaches(int from, int to); }
+static const langwb::ifa_bridge::NodeAttr *value_group_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get(stx);
+    if (a && !a->value_groups.empty()) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+extern "C" int64_t _CG_attr_value_group_count(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_value_group_count")) return 0;
+  const auto *a = value_group_attr(h);
+  return a ? static_cast<int64_t>(a->value_groups.size()) : 0;
+}
+extern "C" int64_t _CG_attr_value_group(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_value_group")) return 0;
+  const auto *a = value_group_attr(h);
+  if (!a || i < 0 || static_cast<size_t>(i) >= a->value_groups.size()) return 0;
+  return a->value_groups[static_cast<size_t>(i)].first;
+}
+extern "C" int64_t _CG_attr_group_reaches(int64_t g, int64_t to) {
+  if (syntax_stage_reads_analysis("analysis_group_reaches")) return 0;
+  return langwb::ifa_bridge::group_reaches(static_cast<int>(g), static_cast<int>(to)) ? 1 : 0;
+}
 static const char *gc_string(const std::string &out);
+extern "C" const char *_CG_attr_value_group_type(int64_t h, int64_t i) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_value_group_type")) {
+    const auto *a = value_group_attr(h);
+    if (a && i >= 0 && static_cast<size_t>(i) < a->value_groups.size()) out = a->value_groups[static_cast<size_t>(i)].second;
+  }
+  return gc_string(out);
+}
 extern "C" const char *_CG_attr_effect_type(int64_t h, int64_t i) {
   std::string out;
   if (!syntax_stage_reads_analysis("analysis_effect_type")) {
@@ -1894,7 +1933,8 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
-                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type"}) {
+                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type",
+                           "attr_value_group_type"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =
                                     [](PNode *pn, EntrySet *es) {
@@ -1937,6 +1977,9 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_effect_site", true);
   reg_i64("attr_effect_made", true);
   reg_i64("attr_effect_via", true);
+  reg_i64("attr_value_group_count", true);
+  reg_i64("attr_value_group", true);
+  reg_i64("attr_group_reaches", true);
   reg_i64("attr_unwritten_site", true);
   reg_i64("attr_unwritten_call", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{

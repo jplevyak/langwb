@@ -318,6 +318,16 @@ counter_bad.own:28:37: note: written here, in the task spawned at 28:4
 counter_bad.own:25:13: note: help: make it a mutex, or give each task its own cell
 ```
 
+A cell or a mutex whose value can come to hold a handle to itself, through
+any number of records and other handles (`set(c, Holder(c, 2))`), would
+never be freed (handles are counted), and is an error where it is made.
+Cells are told apart by where they are made, so a cell holding another
+cell is fine:
+
+```text
+cyc.own:4:10: error: this cell may come to hold a handle to itself (a cycle through it): counted, it would never be freed
+```
+
 A mutex's value should be data, not a cell: a cell inside a mutex is
 checked as if it weren't locked. A scope that ends inside a `lock` of a
 mutex one of its tasks locks would wait forever with threads, and is an
@@ -375,7 +385,9 @@ own oracle: a shared value written: 'n.label' (4:17)
 The oracle frees what the program frees, with the collector or without it
 (`no collector;`): a freed block the oracle keeps a state for stays
 allocated, so its state is still its own when a use after its drop
-looks it up (Step 19 M5).
+looks it up (Step 19 M5). Its own bookkeeping is freed too: a variable's
+counts are three cells on the heap, freed at its scope's end, and a
+borrow's flag is a closure freed at its own.
 
 The checker accepts every program in `examples/own/`, and each runs the same
 under the oracle. A trap in an accepted program is a bug in Own. Under the

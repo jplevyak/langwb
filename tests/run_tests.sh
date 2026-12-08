@@ -6302,8 +6302,9 @@ done
 # Step 19 M5: the oracle frees too, without the collector or with it: a
 # block it keeps a state for stays in quarantine when freed (its address
 # is never reused). Every program runs the same under the oracle without
-# the collector, and frees everything but its globals (`higher_order`
-# but the oracle's own bookkeeping: flags its closures capture).
+# the collector, and frees everything but its globals (its own
+# bookkeeping too: a variable's counts are cells freed at its end, a
+# borrow's flag a closure freed at its own).
 for prog in apply buffer callbacks callbacks_differ cells counter dag dag_split drop_flags files files_gap \
             higher_order match_borrow nested par_map par_read par_sum persist stack temporaries tree; do
   bin="$AOT_TMP_DIR/s19_m5_oracle_$prog"
@@ -6312,7 +6313,7 @@ for prog in apply buffer callbacks callbacks_differ cells counter dag dag_split 
   out="$(LANGWB_FREE_SCRIBBLE=1 "$bin" 2>&1)" || true
   got="$(LANGWB_ALLOC_STATS=1 "$bin" 2>&1 >/dev/null | grep -E '^alloc [a-z]+ ' | grep -v '^alloc global')" || true
   if [[ "$out" == "$(grep -v "warning: Own can't" "examples/own/$prog.expected")" && -n "$got" &&
-        ( "$prog" == higher_order || "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 ) ]]; then
+        "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 ]]; then
     PASS=$((PASS + 1)); else echo "FAIL [s19_m5_oracle_$prog]: got '$out' '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 # A match's shell that is a nullary constant (`insert(Leaf, ..)`) is never
@@ -6362,6 +6363,57 @@ LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/alloc_bench.own" -o "$AOT_TMP_DIR/
 got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m5_bench" 2>&1 | grep -v '^alloc \(bytes\|global\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
 if [[ "$got" == "$(printf '602098890\nalloc record  not_freed=0\nalloc string  not_freed=0\n0')" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s19_m5_bench]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Step 19 friction: a closure in a variable that borrows a counted value
+# and is passed on is lent (its capture isn't released by the call), a
+# counted field read from a fresh value is released by the call it is an
+# argument of (the oracle's closures and count cells, `partial` and
+# `other`, are checked by s19_m5_oracle), and a cell whose value can reach
+# a handle to itself is an error (counted, it would never be freed): the
+# analysis's groups (by where objects are made) reaching themselves.
+cat > "$STG/fr.own" <<'OWN'
+#lang ownnc
+type N = N(s);
+fn mk() { N(str_concat("a", "b")) }
+fn call(g) { g(0) }
+fn main() {
+  println(mk().s);
+  let t = mk().s;
+  println(t);
+  let s = str_concat("c", "d");
+  let f = |x| N(s);
+  let n = call(f);
+  println(n.s);
+  println(s);
+  0
+}
+OWN
+for env in "" "OWN_ORACLE=1"; do
+  rm -f "$AOT_TMP_DIR/s19_fr"
+  env $env LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/fr.own" -o "$AOT_TMP_DIR/s19_fr" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_fr" 2>&1 | grep -v '^alloc \(bytes\|global\|partial\|other\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
+  if [[ "$got" == "$(printf 'ab\nab\ncd\ncd\nalloc record  not_freed=0\nalloc string  not_freed=0\n0')" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s19_friction_frees${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+cat > "$STG/cyc.own" <<'OWN'
+#lang own
+type Holder = Holder(c, n);
+fn main() {
+  let c = shared(Holder(0, 1));
+  set(c, Holder(c, 2));
+  println(get(c).n);
+  0
+}
+OWN
+got="$("$LANGWB" "$STG/cyc.own" 2>&1)" || true
+if [[ "$got" == *"4:10: error: this cell may come to hold a handle to itself"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_friction_cycle]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# Its twin: a cell holding a record that holds another cell (whose value
+# can't reach the first) is fine: by site, not by type.
+sed -e 's/set(c, Holder(c, 2))/set(c, Holder(shared(7), 2))/' "$STG/cyc.own" > "$STG/cyc_ok.own"
+got="$("$LANGWB" "$STG/cyc_ok.own" 2>&1)" || true
+if [[ "$got" == "$(printf '2\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_friction_cycle_ok]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

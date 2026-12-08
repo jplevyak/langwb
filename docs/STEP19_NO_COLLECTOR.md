@@ -282,10 +282,11 @@ partial moves, string and handle counts, rule 8 with counts.
 
 ## 7. Open Questions
 
-1. **Cycles through cells.** `set(c, Holder(c))` makes a cell that holds
-   itself: counts never reach zero. Options: accept the leak (Rust's
-   `Rc<RefCell>` does), or reject a cell whose value can reach a handle
-   of the same site (W1's effects can tell). M3 decides with a program.
+1. **Cycles through cells** (rejected, after M5). `set(c, Holder(c))`
+   makes a cell that holds itself: counts never reach zero. Options were
+   to accept the leak (Rust's `Rc<RefCell>` does) or reject it; Own
+   rejects a cell or mutex whose group (its site) can reach itself
+   through fields, with two new queries (FN-38).
 2. **Strings: counted or copied.** Own copies strings today by sharing
    the pointer. Counting keeps that cheap; copying on each copy is
    simpler and needs no header. M3 measures.
@@ -589,7 +590,8 @@ of the 21 programs runs in under 10 ms either way.
   field's old value is checked by the program's names (it named Own's
   temporary, `__own_obj__.label`, once strings were counted). What the
   oracle's instrumentation itself allocates (the flags its closures
-  capture: 9 records and 9 closures in `higher_order`) isn't freed.
+  capture: 9 records and 9 closures in `higher_order`) isn't freed
+  (it is since: FN-36).
 - **FN-30. A match freed `Leaf` as its shell.** `match t` on a value
   that may be `Leaf | Node` frees the shell after an arm moves the parts
   out, and on `Leaf` that freed the one constant: with the collector,
@@ -610,4 +612,41 @@ of the 21 programs runs in under 10 ms either way.
   and free took a mutex. It is taken only once a program has started a
   thread (`_CG_wb_spawn` says so first), and a free looks its block up
   once, not twice: 0.20 s to 0.15 s.
+
+### After M5: friction (2026-12-07)
+
+`run_tests.sh`: 1390 passed. Every program, with the oracle and without,
+built without the collector, frees all but its globals; valgrind clean.
+
+- **FN-34. A closure in a variable, passed on, leaked its capture.**
+  `let f = |x| N(s); call(f)` with `s` a string: the closure borrows `s`
+  (a counted capture), but the closure counted it as if it owned it, and
+  nothing released that count: the closure is lent to the call, not
+  freed with its captures. A capture of a counted value the closure
+  doesn't own is now lent, not counted (`own_lends_capture`); one it
+  owns is released with it.
+- **FN-35. A counted field read from a fresh value leaked.**
+  `println(mk().s)`: the field hook binds the fresh value to drop it
+  after the read, and the call the read is an argument of no longer
+  found the argument's analysis to release its copy (a rewritten node
+  loses it). The read is now a copy of the node (`syntax_replace_marked`)
+  marked `own_born`, as M3's call slots are.
+- **FN-36. The oracle's bookkeeping is freed.** A tracked variable's
+  move flag and counts were variables that a borrow's flag (a closure)
+  reads while they change, so code generation boxed them, and nothing
+  freed the boxes (`higher_order`: 9 records, 9 closures). They are now
+  three cells on the heap (`_CG_wb_cells`, read and written by index,
+  never assigned), freed at the variable's scope's end, and the borrow's
+  closure is freed at its own.
+- **FN-37. A once-called closure was freed through the oracle's
+  wrapper.** `own_once_free` freed the call's `fn` child, which the
+  oracle had already rewritten to `{ checks; f }`: the checks ran, and
+  counted a use, twice. It frees the variable, unmarked for the oracle.
+- **FN-38. A cell that can hold itself is an error** (§7, question 1).
+  Two new queries: `analysis_value_group_*(n)`, the record groups a
+  node's value may be, and `analysis_group_reaches(g, h)`, whether a
+  group's objects can reach another's through fields. The analysis is a
+  fixed point over the program, so a cell made at a site whose group can
+  reach itself may come to hold itself: an error there. A first version
+  by type rejected a cell holding another cell (one type, two sites).
 

@@ -122,6 +122,9 @@ struct NodeAttr {
     const syntax::SyntaxObj *via = nullptr;
   };
   std::vector<Effect> effects;
+  // Step 19: the record groups the node's value may be (ids, as an
+  // effect's), with their types' names.
+  std::vector<std::pair<int, std::string>> value_groups;
   // Step 18 W6: for a node that is one function, what calling it reads and
   // writes (its contours joined), for hover.
   std::vector<Effect> fn_effects;

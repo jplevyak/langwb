@@ -910,6 +910,16 @@ int64_t _CG_wb_access(void *o, int64_t write) {
   return race;
 }
 
+// A few int64 cells on the heap, zeroed (`_CG_wb_cells(n)`), read and
+// written by index; freed with `_CG_wb_free`. For a language's run-time
+// checks whose counters a closure reads while they change: a variable a
+// closure captures and that is assigned after is boxed by code generation,
+// and nothing frees the box; a pointer to cells is never assigned (Own's
+// oracle, Step 19).
+int64_t _CG_wb_cells(int64_t n) { return (int64_t)(uintptr_t)wb_alloc((size_t)(n > 0 ? n : 1) * 8, 0); }
+int64_t _CG_wb_cell(int64_t p, int64_t i) { return ((int64_t *)(uintptr_t)p)[i]; }
+int64_t _CG_wb_set_cell(int64_t p, int64_t i, int64_t v) { return ((int64_t *)(uintptr_t)p)[i] = v; }
+
 // Step 18 W5 (sharing): marks `o` and every heap block it reaches (words
 // that point at the start of one, conservatively) that has no state yet
 // with `state`. A language's oracle marks what it shares, and traps on a

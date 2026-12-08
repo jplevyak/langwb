@@ -2789,11 +2789,40 @@ std::unordered_map<EntrySet *, std::map<CreationSet *, EsEffect>> g_es_direct, g
 
 static bool is_record_cs(CreationSet *cs) { return cs && cs->sym && cs->sym->type_kind == Type_RECORD; }
 
+// Step 19: the record groups each group's fields may hold, by id
+// (`analysis_group_reaches`).
+std::unordered_map<int, std::set<int>> g_group_holds;
+
+bool group_reaches_in(int from, int to) {
+  std::vector<int> todo{from};
+  std::set<int> seen{from};
+  while (!todo.empty()) {
+    int g = todo.back();
+    todo.pop_back();
+    auto it = g_group_holds.find(g);
+    if (it == g_group_holds.end()) continue;
+    for (int x : it->second) {
+      if (x == to) return true;
+      if (seen.insert(x).second) todo.push_back(x);
+    }
+  }
+  return false;
+}
+
 void compute_unwritten(FA *fa) {
   g_cs_write.clear();
   g_cs_written_deep.clear();
   g_es_writes.clear();
+  g_group_holds.clear();
   if (!fa) return;
+  for (CreationSet *cs : fa->css) {
+    if (!is_record_cs(cs)) continue;
+    for (AVar *fv : cs->vars) {
+      if (!fv || !fv->out) continue;
+      for (CreationSet *x : *fv->out)
+        if (is_record_cs(x)) g_group_holds[cs->id].insert(x->id);
+    }
+  }
   auto visible = [](Var *v, EntrySet *es) {
     if (!v || !v->sym) return false;
     const int depth = v->sym->nesting_depth;
@@ -3009,6 +3038,8 @@ int64_t const_id(Sym *s) {
   return s->constant ? std::strtoll(s->constant, nullptr, 10) : 0;
 }
 }  // namespace
+
+bool group_reaches(int from, int to) { return group_reaches_in(from, to); }
 // Step 17 M5: `transfer_result_lends(k, mutable)`: the call's result is
 // argument `k`, lent.
 void note_result_lends(PNode *pn, int k, int how) {
@@ -4031,6 +4062,11 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   // deep. Otherwise the write that stops it, for the record of lowest id
   // (a stable choice), and the call that reaches it from the node's contour.
   attr.unwritten_shown = g_separate_written;
+  {
+    std::map<int, std::string> vg;
+    for (auto &[es, cs] : record_vals) vg[cs->id] = cs->sym && cs->sym->name ? cs->sym->name : "?";
+    for (auto &[id, t] : vg) attr.value_groups.push_back({id, t});
+  }
   if (!record_vals.empty()) {
     attr.unwritten_known = true;
     attr.unwritten = true;

@@ -700,8 +700,8 @@ uncovered:
   null then, and the first call crashed in `make_abstract_type`. The
   default transfer now looks the type up when it runs. Any C++ handler that
   closes over a builtin `Sym` has the same trap.
-- **FC-2. A folded constant passed to a function is rejected** (open,
-  predates M0). `g(isq(3))`, where `isq`'s transfer returns
+- **FC-2. A folded constant passed to a function is rejected** (fixed
+  since: `g(sqrt(4.0))` folds and runs; predates M0). `g(isq(3))`, where `isq`'s transfer returns
   `transfer_result_constant_int64(…)` and `g = fn(x) => x`, fails with
   `illegal call argument type 'function'`; `isq(3) + 1` works. Floats
   behave the same. Calc will hit it once `sqrt(4.0)` folds inside a
