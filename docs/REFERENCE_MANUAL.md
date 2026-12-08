@@ -471,9 +471,12 @@ The language's programs allocate with `calloc` and free with `free`
 instead of Boehm's collector: under the JIT through a run-time flag, and
 `langwb build` links `liblangwb_rt_nc.a`, the runtime built without the
 collector, and no `libgc`. Memory is freed only where the program frees
-it (Own's drops, `_CG_wb_free`); what isn't freed leaks, which
-`LANGWB_ALLOC_STATS=1` shows by kind. Compile-time code keeps the
-collector. Languages built on one inherit it (Step 19,
+it (Own's drops, `_CG_wb_free`, and counts: §8's runtime functions);
+what isn't freed leaks, which `LANGWB_ALLOC_STATS=1` shows by kind.
+Compile-time code keeps the collector. Own's programs free everything
+but their globals this way, with threads too, and on an allocation-heavy
+workload run within 7% of the collector's time
+(`examples/own/bench/alloc_bench.own`). Languages built on one inherit it (Step 19,
 [STEP19_NO_COLLECTOR.md](STEP19_NO_COLLECTOR.md)).
 
 ## 6. Grammar rules
@@ -686,9 +689,21 @@ does): `_CG_wb_object_state(o)` (an object's int64 state, `0` if none),
 `_CG_wb_set_object_state(o, v)` (returns the old state) and
 `_CG_wb_count_object_states(v)` (how many objects have state `v`). The table
 holds its objects, so an address is not reused while it has a state (Step
-17 M4). `_CG_wb_mark_reach(o, v)` gives state `v` to `o` and to every heap
+17 M4); `_CG_wb_free` keeps a block with a state allocated, in quarantine
+(Step 19 M5), so this holds without the collector too. `_CG_wb_mark_reach(o, v)` gives state `v` to `o` and to every heap
 block it reaches that has none (conservatively, by the words that point at
 one; Own's oracle marks a shared value, Step 18).
+
+For freeing (with the collector or without, §5.14): `_CG_wb_free(p)`
+frees a heap block (nothing for a static value or a global's object, a
+nullary constant's among them: they live to the end); `_CG_wb_retain(p)`
+adds a holder to a value with many (returns `p`), `_CG_wb_release(p)`
+takes one away and returns `1` when it was the last, and
+`_CG_wb_unref(p)` releases and frees a value that holds nothing (a
+string). The counts are kept beside each block's size, not in a header,
+so a static value is never counted; they change under a lock once a
+program has started a thread (Step 19, Own's strings, handles and shared
+values).
 
 And a **race oracle** for fork-join tasks run one after another (Own's
 `scope` and `spawn` under its oracle, Step 18 M5): `_CG_wb_scope_begin(0)`
@@ -729,7 +744,7 @@ else a language binds itself, with `prim … c_call`.
 | `LANGWB_IFA_RUNS_JSON=<dir>` | Also write each run's IFA explorer data to `<dir>/run-<n>.json`. |
 | `LANGWB_RECORD_TRACE=<file>` | Write a text trace of the stages (modules, forms, trees, runs, clone decisions); the golden tests use it. |
 | `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
-| `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops, moves and borrows (the oracle). |
+| `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops, moves and borrows (the oracle). It frees as without it, with or without the collector. |
 | `OWN_FREE=0` | Own only: a drop doesn't free the value (the collector reclaims it, as before FO-50). |
 | `LANGWB_FREE_SCRIBBLE=1` | A freed block (Own's drops, FO-50) is filled with `0xdb` first, so a use after its free reads garbage. For tests. |
 | `LANGWB_ALLOC_STATS=1` | A program built with `langwb build` prints, at exit, the bytes it allocated and the bytes its drops freed (`alloc bytes=… freed_by_drops=… (N blocks) not_freed=… collections=…`), then a line per kind of object (`alloc record  blocks=… bytes=… freed=… (N blocks) not_freed=…`: `record`, `closure`, `partial`, `clone`, `global`, `coro`, `cons`, `string`). With the collector off (`GC_DONT_GC=1`) or with none (`no collector;`), `not_freed` is what the program leaks, plus what is live at exit (globals are, always). Not under the JIT, which shares langwb's heap. |

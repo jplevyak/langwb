@@ -32,6 +32,13 @@ OWN_THREADS=1 ./langwb examples/own/counter.own   # tasks on threads
 ./langwb explore examples/own/apply.own           # see the inferred modes
 ```
 
+Own frees what it allocates where its owner lets go (Step 19), so its
+programs run without Boehm's collector too: a language that is Own plus
+`no collector;` (a file `ownnc.lang` with that line, then `own.lang`'s
+text, on `LANGWB_LANG_PATH`, and `#lang ownnc`) builds programs that
+link no `libgc` and free everything but their globals;
+`LANGWB_ALLOC_STATS=1` shows it by kind.
+
 Editors get diagnostics, hover (with each function's parameter modes,
 whether a value is shared, and what a task reads and writes) and
 go-to-definition from `langwb --lsp`. The examples are in
@@ -365,6 +372,11 @@ own oracle: a race (rule 10): a shared cell read while code that may run at the 
 own oracle: a shared value written: 'n.label' (4:17)
 ```
 
+The oracle frees what the program frees, with the collector or without it
+(`no collector;`): a freed block the oracle keeps a state for stays
+allocated, so its state is still its own when a use after its drop
+looks it up (Step 19 M5).
+
 The checker accepts every program in `examples/own/`, and each runs the same
 under the oracle. A trap in an accepted program is a bug in Own. Under the
 JIT, `langwb` exits with the trap's status (70) as a built program does,
@@ -391,8 +403,8 @@ bind the temporary to a local first. One record field may hold
 closures of different functions, and plain functions: closures that keep
 the same captures drop alike (`callbacks.own`); otherwise the drop asks
 which function the closure is and drops what that one keeps
-(`callbacks_differ.own`). A drop frees its value; values without a drop are
-left to the collector. Own checks
+(`callbacks_differ.own`). A drop frees its value, with or without a
+`drop`; strings, handles and shared values are counted (Step 19). Own checks
 the code the program reaches: a function or closure nothing calls gets a
 warning ("Own can't fully check this: nothing calls it"), and its
 mistakes show once something calls it.

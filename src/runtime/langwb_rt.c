@@ -113,7 +113,7 @@ int _CG_wb_no_collector = 0;
 enum { WB_KINDS = 9 };
 static const char *wb_kind_names[WB_KINDS] = {"other",   "closure", "clone",  "record", "partial",
                                               "global",  "coro",    "cons",   "string"};
-enum { WB_KIND_CONS = 7, WB_KIND_STRING = 8 };
+enum { WB_KIND_GLOBAL = 5, WB_KIND_CONS = 7, WB_KIND_STRING = 8 };
 
 // The runtime's own tables (never the program's objects): uncollectable
 // with the collector, so it scans what they hold.
@@ -147,6 +147,16 @@ typedef struct {
 static wb_block *wb_blocks;
 static size_t wb_blocks_cap, wb_blocks_used;
 static pthread_mutex_t wb_blocks_lock = PTHREAD_MUTEX_INITIALIZER;
+// The table is locked once a program has started a thread (`_CG_wb_spawn`
+// sets this before it starts one): before that, nothing can race on it,
+// and every allocation and free skips the lock (Step 19 M5).
+static int wb_threaded;
+static inline void wb_blocks_lock_take(void) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_lock(&wb_blocks_lock);
+}
+static inline void wb_blocks_lock_give(void) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_unlock(&wb_blocks_lock);
+}
 static int wb_counting;  // LANGWB_ALLOC_STATS=1 in a built program
 static uint64_t wb_kind_n[WB_KINDS], wb_kind_bytes[WB_KINDS], wb_kind_freed[WB_KINDS],
     wb_kind_freed_n[WB_KINDS];
@@ -163,10 +173,15 @@ static size_t wb_block_slot(void *p) {
 }
 // (`wb_blocks_lock` held.)
 static size_t wb_blocks_add_locked(void *p, size_t size, int kind) {
+  // (`wb_blocks_used` counts entries and tombstones: a rehash drops the
+  // tombstones, and sizes the table to the live entries, Step 19 M5.)
   if ((wb_blocks_used + 1) * 2 > wb_blocks_cap) {
     wb_block *old = wb_blocks;
-    size_t old_cap = wb_blocks_cap;
-    wb_blocks_cap = old_cap ? old_cap * 2 : 1024;
+    size_t old_cap = wb_blocks_cap, live = 0;
+    for (size_t i = 0; i < old_cap; ++i)
+      if (old[i].p && old[i].p != WB_REMOVED) ++live;
+    wb_blocks_cap = 1024;
+    while (wb_blocks_cap < (live + 1) * 4) wb_blocks_cap *= 2;
     wb_blocks = (wb_block *)calloc(wb_blocks_cap, sizeof(wb_block));
     wb_blocks_used = 0;
     for (size_t i = 0; i < old_cap; ++i)
@@ -177,7 +192,7 @@ static size_t wb_blocks_add_locked(void *p, size_t size, int kind) {
     free(old);
   }
   size_t i = wb_block_slot(p);
-  if (!wb_blocks[i].p || wb_blocks[i].p == WB_REMOVED) ++wb_blocks_used;
+  if (!wb_blocks[i].p) ++wb_blocks_used;
   wb_blocks[i].p = p;
   wb_blocks[i].size = (uint32_t)size;
   wb_blocks[i].kind = (uint32_t)kind;
@@ -185,21 +200,41 @@ static size_t wb_blocks_add_locked(void *p, size_t size, int kind) {
   return i;
 }
 static void wb_blocks_add(void *p, size_t size, int kind) {
-  pthread_mutex_lock(&wb_blocks_lock);
+  wb_blocks_lock_take();
   wb_blocks_add_locked(p, size, kind);
-  pthread_mutex_unlock(&wb_blocks_lock);
+  wb_blocks_lock_give();
+}
+// The block that starts at `p` is being freed: its size, and kind, and
+// its entry removed; 0 if it has none, or if it is a global's (left as
+// it is: a global lives to the end). One lookup (Step 19 M5).
+static size_t wb_blocks_take(void *p, int *kind, int *global) {
+  *global = 0;
+  if (!p || !wb_blocks_cap) return 0;
+  wb_blocks_lock_take();
+  size_t i = wb_block_slot(p), size = 0;
+  if (wb_blocks[i].p == p) {
+    *kind = (int)wb_blocks[i].kind;
+    if (*kind == WB_KIND_GLOBAL) {
+      *global = 1;
+    } else {
+      size = wb_blocks[i].size ? wb_blocks[i].size : 1;
+      wb_blocks[i].p = WB_REMOVED;
+    }
+  }
+  wb_blocks_lock_give();
+  return size;
 }
 // The size of the block that starts at `p` (0: none); `take` removes it.
 static size_t wb_blocks_find(void *p, int take, int *kind) {
   if (!p || !wb_blocks_cap) return 0;
-  pthread_mutex_lock(&wb_blocks_lock);
+  wb_blocks_lock_take();
   size_t i = wb_block_slot(p), size = 0;
   if (wb_blocks[i].p == p) {
     size = wb_blocks[i].size ? wb_blocks[i].size : 1;
     if (kind) *kind = (int)wb_blocks[i].kind;
     if (take) wb_blocks[i].p = WB_REMOVED;
   }
-  pthread_mutex_unlock(&wb_blocks_lock);
+  wb_blocks_lock_give();
   return size;
 }
 
@@ -221,7 +256,9 @@ static void *wb_alloc_kind(size_t size, int kind, int atomic) {
     abort();
   }
   if (kind < 0 || kind >= WB_KINDS) kind = 0;
-  if (WB_NC || wb_counting) wb_blocks_add(p, size, kind);
+  // (A global's object, a nullary constant's among them, is in the table
+  // with the collector too: `_CG_wb_free` never frees one. Step 19 M5.)
+  if (WB_NC || wb_counting || kind == WB_KIND_GLOBAL) wb_blocks_add(p, size, kind);
   if (wb_counting) {
     __atomic_fetch_add(&wb_kind_n[kind], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&wb_kind_bytes[kind], size, __ATOMIC_RELAXED);
@@ -585,7 +622,8 @@ bool _CG_wb_test_bool_not(bool b) { return !b; }
 // address, for a language's run-time checks (Own's oracle: a value with a
 // drop is live, then dropped, once). A language binds these with
 // `prim ... c_call`. The table is uncollectable and holds its objects, so an
-// address is never reused while it has a state. Open addressing; a state
+// address is never reused while it has a state (and `_CG_wb_free` keeps a
+// block with a state: no collector, or an explicit free, can reuse it). Open addressing; a state
 // of 0 is "none".
 typedef struct {
   intptr_t key;
@@ -653,7 +691,7 @@ static int wb_is_heap(void *p) {
 // retained and released by several tasks at once.
 int64_t _CG_wb_retain(void *p) {
   if (!p) return 0;
-  pthread_mutex_lock(&wb_blocks_lock);
+  wb_blocks_lock_take();
   size_t i = wb_blocks_cap ? wb_block_slot(p) : 0;
   if (wb_blocks_cap && wb_blocks[i].p == p) {
     ++wb_blocks[i].extra;
@@ -665,7 +703,7 @@ int64_t _CG_wb_retain(void *p) {
     ++wb_blocks[i].extra;
 #endif
   }
-  pthread_mutex_unlock(&wb_blocks_lock);
+  wb_blocks_lock_give();
   return (int64_t)(uintptr_t)p;
 }
 // One holder lets go: 1 when it was the last (its glue then drops what it
@@ -673,19 +711,19 @@ int64_t _CG_wb_retain(void *p) {
 int64_t _CG_wb_release(void *p) {
   if (!p) return 0;
   int found = 0;
-  pthread_mutex_lock(&wb_blocks_lock);
+  wb_blocks_lock_take();
   if (wb_blocks_cap) {
     size_t i = wb_block_slot(p);
     if (wb_blocks[i].p == p) {
       found = 1;
       if (wb_blocks[i].extra) {
         --wb_blocks[i].extra;
-        pthread_mutex_unlock(&wb_blocks_lock);
+        wb_blocks_lock_give();
         return 0;
       }
     }
   }
-  pthread_mutex_unlock(&wb_blocks_lock);
+  wb_blocks_lock_give();
   return found || wb_is_heap(p);
 }
 
@@ -702,15 +740,20 @@ int64_t _CG_wb_free(void *o) {
   if (!o) return 0;
   int kind = 0;
   size_t size;
+  // A global's object lives to the end: a free of one (a match's shell
+  // that was a nullary constant, `Leaf`) does nothing.
+  int global;
+  size_t known = wb_blocks_take(o, &kind, &global);
+  if (global) return 0;
   if (WB_NC) {
-    size = wb_blocks_find(o, 1, &kind);
+    size = known;
     if (!size) return 0;
   } else {
 #ifndef WB_NO_COLLECTOR
     if (GC_base(o) != o) return 0;
     size = GC_size(o);
     // (A block a count was kept for is in the table too: its entry goes.)
-    size_t counted = wb_blocks_find(o, 1, &kind);
+    size_t counted = known;
     if (counted && wb_counting) size = counted;
 #else
     return 0;
@@ -723,6 +766,10 @@ int64_t _CG_wb_free(void *o) {
     __atomic_fetch_add(&wb_kind_freed_n[kind], 1, __ATOMIC_RELAXED);
   }
   if (scribble) memset(o, 0xdb, size);
+  // (A block a language's oracle keeps a state for stays allocated, in
+  // quarantine: its address is never reused, so the state stays its own,
+  // and a use after its drop finds it. Step 19 M5.)
+  if (_CG_wb_object_state(o) != 0) return 1;
   if (WB_NC) {
     free(o);
   } else {
@@ -914,6 +961,7 @@ static void *wb_thread_main(void *p) {
   return NULL;
 }
 int64_t _CG_wb_spawn(void *f, void *a) {
+  __atomic_store_n(&wb_threaded, 1, __ATOMIC_RELEASE);
   // Uncollectable: it holds the task's closure while the thread runs.
   wb_thread *t = (wb_thread *)wb_table_alloc(sizeof(wb_thread));
   t->f = (wb_task_fn)f;

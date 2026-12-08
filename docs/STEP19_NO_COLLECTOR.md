@@ -56,6 +56,15 @@
 > and without threads, and valgrind finds no misuse and no leak. Rule 8
 > keeps its "no `drop`" condition: lifting it would share resources
 > silently (§9, FN-26).
+>
+> **M5 done (2026-12-07); Step 19 done.** The oracle frees as the program
+> does, with the collector or without it: a freed block it keeps a state
+> for stays in quarantine. An allocation-heavy workload
+> (`examples/own/bench/alloc_bench.own`, 4.5 million blocks) found two
+> bugs the 21 programs didn't (a match freeing a nullary constant as its
+> shell; a variable bound to a constant, later a record, never dropped)
+> and the block table's costs; without the collector it now runs within
+> 7% of the collector's time, in 4.6 MB against 3.3 MB (§9, M5).
 
 ---
 
@@ -251,7 +260,7 @@ partial moves, string and handle counts, rule 8 with counts.
 | **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean. **Done** (as FN-12 reads the first condition; valgrind for ASan) |
 | **M3** | W5; strings and handles counted | those 15 leak nothing. **Done** (17 programs, with threads) |
 | **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop`. **Done** (21 programs, valgrind's leak check; the `drop` condition kept: FN-26) |
-| **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector |
+| **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector. **Done** |
 
 ## 6. Alternatives Considered
 
@@ -544,4 +553,61 @@ within 13% of `OWN_FREE=0`.
 - **FN-28. Counts are atomic under the block table's lock**, and a block's
   first count with the collector is now added under it too (two tasks
   retaining one block at once each added it, losing a count).
+
+### M5: the oracle without the collector, and measurements (2026-12-07)
+
+`run_tests.sh`: 1386 passed. All 21 programs run the same under the
+oracle built without the collector, and free everything but their
+globals (`higher_order` but the oracle's own bookkeeping, below).
+
+**Measurements.** `examples/own/bench/alloc_bench.own`: 20,000 insertions
+into a map (each frees the old path), a 200-element list built and
+dropped per insertion, a string per insertion; 4.5 million blocks, 114 MB
+allocated in all. Built with `langwb build`, the mean of five runs:
+
+| build | time | peak RSS | freed |
+|---|---:|---:|---|
+| collector, no frees (`OWN_FREE=0`, as before Step 19) | 0.134 s | 4.4 MB | by collections |
+| collector, Own's frees (the default) | 0.142 s | 3.3 MB | by Own: `GC_free` |
+| no collector (`no collector;`) | 0.152 s | 4.6 MB | by Own: `free`; all but 160 bytes of globals |
+
+Without the collector a program pays for the block table (an entry per
+live block: its size, kind and count), a lookup at every allocation and
+free. Boehm's allocator is faster than glibc's for small blocks, and
+collecting what Own would free costs little here; what the program gains
+is no `libgc`, no conservative scan, and frees where they happen. Each
+of the 21 programs runs in under 10 ms either way.
+
+- **W6 was M1's.** The oracle's block sizes (`_CG_wb_mark_reach`) come
+  from the block table without the collector since M1; what it lacked
+  was frees: under the oracle Own freed nothing (its states are by
+  address, and a freed block's address may be reused).
+- **FN-29. The oracle frees.** `_CG_wb_free` keeps a block that has an
+  oracle state allocated (quarantine, as ASan's), so its address is never
+  reused while its state says "dropped" or "shared". The oracle now
+  checks the program Own builds, frees included. A store that drops the
+  field's old value is checked by the program's names (it named Own's
+  temporary, `__own_obj__.label`, once strings were counted). What the
+  oracle's instrumentation itself allocates (the flags its closures
+  capture: 9 records and 9 closures in `higher_order`) isn't freed.
+- **FN-30. A match freed `Leaf` as its shell.** `match t` on a value
+  that may be `Leaf | Node` frees the shell after an arm moves the parts
+  out, and on `Leaf` that freed the one constant: with the collector,
+  `GC_free` let the next allocation reuse it, without it `free` did. None
+  of the 21 programs matched a constant by value twice. A global's object
+  is now in the block table in both modes, and `_CG_wb_free` never frees
+  one.
+- **FN-31. A variable bound to a constant was never dropped.** `let m =
+  Leaf; ... m = insert(m, k, v)`: whether a variable needs a drop at its
+  end was its first value's type (a constant: no), not what is assigned
+  to it. Now either.
+- **FN-32. The block table grew without bound.** A freed block's entry is
+  a tombstone; reusing one counted as a new entry, and nothing counted
+  down, so the table doubled until it held every block ever allocated
+  (141 MB on the workload). A rehash now drops tombstones and sizes the
+  table to the live entries.
+- **FN-33. The table's lock cost more than the table.** Every allocation
+  and free took a mutex. It is taken only once a program has started a
+  thread (`_CG_wb_spawn` says so first), and a free looks its block up
+  once, not twice: 0.20 s to 0.15 s.
 

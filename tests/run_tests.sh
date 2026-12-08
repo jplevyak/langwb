@@ -6299,6 +6299,70 @@ for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
     echo "FAIL [s19_m4_pieces_jit${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
+# Step 19 M5: the oracle frees too, without the collector or with it: a
+# block it keeps a state for stays in quarantine when freed (its address
+# is never reused). Every program runs the same under the oracle without
+# the collector, and frees everything but its globals (`higher_order`
+# but the oracle's own bookkeeping: flags its closures capture).
+for prog in apply buffer callbacks callbacks_differ cells counter dag dag_split drop_flags files files_gap \
+            higher_order match_borrow nested par_map par_read par_sum persist stack temporaries tree; do
+  bin="$AOT_TMP_DIR/s19_m5_oracle_$prog"
+  rm -f "$bin"
+  OWN_ORACLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$bin" >/dev/null 2>&1 || true
+  out="$(LANGWB_FREE_SCRIBBLE=1 "$bin" 2>&1)" || true
+  got="$(LANGWB_ALLOC_STATS=1 "$bin" 2>&1 >/dev/null | grep -E '^alloc [a-z]+ ' | grep -v '^alloc global')" || true
+  if [[ "$out" == "$(grep -v "warning: Own can't" "examples/own/$prog.expected")" && -n "$got" &&
+        ( "$prog" == higher_order || "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 ) ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s19_m5_oracle_$prog]: got '$out' '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# A match's shell that is a nullary constant (`insert(Leaf, ..)`) is never
+# freed (a global lives to the end; freeing `Leaf` let the next
+# allocation reuse it), and a variable bound to a constant and assigned a
+# record later is dropped at its end.
+cat > "$STG/m5.own" <<'OWN'
+#lang own
+type Tree = Leaf | Node(key, val, left, right);
+fn insert(t, k, v) {
+  match t {
+    Leaf => Node(k, v, Leaf, Leaf),
+    Node(key, val, l, r) =>
+      if k < key { Node(key, val, insert(l, k, v), r) }
+      else if k > key { Node(key, val, l, insert(r, k, v)) }
+      else { Node(k, v, l, r) },
+  }
+}
+fn find(t, k) {
+  match &t { Leaf => 0, Node(key, val, l, r) => if k == key { val } else if k < key { find(&l, k) } else { find(&r, k) } }
+}
+fn main() {
+  let a = insert(insert(insert(Leaf, 1, 10), 2, 20), 3, 30);
+  let m = Leaf;
+  let i = 0;
+  while i < 5 { m = insert(m, i, i * 100); i = i + 1; }
+  println(find(&a, 3) + find(&m, 4));
+  0
+}
+OWN
+for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
+  got="$(env $env LANGWB_FREE_SCRIBBLE=1 "$LANGWB" "$STG/m5.own" 2>&1)" || true
+  if [[ "$got" == "$(printf '430\n0')" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m5_constants${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+sed 's/^#lang own$/#lang ownnc/' "$STG/m5.own" > "$STG/m5nc.own"
+rm -f "$AOT_TMP_DIR/s19_m5_constants"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/m5nc.own" -o "$AOT_TMP_DIR/s19_m5_constants" >/dev/null 2>&1 || true
+got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m5_constants" 2>&1 | grep -v '^alloc \(bytes\|global\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
+if [[ "$got" == "$(printf '430\nalloc record  not_freed=0\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m5_constants_nc]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# The measurements' workload: the same total with and without the
+# collector, and without it every block but the globals freed.
+rm -f "$AOT_TMP_DIR/s19_m5_bench"
+sed 's/^#lang own$/#lang ownnc/' examples/own/bench/alloc_bench.own > "$STG/alloc_bench.own"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/alloc_bench.own" -o "$AOT_TMP_DIR/s19_m5_bench" >/dev/null 2>&1 || true
+got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m5_bench" 2>&1 | grep -v '^alloc \(bytes\|global\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
+if [[ "$got" == "$(printf '602098890\nalloc record  not_freed=0\nalloc string  not_freed=0\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m5_bench]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

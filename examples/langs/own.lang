@@ -324,8 +324,9 @@ prim own_rt_set_state c_call "_CG_wb_set_object_state";
 prim own_rt_count c_call "_CG_wb_count_object_states";
 prim own_rt_exit c_call "exit" (int64) -> void;
 # A drop frees the value (FO-50), once its own drop and its fields' have
-# read it; not under the oracle (whose states are by address), nor with
-# `OWN_FREE=0`, which leaves it to the collector.
+# read it; not with `OWN_FREE=0`, which leaves it to the collector. Under
+# the oracle too (Step 19 M5): a block the oracle keeps a state for stays
+# in quarantine when freed, so its address, and its state, stay its own.
 prim own_rt_free c_call "_CG_wb_free";
 # Step 19 M3: counts, for values with many holders (strings, cell and
 # mutex handles): a copy into a new holder retains (a statement: a
@@ -335,8 +336,7 @@ prim own_rt_free c_call "_CG_wb_free";
 prim own_rt_retain c_call "_CG_wb_retain";
 prim own_rt_release c_call "_CG_wb_release";
 prim own_rt_unref c_call "_CG_wb_unref";
-for_syntax own_frees => fn(u) =>
-  if own_oracle(0) then false else string_equal(compile_time_environment("OWN_FREE"), "0") == false;
+for_syntax own_frees => fn(u) => string_equal(compile_time_environment("OWN_FREE"), "0") == false;
 for_syntax own_trap => fn(what, at) =>
   cat3(cat3("{ println(", quote(cat3("own oracle: ", what, cat3(" (", at, ")"))), "); own_rt_exit(70); 0 }"), "", "");
 
@@ -1353,9 +1353,13 @@ for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
      else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
   else if own_projects_borrow(rhs, m1) then false
   else if is_nil(own_find(m2, id, 0)) == 0 then false
-  else if own_droppable(rhs) == false then false
+  else if own_var_droppable(id, rhs, body) == false then false
   else if syntax_text_is(id, "__m__") then own_binds_owned_fields(body) == false
   else true;
+# A variable holds a value that needs a drop: its first, or one assigned
+# to it (`let m = Leaf; ... m = insert(m, k, v)`: Step 19 M5).
+for_syntax own_var_droppable => fn(id, rhs, body) =>
+  if own_droppable(rhs) then true else own_dassign_walk(body, id, 3);
 # The same for one moved on one path only (FO-39): dropped at its end
 # unless its flag says it was moved.
 for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
@@ -1365,7 +1369,7 @@ for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
   else if own_is_lambda(rhs) then
     (if own_assigns(body, id) then false
      else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
-  else own_droppable(rhs);
+  else own_var_droppable(id, rhs, body);
 for_syntax own_assigns => fn(n, id) =>
   if syntax_core_form_is(n, "assign") then
     (if syntax_free_identifiers_equal(own_unwrap(syntax_core_child(n, "lhs")), id) then true
@@ -2828,6 +2832,9 @@ analysis_form_macro setf_e =>
   let n = syntax_form() in
   if (if own_oracle(0) then syntax_property(n, "own_drop") == 0 else false) then
     (if syntax_text_is(own_unwrap(syntax_core_child(n, "obj")), "__own_store__") then n
+     # (The store a drop's rewrite below makes: checked there, by the
+     # program's names.)
+     else if syntax_text_is(own_unwrap(syntax_core_child(n, "obj")), "__own_obj__") then n
      else
        let f = syntax_text(syntax_core_child(n, "field")) in
        syntax_replace(syntax_replace(syntax_replace(
@@ -2841,7 +2848,8 @@ analysis_form_macro setf_e =>
     # The object's local is named as the program would, so the drop's glue
     # can name the program's `drop` declarations through it.
     syntax_replace(syntax_replace(syntax_replace(
-      syntax_parse("expr", cat3("{ let __O__ = __obj__; let __n__ = __rhs__; own_drop(__O__.", f,
+      syntax_parse("expr", cat3(cat3("{ let __O__ = __obj__; let __n__ = __rhs__; ",
+                                     if own_oracle(0) then own_store_check(n) else "", "own_drop(__O__."), f,
                                 cat3("); __O__.", f, " = __n__ }"))),
       "__O__", syntax_identifier_like(syntax_core_child(n, "obj"), "__own_obj__")),
       "__obj__", syntax_core_child(n, "obj")), "__rhs__", syntax_core_child(n, "rhs"));

@@ -1,0 +1,42 @@
+#lang own
+# alloc_bench.own — a workload for Step 19 M5's measurements
+# (docs/STEP19_NO_COLLECTOR.md §9, M5): a map rebuilt by 20,000 insertions
+# (each moves the untouched subtrees into the new map and frees the old
+# path), a 200-element list built and dropped per insertion, and a string
+# made and dropped per insertion. About 4.5 million blocks, 114 MB in all.
+type List = Nil | Cons(head, tail);
+type Tree = Leaf | Node(key, val, left, right);
+
+fn insert(t, k, v) {
+  match t {
+    Leaf => Node(k, v, Leaf, Leaf),
+    Node(key, val, l, r) =>
+      if k < key { Node(key, val, insert(l, k, v), r) }
+      else if k > key { Node(key, val, l, insert(r, k, v)) }
+      else { Node(k, v, l, r) },
+  }
+}
+fn find(t, k) {
+  match &t {
+    Leaf => 0,
+    Node(key, val, l, r) => if k == key { val } else if k < key { find(&l, k) } else { find(&r, k) },
+  }
+}
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn sum(l) { match &l { Nil => 0, Cons(h, t) => h + sum(&t) } }
+fn name(i) { str_concat("k", int_to_str(i)) }
+
+fn main() {
+  let i = 0;
+  let total = 0;
+  let m = Leaf;
+  while i < 20000 {
+    let p = i * 7919; let k = p - (p / 20011) * 20011;
+    let m2 = insert(m, k, i);
+    total = total + find(&m2, k) + sum(&build(200, Nil)) + str_len(name(i));
+    m = m2;
+    i = i + 1;
+  }
+  println(total);
+  0
+}
