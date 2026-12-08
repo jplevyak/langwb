@@ -31,6 +31,15 @@
 > same under the JIT and AOT, with threads, the oracle and scribbled
 > frees, and valgrind finds no misuse; it still leaks what M2–M4 free
 > (§9, M1).
+>
+> **M2 done (2026-12-07).** Own frees every owned value where its owner
+> lets it go, with or without a `drop`: records (a match's shell when an
+> arm moves the fields out), and closures (after a call uses one up, a
+> local one that only lends, one made for a call that doesn't keep it).
+> Records fall from 3,232 bytes not freed to 1,112, all held by a handle
+> or shared under rule 8 (M3, M4); closures from 624 to 56, a task's
+> closure. Every program runs the same under the JIT, AOT, the oracle and
+> scribbled frees, and valgrind finds no misuse (§9, M2).
 
 ---
 
@@ -219,7 +228,7 @@ partial moves, string and handle counts, rule 8 with counts.
 |---|---|---|
 | **M0** | spike: allocations by kind and fate | the breakdown (§1). **Done** |
 | **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged. **Done** |
-| **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean |
+| **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean. **Done** (as FN-12 reads the first condition; valgrind for ASan) |
 | **M3** | W5; strings and handles counted | those 15 leak nothing |
 | **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop` |
 | **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector |
@@ -346,3 +355,67 @@ and valgrind finds no invalid read, write or free in them.
   allocates an object for every global of a record type, which the
   nullary globals' own `new` then replaces (16 bytes each, once). Not
   worth a special case.
+
+### M2: Own frees every owned value (2026-12-07)
+
+All 21 programs print the same under the JIT and AOT, with and without
+the collector, under the oracle and with `LANGWB_FREE_SCRIBBLE=1`;
+valgrind finds no invalid read, write or free in any of them built with
+`no collector`. `run_tests.sh`: 1316 passed. By kind (no collector, the
+programs of `examples/own/`):
+
+| kind | bytes | freed | not freed | what is left |
+|---|---:|---:|---:|---|
+| record | 4,312 | 3,200 | 1,112 | held by a cell or mutex (`cells`, `counter`, `nested`, `par_map`: 184); shared, rule 8 (`dag`, `dag_split`, `par_read`, `persist`: 928) |
+| closure (partial) | 832 | 776 | 56 | `nested`'s tasks |
+| string | 815 | 0 | 815 | M3 |
+| global | 1,984 | 0 | 1,984 | live to the end |
+
+Every other program frees every record and closure it makes
+(`s19_m2_frees_*` checks eight of them). Records total 4,312 where M1
+had 4,552 because an object made straight into a global (a nullary
+variant's) is now counted as a global.
+
+- **FN-12. Free glue is not `drop`, so "every type dropped" is
+  "every value freed".** M0 put a `drop` on every type to stand in for
+  freeing; E0509 rejected the list programs for moving parts out of a
+  type with one. Rust's E0509 is about user `Drop` only, and so is Own's,
+  unchanged: a type without a `drop` is taken apart and its shell freed.
+  So the list programs (`buffer`, `files`, `stack`, `callbacks`,
+  `persist`) are accepted as written and free their records, except what
+  `persist` shares; adding a `drop` to `Cons` still rejects them, as it
+  should.
+- **FN-13. "Needs glue" is "needs a drop, or needs freeing".** Own's
+  `own_set_needs_drop` (a user `drop` somewhere in the value) still
+  decides rule 8, E0509 and the oracle's states; `own_set_needs_free`
+  (records with memory, not handles, no type shared) joins it for drop
+  points and the glue. Not under the oracle, which keeps the collector,
+  nor with `OWN_FREE=0`. A record type with no `drop` whose fields need
+  nothing is freed in place (`own_rt_free(x)`), without a glue function.
+- **FN-14. A value rule 8 may share now moves, and is shared only if it
+  is used again.** It used to be a use only, so no drop point ever freed
+  it. A use after the move (`own_report`) marks its types shared
+  (`compile_time_set("own_shared:T")`); glue written after the checks
+  never frees a shared type. The oracle doesn't flag such a move (its
+  second use is allowed). Field reads that may share now move as other
+  owned fields do.
+- **FN-15. A closure is freed where Own knows it dies.** A call that uses
+  a closure up (it keeps a capture: FO-40) frees it after the call; a
+  local closure that lends a capture is a borrow (it can't be kept or
+  returned) and is freed at its scope's end; a closure made for a call
+  whose parameter reads or writes it is freed after the call. A closure
+  that keeps a value with glue is owned (FO-40 now reads "glue", not
+  "a `drop`"), and its drop frees it after its captures. What's left: a
+  closure passed to a parameter that keeps it (a task's), until M4.
+- **FN-16. Asking a node's types split its function, for nothing.** The
+  glue asks which types each dropped value may have; on a `Leaf | Node`
+  value, never monomorphic, that recorded a demand, and the workbench
+  cloned the function by caller, then the clones (`__c___c_entry_ref_1_0`),
+  every round: `tree.own` went from 0.9 s to 6 s, and hover lost the
+  functions. `analysis_type_count`/`_name`/`_type_field_count` now ask
+  without recording a demand (`AnalysisAttrs::get_without_demand`):
+  splitting can't make a union one type. `own_drop` asks whether a value
+  is a closure only when its types aren't all records.
+- **FN-17. A field assigned is the old value dropped.** `n.left = Node(..)`
+  frees the old subtree (with its glue), as a `drop` did before.
+

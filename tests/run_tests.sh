@@ -5230,7 +5230,7 @@ if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" 
 # its drops freed (with the collector off, the rest would leak); under the
 # JIT, which shares langwb's heap, nothing is reported.
 got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null | head -1)"
-if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(27\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
+if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(32\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_built]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 got="$(LANGWB_ALLOC_STATS=1 "$LANGWB" examples/own/drop_flags.own 2>&1 >/dev/null)"
 if [[ -z "$got" ]]; then PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_jit_silent]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
@@ -5866,7 +5866,7 @@ for case in \
   if [[ "$got" == *"own oracle: a race (rule 10): $want"* ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s18_m5_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
-sed 's/(if own_shares(u) then { syntax_annotate(u, "own_shared", 1)/(if true then { syntax_annotate(u, "own_shared", 1)/' \
+sed 's/^  if analysis_is_unwritten(u) then own_set_needs_drop(/  if true then own_set_needs_drop(/' \
   "$STG/w5/quiet.lang" > "$STG/w5/allshare.lang"
 cat > "$STG/w5/share_bug.own" <<OWN
 #lang $STG/w5/allshare
@@ -6113,6 +6113,66 @@ printf 'no collector;\n1;\n' > "$STG/nc.mini"
 got="$("$LANGWB" "$STG/nc.mini" 2>&1)" || true
 if [[ "$got" == *"'no collector' is a .lang declaration"* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s19_m1_lang_only]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Step 19 M2: Own frees every owned value where its owner lets it go, with
+# or without a `drop`: records (a match's shell when an arm moved the
+# fields out), closures (after a call uses one up, a local one that only
+# lends, one made for a call that doesn't keep it). Without sharing or
+# handles, a program frees every record and closure it makes, and valgrind
+# finds no misuse with freed memory scribbled.
+for prog in tree stack buffer callbacks files match_borrow temporaries drop_flags; do
+  sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
+  rm -f "$AOT_TMP_DIR/s19_m2_$prog"
+  LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_m2_$prog" >/dev/null 2>&1 || true
+  got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m2_$prog" 2>&1 >/dev/null | grep -E '^alloc (record|partial) ')" || true
+  if [[ -n "$got" && "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m2_frees_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  if command -v valgrind >/dev/null; then
+    if got="$(LANGWB_FREE_SCRIBBLE=1 valgrind -q --error-exitcode=9 "$AOT_TMP_DIR/s19_m2_$prog" 2>/dev/null)" &&
+       [[ "$got" == "$(grep -v "warning: Own can't" "examples/own/$prog.expected")" ]]; then
+      PASS=$((PASS + 1)); else echo "FAIL [s19_m2_valgrind_$prog]" >&2; FAIL=$((FAIL + 1)); fi
+  fi
+done
+# The pieces, one each: a match that moves the fields out frees the shell;
+# a closure called once, one that lends, one passed to a reading parameter.
+cat > "$STG/m2.own" <<'OWN'
+#lang ownnc
+type P = P(a, b);
+type Box = Box(v);
+fn apply(f, x) { f(x) }
+fn take(b) { b.v }
+fn main() {
+  let s = match P(Box(1), Box(2)) { P(x, y) => take(x) + take(y) };
+  let b = Box(10);
+  let k = 5;
+  let once = |z| take(b) + z;
+  let t = Box(0);
+  let lend = |z| { t.v = t.v + z };
+  lend(3);
+  println(s + once(1) + apply(|z| z + k, 2) + t.v);
+}
+OWN
+rm -f "$AOT_TMP_DIR/s19_m2_pieces"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/m2.own" -o "$AOT_TMP_DIR/s19_m2_pieces" >/dev/null 2>&1 || true
+got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m2_pieces" 2>&1 | grep -v '^alloc \(bytes\|global\)')" || true
+want="$(printf '24\nalloc record  blocks=5 bytes=88 freed=88 (5 blocks) not_freed=0\nalloc partial blocks=3 bytes=48 freed=48 (3 blocks) not_freed=0\n0')"
+if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m2_pieces]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+# ... the same under the JIT, the oracle and OWN_FREE=0 (nothing freed).
+for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
+  got="$(env $env LANGWB_FREE_SCRIBBLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" "$STG/m2.own" 2>&1)" || true
+  if [[ "$got" == "$(printf '24\n0')" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m2_pieces_jit${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# Rule 8: a value used after it moved is shared, and its type's values are
+# not freed (persist.own's tail; M4 counts them): built, scribbled, it
+# prints the same.
+sed 's/^#lang own$/#lang ownnc/' examples/own/persist.own > "$STG/persist.own"
+rm -f "$AOT_TMP_DIR/s19_m2_persist"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/persist.own" -o "$AOT_TMP_DIR/s19_m2_persist" >/dev/null 2>&1 || true
+got="$(LANGWB_FREE_SCRIBBLE=1 "$AOT_TMP_DIR/s19_m2_persist" 2>&1)" || true
+if [[ "$got" == "$(cat examples/own/persist.expected)" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m2_shared_kept]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

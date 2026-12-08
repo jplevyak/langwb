@@ -226,8 +226,14 @@ fn main() {
   (so `f = open("x")` never drops the caller's value), and the function's
   end drops what the parameter then holds.
 - A drop frees the value's memory, after its `drop` and its fields' have
-  run (`OWN_FREE=0` leaves it to the collector). Values without a drop are
-  left to the collector.
+  run (`OWN_FREE=0` leaves it to the collector). Every owned value is
+  freed this way, with or without a `drop` (Step 19 M2): freeing is the
+  compiler's, `drop` the program's. A `match` that moves an owned value's
+  parts out frees its shell. A closure is freed after a call uses it up,
+  at the end of a local one that only lends its captures, and after a
+  call made with one the callee doesn't keep. A value rule 8 shares is
+  not freed (other places hold it; Step 19 M4 counts them), nor what a
+  cell or mutex holds.
 
 ### Sharing (rule 8)
 

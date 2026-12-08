@@ -1091,9 +1091,11 @@ extern "C" int64_t _CG_stx_error_note(int64_t h, const char *msg, int64_t at, co
 // Step 17 M1: the types a node's values may have (`analysis_type_count`,
 // `analysis_type_name`), and a record type's field count
 // (`analysis_type_field_count`: an ADT variant `List::Cons` has 2).
+// (Asking which types a node may have demands no split: AnalysisAttrs::
+// get_without_demand.)
 static const langwb::ifa_bridge::NodeAttr *attr_of(int64_t h) {
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
-  return g_meta_session->macro_ctx->attrs()->get(g_meta_session->lookup(h));
+  return g_meta_session->macro_ctx->attrs()->get_without_demand(g_meta_session->lookup(h));
 }
 extern "C" int64_t _CG_attr_type_count(int64_t h) {
   if (syntax_stage_reads_analysis("analysis_type_count")) return 0;

@@ -252,7 +252,7 @@ entry:                                            ; preds = %main_prelude
   store i64 0, ptr %3, align 4
   %4 = alloca ptr, align 8
   store ptr null, ptr %4, align 8
-  %new = call ptr @_CG_wb_alloc(i64 16, i64 3)
+  %new = call ptr @_CG_wb_alloc(i64 16, i64 5)
   %5 = getelementptr inbounds nuw %"MList::MNil.79", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MNil_79", ptr %5, align 8
   store ptr %new, ptr @g.__nullary_MNil, align 8

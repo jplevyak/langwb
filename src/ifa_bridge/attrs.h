@@ -278,6 +278,20 @@ class AnalysisAttrs {
     return stx ? get(stx->node_id) : nullptr;
   }
 
+  // As `get`, recording no demand: for a question splitting can't sharpen.
+  // Which types a node's values may have is one: a record of a union type
+  // (Leaf|Node) is not monomorphic in any contour, so asking would split
+  // its function by caller, round after round, for nothing (Step 19 M2:
+  // Own's glue asks at every drop).
+  const NodeAttr *get_without_demand(const syntax::SyntaxObj *stx) const {
+    if (!stx) return nullptr;
+    bool was = record_const_demands_;
+    record_const_demands_ = false;
+    const NodeAttr *a = get(stx->node_id);
+    record_const_demands_ = was;
+    return a;
+  }
+
   bool is_const_i64(const syntax::SyntaxObj *stx, int64_t *out = nullptr) const {
     const NodeAttr *a = get(stx);
     if (!a || !a->has_const_i64) {
