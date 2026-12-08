@@ -416,7 +416,6 @@ for_syntax own_types_freeable => fn(ts, any) =>
   else
     let t = own_first(ts, " ") in
     if own_is_handle_type(t) then false
-    else if compile_time_get(cat3("own_shared:", t, "")) != 0 then false
     else own_types_freeable(own_rest(ts, " "), if any then true else analysis_record_field_count(t) > 0);
 # Rule 8 shares a value of `set`: its types' values are never freed (M2).
 for_syntax own_note_shared => fn(ts) =>
@@ -438,10 +437,34 @@ for_syntax own_counted => fn(set) =>
   if own_frees(0) == false then false
   else if string_length(set) == 0 then false
   else if string_equal(set, "string") then true
-  else own_all_handles(set);
+  else if own_all_handles(set) then true
+  else own_all_shared(set, false);
+# Step 19 M4: every type of `set` is one rule 8 shares (a use after a
+# move: `own_note_shared`), and so counted, but for nullary constants
+# (`Leaf`: never freed, never counted). Known once every check ran.
+for_syntax own_all_shared => fn(ts, any) =>
+  if string_length(ts) == 0 then any
+  else
+    let t = own_first(ts, " ") in
+    if compile_time_get(cat3("own_shared:", t, "")) != 0 then own_all_shared(own_rest(ts, " "), true)
+    else if own_is_handle_type(t) then false
+    else if string_equal(t, "string") then false
+    else if analysis_record_field_count(t) == 0 then own_all_shared(own_rest(ts, " "), any)
+    else false;
+for_syntax own_type_counted => fn(t) =>
+  if own_is_handle_type(t) then own_counted(t)
+  else if own_frees(0) == false then false
+  else compile_time_get(cat3("own_shared:", t, "")) != 0;
 for_syntax own_is_string_literal => fn(e) =>
   string_equal(string_slice(syntax_text(own_unwrap(e)), 0, 1), "\"");
 for_syntax own_counted_node => fn(e) => own_counted(own_node_set(e, 0, ""));
+# A counted value a call lends (M3): a string or a handle. A value rule 8
+# shares (M4) is owned as any record: a keeping parameter takes it.
+for_syntax own_lent_counted => fn(e) =>
+  let set = own_node_set(e, 0, "") in
+  if own_counted(set) == false then false
+  else if string_equal(set, "string") then true
+  else own_all_handles(set);
 # Where a counted value is read from a place (a variable, a field, a
 # borrow of one), not made.
 for_syntax own_is_place => fn(e) =>
@@ -452,10 +475,14 @@ for_syntax own_is_place => fn(e) =>
   else if own_is_lend(u) then own_is_place(syntax_argument(u, 0))
   else false;
 # A counted place in a holding position: its holder is one more.
+# A value rule 8 may share is marked too: whether its types are shared
+# (and counted) is known once every check has run (M4).
 for_syntax own_retain_mark => fn(u) =>
-  if own_counted_node(u) then syntax_annotate(u, "own_retain", 1) else 0;
+  if own_counted_node(u) then syntax_annotate(u, "own_retain", 1)
+  else if own_shares(u) then syntax_annotate(u, "own_retain", 1) else 0;
 for_syntax own_retain_wrap => fn(orig, x) =>
   if syntax_property(orig, "own_retain") == 0 then x
+  else if own_counted_node(orig) == false then x
   else syntax_template("expr", "{ let __rt__ = $1; own_rt_retain(__rt__); __rt__ }", x);
 # A closure held in a field (FO-40) is dropped as a record of the
 # captures it keeps (`analysis_closure_capture_*`; `closure_capture(c, k)`
@@ -593,8 +620,8 @@ for_syntax own_dfields_plain => fn(t, k, n) =>
     if (if own_drop_set_ok(f) then own_set_needs_glue(f, "") else false) then false
     else own_dfields_plain(t, k + 1, n);
 for_syntax own_dctor => fn(t) =>
-  if (if own_is_handle_type(t) then own_counted(t) else false)
-  then cat3("if own_rt_release(__v__) != 0 ", own_dctor_body(t), " else { 0 }")
+  if own_type_counted(t)
+  then cat3("{ if own_rt_release(__v__) != 0 ", own_dctor_body(t), " else { 0 } }")
   else own_dctor_body(t);
 for_syntax own_dctor_body => fn(t) =>
   let n = own_part_count(t) in
@@ -942,7 +969,9 @@ for_syntax own_why_at => fn(e) =>
   if at != 0 then at else own_nth(e, 2);
 # Rule 8 (Step 18): a value that nothing in the program writes after it is
 # built (nor anything it reaches), and that reaches no type with a `drop`,
-# is shared, not moved: using it again is fine.
+# is shared, not moved: using it again is fine. Shared, it is counted
+# (Step 19 M4). (A `drop` stays a reason not to share: a resource used
+# after it is moved is still an error, not a count.)
 for_syntax own_shares => fn(u) =>
   if analysis_is_unwritten(u) then own_set_needs_drop(own_node_set(u, 0, ""), "") == false else false;
 # ... and where it is: the value now has another holder, so its types'
@@ -1174,7 +1203,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
      else if own_owned(u) then {
        # (The oracle's flag says a value was moved; one that may be shared
        # can be used after.)
-       if own_shares(u) then 0 else own_mv_moves(u);
+       if own_shares(u) then own_retain_mark(u) else own_mv_moves(u);
        own_entry(u, 0, u, into, k, own_touch(own_use(u, moved), u, 0, u, u, 3))
      }
      # A closure that keeps a value with a drop moves too (FO-40): it
@@ -1186,7 +1215,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     let f = syntax_core_child(u, "field") in
     let m = own_use_field(id, f, u, moved) in
     if own_is_borrow_local(moved, id) then { own_retain_mark(u); m }
-    else if own_owned(u) then own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3))
+    else if own_owned(u) then { own_retain_mark(u); own_entry(id, f, u, into, k, own_touch(m, id, f, id, u, 3)) }
     else { own_retain_mark(u); m }
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
@@ -1284,6 +1313,13 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
          else { own_dassign_errors(body, id); 0 }
        })
     else 0;
+    # (A value rule 8 may share: if it is counted, every move of it was a
+    # copy, and it is dropped at its end, M4.)
+    if (if syntax_text_is(id, "__m__") then false
+        else if own_is_borrow_local(m1, id) then false
+        else if own_projects_borrow(rhs, m1) then false
+        else if own_is_lambda(rhs) then false
+        else own_shares(rhs)) then syntax_annotate(n, "own_cdrop", 1) else 0;
     own_scope_end(id, m2)
   }
   };
@@ -1641,6 +1677,38 @@ for_syntax own_dflag_params => fn(lam, body, ps, m) =>
     else 0;
     own_dflag_params(lam, body, ps, own_skip(m))
   };
+# Step 19 M4: a parameter moved where rule 8 may share it (a copy, if its
+# types turn out counted) is dropped at the body's end, if counted. The
+# move is marked (`own_cparam`), and the body's block.
+for_syntax own_cparams_mark => fn(lam, body, ps, m) =>
+  if is_nil(m) != 0 then 0
+  else {
+    if (if own_nth(m, 1) != 0 then false else if own_is_borrow_entry(m) then false
+        else if own_among(ps, own_nth(m, 0)) == false then false
+        else if own_block_of(body) == 0 then false
+        else syntax_property(own_nth(m, 2), "own_retain") != 0) then {
+      syntax_annotate(own_nth(m, 2), "own_cparam", 1);
+      syntax_annotate(own_block_of(body), "own_cparams", 1)
+    } else 0;
+    own_cparams_mark(lam, body, ps, own_skip(m))
+  };
+# The parameters marked so whose values are counted ("a b").
+for_syntax own_cparam_names => fn(n, acc) =>
+  if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
+    (if syntax_property(n, "own_cparam") == 0 then acc
+     else if own_has_word(acc, syntax_text(n), " ") then acc
+     else if own_counted_node(n) == false then acc
+     else if string_length(acc) == 0 then syntax_text(n)
+     else cat3(acc, " ", syntax_text(n)))
+  else own_cparam_names_from(n, 0, acc);
+for_syntax own_cparam_names_from => fn(n, i, acc) =>
+  if i >= syntax_child_count(n) then acc
+  else own_cparam_names_from(n, i + 1, own_cparam_names(syntax_child(n, i), acc));
+for_syntax own_cparams_wrap => fn(names, at, body) =>
+  if string_length(names) == 0 then body
+  else syntax_replace(syntax_template("expr", "{ let __r__ = { $1 }; own_drop(__P__); __r__ }",
+                                      own_cparams_wrap(own_rest(names, " "), at, body)),
+                      "__P__", syntax_identifier_like(at, own_first(names, " ")));
 for_syntax own_among => fn(ids, id) =>
   if is_nil(ids) != 0 then false
   else if syntax_free_identifiers_equal(head(ids), id) then true
@@ -1712,7 +1780,7 @@ for_syntax own_arg => fn(call, i, a, moved) =>
     # string (a value with no record in it, or none at all: code a copy of
     # the function never reaches).
     if own_borrow_is_value(a) then
-      (if (if mode == 2 then true else own_is_constructor_call(call)) then { own_shared_here(a); 0 } else 0)
+      (if (if mode == 2 then true else own_is_constructor_call(call)) then { own_shared_here(a); own_retain_mark(own_unwrap(a)); 0 } else 0)
     else if own_is_constructor_call(call) then own_store_error(a, "in a new object")
     else if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
     else if (if mode == 1 then shared else false) then own_mode_error(call, i, a, "needs &mut, not &")
@@ -1733,7 +1801,7 @@ for_syntax own_arg => fn(call, i, a, moved) =>
   # parameter's mode: a function that keeps it (stores it, returns it)
   # copies it there, from the parameter. From a place, nothing; made for
   # the call, released after it.
-  else if (if own_is_constructor_call(call) then false else own_counted_node(a)) then {
+  else if (if own_is_constructor_call(call) then false else own_lent_counted(a)) then {
     # (A literal is static: nothing to release. And marking it would make
     # this call a new node to no purpose: FN-20.)
     if own_is_place(a) then 0
@@ -2574,6 +2642,7 @@ check core lambda =>
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m);
       own_dassign_params(lam, body, ps, m);
+      own_cparams_mark(lam, body, ps, m);
       own_fields_left(m)
     }
   };
@@ -2624,11 +2693,22 @@ analysis_form_macro let_items =>
       (let u = own_unwrap(rhs) in
        own_mv_borrow_vars(b, name, own_leaf(syntax_argument(u, 0)), own_call_of(u, "own_mut"), rest))
     else rest in
-  if syntax_property(n, "own_drop") == 0 then
+  # A value rule 8 shares is counted (M4): its moves were copies, and its
+  # holder drops it at its end, whatever moved it.
+  let counted = if syntax_property(n, "own_cdrop") == 0 then false else own_counted_node(rhs) in
+  # (A drop flag its moves set is declared, and not read.)
+  if counted then
+    (if syntax_property(n, "own_drop") == 2 then
+       syntax_replace(syntax_template("expr", "{ let $1 = $2; let __D__ = 0; let __r__ = { $3 }; own_drop($1); __r__ }",
+                                      b, rhs, flags(body)), "__D__", own_dflag_var(b, name))
+     else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1); __r__ }", b, rhs, flags(body)))
+  else if syntax_property(n, "own_drop") == 0 then
     (if mv == 0 then n else syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body)))
   # (Freed only if, now every check has run, nothing shares it.)
   else if syntax_property(n, "own_drop") == 4 then
     syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_free($1); __r__ }", b, rhs, flags(body))
+  else if (if syntax_property(n, "own_drop") == 3 then own_counted_node(rhs) else false) then
+    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_drop($1, $4); __r__ }", b, rhs, flags(body), own_named_by(rhs))
   else if syntax_property(n, "own_drop") == 3 then
     (if own_set_needs_free(own_node_set(rhs, 0, "")) == false then
       syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body))
@@ -2647,7 +2727,9 @@ analysis_form_macro block =>
   let n = syntax_form() in
   # FO-49: statements whose temporaries live to their end.
   let roots = own_tmp_roots(n, []) in
-  if is_nil(roots) == 0 then own_tmp_block(n, roots)
+  if syntax_property(n, "own_cparams") != 0 then
+    own_cparams_wrap(own_cparam_names(n, ""), n, syntax_set_property(n, "own_cparams", 0))
+  else if is_nil(roots) == 0 then own_tmp_block(n, roots)
   else if syntax_property(n, "own_dparams") != 0 then
     own_dparams_wrap(own_dparam_names(n, ""), n, syntax_set_property(n, "own_dparams", 0))
   else if syntax_property(n, "own_mv_params") == 0 then n
@@ -2876,7 +2958,7 @@ for_syntax own_arg_drop => fn(c, i) =>
   else if own_is_constructor_call(c) then 0
   else if own_is_place(a) then 0
   else if own_is_string_literal(a) then 0
-  else if own_counted_node(a) then 1
+  else if own_lent_counted(a) then 1
   else 0;
 for_syntax own_call_lets => fn(c, i) =>
   if i >= syntax_argument_count(c) then ""
@@ -2939,7 +3021,7 @@ for_syntax own_call_names => fn(t, c, i) =>
   else own_call_names(syntax_replace(t, own_arg_name(i), syntax_identifier_like(c, own_arg_name(i))), c, i + 1);
 hook analysis_app =>
   own_keep_marks(syntax_form(),
-  if syntax_property(syntax_form(), "own_join") != 0 then own_task_join(syntax_form())
+  if syntax_property(syntax_form(), "own_join") != 0 then own_once_free(syntax_form(), own_task_join(syntax_form()))
   else if (if own_call_of(syntax_form(), "own_kept") then true else own_is_lend(syntax_form())) then
     syntax_argument(syntax_form(), 0) else
   own_retain_wrap(syntax_form(),
@@ -2995,7 +3077,9 @@ for_syntax own_threaded_task => fn(c, rest) =>
     "__RUN__", own_task_run(x)), "__H__", own_task_h(x)),
     "__task__", x);
 # The join (after the checks): the task's call `__task_X()` marked
-# `own_join` becomes "join it, or with no thread run it here".
+# `own_join` becomes "join it, or with no thread run it here". A task that
+# uses its closure up (it keeps a capture) frees it after: the thread is
+# done with it (Step 19 M4).
 for_syntax own_task_join => fn(n) =>
   let x = own_unwrap(syntax_core_child(n, "fn")) in
   syntax_replace(syntax_replace(syntax_replace(

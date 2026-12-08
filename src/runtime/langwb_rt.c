@@ -161,8 +161,8 @@ static size_t wb_block_slot(void *p) {
   }
   return wb_blocks[h].p == p || tomb == (size_t)-1 ? h : tomb;
 }
-static void wb_blocks_add(void *p, size_t size, int kind) {
-  pthread_mutex_lock(&wb_blocks_lock);
+// (`wb_blocks_lock` held.)
+static size_t wb_blocks_add_locked(void *p, size_t size, int kind) {
   if ((wb_blocks_used + 1) * 2 > wb_blocks_cap) {
     wb_block *old = wb_blocks;
     size_t old_cap = wb_blocks_cap;
@@ -182,6 +182,11 @@ static void wb_blocks_add(void *p, size_t size, int kind) {
   wb_blocks[i].size = (uint32_t)size;
   wb_blocks[i].kind = (uint32_t)kind;
   wb_blocks[i].extra = 0;
+  return i;
+}
+static void wb_blocks_add(void *p, size_t size, int kind) {
+  pthread_mutex_lock(&wb_blocks_lock);
+  wb_blocks_add_locked(p, size, kind);
   pthread_mutex_unlock(&wb_blocks_lock);
 }
 // The size of the block that starts at `p` (0: none); `take` removes it.
@@ -643,26 +648,24 @@ static int wb_is_heap(void *p) {
   return 0;
 #endif
 }
+// Every count changes under the table's lock, so counts are atomic when
+// tasks run on threads (Step 19 M4): a value rule 8 shares may be
+// retained and released by several tasks at once.
 int64_t _CG_wb_retain(void *p) {
   if (!p) return 0;
-  int added = 0;
   pthread_mutex_lock(&wb_blocks_lock);
-  if (wb_blocks_cap) {
-    size_t i = wb_block_slot(p);
-    if (wb_blocks[i].p == p) {
-      ++wb_blocks[i].extra;
-      added = 1;
-    }
+  size_t i = wb_blocks_cap ? wb_block_slot(p) : 0;
+  if (wb_blocks_cap && wb_blocks[i].p == p) {
+    ++wb_blocks[i].extra;
+  } else if (wb_is_heap(p)) {
+#ifndef WB_NO_COLLECTOR
+    // (With the collector: the block's first count, added under the lock
+    // so two tasks retaining it at once don't both add it.)
+    i = wb_blocks_add_locked(p, GC_size(p), 0);
+    ++wb_blocks[i].extra;
+#endif
   }
   pthread_mutex_unlock(&wb_blocks_lock);
-  if (!added && wb_is_heap(p)) {
-#ifndef WB_NO_COLLECTOR
-    wb_blocks_add(p, GC_size(p), 0);
-#endif
-    pthread_mutex_lock(&wb_blocks_lock);
-    ++wb_blocks[wb_block_slot(p)].extra;
-    pthread_mutex_unlock(&wb_blocks_lock);
-  }
   return (int64_t)(uintptr_t)p;
 }
 // One holder lets go: 1 when it was the last (its glue then drops what it

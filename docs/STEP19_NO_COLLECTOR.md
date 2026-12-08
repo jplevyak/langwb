@@ -48,6 +48,14 @@
 > four that share under rule 8 now frees all it makes but its globals,
 > threads included; those four leak only what they share (M4). Valgrind
 > finds no misuse (§9, M3).
+>
+> **M4 done (2026-12-07).** A value rule 8 shares is counted as a string
+> is: once a use after a move has marked its types shared, every move of
+> it from a place is a copy, and every holder (a variable, a parameter, a
+> field) drops it. All 21 programs free everything but their globals, with
+> and without threads, and valgrind finds no misuse and no leak. Rule 8
+> keeps its "no `drop`" condition: lifting it would share resources
+> silently (§9, FN-26).
 
 ---
 
@@ -187,14 +195,16 @@ heap blocks, beside its size and kind, not in a header word, so a string
 literal or a global needs no header and is never counted; a heap block
 with no entry has one holder):
 
-- **Shared values (rule 8):** a share (a use after a move) is an
-  increment, a drop a decrement; the last frees, running the `drop` if
-  the type has one, which lifts rule 8's "no `drop`" condition.
+- **Shared values (rule 8):** a copy from a place into a holder is an
+  increment, a holder's drop a decrement; the last frees (M4: a type is
+  counted once a use after a move shares a value of it). Rule 8 keeps its
+  "no `drop`" condition (FN-26).
 - **Cell and mutex handles:** a copy of the handle is an increment.
 - **Strings:** a copy is an increment; literals are static, with a count
   that never reaches zero.
-- **With threads** (`OWN_THREADS=1`), counts on values reached from two
-  tasks are atomic; rule 10's effects say which.
+- **With threads** (`OWN_THREADS=1`), counts are atomic: every count
+  changes under the block table's lock (M4; rule 10's effects could pick
+  out the ones two tasks reach, if the lock costs too much).
 
 Shared values can't form cycles (nothing writes them after
 construction). A cell can hold a value that holds the cell (§7.1).
@@ -240,7 +250,7 @@ partial moves, string and handle counts, rule 8 with counts.
 | **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged. **Done** |
 | **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean. **Done** (as FN-12 reads the first condition; valgrind for ASan) |
 | **M3** | W5; strings and handles counted | those 15 leak nothing. **Done** (17 programs, with threads) |
-| **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop` |
+| **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop`. **Done** (21 programs, valgrind's leak check; the `drop` condition kept: FN-26) |
 | **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector |
 
 ## 6. Alternatives Considered
@@ -484,4 +494,54 @@ Compile time with frees is within 7% of `OWN_FREE=0` over the programs.
   nothing owned) held in a variable and passed on (`let f = |x| N(s);
   call(f)`): Own can't tell where a copy of it goes. None of the 21
   programs has one.
+
+### M4: rule 8 with counts (2026-12-07)
+
+All 21 programs free everything they make but their globals, without the
+collector, with and without threads; valgrind finds no misuse and, with
+`--leak-check=full`, no definite or indirect leak. They print the same
+under the JIT (with threads, the oracle, `OWN_FREE=0` and scribbled
+frees) and AOT. `run_tests.sh`: 1360 passed. Compile time with frees is
+within 13% of `OWN_FREE=0`.
+
+| kind | bytes | freed | not freed |
+|---|---:|---:|---:|
+| record | 4,312 | 4,312 | 0 |
+| closure (partial) | 872 | 872 | 0 |
+| string | 815 | 815 | 0 |
+| global | 1,984 | 0 | 1,984 (live to the end) |
+
+- **FN-24. Whether a type is shared is known only after every check.**
+  Rule 8 shares a value at a use after its move, which the checker may
+  meet in a later function than the move. So the checker marks every
+  move that rule 8 may share (`own_retain`) and every owner of such a
+  value (`own_cdrop`, a parameter's block `own_cparams`), and the
+  rewrites, which run after the checks, make a marked move a copy and a
+  marked owner a holder that drops at its end only if the value's types
+  ended up shared. A type that is never shared keeps plain moves.
+- **FN-25. A shared value is owned, not lent, by a call.** M3's strings
+  are lent to every call (the callee copies what it keeps), but a shared
+  record keeps Own's ownership rules: a parameter that keeps it takes a
+  holder (a copy from the caller's place, or a value made for the call)
+  and drops it at the end. A `match` that moves parts out of a shared
+  value copies them and drops the whole (a release) instead of freeing
+  its shell. A nullary constant (`Leaf`) is never counted, so `Leaf | Node`
+  counts as `Node` does.
+- **FN-26. Rule 8 keeps its "no `drop`" condition.** The plan lifted it:
+  a shared value with a `drop` would run it at its last release, and that
+  works (a `Node` with a printing `drop` in `dag.own` is dropped once,
+  last of all for `leaf`, under every mode). But every unwritten resource
+  would then be shared silently: `files_bad.own`'s `use_after_keep` (a
+  `File` used after a `Log` keeps it) and `match_borrow_bad.own`'s
+  `steal` are accepted, and §3 asks that every twin still be rejected
+  with the same messages. Sharing a resource is a choice the program
+  should make (an opt-in, a later step), not one rule 8 makes for it.
+- **FN-27. A threaded task's closure leaked.** The checker marks the
+  task's call at the scope's end to free the closure after it (the task
+  uses it up), and the threaded join rewrote the call without the mark.
+  The join now frees the closure after joining (the thread is done with
+  it).
+- **FN-28. Counts are atomic under the block table's lock**, and a block's
+  first count with the collector is now added under it too (two tasks
+  retaining one block at once each added it, losing a count).
 

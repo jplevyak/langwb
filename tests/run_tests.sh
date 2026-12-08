@@ -6176,8 +6176,8 @@ if [[ "$got" == "$(cat examples/own/persist.expected)" ]]; then PASS=$((PASS + 1
 
 # Step 19 M3: strings and cell/mutex handles are counted (copied into a
 # new holder: one more; a holder lets go: one less, the last frees). Every
-# program but the four that share under rule 8 (M4) frees all it makes
-# but its globals, with threads too; valgrind finds no misuse.
+# program but the four that share under rule 8 (M4, below) frees all it
+# makes but its globals, with threads too; valgrind finds no misuse.
 for prog in apply buffer callbacks callbacks_differ cells counter drop_flags files files_gap \
             higher_order match_borrow nested par_map par_sum stack temporaries tree; do
   sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
@@ -6238,6 +6238,65 @@ for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
   got="$(env $env LANGWB_FREE_SCRIBBLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" "$STG/m3.own" 2>&1)" || true
   if [[ "$got" == "$(printf 'ab\ntag x\nxyz\n2\nclose ab\n0')" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s19_m3_pieces_jit${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+
+# Step 19 M4: a value rule 8 shares is counted too (a copy from a place
+# into a holder retains; a holder, a parameter it was copied from included,
+# releases; a match moving parts out of one copies them and releases the
+# whole). The four programs that share free everything but their globals,
+# with threads too (counts change under the block table's lock), and
+# valgrind finds no misuse and no leak.
+for prog in dag dag_split par_read persist; do
+  sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
+  for thr in 0 1; do
+    bin="$AOT_TMP_DIR/s19_m4_${prog}_$thr"
+    rm -f "$bin"
+    OWN_THREADS=$thr LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$bin" >/dev/null 2>&1 || true
+    got="$(LANGWB_ALLOC_STATS=1 "$bin" 2>&1 >/dev/null | grep -E '^alloc [a-z]+ ' | grep -v '^alloc global')" || true
+    out="$(LANGWB_FREE_SCRIBBLE=1 "$bin" 2>&1 | sort)" || true
+    if [[ -n "$got" && "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 && "$out" == "$(sort "examples/own/$prog.expected")" ]]; then
+      PASS=$((PASS + 1)); else echo "FAIL [s19_m4_frees_${prog}_$thr]: got '$got' '$out'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+  if command -v valgrind >/dev/null; then
+    if LANGWB_FREE_SCRIBBLE=1 valgrind -q --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=9 \
+         "$AOT_TMP_DIR/s19_m4_${prog}_0" >/dev/null 2>&1; then
+      PASS=$((PASS + 1)); else echo "FAIL [s19_m4_valgrind_$prog]" >&2; FAIL=$((FAIL + 1)); fi
+  fi
+done
+# The pieces: a shared value kept by a function from its parameter (the
+# caller copies it in, the parameter lets go at the end); one copied out of
+# a `match` on a value that is shared; a shared value whose part a `drop`
+# reads (the `drop` is on another type). Same output under the JIT, the
+# oracle and without frees.
+cat > "$STG/m4.own" <<'OWN'
+#lang ownnc
+type List = Nil | Cons(head, tail);
+type Node = Node(label, kids);
+type Holder = Holder(n);
+drop Holder(n) { println(str_concat("let go of ", n.label)) }
+fn hold(n) { Holder(n) }
+fn first(l) { match l { Nil => Node("none", Nil), Cons(h, t) => h } }
+fn main() {
+  let leaf = Node("leaf", Nil);
+  let a = Node("a", Cons(leaf, Nil));
+  let h1 = hold(leaf);
+  let l = Cons(a, Cons(leaf, Nil));
+  let f = first(l);
+  println(f.label);
+  println(l.head.label);
+  0
+}
+OWN
+want="$(printf 'a\na\nlet go of leaf\n0')"
+rm -f "$AOT_TMP_DIR/s19_m4_pieces"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/m4.own" -o "$AOT_TMP_DIR/s19_m4_pieces" >/dev/null 2>&1 || true
+got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m4_pieces" 2>&1 | grep -v '^alloc \(bytes\|global\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
+if [[ "$got" == "$(printf 'a\na\nlet go of leaf\nalloc record  not_freed=0\nalloc string  not_freed=0\n0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m4_pieces]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
+  got="$(env $env LANGWB_FREE_SCRIBBLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" "$STG/m4.own" 2>&1)" || true
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m4_pieces_jit${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
 rm -rf "$STG"
