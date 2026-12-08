@@ -142,6 +142,7 @@ typedef struct {
   void *p;  // 0 empty, 1 removed
   uint32_t size;
   uint32_t kind;
+  uint64_t extra;  // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
 } wb_block;
 static wb_block *wb_blocks;
 static size_t wb_blocks_cap, wb_blocks_used;
@@ -180,6 +181,7 @@ static void wb_blocks_add(void *p, size_t size, int kind) {
   wb_blocks[i].p = p;
   wb_blocks[i].size = (uint32_t)size;
   wb_blocks[i].kind = (uint32_t)kind;
+  wb_blocks[i].extra = 0;
   pthread_mutex_unlock(&wb_blocks_lock);
 }
 // The size of the block that starts at `p` (0: none); `take` removes it.
@@ -627,6 +629,67 @@ int64_t _CG_wb_set_object_state(void *o, int64_t v) {
 // collector allocated (not a constant, a stack object or part of one).
 // `LANGWB_FREE_SCRIBBLE=1` fills a block before freeing it, so a use after
 // the free reads garbage rather than what was there.
+// Step 19 M3: counts, for a value with many holders (a string, a cell's
+// or a mutex's handle). A heap block has one holder until it is retained;
+// the table keeps the others (`extra`), so a static value (a string
+// literal, a global) needs no header and is never counted or freed.
+// Without the collector every heap block is in the table; with it, a
+// block gets an entry when it is first retained.
+static int wb_is_heap(void *p) {
+  if (WB_NC) return 0;  // (no collector: the table knows every block)
+#ifndef WB_NO_COLLECTOR
+  return GC_base(p) == p;
+#else
+  return 0;
+#endif
+}
+int64_t _CG_wb_retain(void *p) {
+  if (!p) return 0;
+  int added = 0;
+  pthread_mutex_lock(&wb_blocks_lock);
+  if (wb_blocks_cap) {
+    size_t i = wb_block_slot(p);
+    if (wb_blocks[i].p == p) {
+      ++wb_blocks[i].extra;
+      added = 1;
+    }
+  }
+  pthread_mutex_unlock(&wb_blocks_lock);
+  if (!added && wb_is_heap(p)) {
+#ifndef WB_NO_COLLECTOR
+    wb_blocks_add(p, GC_size(p), 0);
+#endif
+    pthread_mutex_lock(&wb_blocks_lock);
+    ++wb_blocks[wb_block_slot(p)].extra;
+    pthread_mutex_unlock(&wb_blocks_lock);
+  }
+  return (int64_t)(uintptr_t)p;
+}
+// One holder lets go: 1 when it was the last (its glue then drops what it
+// holds and frees it), else 0 (another holds it, or it is static).
+int64_t _CG_wb_release(void *p) {
+  if (!p) return 0;
+  int found = 0;
+  pthread_mutex_lock(&wb_blocks_lock);
+  if (wb_blocks_cap) {
+    size_t i = wb_block_slot(p);
+    if (wb_blocks[i].p == p) {
+      found = 1;
+      if (wb_blocks[i].extra) {
+        --wb_blocks[i].extra;
+        pthread_mutex_unlock(&wb_blocks_lock);
+        return 0;
+      }
+    }
+  }
+  pthread_mutex_unlock(&wb_blocks_lock);
+  return found || wb_is_heap(p);
+}
+
+int64_t _CG_wb_free(void *o);
+// Releases a value that holds nothing (a string), freeing it if last.
+int64_t _CG_wb_unref(void *p) { return _CG_wb_release(p) ? _CG_wb_free(p) : 0; }
+
 int64_t _CG_wb_free(void *o) {
   static int scribble = -1;
   if (scribble < 0) {
@@ -643,10 +706,9 @@ int64_t _CG_wb_free(void *o) {
 #ifndef WB_NO_COLLECTOR
     if (GC_base(o) != o) return 0;
     size = GC_size(o);
-    if (wb_counting) {
-      size_t counted = wb_blocks_find(o, 1, &kind);
-      if (counted) size = counted;
-    }
+    // (A block a count was kept for is in the table too: its entry goes.)
+    size_t counted = wb_blocks_find(o, 1, &kind);
+    if (counted && wb_counting) size = counted;
 #else
     return 0;
 #endif

@@ -40,6 +40,14 @@
 > or shared under rule 8 (M3, M4); closures from 624 to 56, a task's
 > closure. Every program runs the same under the JIT, AOT, the oracle and
 > scribbled frees, and valgrind finds no misuse (§9, M2).
+>
+> **M3 done (2026-12-07).** Strings and cell and mutex handles are
+> counted: copied into a new holder, one more; a holder lets go, one
+> less; the last frees (a cell's value with it). The counts are in the
+> runtime's table of blocks, not a header (§2.4). Every program but the
+> four that share under rule 8 now frees all it makes but its globals,
+> threads included; those four leak only what they share (M4). Valgrind
+> finds no misuse (§9, M3).
 
 ---
 
@@ -174,8 +182,10 @@ scribbled-memory tests check it everywhere.
 
 ### 2.4 Counts
 
-A value with many holders carries a count, in a header word before the
-object (so a pointer to it is unchanged for code generation):
+A value with many holders carries a count (M3: in the runtime's table of
+heap blocks, beside its size and kind, not in a header word, so a string
+literal or a global needs no header and is never counted; a heap block
+with no entry has one holder):
 
 - **Shared values (rule 8):** a share (a use after a move) is an
   increment, a drop a decrement; the last frees, running the `drop` if
@@ -229,7 +239,7 @@ partial moves, string and handle counts, rule 8 with counts.
 | **M0** | spike: allocations by kind and fate | the breakdown (§1). **Done** |
 | **M1** | W1, W2, W3, W4 | Own's programs run with `no collector` (still leaking), JIT and AOT, same output, no `libgc` in a built binary; nullary variants allocate nothing; other languages and pyc unchanged. **Done** |
 | **M2** | Own: free glue for every owned value, closures, partial moves | the five list programs are accepted with every type dropped; the 15 programs without sharing leak only strings and handles; scribbled runs and ASan clean. **Done** (as FN-12 reads the first condition; valgrind for ASan) |
-| **M3** | W5; strings and handles counted | those 15 leak nothing |
+| **M3** | W5; strings and handles counted | those 15 leak nothing. **Done** (17 programs, with threads) |
 | **M4** | rule 8 with counts; atomic counts with threads | all 20 leak nothing (LSan clean), `dag` and `persist` included; a shared value may have a `drop` |
 | **M5** | W6; docs; measurements | the oracle works without the collector; OWN.md, the reference manual and the ROADMAP; time and memory against the collector |
 
@@ -418,4 +428,60 @@ variant's) is now counted as a global.
   is a closure only when its types aren't all records.
 - **FN-17. A field assigned is the old value dropped.** `n.left = Node(..)`
   frees the old subtree (with its glue), as a `drop` did before.
+
+### M3: strings and handles counted (2026-12-07)
+
+All 21 programs print the same under the JIT and AOT, with and without
+the collector, with threads, under the oracle and with scribbled frees;
+valgrind finds no misuse. `run_tests.sh`: 1344 passed. By kind (no
+collector):
+
+| kind | bytes | freed | not freed | what is left |
+|---|---:|---:|---:|---|
+| record | 4,312 | 3,384 | 928 | shared under rule 8 (`dag`, `dag_split`, `par_read`, `persist`): M4 |
+| closure (partial) | 872 | 872 | 0 | |
+| string | 815 | 815 | 0 | |
+| global | 1,984 | 0 | 1,984 | live to the end |
+
+The other 17 programs free everything but their globals
+(`s19_m3_frees_*`), and `nested`, `par_map` and `counter` with threads.
+Compile time with frees is within 7% of `OWN_FREE=0` over the programs.
+
+- **FN-18. Counts live in the block table, not a header.** The table
+  W2 added (every heap block, without the collector) gets a count of
+  holders beyond the first: `_CG_wb_retain` adds one, `_CG_wb_release`
+  takes one away and says whether it was the last. A string literal, a
+  global or a stack value has no entry: never counted, never freed. With
+  the collector, a block gets an entry when first retained, and a free
+  removes it. A header word would need the literals to have one too
+  (code generation), and a count beside the size is enough until M5
+  measures it. The table's lock makes counts safe with threads.
+- **FN-19. A counted value is copied, never moved, and a call lends it.**
+  A copy from a place (a variable, a field, a borrow of one, a field a
+  match binds) into a holder (a binding, a field, a result) retains; a
+  holder's drop releases. An argument is lent whatever its parameter's
+  mode: the analysis calls a stored string parameter "read" and a stored
+  handle "keep", so the callee retains what it stores, from its
+  parameter, and the caller releases a value it made for the call. A
+  string literal is never marked.
+- **FN-20. A call rewritten for its arguments' drops kept its value
+  from an enclosing call's drop.** `own_app_drops` built a new call node,
+  with no analysis, so `println(both(log("x"), "y"))` couldn't drop
+  `both`'s string. The call is now a copy of the node (a copy keeps its
+  id, and so its analysis) with variables for its arguments, found again
+  by a number its wrapper shares (`own_born`, also the oracle's).
+- **FN-21. A `drop`'s body is checked before the analysis reaches it.**
+  It is called only from glue, written after the checks, so the checks
+  see no types there. The call hook, after the analysis that reaches it,
+  releases a counted value made for a call that the checks didn't decide.
+- **FN-22. A field read of a value made for it dropped nothing**
+  (`copy(&b).v`, `get(c).v`): now the value is dropped once the field is
+  read (a counted field retained first). `get(c)` is `copy(&c.val)`
+  without the oracle (no `let`, so the copy is seen as made there).
+- **FN-23. A task's closure is freed where its scope ends** (`spawn`'s
+  `__task_19_4` is only run, or joined), as a local closure that lends.
+  Still leaked: a closure of copies only (it lends nothing, keeps
+  nothing owned) held in a variable and passed on (`let f = |x| N(s);
+  call(f)`): Own can't tell where a copy of it goes. None of the 21
+  programs has one.
 

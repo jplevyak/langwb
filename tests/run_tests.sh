@@ -5230,7 +5230,7 @@ if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" 
 # its drops freed (with the collector off, the rest would leak); under the
 # JIT, which shares langwb's heap, nothing is reported.
 got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null | head -1)"
-if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(32\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
+if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(60\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_built]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 got="$(LANGWB_ALLOC_STATS=1 "$LANGWB" examples/own/drop_flags.own 2>&1 >/dev/null)"
 if [[ -z "$got" ]]; then PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_jit_silent]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
@@ -6173,6 +6173,72 @@ LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/persist.own" -o "$AOT_TMP_DIR/s19_
 got="$(LANGWB_FREE_SCRIBBLE=1 "$AOT_TMP_DIR/s19_m2_persist" 2>&1)" || true
 if [[ "$got" == "$(cat examples/own/persist.expected)" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s19_m2_shared_kept]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Step 19 M3: strings and cell/mutex handles are counted (copied into a
+# new holder: one more; a holder lets go: one less, the last frees). Every
+# program but the four that share under rule 8 (M4) frees all it makes
+# but its globals, with threads too; valgrind finds no misuse.
+for prog in apply buffer callbacks callbacks_differ cells counter drop_flags files files_gap \
+            higher_order match_borrow nested par_map par_sum stack temporaries tree; do
+  sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
+  rm -f "$AOT_TMP_DIR/s19_m3_$prog"
+  LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_m3_$prog" >/dev/null 2>&1 || true
+  got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m3_$prog" 2>&1 >/dev/null | grep -E '^alloc [a-z]+ ' | grep -v '^alloc global')" || true
+  if [[ -n "$got" && "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m3_frees_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+for prog in nested par_map counter; do
+  rm -f "$AOT_TMP_DIR/s19_m3_thr_$prog"
+  OWN_THREADS=1 LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_m3_thr_$prog" >/dev/null 2>&1 || true
+  got="$(LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m3_thr_$prog" 2>&1 >/dev/null | grep -E '^alloc [a-z]+ ' | grep -v '^alloc global')" || true
+  out="$(LANGWB_FREE_SCRIBBLE=1 "$AOT_TMP_DIR/s19_m3_thr_$prog" 2>&1 | sort)" || true
+  if [[ -n "$got" && "$(grep -cv 'not_freed=0$' <<<"$got")" == 0 && "$out" == "$(sort "examples/own/$prog.expected")" ]]; then
+    PASS=$((PASS + 1)); else echo "FAIL [s19_m3_threads_$prog]: got '$got' '$out'" >&2; FAIL=$((FAIL + 1)); fi
+done
+if command -v valgrind >/dev/null; then
+  for prog in files cells nested temporaries; do
+    if got="$(LANGWB_FREE_SCRIBBLE=1 valgrind -q --error-exitcode=9 "$AOT_TMP_DIR/s19_m3_$prog" 2>/dev/null)" &&
+       [[ "$got" == "$(grep -v "warning: Own can't" "examples/own/$prog.expected")" ]]; then
+      PASS=$((PASS + 1)); else echo "FAIL [s19_m3_valgrind_$prog]" >&2; FAIL=$((FAIL + 1)); fi
+  done
+fi
+# The pieces: a string copied into a field and used again; one made for a
+# reading call, inside a call whose own argument is dropped after it; a
+# `drop`'s body (reached only through glue) releasing what it makes; a
+# handle copied into a record that outlives the variable; a cell's value
+# dropped by its last holder.
+cat > "$STG/m3.own" <<'OWN'
+#lang ownnc
+type F = F(name);
+type Box = Box(v);
+type Holder = Holder(c);
+drop F(name) { println(str_concat("close ", name)) }
+fn both(a, b) { str_concat(a, b) }
+fn tag(s) { println(str_concat("tag ", s)); s }
+fn hold(c) { Holder(c) }
+fn main() {
+  let s = str_concat("a", "b");
+  let f = F(s);
+  println(s);
+  println(both(tag("x"), str_concat("y", "z")));
+  let c = shared(Box(1));
+  let h = hold(c);
+  set(c, Box(2));
+  println(get(h.c).v);
+  0
+}
+OWN
+rm -f "$AOT_TMP_DIR/s19_m3_pieces"
+LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/m3.own" -o "$AOT_TMP_DIR/s19_m3_pieces" >/dev/null 2>&1 || true
+got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_m3_pieces" 2>&1 | grep -v '^alloc \(bytes\|global\)' | sed 's/ blocks=.*not_freed=/ not_freed=/')" || true
+want="$(printf 'ab\ntag x\nxyz\n2\nclose ab\nalloc record  not_freed=0\nalloc string  not_freed=0\n0')"
+if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s19_m3_pieces]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+for env in "" "OWN_ORACLE=1" "OWN_FREE=0"; do
+  got="$(env $env LANGWB_FREE_SCRIBBLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" "$STG/m3.own" 2>&1)" || true
+  if [[ "$got" == "$(printf 'ab\ntag x\nxyz\n2\nclose ab\n0')" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_m3_pieces_jit${env:+_$env}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

@@ -232,8 +232,11 @@ fn main() {
   parts out frees its shell. A closure is freed after a call uses it up,
   at the end of a local one that only lends its captures, and after a
   call made with one the callee doesn't keep. A value rule 8 shares is
-  not freed (other places hold it; Step 19 M4 counts them), nor what a
-  cell or mutex holds.
+  not freed (other places hold it; Step 19 M4 counts them).
+- Strings and cell and mutex handles are copied, not moved, and counted
+  (Step 19 M3): a copy into a variable, a field or a result is one more
+  holder, a holder's drop one less, and the last frees it (a cell's or a
+  mutex's value with it). A call lends them.
 
 ### Sharing (rule 8)
 
