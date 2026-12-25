@@ -4,10 +4,10 @@
 > branches around it, and reject a division whose divisor is always zero,
 > or, if it chooses, one it can't show is not zero.
 >
-> **Status: M0 to M2 done (2026-12-25).** A `.lang` can ask for ranges
+> **Status: done, M0 to M3 (2026-12-25).** A `.lang` can ask for ranges
 > (`analysis_int_zero` and others), Own and MLite reject a divisor that is
-> always zero, and hover shows ranges. §7 has the findings. M3 (measuring
-> overflow) is next.
+> always zero, and hover shows ranges. Overflow was measured and is not
+> reported (FR-20). §7 has the findings.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 `a / b` is an obligation to prove, not a run-time check. langwb has no
@@ -278,3 +278,30 @@ compile-time code names one of these.
   that analysis as before.
 - The error doesn't note the test that made the divisor zero, as §5
   planned: the range pass doesn't keep which test narrowed a value.
+
+### M3: overflow, measured (2026-12-25)
+
+`LANGWB_DEBUG_RANGES=3` lists every `+ - *` and whether it may wrap.
+
+- **FR-20. Decision: overflow is not reported.** The examples have 225
+  `+ - *`, counted once each where they are written (FR-8 counted one per
+  contour, with constants, which flattered the pass):
+
+  | | |
+  |---|---|
+  | both operands constant, and fits | 80 |
+  | shown to fit | 18 |
+  | shown to fit in some contours only | 2 |
+  | may wrap | 125 |
+  | always wraps | 0 |
+
+  Of the 145 that aren't constant, 12% are shown to fit. Nearly all the
+  others have an operand of any size: an input, a cell, a sum built up by a
+  loop or by recursion. A warning would be on most sums and would name no
+  mistake, and an error for "always wraps" would have found nothing. Better
+  ranges wouldn't change this, as the bound isn't in the program: it needs a
+  contract (`requires n < 1000`; the roadmap's *Lightweight contracts*).
+- **FR-21. Wrapping costs nothing measurable** (FR-18). Four compiled
+  programs (calls, two loops, allocation) ran as fast as with LLVM told that
+  sums can't overflow, within noise, so there's no reason to give the hint
+  back to the sums that are shown to fit.

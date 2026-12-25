@@ -6114,14 +6114,15 @@ drop L(m) { lock m as y { y.n = y.n + 1; } }
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let l = L(b); lock a as x { x.n = 5; let c = a; let d = mutex(B(3)); lock d as q { q.n = 1; }; let e = b; println(x.n); }; 0 }')" "$(printf '5\n0')"
 # Step 21 M0: integer ranges (a spike, printed by LANGWB_DEBUG_RANGES).
 for prog in average div_loop div_input; do expect_file "s21_$prog" "examples/own/$prog.own"; done
-ranges21() {  # name, program, expected line
-  got="$(LANGWB_DEBUG_RANGES=1 timeout 60 "$LANGWB" "$2" 2>&1)" || true
+ranges21() {  # name, program, expected line, level
+  got="$(LANGWB_DEBUG_RANGES=${4:-1} timeout 60 "$LANGWB" "$2" 2>&1)" || true
   if [[ "$got" == *"$3"* ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [$1]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 }
 ranges21 "s21_ranges_guard" examples/own/average.own "in average: divisor [1, 4]: never zero"
 ranges21 "s21_ranges_zero" examples/own/average_bad.own "in average: divisor [0, 0]: ALWAYS ZERO"
 ranges21 "s21_ranges_loop" examples/own/div_loop.own "in main: divisor [1, 5]: never zero"
+ranges21 "s21_ranges_sum_fits" examples/own/div_loop.own "+ fits: " 3
 ranges21 "s21_ranges_input" examples/own/div_input.own "in main: divisor [min, max]: may be zero"
 ranges21 "s21_ranges_call" examples/own/div_call_bad.own "in div: ALWAYS ZERO in the call at 6:10"
 mkdir -p "$STG/r21"

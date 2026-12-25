@@ -3136,7 +3136,7 @@ std::string fun_shown(Fun *g, bool quoted) {
 // Integer ranges (Step 21; docs/STEP21_INT_RANGES.md): a pass over every
 // contour, to a fixed point over calls, results and record fields.
 // `LANGWB_DEBUG_RANGES=1` prints each division's divisor (`=2`: every
-// variable too) and the time; `LANGWB_CHECK_RANGES=1` tests the ranges as
+// variable too; `=3`: every `+ - *`, and whether it may wrap) and the time; `LANGWB_CHECK_RANGES=1` tests the ranges as
 // the program runs (`wb_range_probe`).
 struct IntRange {
   int64_t lo = 1, hi = 0;  // empty when lo > hi: not reached
@@ -3886,6 +3886,9 @@ void debug_ranges(FA *fa) {
         range_arith(op, p->get(x), p->get(y), &wraps);
         ++sums;
         kept += !wraps;
+        if (*want == '3')
+          out += std::string("  sum ") + (at->file ? at->file : "?") + ":" + place(at) + " " + (op == P_prim_add ? "+" : op == P_prim_subtract ? "-" : "*") +
+                 (wraps ? " may wrap: " : " fits: ") + p->get(x).text() + " and " + p->get(y).text() + "\n";
       }
       if (op != P_prim_div && op != P_prim_mod) continue;
       IntRange r = on ? p->get(y) : IntRange{};
