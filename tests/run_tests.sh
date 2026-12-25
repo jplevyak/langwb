@@ -6040,6 +6040,28 @@ got="$("$LANGWB" "$STG/assume.mini" 2>&1)" || true
 if [[ "$got" == *"'assume loops terminate' is a .lang declaration"* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [ft38_lang_only]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Step 20 M0: a name that shadows another is its own variable to a check
+# (`syntax_free_identifiers_equal` compares what the lowering resolved), so
+# nested locks (each a `let __lk__`) of two mutexes are fine, ...
+own20() { printf '#lang own\ntype B = B(n);\ntype M = M(val);\n%s\n' "$1"; }
+expect_eval "s20_shadowed_borrow" "$(own20 'fn main() { let k = M(B(1)); let x = &mut k.val; { let k = M(B(2)); let y = &mut k.val; x.n = x.n + y.n; println(x.n) }; 0 }')" "$(printf '3\n0')"
+expect_eval "s20_shadowed_move" "$(own20 'drop B(n) { println(n) }
+fn eat(b) { drop(b); 0 }
+fn go(c) { let a = B(10); if c > 0 { eat(a) } else { 0 }; { let a = B(20); println(a.n + 1) }; 0 }
+fn main() { go(1); go(0); 0 }')" "$(printf '10\n21\n20\n21\n20\n10\n0')"
+expect_error "s20_shadow_keeps_outer_move" "$(own20 'drop B(n) { println(n) }
+fn eat(b) { drop(b); 0 }
+fn main() { let a = B(1); eat(a); { let a = B(2); println(a.n) }; println(a.n); 0 }')" "6:74: error: 'a' was moved into 'eat' at 6:30"
+OWN20_BOTH='fn both(a, b) { lock a as x { lock b as y { x.n = x.n + y.n; y.n = 0; } } }'
+expect_eval "s20_nested_locks" "$(own20 "$OWN20_BOTH
+fn main() { let a = mutex(B(1)); let b = mutex(B(2)); both(a, b); lock a as x { println(x.n) }; 0 }")" "$(printf '3\n0')"
+# ... and rule 12: a lock written inside a lock of the same mutex is an
+# error, also when only some calls make them the same.
+expect_error "s20_relock" "$(own20 'fn main() { let a = mutex(B(1)); lock a as x { lock a as y { x.n = y.n } }; 0 }')" \
+  "4:47: error: this lock may wait forever: it is inside a lock of the same mutex, made at 4:20 (rule 12)"
+expect_error "s20_relock_some_calls" "$(own20 "$OWN20_BOTH
+fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let c = mutex(B(3)); both(a, c); both(b, b); 0 }")" \
+  "it is inside a lock of the same mutex, made at 5:41 (rule 12)"
 # Step 19 M1: a language with `no collector;` (here Own with it, `ownnc`)
 # allocates with calloc and frees with free; its programs print the same
 # under the JIT and AOT, a built one links no libgc, and its drops free

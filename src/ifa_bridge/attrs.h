@@ -169,6 +169,14 @@ class AnalysisAttrs {
   void set_ref_binder(uint64_t ref_node_id, uint64_t binder_node_id) {
     ref_to_binder_[ref_node_id] = binder_node_id;
   }
+  // Every binding occurrence (a `let`'s, a definition's, a parameter's),
+  // referred to or not.
+  void add_binder(uint64_t binder_node_id) { binders_.insert(binder_node_id); }
+  // The binder identifier `node_id` names: its own id when it is one, 0
+  // when the lowering resolved it to none (a primitive, or a node made since).
+  uint64_t binding_of(uint64_t node_id) const {
+    return binders_.count(node_id) ? node_id : binder_of(node_id);
+  }
   uint64_t binder_of(uint64_t ref_node_id) const {
     auto it = ref_to_binder_.find(ref_node_id);
     return it != ref_to_binder_.end() ? it->second : 0;
@@ -390,6 +398,7 @@ class AnalysisAttrs {
   std::unordered_map<uint64_t, NodeAttr> attrs_;
   std::unordered_map<uint64_t, FnContourInfo> fn_infos_;
   std::unordered_map<uint64_t, uint64_t> ref_to_binder_;
+  std::unordered_set<uint64_t> binders_;
   std::unordered_map<uint64_t, int> call_target_counts_;
   std::unordered_map<std::string, std::vector<std::vector<std::string>>> record_field_types_;
   std::unordered_map<std::string, ClosureCaptures> closure_captures_;

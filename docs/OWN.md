@@ -339,6 +339,19 @@ deadlock_bad.own:13:2: note: it is locked here, until after the scope ends
 deadlock_bad.own:9:17: note: the task spawned at 16:6 locks it here
 ```
 
+Locks of different mutexes nest. A lock written inside a lock of the same
+mutex would wait for itself, and is an error (rule 12). Mutexes are told
+apart by where they are made, so two made by one helper count as the same:
+
+```text
+relock.own:3:47: error: this lock may wait forever: it is inside a lock of the same mutex, made at 3:20 (rule 12)
+relock.own:3:33: note: it is locked here, until after this lock
+```
+
+Not caught yet: a lock taken inside another by a function the block calls,
+and two tasks that take two locks in opposite orders
+([STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md)).
+
 `OWN_THREADS=1`, when a program is compiled, runs each task on a thread
 from its spawn to its scope's end, and `lock` takes a lock. A program the
 checker accepts gives the same output, up to the order its tasks print in. A task that opens its own scope counts

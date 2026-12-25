@@ -595,7 +595,7 @@ function*).
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
 | `syntax_same_scopes(a, b)` | the two have the same scope set |
 | `syntax_bound_identifiers_equal(a, b)` | Racket's `bound-identifier=?`: one would bind the other |
-| `syntax_free_identifiers_equal(a, b)` | Racket's `free-identifier=?`: both refer to the same binding |
+| `syntax_free_identifiers_equal(a, b)` | Racket's `free-identifier=?`: both refer to the same binding. In a check or an analysis macro it compares what the analyzed program's names resolved to; a name made since then has no binding yet and compares by text |
 | `grammar_add_rule(prod, rhs, mod)` | adds a grammar rule (§6.1) |
 
 ### 7.2 Analysis (analysis macros, checks, analysis hooks, and helpers they call)

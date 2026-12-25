@@ -531,6 +531,13 @@ extern "C" int64_t _CG_stx_free_id_eq(int64_t a, int64_t b) {
     auto rb = env->resolve(sb->text, ssb);
     if (ra.has_value() != rb.has_value()) return 0;
     if (ra.has_value()) return (*ra == *rb) ? 1 : 0;
+  } else if (g_meta_session->macro_ctx && g_meta_session->macro_ctx->attrs()) {
+    // The analysis stage has no environment, but the lowering resolved the
+    // analyzed program's names: a shadowing `x` is not the `x` it shadows.
+    // A name made since (by a macro) has no binder, and compares by text.
+    const auto *attrs = g_meta_session->macro_ctx->attrs();
+    uint64_t ba = attrs->binding_of(sa->node_id), bb = attrs->binding_of(sb->node_id);
+    if (ba && bb) return ba == bb ? 1 : 0;
   }
   return (sa->text == sb->text) ? 1 : 0;
 }

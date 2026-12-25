@@ -5446,6 +5446,10 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   compute_param_modes(pdb->fa);
   compute_unwritten(pdb->fa);
 
+  for (const auto &[binder_node, depth] : resolved.binder_depth) {
+    (void)depth;
+    if (binder_node) out_attrs->add_binder(binder_node->node_id);
+  }
   for (const auto &[ref_id, binder_node] : resolved.ref_to_binder) {
     if (binder_node) out_attrs->set_ref_binder(ref_id, binder_node->node_id);
   }

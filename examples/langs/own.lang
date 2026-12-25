@@ -2597,11 +2597,25 @@ for_syntax own_mutex_effect => fn(n, i) =>
 # The locks `held` gains at `n` (a lock's `let __lk__`), or `held`.
 for_syntax own_held_at => fn(n, held) =>
   if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__lk__") else false) then
-    (let f = own_lock_field(syntax_core_child(n, "body")) in
-     let i = if f != 0 then own_mutex_effect(f, 0) else 0 - 1 in
-     if i < 0 then held
-     else cons(analysis_effect_group(f, i), cons(n, cons(analysis_effect_made(f, i), held))))
+    (let f = own_lock_field(syntax_core_child(n, "body")) in if f != 0 then own_held_from(n, f, 0, held) else held)
   else held;
+# (Each mutex it may be: a function may be called with different ones.)
+for_syntax own_held_from => fn(n, f, i, held) =>
+  let j = own_mutex_effect(f, i) in
+  if j < 0 then held
+  else cons(analysis_effect_group(f, j), cons(n, cons(analysis_effect_made(f, j), own_held_from(n, f, j + 1, held))));
+# Rule 12 (so far, where both locks are written in one function): a lock
+# inside a lock of the same mutex waits for itself with threads, and lends
+# its value mutably twice. `f` is the inner lock's `__lk__.val`.
+for_syntax own_relocks => fn(n, f, held) =>
+  if is_nil(held) != 0 then 0
+  else if own_mutex_group_in(f, 0, own_nth(held, 0)) < 0 then own_relocks(n, f, tail(tail(tail(held))))
+  else {
+    syntax_note(own_nth(held, 1), "it is locked here, until after this lock");
+    syntax_note(own_nth(held, 2), "help: mutexes made at one place can't be told apart: make each at its own");
+    syntax_error(n, cat3("this lock may wait forever: it is inside a lock of the same mutex, made at ",
+                         syntax_location(own_nth(held, 2)), " (rule 12)"))
+  };
 # A task (its call's effects `fx`) that locks a mutex in `held`.
 for_syntax own_deadlocks => fn(x, call, held) =>
   if is_nil(held) != 0 then 0
@@ -2646,6 +2660,10 @@ for_syntax own_races => fn(n) => own_races_h(n, []);
 for_syntax own_races_h => fn(n, held) =>
   if syntax_core_form_is(n, "lambda") then 0
   else {
+    if is_nil(held) != 0 then 0
+    else if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__lk__") else false) then
+      (let f = own_lock_field(syntax_core_child(n, "body")) in if f != 0 then own_relocks(n, f, held) else 0)
+    else 0;
     if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false)
     then {
       own_race_task(n);
