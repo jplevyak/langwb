@@ -1,0 +1,173 @@
+# Step 21 — Integer Ranges: **Division Checked Before It Runs**
+
+> **Goal:** a language can ask what range an integer is in, narrowed by the
+> branches around it, and reject a division whose divisor is always zero,
+> or, if it chooses, one it can't show is not zero.
+>
+> **Status: planned.** No code yet. §4 has the open questions, for M0.
+
+The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
+`a / b` is an obligation to prove, not a run-time check. langwb has no
+prover and doesn't want one: what whole-program analysis can show is shown,
+and the rest keeps its run-time check.
+
+---
+
+## 0. Why
+
+As of 2026-12-25, in every language here:
+
+| Program | Now |
+|---|---|
+| `fn div(a, b) { a / b }`, called `div(7, 0)` | stops at run time: `integer division by zero` |
+| `if n == 0 { 0 } else { s / n }` | safe, and nothing can say so |
+| `9223372036854775807 + 1` | wraps, silently |
+
+A check can see a divisor only when it is one constant in a contour
+(`analysis_is_constant_int64`; `safe_div` in the tutorial). A probe:
+
+```text
+def f = fn(n) => if n == 0 then g(n) else g(n);
+f(0) + f(5)
+```
+
+In the contour joined over both calls `n` is "not constant" in both
+branches, though it is 0 in the first and never 0 in the second. Splitting
+the function finds 0 and 5, at the cost of an analysis per split, and only
+for constants.
+
+---
+
+## 1. What Exists
+
+- **Branches already rename variables.** IFA's SSU form has a `phy` at each
+  split, giving each branch its own `Var`
+  ([CFG_SSU.md](../ifa/CFG_SSU.md) §4), and a `phi` at each merge. A range
+  narrowed by a condition belongs to the branch's `Var`, so the pass needs
+  no flow-sensitive state.
+- **Contours.** An `AVar` is a variable in one contour, and record fields
+  are kept per object group.
+- **Passes after IFA** in `bridge.cc` (`compute_unwritten`, the effects)
+  walk every contour to a fixed point without touching IFA. This would be
+  another.
+- **The run-time check** on division, in the LLVM backend, stays.
+
+---
+
+## 2. The Design
+
+**A pass after IFA**, not a part of its lattice: IFA decides types and
+splits as before, and other users of `ifa/` see no change.
+
+**A value** is an interval `[lo, hi]` of `int64` and a flag, "not zero".
+The flag is needed because `n != 0` alone excludes a point in the middle,
+which no interval says. Empty means the code isn't reached.
+
+**Transfer:**
+
+- constants, `+ - *`, negation, `/`, `%`, computed without overflow; a
+  result that may leave `int64` is the full range, since it wraps;
+- `phi` joins; `phy` narrows by the branch's condition when it compares a
+  variable with a constant, or with another variable's range (`==`, `!=`,
+  `<`, `<=`, `>`, `>=`);
+- a parameter joins its arguments over the contour's call edges, a call's
+  value is its targets' results, a field joins its group's stores;
+- anything else (C calls, unknown primitives) is the full range.
+
+**Convergence.** Ranges can grow forever (`i = i + 1`), so after a few
+visits a variable's growing bound is widened: to the nearest constant the
+program compares with, then to the end of `int64`. A single narrowing
+sweep follows. The bound on visits makes the pass finish whatever the
+program.
+
+**The query:** three answers, not two.
+
+| Name | Meaning |
+|---|---|
+| `analysis_int_minimum(e)`, `analysis_int_maximum(e)` | `e`'s range, joined over contours |
+| `analysis_int_zero(e)` | 0: never zero (proved); 1: always zero (refuted); 2: may be |
+
+**Policy is the language's.** The workbench reports; a `check core binop`
+decides:
+
+- *always zero:* an error;
+- *may be zero:* nothing (the run-time check is there), or a warning, or an
+  error in a strict language.
+
+For Own the proposal is an error for the first and silence for the second.
+Asking for a guard at every unproved division would be a declaration in
+disguise, and Own has none.
+
+---
+
+## 3. Not Covered
+
+- **Indexing.** Rattle's other main obligation has nothing to attach to:
+  no language here has arrays, and lists have no index. It also needs a
+  relation between two values (`i < length(a)`), which intervals don't
+  hold. It waits for arrays.
+- **Overflow.** Ranges could prove `a + b` stays in `int64`, but most sums
+  of inputs can't be shown to, so reports would be mostly noise. M3
+  measures it before anyone decides.
+- **Relations between variables**, `x * x >= 0` with wrapping, and
+  anything needing a prover.
+- **Floats:** division by zero is `inf`, and defined.
+
+---
+
+## 4. Open Questions (for M0)
+
+1. **Do the conditions survive?** To narrow at a `phy` the pass must find
+   the comparison the branch tests, through `and`/`or`/`not` (which lower
+   to nested `if`s) and Own's `match`.
+2. **Assigned variables that closures capture.** They are boxed by code
+   generation; if they aren't renamed like others in SSU, they get the full
+   range.
+3. **Joined contours.** An error must hold for a real call. "Always zero"
+   in some contours only is an error with a note at the call (as `via`
+   does for effects); when a contour joins 0 and 5 it is "may be".
+4. **Unreached code.** A division in a branch whose range is empty must
+   not be reported.
+5. **Cost.** The target is under 5 ms on the largest example, as the mode
+   pass; widening's visit count is the knob.
+
+---
+
+## 5. Target Programs
+
+In `examples/own/`, with `_bad` twins, and one each for MLite:
+
+| Program | Shows | Expected |
+|---|---|---|
+| `average.own` | `if n == 0 { 0 } else { s / n }` | runs; `n` is proved non-zero |
+| `average_bad.own` | the branches swapped | error: always zero, noting the test |
+| `div_call_bad.own` | `div(7, 0)`, with `div(7, 2)` elsewhere | error at the division, note at the call |
+| `div_loop.own` | `10 / (i + 1)` with `i` counting up from 0 | runs; proved if widening keeps `i >= 0` |
+| `div_input.own` | a divisor from a cell | runs; "may be", no report |
+
+`div_loop` is the hard one: `i + 1` may wrap unless the loop's own test
+bounds `i`, which is what widening to the program's constants is for.
+
+---
+
+## 6. Milestones
+
+| | Work | Done when |
+|---|---|---|
+| **M0** | A spike: the pass for constants, arithmetic, `phi` and `phy`, one function at a time; questions 1, 2 and 5 | ranges printed for the target programs, and the cost known |
+| **M1** | Calls, results and fields; widening | every example converges within the bound; ranges checked against values seen at run time |
+| **M2** | The queries, the check in Own and MLite, hover | the `_bad` twins are rejected, and no existing example is |
+| **M3** | Measure overflow: how many `+ - *` in the examples are proved | a decision, written here |
+
+M1's check matters most: a range that is too small is a wrong proof. Under
+an environment variable each integer the pass gave a range is tested as
+the program runs, as Own's oracle tests its drops.
+
+If M0 finds that conditions can't be recovered at a `phy`, stop: without
+narrowing the pass proves little that constants don't.
+
+---
+
+## 7. Friction Log
+
+(Entries from M0 on.)

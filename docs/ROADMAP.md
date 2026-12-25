@@ -144,6 +144,23 @@ Plan: [STEP19_NO_COLLECTOR.md](STEP19_NO_COLLECTOR.md). **M0 (the spike) done:**
 ### Step 20 — Lock Order in Own
 Plan: [STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md). Rule 12: a program whose mutexes can be locked in a cyclic order is rejected, with the order inferred from the whole program and nothing declared. **Done:** a cycle of any length, and a relock through calls, are errors with each lock noted; one function that locks different pairs in different calls is accepted. General gains: `check program`, `check output` and `analysis_effects_meet`. The locks a `drop` takes count, and the oracle records lock order. No IFA change. **Open:** mutexes made by one helper, or held in records of one type, can count as one (FK-4, FK-7).
 
+### Step 21 — Integer Ranges (planned)
+Plan: [STEP21_INT_RANGES.md](STEP21_INT_RANGES.md). A pass after IFA gives each integer a range, narrowed by branches, and a language can reject a division whose divisor is always zero; where it can't tell, the run-time check stays. No IFA change is expected. Indexing waits for a language with arrays, and overflow for a measurement.
+
+### Ideas from Rattle
+Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.
+- **Candidates, not scheduled:**
+  - *Inferred `total` and `never_panics`:* "may trap", "may block" and "does I/O" as facts per function, next to purity, with the reason and its place on hover. Step 21 supplies the divisions that can't trap. Termination starts as "no loops or recursion".
+  - *Lightweight contracts:* `requires` and `ensures` in a `.lang`, decided at compile time where constants or ranges allow and checked at run time otherwise. Needs Step 21.
+  - *Must-consume types:* an opt-in for a type that must be used up, never dropped silently (a transaction, committed or rolled back). Own's checker already knows where it writes drops, so it is mostly an error there. Independent of the others, and probably the smallest.
+- **Recommended against:**
+  - *A proof assistant and handwritten proofs:* they work against inferring everything, and would be another project.
+  - *A verified backend:* a very large effort, and langwb relies on LLVM.
+  - *Declared lock levels:* Own infers the order. The cost is some valid programs rejected (Step 20, FK-4 and FK-7).
+  - *Types linear by default:* every ordinary type would need marking; must-consume types ask only where it matters.
+  - *Polonius-style borrow checking:* Own's borrows are never stored or returned, which avoids most of what it solves.
+  - *Named trait implementations, trait laws, closure contracts, pinning:* they serve traits, proofs or async futures, which Own doesn't have.
+
 ### Deferred (needs a concrete use case or data)
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `analysis_macro`, and `check` declarations of imported modules (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); selective and qualified imports (`import "m" (f, g);`, `m.f`).
 - **Modules in different languages, with their analysis stage.** A module is expanded by its own `#lang`, and its code joins the program's (one analysis, shared values), but a language's analysis macros, checks, primitives and analysis hooks run only in the entry module's session. An imported module whose language has some the program's lacks is now an error at the module (`Workbench::missing_analysis_decls`; it was silent: an Own module with a use after a move, imported from an MLite program, compiled and ran, with neither Own's checks nor its drops). Making it work: forward each imported module's language's analysis-stage declarations into the entry session, each limited to that module's code. Its analysis macros and analysis hooks expand only nodes in the module's scope (`mod_scope`), its checks run only there (with provenance deciding, as for a language's own output), and its primitives are registered under the module's language view (`PrimRegistry::merge_language_info` already carries the view, not the handlers). The hard part is two languages declaring the same name (a `drop`, a `check call f`), and cross-language calls: an MLite function passed an Own value it then stores, which Own's modes don't see. Entry criterion: a program that needs, say, an Own or Calc library from another language.
