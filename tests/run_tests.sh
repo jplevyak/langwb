@@ -6437,6 +6437,35 @@ got="$("$LANGWB" "$STG/cyc_ok.own" 2>&1)" || true
 if [[ "$got" == "$(printf '2\n0')" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s19_friction_cycle_ok]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 
+# After Step 19 (FN-39 to FN-41): a shared record with only plain fields is
+# released, not freed, by each holder's drop; a variable that takes a value
+# its function was only lent is a borrow (`let x = b`) or one more holder;
+# and a copy made by a branch's value is counted. Each `eat` is called with
+# a value used again; no collector, so a block freed early is scribbled.
+i=0
+while IFS= read -r eat; do
+  i=$((i + 1))
+  { echo '#lang ownnc'; echo 'type B = B(n);'; echo "$eat"
+    echo 'fn main() { let a = B(1); eat(a); let c = B(2); println(c.n); println(a.n); 0 }'; } > "$STG/lent$i.own"
+  LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/lent$i.own" -o "$AOT_TMP_DIR/s19_lent$i" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s19_lent$i" 2>&1 | sed -n 's/^alloc record .*not_freed=/not_freed=/p; /^[0-9]/p' | tr '\n' ' ')" || true
+  if [[ "$got" == "2 1 not_freed=0 0 " || "$got" == "2 1 0 not_freed=0 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s19_lent_$i]: '$eat' got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'OWN'
+fn eat(b) { drop(b); 0 }
+fn eat(b) { let x = b; 0 }
+fn eat(b) { let x = b; let y = x; 0 }
+fn eat(b) { let x = B(7); x = b; 0 }
+fn eat(b) { let x = if b.n > 0 { b } else { B(3) }; 0 }
+fn eat(b) { let r = &b; let x = if r.n > 0 { r } else { B(3) }; 0 }
+fn eat(b) { let f = |z| { let x = b; x.n + z }; f(1); 0 }
+OWN
+lent19() { printf '#lang own\ntype B = B(n);\ndrop B(n) { println(n) }\n%s\nfn main() { let a = B(1); eat(a); println(a.n + 100); 0 }\n' "$1"; }
+expect_eval "s19_lent_let_drops_once" "$(lent19 'fn eat(b) { let x = b; 0 }')" "$(printf '101\n1\n0')"
+expect_eval "s19_lent_capture_drops_once" "$(lent19 'fn eat(b) { let f = |z| { let x = b; x.n + z }; println(f(1)); 0 }')" "$(printf '2\n101\n1\n0')"
+expect_error "s19_lent_move_in_branch" "$(lent19 'fn eat(b) { let x = if b.n > 0 { b } else { B(2) }; 0 }')" "4:33: error: can't move 'b' into 'x': it is lent to this function, and its owner drops it"
+expect_error "s19_lent_move_by_assignment" "$(lent19 'fn eat(b) { let x = B(7); x = b; 0 }')" "4:30: error: can't move 'b' into 'x': it is lent to this function, and its owner drops it"
+
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then
   echo "tests/run_tests.sh: $PASS passed, $FAIL failed" >&2

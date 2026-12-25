@@ -477,9 +477,13 @@ for_syntax own_is_place => fn(e) =>
 # A counted place in a holding position: its holder is one more.
 # A value rule 8 may share is marked too: whether its types are shared
 # (and counted) is known once every check has run (M4).
+# (On the name itself too, which the hook rewrites: in `{ b }` it is inside
+# `u`, FN-41.)
 for_syntax own_retain_mark => fn(u) =>
-  if own_counted_node(u) then syntax_annotate(u, "own_retain", 1)
-  else if own_shares(u) then syntax_annotate(u, "own_retain", 1) else 0;
+  if (if own_counted_node(u) then true else own_shares(u)) then {
+    syntax_annotate(u, "own_retain", 1);
+    if syntax_is_identifier(u) then syntax_annotate(own_leaf(u), "own_retain", 1) else 0
+  } else 0;
 for_syntax own_retain_wrap => fn(orig, x) =>
   if syntax_property(orig, "own_retain") == 0 then x
   else if own_counted_node(orig) == false then x
@@ -610,6 +614,8 @@ for_syntax own_dcall => fn(set, arg) =>
 for_syntax own_dplain => fn(set) =>
   if string_length(own_rest(set, " ")) != 0 then false
   else if own_has_user_drop(set) then false
+  # (One rule 8 shares has other holders: its glue releases first, FN-39.)
+  else if own_type_counted(set) then false
   else if analysis_record_field_count(set) <= 0 then false
   else if own_set_needs_free(set) == false then false
   else own_dfields_plain(set, 0, own_part_count(set));
@@ -1202,11 +1208,33 @@ for_syntax own_is_constructor => fn(n) =>
   let u = own_unwrap(n) in
   if syntax_is_identifier(u) then string_equal(syntax_identifier_kind(u), "constructor") else false;
 
+# FN-40: `u` is a value lent to this code, whose owner drops it: a borrow,
+# or a parameter or capture the function only reads or writes (`own_lent`).
+for_syntax own_lent_owner => fn(u, moved) =>
+  if own_owned(u) == false then false
+  else if own_is_borrow_local(moved, u) then true
+  else syntax_property(u, "own_lent") != 0;
+# One moved into a variable (`x = b`, `let x = if c { b } else { .. }`)
+# would be dropped by it too. Rule 8 makes the variable one more holder.
+for_syntax own_consume_lent => fn(u, into, moved) => {
+  if own_shared_here(u) then own_retain_mark(u)
+  else {
+    own_unshared_notes(u);
+    syntax_error(u, cat3(cat3("can't move ", own_q(syntax_text(u)), " into "), own_q(syntax_text(into)),
+                         ": it is lent to this function, and its owner drops it (use copy(...), or lend it with &)"))
+  };
+  if own_is_borrow_local(moved, u) then own_borrow_use(u, moved) else own_use(u, moved)
+};
+# `let x = r` or `x = r`, with both borrows, lends again: no move.
+for_syntax own_consume_alias => fn(rhs, moved) =>
+  let u = own_unwrap(rhs) in { own_retain_mark(u); own_borrow_use(u, moved) };
+
 # `e` in a moving position: into `into` (argument `k`, or a binder).
 for_syntax own_consume => fn(e, into, k, moved) =>
   let u = own_unwrap(e) in
   if syntax_is_identifier(u) then
-    (if own_is_borrow_local(moved, u) then { own_retain_mark(u); own_borrow_use(u, moved) }
+    (if (if k == 0 - 1 then own_lent_owner(u, moved) else false) then own_consume_lent(u, into, moved)
+     else if own_is_borrow_local(moved, u) then { own_retain_mark(u); own_borrow_use(u, moved) }
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
      # A value rule 8 may share moves too (Step 19 M2): it is shared only
@@ -1297,6 +1325,7 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
   else 0;
   # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
   let m0 = if (if pm != 0 then true else own_binds_borrowed_part(rhs, moved)) then own_walk(rhs, moved)
+           else if own_is_borrow_alias(rhs, moved) then own_consume_alias(rhs, moved)
            else own_consume(rhs, id, 0 - 1, moved) in
   let m1 = if pm != 0 then own_borrow(id, own_resolve(rhs, m0), pm - 1, m0)
            else if own_is_lend(rhs) then own_lend_local(id, rhs, m0)
@@ -2311,7 +2340,8 @@ for_syntax own_walk => fn(n, moved) =>
     let id = own_unwrap(syntax_core_child(n, "lhs")) in
     let old = own_find(moved, id, 0) in
     let borrow = own_is_borrow_local(moved, id) in
-    let mc = own_consume(rhs, id, 0 - 1, moved) in
+    let mc = if (if borrow then own_is_borrow_alias(rhs, moved) else false) then own_consume_alias(rhs, moved)
+             else own_consume(rhs, id, 0 - 1, moved) in
     let m = own_remove_var(mc, id) in {
     # Moved on one path, then assigned: its flag says whether the old value
     # is dropped (FO-39); its `let` gives it one.
@@ -2420,19 +2450,35 @@ for_syntax own_borrow_arg_index => fn(c, k) =>
 # mode), so its arms bind borrows of its parts, as Rust's match ergonomics
 # do, not owners dropped there. `ps` are the parameters in reverse; `i` the
 # last's index (the captures come first). Marks each such `let __m__ = p`
-# (`own_param_match`: 1 shared, 2 mutable).
+# (`own_param_match`: 1 shared, 2 mutable), and any other `let x = p`: `x`
+# is a borrow too, not an owner that drops the caller's value (FN-40).
 for_syntax own_lent_params => fn(lam, ps, i, acc) =>
   if is_nil(ps) != 0 then acc
   else
     let mode = analysis_function_param_mode(lam, i) in
     own_lent_params(lam, tail(ps), i - 1,
       if (if mode == 0 then true else mode == 1) then cons(head(ps), cons(mode + 1, acc)) else acc);
+for_syntax own_lent_capture_list => fn(lam, i, n, acc) =>
+  if i >= n then acc
+  else
+    let mode = analysis_function_param_mode(lam, i) in
+    let u = own_capture_at(lam, i) in
+    own_lent_capture_list(lam, i + 1, n,
+      if u == 0 then acc else if (if mode == 0 then true else mode == 1) then cons(u, cons(mode + 1, acc)) else acc);
+# Marks each use of one (`own_lent`), but in closures: theirs are captures.
+for_syntax own_mark_lent => fn(n, lent) =>
+  if syntax_is_identifier(n) then (if own_lent_mode(lent, n) != 0 then syntax_annotate(n, "own_lent", 1) else 0)
+  else if syntax_core_form_is(n, "lambda") then 0
+  else own_mark_lent_from(n, 0, lent);
+for_syntax own_mark_lent_from => fn(n, i, lent) =>
+  if i >= syntax_child_count(n) then 0
+  else { own_mark_lent(syntax_child(n, i), lent); own_mark_lent_from(n, i + 1, lent) };
 for_syntax own_lent_mode => fn(l, id) =>
   if is_nil(l) != 0 then 0
   else if syntax_free_identifiers_equal(head(l), id) then head(tail(l))
   else own_lent_mode(tail(tail(l)), id);
 for_syntax own_mark_param_matches => fn(n, lent) =>
-  if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__m__") else false) then {
+  if syntax_core_form_is(n, "let") then {
     let rhs = own_unwrap(syntax_core_child(n, "rhs")) in
     if (if syntax_is_identifier(rhs) then own_owned(rhs) else false) then
       (let mode = own_lent_mode(lent, rhs) in if mode != 0 then syntax_annotate(n, "own_param_match", mode) else 0)
@@ -2693,7 +2739,11 @@ check core lambda =>
     } else 0;
     own_tmp_scan(body);
     own_mv_mark_lambda(lam, body, ps);
-    own_mark_param_matches(body, own_lent_params(lam, ps, analysis_function_param_count(lam) - 1, []));
+    let lent = own_lent_params(lam, ps, analysis_function_param_count(lam) - 1,
+                               own_lent_capture_list(lam, 0, own_capture_count(lam), [])) in {
+      own_mark_param_matches(body, lent);
+      own_mark_lent(body, lent)
+    };
     own_result(body, [], [], ps);
     own_races(body);
     own_cycles(body);

@@ -119,6 +119,13 @@ can't change (`l = Nil` while `h` from `Cons(h, t)` is used later is a rule
 owned value moves its parts out, unless its constructor has a `drop`: then
 it is taken apart by borrowing it (`match &e`), as in Rust (E0509).
 
+A local bound to a parameter the function only reads or writes (`let x =
+b`) is a borrow too: the caller still owns the value. Moving such a value,
+or any borrow, into a variable another way (`x = b`, `let x = if c { b }
+else { … }`) makes the variable one more holder if rule 8 may share the
+value, and is an error otherwise: `can't move 'b' into 'x': it is lent to
+this function, and its owner drops it`.
+
 ### Returning a borrow
 
 A function may return a borrow of a parameter, or of a part of one:

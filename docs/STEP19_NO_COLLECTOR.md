@@ -650,3 +650,32 @@ built without the collector, frees all but its globals; valgrind clean.
   reach itself may come to hold itself: an error there. A first version
   by type rejected a cell holding another cell (one type, two sites).
 
+### After Step 19: shared and lent values dropped too often (2026-12-25)
+
+Found while planning Step 20. Each gave wrong output from a program the
+checker accepts; the 21 programs share records that hold strings or lists,
+and none hits them.
+
+- **FN-39. A shared record with only plain fields was freed by its first
+  drop.** A record with no `drop` whose fields need nothing is freed with
+  no glue function (`own_dplain`), and that shortcut didn't ask whether
+  rule 8 shares the type. It now does: such a type goes through the glue,
+  which releases first.
+- **FN-40. `let x = b` owned a value the function was only lent.** A
+  parameter that is only read or written stays the caller's, but `x`
+  dropped it at its end and so did the caller: a user's `drop` ran twice.
+  `x` is now a borrow, as a `match` on such a parameter already was. The
+  same move by an assignment, or out of a branch or a block, and of a
+  borrow (`let r = &a; let x = if c { r } else { … }`) or a lent capture,
+  is counted if rule 8 may share the value and an error if not
+  (`own_consume_lent`).
+- **FN-41. A value copied out of a branch wasn't counted.** In `if c { b }`
+  the mark for the count was on a node around the name, and the hook that
+  adds the count sees the name. Both are marked.
+
+Known gaps: an owned value assigned to a variable that is a borrow (`let r
+= &a; r = B(5)`) is never dropped (a leak, not a misuse); a `drop(x)` in a
+branch the analysis proves is never taken doesn't make the function keep
+what `x` borrows, so it is an error; and `OWN_ORACLE=1` fails to compile a
+borrow or parameter used as a block's value (`unbound identifier
+'__own_st_b__'`).
