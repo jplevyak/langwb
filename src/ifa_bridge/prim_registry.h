@@ -193,6 +193,10 @@ class PrimRegistry {
   // be shared when nothing writes what it reaches.
   void set_separate_written(bool on) { separate_written_ = on; }
   bool separate_written() const { return separate_written_; }
+  // Step 21: compile-time code asks for integer ranges (`analysis_int_zero`
+  // and the like), so the analysis stage computes them.
+  void set_int_ranges(bool on) { int_ranges_ = on; }
+  bool int_ranges() const { return int_ranges_; }
   // FT-38 (`assume loops terminate;` in a `.lang`): the language's loops may
   // be assumed to finish, as C's and C++'s are, so IFA (and LLVM, by
   // `mustprogress`) may remove a loop with no effect that is used. Without
@@ -348,6 +352,7 @@ class PrimRegistry {
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   bool separate_written_ = false;
+  bool int_ranges_ = false;
   bool assume_loops_terminate_ = false;
   bool no_collector_ = false;
   std::set<std::string> separate_sites_;

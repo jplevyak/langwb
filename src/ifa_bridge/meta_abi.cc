@@ -902,6 +902,44 @@ extern "C" const char *_CG_attr_unwritten_reason(int64_t h) {
   return gc_string(out);
 }
 
+// Step 21: an integer's range where it is an operand, an argument or a result
+// (joined over contours); all of int64 when nothing is known.
+static const langwb::ifa_bridge::NodeAttr *int_attr(int64_t h) {
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
+  auto *stx = g_meta_session->lookup(h);
+  const auto *attrs = g_meta_session->macro_ctx->attrs();
+  while (stx) {
+    const auto *a = attrs->get_without_demand(stx);
+    if (a && a->int_known) return a;
+    if (stx->is_terminal || stx->children.size() != 1) break;
+    stx = stx->children[0];
+  }
+  return nullptr;
+}
+extern "C" int64_t _CG_attr_int_minimum(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_int_minimum")) return INT64_MIN;
+  const auto *a = int_attr(h);
+  return a ? a->int_lo : INT64_MIN;
+}
+extern "C" int64_t _CG_attr_int_maximum(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_int_maximum")) return INT64_MAX;
+  const auto *a = int_attr(h);
+  return a ? a->int_hi : INT64_MAX;
+}
+// 0 never zero, 1 always, 2 perhaps (or not an int64, or never reached).
+extern "C" int64_t _CG_attr_int_zero(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_int_zero")) return 2;
+  const auto *a = int_attr(h);
+  return a ? a->int_zero : 2;
+}
+// For a divisor that is perhaps zero: a call in which it always is, or 0.
+extern "C" int64_t _CG_attr_int_zero_call(int64_t h) {
+  if (syntax_stage_reads_analysis("analysis_int_zero_call")) return 0;
+  const auto *a = int_attr(h);
+  if (!a || !a->int_zero_call) return 0;
+  return g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(a->int_zero_call));
+}
+
 // Step 17 M3: what a function does with each of its parameters, by a node
 // whose value is the function (a lambda, or a name bound to one): the
 // count, names and modes (joined over its contours: the strictest), why,
@@ -2017,6 +2055,10 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_group_reaches", true);
   reg_i64("attr_unwritten_site", true);
   reg_i64("attr_unwritten_call", true);
+  reg_i64("attr_int_minimum", true);
+  reg_i64("attr_int_maximum", true);
+  reg_i64("attr_int_zero", true);
+  reg_i64("attr_int_zero_call", true);
   reg.register_prim("attr_param_mode_reason", PrimitiveHandler{
                                                   .transfer =
                                                       [](PNode *pn, EntrySet *es) {

@@ -268,6 +268,16 @@ check call safe_div =>
     else 0
   end;
 
+# A division whose divisor is always zero, in every call or in one, is
+# rejected (Step 21); one that only may be zero stops the program when it is.
+check core binop '/' '%' =>
+  let val d = syntax_core_child(syntax_form(), "rhs") in
+    if analysis_int_zero(d) == 1 then syntax_error(d, "this divisor is always zero")
+    else if analysis_int_zero_call(d) != 0 then
+      syntax_error_note(d, "this divisor is always zero in one call", analysis_int_zero_call(d), "in this call")
+    else 0
+  end;
+
 # `assert(c, msg)` (std/assert.mlite) is rejected when `c` is `false` after
 # analysis (`assert(2 < 1, …)`, through `val`s and folded `if`s), and warned of
 # when it is always `true`; otherwise it is checked at run time. The literals

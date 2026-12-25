@@ -322,9 +322,13 @@ node itself).
 ```text
 check call name => e;     # each call of `name`
 check core kind => e;     # each core form of a kind (§6.2), e.g. `check core binop`
+check core binop '/' '%' => e;  # only these operators
 check name => e;          # either
 check program => e;       # the whole program, once
 ```
+
+A program that reaches no check of its language's isn't analyzed for them,
+so a check on some operators should name them.
 
 `check program` runs after the others, if they all passed, with
 `syntax_form()` the root of the expanded program: for a rule about how
@@ -647,6 +651,9 @@ being expanded), unless it says otherwise.
 | `analysis_param_mode_site(c, k)` | where: the node in the callee (a store, a return, a call) that made the mode, for a note (`syntax_error_note`); `0` if none (Step 17 M2) |
 | `analysis_is_unwritten(n)` | `1` when nothing in the program writes any record `n`'s value may be, nor what it reaches, after construction (joined over contours); `0` otherwise, or for a value that is no record. Precise with `separate written objects;` (§5.12). LSP hover shows it for such a language (Step 18 M1) |
 | `analysis_unwritten_site(n)`, `analysis_unwritten_call(n)`, `analysis_unwritten_reason(n)` | when it is written: a write that stops it (a node); the call in `n`'s function that reaches that write (`0` when the write is there); why, as text (`"a Node it may be is written here"`, `"a Cons it reaches is written here"`) |
+| `analysis_int_minimum(n)`, `analysis_int_maximum(n)` | the range of an `int64` where `n` is an operator's operand or result, or a call's argument or result, narrowed by the branches around it and joined over contours; all of `int64` when nothing is known. Compile-time code that names an `analysis_int_` function has the analysis stage compute ranges (Step 21) |
+| `analysis_int_zero(n)` | `0`: never zero; `1`: always; `2`: perhaps, or not known. A divisor (of `/` or `%`) is "always" only when some call reaches the division |
+| `analysis_int_zero_call(n)` | for a divisor that is perhaps zero: a call of its function in which it always is, for a note; else `0` |
 | `analysis_effect_count(n)` | how many object groups evaluating `n` reads or writes, through every function it calls (each contour's effects joined with its callees', over contours and targets). A field store's effect is on its field name (Step 18 W1) |
 | `analysis_effect_group(n, i)`, `analysis_effect_type(n, i)`, `analysis_effect_writes(n, i)` | effect `i`'s group (an id, the same for one group wherever it is asked), its type's name, and `1` when it is written |
 | `analysis_effect_site(n, i)`, `analysis_effect_made(n, i)` | an access (a node: the write, when there is one) and where the group is made |

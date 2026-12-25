@@ -625,7 +625,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl_syntax_rule_head",
                          "'syntax_rule' 'form'? ident '(' slot_list? ')' '=>'");
   add("decl_syntax_ext", "'syntax_ext' ident '{' nested_text? '}' ';'");
-  add("decl_check_head", "'check' 'core' ident '=>'");
+  add("decl_check_head", "'check' 'core' ident sstr* '=>'");
   add("decl_check_head", "'check' 'call' ident '=>'");
   add("decl_check_head", "'check' ident '=>'");
   // Step 15 M1 (.lang only): `use primitive print as emit;` and
@@ -1293,6 +1293,22 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
                                                                      : decl_cst;
   if (!d) return false;
 
+  // Compile-time code that names a question about integer ranges has the
+  // analysis stage compute them (Step 21): no other program pays for it.
+  if (body_stx && !prims_.int_ranges()) {
+    std::vector<const syntax::SyntaxObj *> st{body_stx};
+    while (!st.empty()) {
+      const syntax::SyntaxObj *n = st.back();
+      st.pop_back();
+      if (!n) continue;
+      if (n->is_terminal && std::string_view(n->text.str()).starts_with("analysis_int_")) {
+        prims_.set_int_ranges(true);
+        break;
+      }
+      for (const syntax::SyntaxObj *c : n->children) st.push_back(c);
+    }
+  }
+
   // 1. Native DParser `.g`-style grammar declaration(s):
   //    grammar <prod> (+=|:|:=) <rhs> [| <rhs>]*;
   //    grammar { <prod> (+=|:|:=) <rhs> ...; ... };
@@ -1661,7 +1677,19 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
                    id->text.c_str());
       return false;
     }
-    if (!register_static_check_stx(id->text, body_stx, kind)) return false;
+    std::vector<const parse::CstNode *> strs;
+    collect_cst_sym(d, "sstr", strs);
+    std::vector<std::string> ops;
+    for (const parse::CstNode *o : strs) {
+      std::string_view q = trim_ws(o->text);
+      if (q.size() >= 2 && q.front() == '\'' && q.back() == '\'') ops.emplace_back(q.substr(1, q.size() - 2));
+    }
+    if (!ops.empty() && id->text != "binop") {
+      diag::emitf(diag::Severity::Error, "workbench", decl_range(d),
+                  "only 'check core binop' takes operators, not '%s'\n", id->text.c_str());
+      return false;
+    }
+    if (!register_static_check_stx(id->text, body_stx, kind, std::move(ops))) return false;
     ++stats_->decls_applied;
     return true;
   }
@@ -2535,6 +2563,10 @@ constexpr Rename kRenames[] = {
     {"attr_value_group", "analysis_value_group", RenameKind::Meta},
     {"attr_value_group_type", "analysis_value_group_type", RenameKind::Meta},
     {"attr_group_reaches", "analysis_group_reaches", RenameKind::Meta},
+    {"attr_int_minimum", "analysis_int_minimum", RenameKind::Meta},
+    {"attr_int_maximum", "analysis_int_maximum", RenameKind::Meta},
+    {"attr_int_zero", "analysis_int_zero", RenameKind::Meta},
+    {"attr_int_zero_call", "analysis_int_zero_call", RenameKind::Meta},
     {"attr_unwritten_site", "analysis_unwritten_site", RenameKind::Meta},
     {"attr_unwritten_call", "analysis_unwritten_call", RenameKind::Meta},
     {"attr_unwritten_reason", "analysis_unwritten_reason", RenameKind::Meta},
@@ -4298,7 +4330,7 @@ void Workbench::register_guest_analysis_form_macro(std::string symbol_name, std:
 }
 
 bool Workbench::register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
-                                          CheckKind kind) {
+                                          CheckKind kind, std::vector<std::string> ops) {
   if (!body_stx) return false;
   // Its helpers are gathered at its first use: one declared below it counts
   // (FO-42), as a macro declared below it does.
@@ -4330,7 +4362,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
     return !session.had_error;
   };
   static_checks_[std::move(target_name)].push_back(
-      StaticCheckEntry{kind, std::move(fn), /*from_lang=*/loading_lang_depth_ > 0});
+      StaticCheckEntry{kind, std::move(fn), /*from_lang=*/loading_lang_depth_ > 0, std::move(ops)});
   return true;
 }
 

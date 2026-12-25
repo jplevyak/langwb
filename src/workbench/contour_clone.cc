@@ -1743,6 +1743,14 @@ std::unordered_set<uint64_t> functions_to_split(const syntax::SyntaxObj *root,
 
 }  // namespace
 
+bool Workbench::StaticCheckEntry::wants(const syntax::SyntaxObj *n) const {
+  if (ops.empty()) return true;
+  if (!n || n->core.op < 0 || static_cast<size_t>(n->core.op) >= n->children.size()) return false;
+  const syntax::SyntaxObj *op = n->children[static_cast<size_t>(n->core.op)];
+  while (op && !op->is_terminal && op->children.size() == 1) op = op->children[0];
+  return op && std::find(ops.begin(), ops.end(), op->text.str()) != ops.end();
+}
+
 bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicGrammar &gram,
                                   syntax::ScopeAllocator &scopes,
                                   const ifa_bridge::AnalysisAttrs &attrs,
@@ -1761,6 +1769,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
+      if (is_core_match && !entry.wants(node)) continue;
       if (entry.kind == CheckKind::Program || entry.kind == CheckKind::Output) continue;
       // Checking what analysis macros wrote: only new nodes a macro made,
       // and not a language's check on its own macros' output.
@@ -1931,8 +1940,10 @@ bool Workbench::made_by_language_only(const syntax::SyntaxObj *n) const {
 bool Workbench::has_new_check_target(const syntax::SyntaxObj *n, const CheckedNodes &seen) const {
   if (!n || n->is_terminal) return false;
   if (!n->origin_macro.empty() && !seen.seen(n)) {
-    if (n->core.kind != parse::CoreFormKind::None && static_checks_.count(parse::core_form_name(n->core.kind)))
-      return true;
+    if (n->core.kind != parse::CoreFormKind::None) {
+      if (auto it = static_checks_.find(parse::core_form_name(n->core.kind)); it != static_checks_.end())
+        for (const auto &e : it->second) if (e.wants(n)) return true;
+    }
     if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
         static_cast<size_t>(n->core.fn) < n->children.size()) {
       const syntax::SyntaxObj *f = n->children[static_cast<size_t>(n->core.fn)];
@@ -1989,12 +2000,13 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
   // program's own `check` (its "did not match" warning needs round 0).
   auto may_run_checks = [&](const syntax::SyntaxObj *root) -> bool {
     if (static_checks_.empty()) return false;
-    auto has = [&](const std::string &key, CheckKind kind) {
+    auto has = [&](const std::string &key, CheckKind kind, const syntax::SyntaxObj *n) {
       auto it = static_checks_.find(key);
       if (it == static_checks_.end()) return false;
       for (const auto &e : it->second) {
         // As `run_for_key`: a core match skips `Call` checks, a call match `Core` ones.
-        if (e.kind != (kind == CheckKind::Core ? CheckKind::Call : CheckKind::Core)) return true;
+        if (e.kind != (kind == CheckKind::Core ? CheckKind::Call : CheckKind::Core) &&
+            (kind != CheckKind::Core || e.wants(n))) return true;
       }
       return false;
     };
@@ -2011,7 +2023,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       work.pop_back();
       if (!n) continue;
       if (n->core.kind != parse::CoreFormKind::None &&
-          has(parse::core_form_name(n->core.kind), CheckKind::Core)) {
+          has(parse::core_form_name(n->core.kind), CheckKind::Core, n)) {
         return true;
       }
       if (n->core.kind == parse::CoreFormKind::App && n->core.fn >= 0 &&
@@ -2025,7 +2037,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           if (const ifa_bridge::ModuleView *view = prims_.view_for(fn_node->scopes)) {
             if (auto it = view->provided.find(key); it != view->provided.end()) key = it->second;
           }
-          if (has(key, CheckKind::Call)) return true;
+          if (has(key, CheckKind::Call, nullptr)) return true;
         }
       }
       for (const syntax::SyntaxObj *c : n->children) {

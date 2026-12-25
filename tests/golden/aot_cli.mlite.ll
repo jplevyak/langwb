@@ -125,7 +125,7 @@ L9:                                               ; preds = %t_edge
 
 L10:                                              ; preds = %f_edge
   %11 = load i64, ptr %5, align 4
-  %12 = sub nsw i64 %11, 1
+  %12 = sub i64 %11, 1
   %new = call ptr @_CG_wb_alloc(i64 24, i64 3)
   %13 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MCons_82", ptr %13, align 8
@@ -204,9 +204,9 @@ entry:
 
 define noundef i64 @_CG_f_254_5(i64 noundef %0, i64 noundef %1) {
 entry:
-  %2 = sub nsw i64 %1, 50
+  %2 = sub i64 %1, 50
   %fprim = call i64 @llabs(i64 %2)
-  %3 = add nsw i64 %0, %fprim
+  %3 = add i64 %0, %fprim
   ret i64 %3
 }
 
@@ -218,10 +218,10 @@ entry:
 
 define noundef i64 @_CG_f_270_7(i64 noundef %0, i64 noundef %1) {
 entry:
-  %2 = sub nsw i64 %1, 50
+  %2 = sub i64 %1, 50
   %fprim = call i64 @llabs(i64 %2)
-  %3 = mul nsw i64 %fprim, %fprim
-  %4 = add nsw i64 %0, %3
+  %3 = mul i64 %fprim, %fprim
+  %4 = add i64 %0, %3
   ret i64 %4
 }
 
@@ -259,7 +259,7 @@ entry:                                            ; preds = %main_prelude
   %fprim = call i64 @clock()
   %6 = call ptr @_CG_f_92_2(i64 0, i64 100)
   %fprim1 = call i64 @clock()
-  %7 = sub nsw i64 %fprim1, %fprim
+  %7 = sub i64 %fprim1, %fprim
   %8 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [14 x i8] }>, ptr @.str.lit.5, i32 0, i32 1, i32 0), i64 4)
   %9 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [11 x i8] }>, ptr @.str.lit.6, i32 0, i32 1, i32 0), i64 42)
   %10 = call i64 @_CG_f_228_6(ptr %6)
@@ -334,10 +334,10 @@ div.ok:                                           ; preds = %L17
   %33 = add i64 %28, 7
   %34 = select i1 %32, i64 %33, i64 %28
   %35 = load i64, ptr %0, align 4
-  %36 = add nsw i64 %35, %34
+  %36 = add i64 %35, %34
   store i64 %36, ptr %0, align 4
   %37 = load i64, ptr %1, align 4
-  %38 = add nsw i64 %37, 1
+  %38 = add i64 %37, 1
   store i64 %38, ptr %1, align 4
   %39 = load i64, ptr %0, align 4
   store i64 %39, ptr %0, align 4

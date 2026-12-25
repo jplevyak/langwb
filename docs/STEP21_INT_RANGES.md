@@ -4,10 +4,10 @@
 > branches around it, and reject a division whose divisor is always zero,
 > or, if it chooses, one it can't show is not zero.
 >
-> **Status: M0 and M1 done (2026-12-25).** Ranges are computed for the
-> whole program and only printed (`LANGWB_DEBUG_RANGES=1`), or tested as it
-> runs (`LANGWB_CHECK_RANGES=1`); no language reports anything yet. §7 has
-> the findings. M2 (the queries and the checks) is next.
+> **Status: M0 to M2 done (2026-12-25).** A `.lang` can ask for ranges
+> (`analysis_int_zero` and others), Own and MLite reject a divisor that is
+> always zero, and hover shows ranges. §7 has the findings. M3 (measuring
+> overflow) is next.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 `a / b` is an obligation to prove, not a run-time check. langwb has no
@@ -243,3 +243,38 @@ constructor or a record literal, have the full range.
   of a 0.5 to 1 s compile. M2 should run it only when a check asks.
 - **FR-14. `x = x` crashed the compiler** (an assertion, older than this
   step), found by the random programs. Fixed.
+
+### M2: the queries and the checks (2026-12-25)
+
+`analysis_int_minimum`, `_maximum` and `_zero`, and `analysis_int_zero_call`
+(the call FR-3's error names). A `check core binop '/'` of a few lines in Own
+and in MLite reports; the ranges are computed only for a language whose
+compile-time code names one of these.
+
+- **FR-15. A range belongs to a use, not a name.** `n` has another range in
+  each branch, and a name's node leads only to its symbol. Ranges are given
+  to the nodes of operands, arguments and results: where the run-time check
+  tests them.
+- **FR-16. A joined result rejected correct programs.** In
+  `if pos(b) { a / b }`, `pos` returned what it returns to all its callers,
+  so `div(7, 0)` seemed to reach the division. An error now needs a call
+  that reaches it, with the calls inside taken in that call too (three deep,
+  with a bound on the work), and `bool` arguments and results have ranges.
+- **FR-17. Errors compared with what programs do.** Random programs with
+  unknown inputs, flags and predicate functions were checked, and a copy of
+  each logged every division it ran. Of 1259 errors in 650 programs,
+  none named a divisor that was ever not zero. A few divisions never ran:
+  reaching them needs a relation between two variables (`u * 2 > 2` and
+  `u - 1 == 0`), which intervals don't hold.
+- **FR-18. `int64` did not always wrap.** The code generator told LLVM that
+  signed arithmetic can't overflow, as in C, so `r.x + 1` could print
+  anything after an overflow. Older than this step; the random programs
+  found it. langwb now sets `fint_wraps`; other users of `ifa/` don't.
+- **FR-19. Cost:** nothing measurable on the Own examples (1.7 to 2.2 s
+  each on a busy machine), about 13 ms of 0.29 s on `expr_eval.mlite`. At
+  first it was 45, and every MLite program with any operator was analyzed
+  once more, only to be checked for divisions. A check now names its
+  operators (`check core binop '/' '%'`), and a program without them skips
+  that analysis as before.
+- The error doesn't note the test that made the divisor zero, as §5
+  planned: the range pass doesn't keep which test narrowed a value.

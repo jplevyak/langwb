@@ -371,6 +371,20 @@ from its spawn to its scope's end, and `lock` takes a lock. A program the
 checker accepts gives the same output, up to the order its tasks print in. A task that opens its own scope counts
 its subtasks' accesses as its own ([`nested.own`](../examples/own/nested.own)).
 
+### Division
+
+A division whose divisor is always zero is an error, in every call or in
+one ([`div_call_bad.own`](../examples/own/div_call_bad.own)):
+
+```
+div_call_bad.own:3:19: error: this divisor is always zero in one call
+div_call_bad.own:6:10: note: in this call
+```
+
+A divisor that only may be zero is not reported; the program stops there
+when it is. Hover shows the range an integer is in where it is used
+("Range: 1 to 4."), narrowed by the tests around it.
+
 ### The oracle
 
 `OWN_ORACLE=1`, when a program is compiled, adds run-time checks: each

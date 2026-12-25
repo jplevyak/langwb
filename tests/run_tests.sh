@@ -2726,7 +2726,7 @@ expect_eval "div_neg1_wraps" 'let m = runtime_val(0 - 9223372036854775807 - 1) i
 expect_eval "div_float_by_zero" '1.0 / 0.0' "inf"
 mkdir -p "$AOT_TMP_DIR/divzero"
 printf 'def g = fn(a, b) =>\n  a / b;\nprintln(g(8, runtime_val(2)));\nprintln(g(1, runtime_val(0)))\n' > "$AOT_TMP_DIR/divzero/d.ml"
-printf '#lang mlite\nfun f(a, b) = a %% b;\nprintln(f(0 - 7, 3));\nprintln(f(7, 0 - 1));\nprintln(f(7, 0));\n' > "$AOT_TMP_DIR/divzero/m.mlite"
+printf '#lang mlite\nfun f(a, b) = a %% b;\nprintln(f(0 - 7, 3));\nprintln(f(7, 0 - 1));\nval r = { z: 1 };\nr.z := r.z - 1;\nprintln(f(7, r.z));\n' > "$AOT_TMP_DIR/divzero/m.mlite"
 got="$("$LANGWB" "$AOT_TMP_DIR/divzero/d.ml" 2>&1 | head -2)" || true
 if [[ "$got" == "$(printf '4\n%s' "$AOT_TMP_DIR/divzero/d.ml:2: error: integer division by zero")" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [div_zero_in_inlined_function]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
@@ -3852,7 +3852,7 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
-  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 35 trees 0' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 36 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
   'run 8 syntax_stage ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 9 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
@@ -4561,10 +4561,11 @@ fi
 STG=$(mktemp -d "${TMPDIR:-/tmp}/langwb_syntax_stage.XXXXXX")
 printf '#lang mlite\nfun div(a, b) = a / b;\nprintln(div(8, 2))\n' > "$STG/no_check.mlite"
 printf '#lang mlite\nfun safe_div(a, b) = a / b;\nprintln(safe_div(8, 0))\n' > "$STG/check.mlite"
+printf '#lang mlite\nfun mul(a, b) = a * b + 1;\nprintln(mul(8, 2))\n' > "$STG/no_div.mlite"
 syntax_stage_runs() { LANGWB_IFA_RUNS=1 "$LANGWB" "$@" 2>&1 </dev/null | grep -c '<langwb-syntax-stage>' || true; }
 for c in "skip_plain:0:-e:1 + 2" "skip_hello:0:examples/minilang/hello.ml" \
          "analysis_macro:1:-e:pow_opt(2, 3)" "program_check:1:-e:check call f => 0; 1" \
-         "mlite_no_check_target:0:$STG/no_check.mlite" "mlite_check_target:1:$STG/check.mlite"; do
+         "mlite_no_check_target:0:$STG/no_div.mlite" "mlite_division:1:$STG/no_check.mlite" "mlite_check_target:1:$STG/check.mlite"; do
   IFS=: read -r cname want a1 a2 <<<"$c"
   if [[ -n "$a2" ]]; then got=$(syntax_stage_runs "$a1" "$a2"); else got=$(syntax_stage_runs "$a1"); fi
   if [[ "$got" == "$want" ]]; then
@@ -6124,6 +6125,57 @@ ranges21 "s21_ranges_loop" examples/own/div_loop.own "in main: divisor [1, 5]: n
 ranges21 "s21_ranges_input" examples/own/div_input.own "in main: divisor [min, max]: may be zero"
 ranges21 "s21_ranges_call" examples/own/div_call_bad.own "in div: ALWAYS ZERO in the call at 6:10"
 mkdir -p "$STG/r21"
+# M2: a divisor that is always zero, in every call or in one, is an error.
+expect_file_error "s21_average_bad" examples/own/average_bad.own "average_bad.own:3:39: error: this divisor is always zero"
+expect_file_error "s21_div_call_bad" examples/own/div_call_bad.own "div_call_bad.own:3:19: error: this divisor is always zero in one call"
+expect_file_error "s21_div_call_bad_note" examples/own/div_call_bad.own "div_call_bad.own:6:10: note: in this call"
+printf '#lang mlite\nfun avg(s, n) = if n == 0 then s %% n else 0;\nprintln(avg(0, 0));\nprintln(avg(12, 4))\n' > "$STG/r21/avg_bad.mlite"
+expect_file_error "s21_mlite_average_bad" "$STG/r21/avg_bad.mlite" "avg_bad.mlite:2:35: error: this divisor is always zero"
+printf '#lang mlite\nfun div(a, b) = a / b;\nprintln(div(7, 2));\nprintln(div(7, 0))\n' > "$STG/r21/call_bad.mlite"
+expect_file_error "s21_mlite_call_bad" "$STG/r21/call_bad.mlite" "call_bad.mlite:4:8: note: in this call"
+expect_error "s21_check_ops_binop_only" "check core lambda '/' => 0; 1" "only 'check core binop' takes operators, not 'lambda'"
+# Not errors: what guards the division is a function of its own, or a flag.
+printf '#lang own\nfn pos(n) { n > 0 }\nfn div(a, b) { if pos(b) { a / b } else { 0 } }\nfn f(a, b, ok) { if ok { a / b } else { 1 } }\nfn main() { println(div(7, 0)); println(div(7, 2)); println(f(7, 0, false)); println(f(9, 3, true)); }\n' > "$STG/r21/guard.own"
+printf '0\n3\n1\n3\n0\n' > "$STG/r21/guard.expected"
+expect_file "s21_guard_elsewhere" "$STG/r21/guard.own"
+# int64 wraps (LLVM was told that it can't, and printed anything).
+cat > "$STG/r21/wrap.own" <<'OWN'
+#lang own
+type P = P(x, y);
+fn main() {
+  let i = 2;
+  while i < 4 {
+    let k = 0;
+    while k != 2 {
+      let r = P(4611686018427387904 * i, k);
+      println(r.x + 1);
+      println(r.x + 1);
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+}
+OWN
+printf '%s\n' -9223372036854775807 -9223372036854775807 -9223372036854775807 -9223372036854775807 \
+  -4611686018427387903 -4611686018427387903 -4611686018427387903 -4611686018427387903 0 > "$STG/r21/wrap.expected"
+expect_file "s21_int64_wraps" "$STG/r21/wrap.own"
+# The queries, from a program's own check.
+cat > "$STG/r21/query.ml" <<'ML'
+check core binop =>
+  let e = syntax_form() in
+  let d = syntax_core_child(e, "rhs") in
+  if syntax_text_is(syntax_core_child(e, "op"), "/") then
+    (if analysis_int_minimum(d) == 1 then (if analysis_int_maximum(d) == 6 then (if analysis_int_zero(d) == 0 then syntax_error(d, "1 to 6, never 0") else 0) else 0) else 0)
+  else 0;
+def f = fn(n) => if n < 1 then 0 else 10 / n;
+f(runtime_val(3) * 0 + 6) + f(0)
+ML
+expect_file_error "s21_queries" "$STG/r21/query.ml" "1 to 6, never 0"
+printf '#lang own\nfn f(a, n) { if n > 2 { a / n } else { 0 } }\nfn main() { let c = shared(3); set(c, get(c) + 1); println(f(9, get(c))); }\n' > "$STG/r21/hover.own"
+lsp_expect "s21_hover" "$STG/r21/hover.own" '[["h", 1, 28]]' "DIAG 
+H n : int64
+
+Range: 3 or more."
 cat > "$STG/r21/tests.own" <<'OWN'
 #lang own
 fn f(a, n) { if a > 1 and n != 0 { a / n } else { 0 } }

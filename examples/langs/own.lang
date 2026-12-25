@@ -2865,6 +2865,15 @@ check program => {
 };
 check output => own_lock_order(syntax_form(), true);
 
+# A division whose divisor is always zero, in every call or in one, is an
+# error (Step 21). One that only may be zero is not reported: it stops the
+# program when it is.
+check core binop '/' =>
+  let d = syntax_core_child(syntax_form(), "rhs") in
+  if analysis_int_zero(d) == 1 then syntax_error(d, "this divisor is always zero")
+  else let c = analysis_int_zero_call(d) in
+    if c != 0 then syntax_error_note(d, "this divisor is always zero in one call", c, "in this call") else 0;
+
 check core lambda =>
   let lam = syntax_form() in
   let body = syntax_core_child(lam, "body") in

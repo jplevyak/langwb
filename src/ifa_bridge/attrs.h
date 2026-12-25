@@ -133,6 +133,15 @@ struct NodeAttr {
   // Step 18 W6: for a node that is one function, what calling it reads and
   // writes (its contours joined), for hover.
   std::vector<Effect> fn_effects;
+  // Step 21: for an operator's operand or result and a call's argument or
+  // result, when it is an int64 the analysis reaches: its range there,
+  // joined over contours; whether it is never (0), always (1) or perhaps (2)
+  // zero; and for a divisor that is perhaps zero, a call in which it always is.
+  bool int_known = false;
+  int64_t int_lo = INT64_MIN;
+  int64_t int_hi = INT64_MAX;
+  int int_zero = 2;
+  const syntax::SyntaxObj *int_zero_call = nullptr;
   bool unwritten_known = false;
   bool unwritten_shown = false;  // hover shows it (the language shares, W6)
   bool unwritten = false;
@@ -270,6 +279,11 @@ class AnalysisAttrs {
       cached.call_targets = c.call_targets;
       cached.pure_known = raw->pure_known;
       cached.pure = raw->pure_known && !c.impure_call;
+      cached.int_known = raw->int_known;
+      cached.int_lo = raw->int_lo;
+      cached.int_hi = raw->int_hi;
+      cached.int_zero = raw->int_zero;
+      cached.int_zero_call = raw->int_zero_call;
       cached.arg_modes = c.arg_modes;
       cached.arg_mode_reasons = c.arg_mode_reasons;
       cached.arg_mode_sites = c.arg_mode_sites;

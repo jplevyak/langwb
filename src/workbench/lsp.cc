@@ -493,6 +493,23 @@ void hover_effects(std::ostringstream &md, const ifa_bridge::NodeAttr *a) {
   if (!r.empty()) md << "\n\nreads (only)" << r;
 }
 
+// Step 21: an integer's range where it is used, when the analysis knows more
+// than its type (for a language that asks for ranges).
+void hover_int_range(std::ostringstream &md, const ifa_bridge::NodeAttr *a) {
+  if (!a->int_known || a->has_const_i64) return;
+  const bool lo = a->int_lo != INT64_MIN, hi = a->int_hi != INT64_MAX;
+  if (!lo && !hi && a->int_zero == 2 && !a->int_zero_call) return;
+  md << "\n\nRange: ";
+  if (lo && hi && a->int_lo == a->int_hi) md << a->int_lo;
+  else if (lo && hi) md << a->int_lo << " to " << a->int_hi;
+  else if (lo) md << a->int_lo << " or more";
+  else if (hi) md << a->int_hi << " or less";
+  else md << (a->int_zero == 0 ? "any but 0" : "any");
+  if (a->int_zero == 0 && a->int_lo < 0 && a->int_hi > 0 && (lo || hi)) md << ", not 0";
+  if (a->int_zero_call && a->int_zero_call->line > 0) md << "; 0 in the call at line " << a->int_zero_call->line;
+  md << ".";
+}
+
 std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::NodeAttr *a) {
   std::ostringstream md;
   md << "```langwb\n" << node->text.str() << " : ";
@@ -511,6 +528,7 @@ std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::Node
     md << " }";
   }
   md << "\n```";
+  hover_int_range(md, a);
   hover_param_modes(md, node, a);
   hover_sharing(md, a);
   hover_effects(md, a);

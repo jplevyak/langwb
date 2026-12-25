@@ -189,6 +189,11 @@ static Code *with_nullary_init(Code *code) {
 // Whether the language shares unwritten values (`separate written objects;`):
 // hover shows sharing then (W6).
 static bool g_separate_written = false;
+// Step 21: compile-time code asks for integer ranges; and each operator's
+// (its token's) node and operands, whose ranges it may ask for.
+static bool g_int_ranges = false;
+struct RangeOperator { const syntax::SyntaxObj *whole, *lhs, *rhs; };
+static std::unordered_map<const syntax::SyntaxObj *, RangeOperator> g_range_operators;
 // Whether a lambda node (or the node it is wrapped in) is marked
 // `analysis_root` (a language's task).
 static bool is_analysis_root(const syntax::SyntaxObj *n) {
@@ -206,8 +211,11 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
   g_nullary_globals.clear();
   g_nullary_init = nullptr;
   g_separate_written = prims && prims->separate_written();
+  g_int_ranges = prims && prims->int_ranges();
+  g_range_operators.clear();
   // FT-38: set for every program (one process compiles many).
   fassume_loops_terminate = prims && prims->assume_loops_terminate();
+  fint_wraps = true;  // as the manual says (§3)
   // Step 19: generated code allocates through the runtime, which counts by
   // kind and uses the collector or calloc by the program's mode.
   ifa_cg_set_allocator("_CG_wb_alloc", true);
@@ -1771,6 +1779,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Sym *rhs = lower_expr(node->children[static_cast<size_t>(node->core.rhs)], code, env, lctx);
       if (!lhs || !rhs) return nullptr;
       const syntax::SyntaxObj *op_node = node->children[static_cast<size_t>(node->core.op)];
+      if (g_int_ranges)
+        g_range_operators[op_node] = {node, node->children[static_cast<size_t>(node->core.lhs)],
+                                      node->children[static_cast<size_t>(node->core.rhs)]};
       probe_range(lhs, op_node, code, lctx);
       probe_range(rhs, op_node, code, lctx);
       Sym *res = new_local(lctx);
@@ -3251,6 +3262,9 @@ struct RangeWorld {
   std::unordered_set<Fun *> external;  // C may call it
   std::vector<int64_t> steps;     // the constants widening stops at
   bool widen = true, grew = false;
+  // What call `e` returns given `in`, when only that call counts (set by
+  // `RangeAnalysis`); false: use what every call of it returns.
+  std::function<bool(AEdge *, const std::unordered_map<Var *, IntRange> &, int, std::vector<IntRange> *)> results_in;
   IntRange toward(IntRange cur, IntRange r) const;
   bool merge(IntRange &cur, IntRange r, int &visits);
 };
@@ -3289,6 +3303,7 @@ struct RangePass {
   std::vector<IntRange> rets;
   std::vector<int> ret_visits;
   bool called = false;
+  int within = 0;  // as one call gives its formals: how many calls deep may follow
   bool stale = true;  // (up) an input changed since it was computed
   std::set<std::pair<int, std::string>> reads;  // the fields it read
   std::vector<PNode *> order;
@@ -3344,6 +3359,19 @@ struct RangePass {
     }
     return true;
   }
+  // `true` and `false` are 1 and 0, so a flag decides a branch it is
+  // passed to, as a number does.
+  bool is_bool(Var *v) {
+    if (v && (v->sym == sym_true || v->sym == sym_false)) return true;
+    AVar *av = v ? make_AVar(v, es) : nullptr;
+    if (!av || !av->out || !av->out->n) return false;
+    for (CreationSet *cs : *av->out)
+      if (cs && cs->sym != sym_bool && cs->sym != sym_true && cs->sym != sym_false &&
+          !(cs->sym && cs->sym->is_constant && cs->sym->type == sym_bool)) return false;
+    return true;
+  }
+  // What flows out of this contour: to a call, a result or a field.
+  IntRange out_of(Var *v) { return is_int(v) || is_bool(v) ? get(v) : IntRange::full(); }
   void put(Var *v, IntRange r, bool merge) {
     if (!v) return;
     r = r.meet(known(v));
@@ -3516,9 +3544,13 @@ struct RangePass {
           for (AEdge *e : *edges) {
             if (!e || !e->to) continue;
             auto to = w->of.find(e->to);
-            for (size_t i = 0; i < got.size(); ++i)
-              got[i] = got[i].join(to == w->of.end() ? IntRange::full()
-                                   : i < to->second->rets.size() ? to->second->rets[i] : IntRange{});
+            std::vector<IntRange> here;
+            const bool only = within > 0 && to != w->of.end() && w->results_in(e, given(e), within - 1, &here);
+            for (size_t i = 0; i < got.size(); ++i) {
+              IntRange all = to == w->of.end() ? IntRange::full()
+                             : i < to->second->rets.size() ? to->second->rets[i] : IntRange{};
+              got[i] = got[i].join(!only ? all : i < here.size() ? here[i].meet(all) : IntRange{});
+            }
             any = true;
           }
           if (any) {
@@ -3572,7 +3604,7 @@ struct RangePass {
     AVar *o = make_AVar(pn->rvals[1], es);
     if (!name || !o || !o->out) return;
     Var *x = pn->rvals[pn->rvals.n - 1];
-    IntRange r = is_int(x) ? get(x) : IntRange::full();
+    IntRange r = out_of(x);
     for (CreationSet *cs : *o->out) if (cs) stores.emplace_back(std::make_pair(cs->id, std::string(name)), r);
   }
   std::vector<std::pair<std::pair<int, std::string>, IntRange>> stores;
@@ -3621,7 +3653,7 @@ struct RangePass {
       if (!reached.count(pn) || !pn->code || pn->code->kind != Code_SEND || !pn->prim || pn->prim->index != P_prim_reply) continue;
       for (int i = 3; i < pn->rvals.n; ++i) {
         if (out.size() <= static_cast<size_t>(i - 3)) out.resize(static_cast<size_t>(i - 2));
-        out[static_cast<size_t>(i - 3)] = out[static_cast<size_t>(i - 3)].join(is_int(pn->rvals[i]) ? get(pn->rvals[i]) : IntRange::full());
+        out[static_cast<size_t>(i - 3)] = out[static_cast<size_t>(i - 3)].join(out_of(pn->rvals[i]));
       }
     }
     return out;
@@ -3637,7 +3669,7 @@ struct RangePass {
       AVar *a = e->args.get(at);
       Var *x = a && a->contour_is_entry_set && a->contour == es ? a->var : nullptr;
       if (auto it = var_now.find(x); x && it != var_now.end()) x = it->second;
-      out[v] = !a ? IntRange::full() : x ? (is_int(x) ? get(x) : IntRange::full()) : known(a);
+      out[v] = !a ? IntRange::full() : x ? out_of(x) : known(a);
     }
     return out;
   }
@@ -3662,6 +3694,8 @@ struct RangeAnalysis {
   std::vector<std::unique_ptr<RangePass>> own;
   int rounds = 0;
   double ms = 0;
+  std::map<std::string, std::vector<IntRange>> answered;  // `results_in`, by contour and arguments
+  int answers = 0;
 
   explicit RangeAnalysis(FA *fa) {
     auto t0 = std::chrono::steady_clock::now();
@@ -3687,6 +3721,23 @@ struct RangeAnalysis {
     for (auto &[id, p] : w.passes)
       if (p->f == top || w.external.count(p->f)) { p->called = true; p->all_params_full(); }
     do { w.grew = false; ++rounds; round(); } while (w.grew);
+    w.results_in = [this](AEdge *e, const std::unordered_map<Var *, IntRange> &in, int deep, std::vector<IntRange> *out) {
+      RangePass *p = w.of[e->to];
+      if (answers > 2000) return false;  // enough: what every call returns is sound too
+      std::string key = std::to_string(p->es->id) + "/" + std::to_string(deep);
+      for (int i = 0; i < p->f->positional_arg_positions.n; ++i) {
+        Var *v = p->f->args.get(p->f->positional_arg_positions[i]);
+        auto it = in.find(v);
+        key += it == in.end() ? " ?" : " " + it->second.text();
+      }
+      auto it = answered.find(key);
+      if (it == answered.end()) {
+        ++answers;
+        it = answered.emplace(key, as_called(p, in, deep)->returned()).first;
+      }
+      *out = it->second;
+      return true;
+    };
     // Down again, from a sound answer: any number of sweeps is safe.
     w.widen = false;
     for (int i = 0; i < 2; ++i) round();
@@ -3744,9 +3795,41 @@ struct RangeAnalysis {
       for (auto &[v, r] : in) if (auto it = q->params.find(v); it != q->params.end() && w.merge(it->second, r, q->param_visits[v])) q->stale = true;
     }
   }
-  // Contour `p` as one call gives its formals: what is so in that call only.
-  std::unique_ptr<RangePass> as_called(RangePass *p, const std::unordered_map<Var *, IntRange> &params) {
+  // A call in which `y`, the divisor at `pn` in contour `p`, is always zero.
+  // (`calls_into`: found once, at the first question.)
+  struct CallIn { RangePass *from; PNode *at; AEdge *e; };
+  std::unordered_map<EntrySet *, std::vector<CallIn>> into;
+  bool have_into = false;
+  const std::vector<CallIn> &calls_into(RangePass *p) {
+    if (!have_into) {
+      have_into = true;
+      for (auto &[id, c] : w.passes)
+        if (c->called) c->each_call([&, c = c](PNode *at, AEdge *e) { into[e->to].push_back({c, at, e}); });
+    }
+    return into[p->es];
+  }
+  static bool only_zero(const IntRange &r) { return !r.empty() && r.lo == 0 && r.hi == 0; }
+  template <class F> void zero_in_calls(RangePass *p, const std::vector<PNode *> &divisions, F &&found) {
+    if (divisions.empty()) return;
+    auto look = [&](const std::unordered_map<Var *, IntRange> &in, PNode *at) {
+      auto q = as_called(p, in);
+      for (PNode *pn : divisions) {
+        Var *x = nullptr, *y = nullptr;
+        RangePass::op_of(pn, &x, &y);
+        if (q->reached.count(pn) && only_zero(q->get(y))) found(pn, at);
+      }
+    };
+    // (The program itself, and what C may call: no call to name.)
+    if (p->f == (if1->top ? if1->top->fun : nullptr) || w.external.count(p->f)) look(p->params, nullptr);
+    for (const CallIn &c : calls_into(p)) look(c.from->given(c.e), c.at);
+  }
+  // Contour `p` as one call gives its formals: what is so in that call only,
+  // with what the calls in it return then (`deep` calls down): a test may be
+  // a function of its own (`if positive(n) { a / n }`).
+  std::unique_ptr<RangePass> as_called(RangePass *p, const std::unordered_map<Var *, IntRange> &params, int deep = 3) {
+    const bool was_widen = w.widen, was_grew = w.grew;
     auto q = std::make_unique<RangePass>(*p);
+    q->within = deep;
     q->val.clear();
     q->visits.clear();
     q->reached.clear();
@@ -3756,6 +3839,8 @@ struct RangeAnalysis {
     q->up();
     w.widen = false;
     for (int i = 0; i < 2; ++i) q->sweep();
+    w.widen = was_widen;
+    w.grew = was_grew;
     return q;
   }
 };
@@ -3807,25 +3892,105 @@ void debug_ranges(FA *fa) {
       out += "  " + place(at) + " in " + fun_shown(p->f, false) + ": divisor " + r.text() + verdict(r) + "\n";
       if (!r.empty() && !r.nz && !(r.lo == 0 && r.hi == 0)) open.push_back(pn);
     }
-    if (open.empty()) continue;
     // Where it may be zero: is it always, in some call?
-    for (auto &[cid, c] : a.w.passes) {
-      if (!c->called) continue;
-      c->each_call([&](PNode *from, AEdge *e) {
-        if (e->to != p->es) return;
-        auto q = a.as_called(p, c->given(e));
-        for (PNode *pn : open) {
-          Var *x = nullptr, *y = nullptr;
-          RangePass::op_of(pn, &x, &y);
-          IntRange r = q->reached.count(pn) ? q->get(y) : IntRange{};
-          if (!r.empty() && r.lo == 0 && r.hi == 0)
-            out += "  " + place(code_node(pn)) + " in " + fun_shown(p->f, false) + ": ALWAYS ZERO in the call at " + place(code_node(from)) + "\n";
-        }
-      });
-    }
+    a.zero_in_calls(p, open, [&, p = p](PNode *pn, PNode *from) {
+      out += "  " + place(code_node(pn)) + " in " + fun_shown(p->f, false) + ": ALWAYS ZERO in the call at " + place(code_node(from)) + "\n";
+    });
   }
   std::fprintf(stderr, "ranges: %zu contours, at most %d rounds in one, %d over calls, %d of %d + - * can't wrap, %.2f ms\n%s",
                a.w.passes.size(), most, a.rounds, kept, sums, a.ms, out.c_str());
+}
+
+// The ranges compile-time code may ask for (`analysis_int_zero`), at the nodes
+// of operators' operands and results and calls' arguments and results: where
+// a variable is used, since a test before it narrows it. They are the
+// places `LANGWB_CHECK_RANGES` tests.
+void set_int_attrs(FA *fa, const NodeSymMap &node_syms, const CallSymMap &call_syms, AnalysisAttrs *out) {
+  if (!fa || !g_int_ranges) return;
+  RangeAnalysis a(fa);
+  struct Found { IntRange r; const syntax::SyntaxObj *node = nullptr, *call = nullptr; };
+  std::map<uint64_t, Found> found;
+  auto add = [&](uint64_t id, const syntax::SyntaxObj *n, RangePass *p, Var *v) {
+    Found &f = found[id];
+    if (n) f.node = n;
+    f.r = f.r.join(p->is_int(v) ? p->get(v) : IntRange::full());
+  };
+  std::unordered_set<uint64_t> not_int;
+  for (auto &[id, p] : a.w.passes) {
+    if (!p->called) continue;
+    for (PNode *pn : p->order) {
+      if (!p->reached.count(pn) || !pn->code || pn->code->kind != Code_SEND) continue;
+      Var *x = nullptr, *y = nullptr;
+      if (RangePass::op_of(pn, &x, &y) >= 0 && x && y) {
+        auto it = g_range_operators.find(code_node(pn));
+        if (it == g_range_operators.end()) continue;
+        for (auto [n, v] : {std::pair{it->second.lhs, x}, std::pair{it->second.rhs, y},
+                            std::pair{it->second.whole, pn->lvals.n ? pn->lvals[0] : nullptr}}) {
+          if (!v) continue;
+          if (p->is_int(v)) add(n->node_id, n, p, v); else not_int.insert(n->node_id);
+        }
+        continue;
+      }
+      if (!pn->lvals.n || !pn->lvals[0]) continue;
+      auto it = call_syms.find(pn->lvals[0]->sym);
+      if (it == call_syms.end()) continue;
+      auto give = [&](uint64_t nid, Var *v) {
+        if (p->is_int(v)) add(nid, nullptr, p, v); else not_int.insert(nid);
+      };
+      give(it->second.call_node_id, pn->lvals[0]);
+      for (uint64_t nid : it->second.arg_node_ids) {
+        auto s = node_syms.find(nid);
+        if (s == node_syms.end()) continue;
+        for (Var *v : pn->rvals) if (v && v->sym == s->second) { give(nid, v); break; }
+      }
+    }
+  }
+  // A divisor that is zero: always, in some contours, or in some calls of
+  // one. Each must be so, and reached, in a call taken by itself: what every
+  // call gives, joined, may take a branch no call does.
+  std::unordered_set<uint64_t> divisors, confirmed;
+  for (auto &[id, p] : a.w.passes) {
+    if (!p->called) continue;
+    std::vector<PNode *> open;
+    for (PNode *pn : p->order) {
+      Var *x = nullptr, *y = nullptr;
+      int op = RangePass::op_of(pn, &x, &y);
+      if ((op != P_prim_div && op != P_prim_mod) || !p->reached.count(pn) || !y || !p->is_int(y)) continue;
+      auto it = g_range_operators.find(code_node(pn));
+      if (it == g_range_operators.end()) continue;
+      Found &f = found[it->second.rhs->node_id];
+      divisors.insert(it->second.rhs->node_id);
+      const IntRange r = p->get(y);
+      if (!f.r.nz && !r.nz) open.push_back(pn);
+    }
+    a.zero_in_calls(p, open, [&](PNode *pn, PNode *from) {
+      const uint64_t rhs = g_range_operators[code_node(pn)].rhs->node_id;
+      confirmed.insert(rhs);
+      if (Found &f = found[rhs]; from && !f.call && !RangeAnalysis::only_zero(f.r)) f.call = code_node(from);
+    });
+  }
+  for (auto &[id, f] : found) {
+    if (f.r.empty() || not_int.count(id)) continue;
+    auto set = [&](uint64_t nid) {
+      const NodeAttr *have = out->get(nid);
+      NodeAttr attr = have ? *have : NodeAttr{};
+      attr.int_known = true;
+      attr.int_lo = f.r.lo;
+      attr.int_hi = f.r.hi;
+      attr.int_zero = f.r.nz ? 0 : RangeAnalysis::only_zero(f.r) && (!divisors.count(id) || confirmed.count(id)) ? 1 : 2;
+      attr.int_zero_call = f.call;
+      out->set(nid, std::move(attr));
+    };
+    set(id);
+    // `(n)` and `n` are one value: hover is on the inner one.
+    for (const syntax::SyntaxObj *n = f.node; n && !n->is_terminal;) {
+      if (n->children.size() == 1) n = n->children[0];
+      else if (n->core.kind == parse::CoreFormKind::Paren && n->core.inner >= 0 &&
+               static_cast<size_t>(n->core.inner) < n->children.size()) n = n->children[static_cast<size_t>(n->core.inner)];
+      else break;
+      if (n && !found.count(n->node_id)) set(n->node_id);
+    }
+  }
 }
 
 std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
@@ -6232,6 +6397,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   for (const auto &[node_id, sym] : node_syms) {
     out_attrs->set(node_id, extract_sym_attr(sym, top, &record_fields));
   }
+  set_int_attrs(pdb->fa, node_syms, call_syms, out_attrs);
   // Step 17: a function's lambda node (a `fn` definition's, whose value no
   // node holds) has its parameter modes too, so a check on the lambda can
   // ask how the function uses its parameters. Its contours are the Funs

@@ -212,7 +212,7 @@ class Workbench {
   // hooks wrote is in it), if a check asked (`analysis_check_output`).
   enum class CheckKind { Any, Core, Call, Program, Output };
   bool register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
-                                 CheckKind kind = CheckKind::Any);
+                                 CheckKind kind = CheckKind::Any, std::vector<std::string> ops = {});
   bool register_guest_macro_stx(macro::MacroExpander &target, bool is_form, bool is_analysis_stage,
                                 std::string name, syntax::SyntaxObj *body_stx);
   bool eval_impl(std::string_view src, int64_t *out_i64, ifa_bridge::EvalValue *out_value,
@@ -317,6 +317,9 @@ class Workbench {
     // Declared by a `#lang` module: a language's checks may target library
     // functions a given program never calls, so no unused-target warning.
     bool from_lang = false;
+    // `check core binop '/' '%'`: only these operators' nodes (none: all).
+    std::vector<std::string> ops;
+    bool wants(const syntax::SyntaxObj *n) const;
   };
 
   struct GrammarOp {
