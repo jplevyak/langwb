@@ -1121,7 +1121,8 @@ for_syntax own_act_text => fn(act, ck) =>
                   else own_place_text(syntax_argument(own_unwrap(act), 0)))
   else if syntax_core_form_is(act, "assign") then syntax_text(own_unwrap(syntax_core_child(act, "lhs")))
   else if syntax_core_form_is(act, "set_field") then
-    cat3(syntax_text(own_unwrap(syntax_core_child(act, "obj"))), ".", syntax_text(syntax_core_child(act, "field")))
+    (let o = own_unwrap(syntax_core_child(act, "obj")) in
+     cat3(if own_root(o) != 0 then own_place_text(o) else syntax_text(o), ".", syntax_text(syntax_core_child(act, "field"))))
   else own_place_text(act);
 for_syntax own_action_tail => fn(ck) => if ck == 1 then " mutably" else "";
 # A use of borrow `id` after a conflicting action on its place: the action
@@ -1307,6 +1308,23 @@ for_syntax own_check_mut_through => fn(a, moved) =>
        else 0)
     else 0
   else 0;
+# A store into `o`'s field (`o` a variable, or a path from one: `x.f.g`)
+# writes the variable or the variable's field the path starts at.
+for_syntax own_store_base => fn(o) =>
+  let u = own_unwrap(o) in
+  if syntax_is_identifier(u) then u
+  else if own_is_var_field(u) then u
+  else if syntax_core_form_is(u, "field") then own_store_base(syntax_core_child(u, "obj"))
+  else 0;
+for_syntax own_touch_store => fn(p, n, moved) =>
+  if p == 0 then moved else own_touch_place(moved, own_resolve(p, moved), own_root(p), n, 4);
+# ... and not through a shared borrow.
+for_syntax own_check_store_through => fn(n, p, moved) =>
+  let r = if p == 0 then 0 else own_root(p) in
+  if r == 0 then 0
+  else if own_is_borrow_local(moved, r) == false then 0
+  else if own_nth(own_find(moved, r, 0), 4) != 0 then 0
+  else syntax_error(n, cat3("can't write through ", own_q(syntax_text(r)), ": it is a shared borrow (rule 4)"));
 # `let id = &e` / `&mut e` borrows e's place: the lend is an action on it.
 for_syntax own_lend_local => fn(id, rhs, moved) =>
   let c = own_check_mut_through(rhs, moved) in
@@ -2331,8 +2349,13 @@ for_syntax own_walk => fn(n, moved) =>
     if syntax_is_identifier(o) then
       (let e = own_find(m, o, 0) in
        if (if is_nil(e) != 0 then false else own_is_borrow_entry(e) == false) then own_use(o, m)
+       # Through a borrow, a store uses the borrow and writes its place.
+       else if is_nil(e) == 0 then { own_check_store_through(n, o, m); own_touch_store(o, n, own_borrow_use(o, m)) }
        else own_touch(own_remove(m, o, syntax_core_child(n, "field")), o, syntax_core_child(n, "field"), o, n, 4))
-    else own_walk(o, m)
+    else {
+      own_check_store_through(n, own_store_base(o), m);
+      own_touch_store(own_store_base(o), n, own_walk(o, m))
+    }
     }
   }
   else if syntax_core_form_is(n, "assign") then

@@ -147,10 +147,14 @@ Both predate this step:
 1. **A shared value freed while in use.** *Fixed (2026-12-25): Step 19's
    FN-39 to FN-41.* It had three causes, and didn't need an explicit
    `drop`.
-2. **A store through a stale borrow isn't checked.** After `let x = &mut
-   k.val; let y = &mut k.val;`, reading `x.n` is a rule 4 error, but
-   `x.n = 7` is accepted. The checker's `set_field` case doesn't count the
-   store as a use of `x`. Not fixed; it should be before M1.
+2. **A store through a stale borrow wasn't checked.** *Fixed
+   (2026-12-25).* After `let x = &mut k.val; let y = &mut k.val;`, reading
+   `x.n` was a rule 4 error but `x.n = 7` was accepted. A field store now
+   uses the borrow it goes through and writes the place that borrow is of,
+   at any depth (`k.val.n = 7` while `r` borrows `k.val`), and a store
+   through a shared borrow is an error. A borrow through another borrow
+   (`&x.w`, `x` a borrow of `k`) counts as one of all of `k`, for a store as
+   it already did for a lend.
 
 ## 9. Friction Log
 

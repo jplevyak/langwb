@@ -6062,6 +6062,16 @@ expect_error "s20_relock" "$(own20 'fn main() { let a = mutex(B(1)); lock a as x
 expect_error "s20_relock_some_calls" "$(own20 "$OWN20_BOTH
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let c = mutex(B(3)); both(a, c); both(b, b); 0 }")" \
   "it is inside a lock of the same mutex, made at 5:41 (rule 12)"
+# Before Step 20: a store into a field uses the borrow it goes through and
+# writes the place that borrow is of (rule 4), however deep the path.
+store20() { printf '#lang own\ntype B = B(n);\ntype M = M(val, w);\nfn main() { let k = M(B(1), B(2)); %s 0 }\n' "$1"; }
+expect_error "s20_store_stale_borrow" "$(store20 'let x = &mut k.val; let y = &mut k.val; y.n = 4; x.n = 7;')" "can't use 'k.val' while 'x' borrows it mutably (rule 4)"
+expect_error "s20_store_owner_assigned" "$(store20 'let x = &mut k.val; k.val = B(9); x.n = 7;')" "can't assign to 'k.val' while 'x' borrows it mutably (rule 4)"
+expect_error "s20_store_reborrowed" "$(store20 'let x = &mut k.val; let r = &x; x.n = 7; println(r.n);')" "can't assign to 'x.n' while 'r' borrows 'k.val' (rule 4)"
+expect_error "s20_store_deep" "$(store20 'let r = &k.val; k.val.n = 7; println(r.n);')" "can't assign to 'k.val.n' while 'r' borrows 'k.val' (rule 4)"
+expect_error "s20_store_shared" "$(store20 'let r = &k.val; r.n = 7;')" "can't write through 'r': it is a shared borrow (rule 4)"
+expect_eval "s20_store_ok" "$(store20 'let x = &mut k.val; let y = &mut k.w; x.n = 3; y.n = 4; x.n = 5; println(k.val.n + k.w.n); let z = &mut k.val; z.n = 6; let r = &k.w; k.val.n = k.val.n + 1; println(r.n + k.val.n);')" "$(printf '9\n11\n0')"
+
 # Step 19 M1: a language with `no collector;` (here Own with it, `ownnc`)
 # allocates with calloc and frees with free; its programs print the same
 # under the JIT and AOT, a built one links no libgc, and its drops free
