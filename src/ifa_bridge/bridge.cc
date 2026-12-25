@@ -4043,6 +4043,8 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       // the effect, the call from outside the function (through its own
       // recursive calls) that reaches one of them.
       const std::set<EntrySet *> &with = eff_es[cs];
+      ef.contours.assign(with.begin(), with.end());
+      std::sort(ef.contours.begin(), ef.contours.end(), std::less<const void *>());
       EntrySet *e0 = with.empty() ? nullptr : *with.begin();
       if (e0 && e0->fun && with.size() < fun_es[e0->fun->sym].size()) {
         std::vector<EntrySet *> climb{e0};

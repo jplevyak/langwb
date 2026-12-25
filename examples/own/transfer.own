@@ -1,0 +1,27 @@
+#lang own
+# transfer.own — nested locks (docs/STEP20_LOCK_ORDER.md §5): two tasks move
+# money between two accounts, one each way. `move` locks its accounts in the
+# order it is given them, so both tasks give them in the same order, and
+# say which way the money goes by its sign.
+
+type Account = Account(balance);
+
+fn move(a, b, amount) {
+  lock a as x {
+    lock b as y {
+      x.balance = x.balance - amount;
+      y.balance = y.balance + amount;
+    }
+  }
+}
+
+fn main() {
+  let alice = mutex(Account(100));
+  let bob = mutex(Account(50));
+  scope {
+    spawn { move(alice, bob, 30); }
+    spawn { move(alice, bob, 0 - 10); }
+  }
+  lock alice as x { println(x.balance); }   # 80
+  lock bob as y { println(y.balance); }     # 70
+}

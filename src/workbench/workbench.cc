@@ -1653,6 +1653,8 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     }
     const parse::CstNode *id = find_cst_sym(d, "ident");
     if (!id || !body_stx) return false;
+    // `check program => e;` (a function of that name: `check call program`).
+    if (kind == CheckKind::Any && id->text == "program") kind = CheckKind::Program;
     if (kind == CheckKind::Core && !parse::is_core_form_name(id->text)) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "unknown core form '%s' in 'check core' declaration\n",
                    id->text.c_str());
@@ -2525,6 +2527,7 @@ constexpr Rename kRenames[] = {
     {"attr_effect_site", "analysis_effect_site", RenameKind::Meta},
     {"attr_effect_made", "analysis_effect_made", RenameKind::Meta},
     {"attr_effect_via", "analysis_effect_via", RenameKind::Meta},
+    {"attr_effects_meet", "analysis_effects_meet", RenameKind::Predicate},
     {"attr_value_group_count", "analysis_value_group_count", RenameKind::Meta},
     {"attr_value_group", "analysis_value_group", RenameKind::Meta},
     {"attr_value_group_type", "analysis_value_group_type", RenameKind::Meta},

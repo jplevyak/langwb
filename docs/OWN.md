@@ -346,17 +346,22 @@ deadlock_bad.own:13:2: note: it is locked here, until after the scope ends
 deadlock_bad.own:9:17: note: the task spawned at 16:6 locks it here
 ```
 
-Locks of different mutexes nest. A lock written inside a lock of the same
-mutex would wait for itself, and is an error (rule 12). Mutexes are told
-apart by where they are made, so two made by one helper count as the same:
+Locks nest, if the program takes them in some order: no lock of `b` while
+`a` is held if anywhere, through any calls, `a` is locked while `b` is, nor
+any longer cycle (rule 12). The order is inferred, not declared
+([`transfer.own`](../examples/own/transfer.own)):
 
 ```text
-relock.own:3:47: error: this lock may wait forever: it is inside a lock of the same mutex, made at 3:20 (rule 12)
-relock.own:3:33: note: it is locked here, until after this lock
+transfer_bad.own:16:50: error: tasks may wait for each other forever: this locks the mutex made at 12:14 while the mutex made at 13:12 is locked, and elsewhere the order is the other way (rule 12)
+transfer_bad.own:16:12: note: it is locked here
+transfer_bad.own:9:24: note: the mutex made at 13:12 is locked here while the mutex made at 12:14 is, by the lock at 15:12
+transfer_bad.own:13:12: note: help: lock the mutexes in one order everywhere
 ```
 
-Not caught yet: a lock taken inside another by a function the block calls,
-and two tasks that take two locks in opposite orders
+A lock inside a lock of the same mutex waits for itself, and is an error
+too ([`relock_bad.own`](../examples/own/relock_bad.own)). Mutexes are told
+apart by where they are made, so two made by one helper count as the same.
+A lock taken by a type's `drop` isn't seen
 ([STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md)).
 
 `OWN_THREADS=1`, when a program is compiled, runs each task on a thread

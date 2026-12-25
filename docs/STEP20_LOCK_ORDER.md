@@ -4,8 +4,10 @@
 > order, the way it rejects a race (rule 10): inferred from the whole
 > program, with no lock levels or other declarations.
 >
-> **Status: planned.** Two parts are done (2026-12-25, §1): nested locks
-> work, and a lock written inside a lock of the same mutex is an error.
+> **Status: M0–M3 done (2026-12-25).** The spike's prototype met every
+> target program, so it stayed: rule 12 is `check program` in `own.lang`,
+> with two small general additions to the workbench and none to IFA (§9).
+> M4 (the oracle, and locks a `drop` takes) is next.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), whose
 `Mutex<T, Leveled>` gives each lock a numeric level and makes the program
@@ -18,7 +20,7 @@ has no cycle.
 ## 0. Why
 
 Rule 11 rejects one deadlock: a scope that ends inside a lock one of its
-tasks takes. Two others are accepted today:
+tasks takes. Two others were accepted before this step:
 
 ```text
 type B = B(n);
@@ -48,8 +50,8 @@ one value.
   the binders the lowering resolved (`AnalysisAttrs::binding_of`). Own
   programs that shadow a moved or borrowed name are fixed too.
 - **Lexical relocks.** The old error had also, by accident, rejected most
-  locks nested in a lock of the *same* mutex. `own_relocks` rejects them on
-  purpose, when both are written in one function.
+  locks nested in a lock of the *same* mutex. `own_relocks` rejected them on
+  purpose, when both were written in one function (rule 12 replaced it).
 - **Every mutex a lock may take is held** (`own_held_from`), not only the
   first. Rule 11 uses the same list.
 
@@ -84,13 +86,11 @@ hold to each `OwnMutex` group in its body's effects. `own_effects_of` is
 the walk rule 10 uses; it keeps only `OwnCell` today and needs a type
 parameter.
 
-The graph spans functions, while a `check` sees one function at a time.
-`compile_time_set` / `compile_time_get` hold integers for the whole
-compilation, which is enough for numbered edges, and each new edge can be
-tested for closing a cycle as it is added. What doesn't fit is listed as
-question 1.
+The graph spans functions, while a `check` sees one function at a time, so
+the rule is a `check program` (§9, FK-1): it walks every lock of the
+program, collects the edges and looks for a cycle.
 
-## 4. Open Questions (for M0)
+## 4. Open Questions (before M0; answers in §9)
 
 1. **Where the graph lives.** Group ids belong to one analysis, and checks
    run again after a new one, so edges need a round in their key, or to be
@@ -127,7 +127,7 @@ question 1.
 | **M1** | Relocks through calls | `relock_bad.own` is rejected; every accepted program still is |
 | **M2** | The graph and its cycles | the other `_bad` twins are rejected; `transfer.own` runs |
 | **M3** | Per-contour pairing | `lock_chain.own` is accepted |
-| **M4** | The oracle records lock order (`_CG_wb_mutex_lock`'s calls, without threads too) and traps on a cycle; OWN.md | the oracle, with the check disabled, traps on each `_bad` program |
+| **M4** | Locks taken by a `drop` (FK-5). The oracle records lock order (`_CG_wb_mutex_lock`'s calls, without threads too) and traps on a cycle; OWN.md | the oracle, with the check disabled, traps on each `_bad` program |
 
 M1 is worth having alone: it closes the hang and the double `&mut`. M4's
 oracle finds an inverted order in any run that takes both, whether or not
@@ -158,4 +158,35 @@ Both predate this step:
 
 ## 9. Friction Log
 
-(Entries from M0 on.)
+### M0–M3: the spike, kept (2026-12-25)
+
+All five target programs come out as §5 says, with threads and without.
+Compile time is unchanged (`tree.own` 1.0 s, `transfer.own` 0.5 s, with the
+check and without).
+
+- **FK-1. The graph needs no store: the check sees the whole program**
+  (question 1). `check program => e;` runs once, after the other checks
+  passed, on the root of the tree. Own walks it itself, so an edge holds
+  syntax nodes, and every note has its place. Group ids are compared within
+  one analysis only.
+- **FK-2. Effects that meet in one call** (question 2). The analysis
+  computes effects per contour and joins them for a check.
+  `analysis_effects_meet` compares the contours of two effects, so
+  `both(a, b); both(b, c)` has the edges `a → b` and `b → c` and not
+  `b → b`. It is langwb's (`bridge.cc`), not IFA's.
+- **FK-3. Relocks are cycles of one edge.** `own_relocks` is gone. Rule 11
+  stays: it runs first, and its message fits its case better.
+- **FK-4. Mutexes made by one helper** (question 3) are still one group. No
+  target program needed more. Telling them apart means separating objects
+  by call as well as by place, an IFA change; it waits for a program.
+- **FK-5. A lock taken by a `drop` isn't seen.** With `drop L(m) { lock m
+  as y { … } }`, an `L(a)` dropped inside a lock of `a` is accepted, and
+  hangs with threads. Drops are written into the program after the checks
+  run, so no check sees what they do (rule 10 neither). M4 has to ask, at
+  each place marked for a drop, what the type's `drop` locks.
+- **FK-6. A parent can't lock a mutex a running task uses** (older than
+  this step). `scope { spawn { put(a); } lock a as y { … } }` is rejected
+  by rule 4: the task's closure writes through the handle `a`, so it counts
+  as borrowing it mutably until the scope ends, though a handle is meant to
+  be copied. Two tasks that lock one mutex are fine. A program can spawn
+  the parent's part as a task.

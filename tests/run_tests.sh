@@ -3514,7 +3514,7 @@ printf '#lang calc\nf(x) = 2x + 1;\nexport f;\n' > "$S125/clib.calc"
 printf 'import "ownlib.own";\ndef five = fn(u) => unbox(mk(5));\nexport five;\n' > "$S125/via_minilang.ml"
 expect_error "s125_import_other_lang_own_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/ownlib.own";\nunbox(mk(5))' "$S125")" \
-  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', analysis macro 'own_copy', analysis macro 'assign_e', … would not run on it"
+  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', check 'program', analysis macro 'own_copy', … would not run on it"
 expect_error "s125_import_other_lang_calc_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/clib.calc";\nf(3)' "$S125")" \
   "clib.calc:1:0: error: a module in 'calc' can't be imported into a program in 'mlite': calc's analysis macro 'qtimes'"
@@ -6055,13 +6055,44 @@ fn main() { let a = B(1); eat(a); { let a = B(2); println(a.n) }; println(a.n); 
 OWN20_BOTH='fn both(a, b) { lock a as x { lock b as y { x.n = x.n + y.n; y.n = 0; } } }'
 expect_eval "s20_nested_locks" "$(own20 "$OWN20_BOTH
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); both(a, b); lock a as x { println(x.n) }; 0 }")" "$(printf '3\n0')"
-# ... and rule 12: a lock written inside a lock of the same mutex is an
-# error, also when only some calls make them the same.
+# ... and rule 12: a lock inside a lock of the same mutex is an error, also
+# when only some calls make them the same.
 expect_error "s20_relock" "$(own20 'fn main() { let a = mutex(B(1)); lock a as x { lock a as y { x.n = y.n } }; 0 }')" \
-  "4:47: error: this lock may wait forever: it is inside a lock of the same mutex, made at 4:20 (rule 12)"
+  "4:47: error: this may wait forever: it locks the mutex made at 4:20, inside a lock of it (rule 12)"
 expect_error "s20_relock_some_calls" "$(own20 "$OWN20_BOTH
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let c = mutex(B(3)); both(a, c); both(b, b); 0 }")" \
-  "it is inside a lock of the same mutex, made at 5:41 (rule 12)"
+  "it locks the mutex made at 5:41, inside a lock of it (rule 12)"
+# Rule 12 on the whole program: the target programs, and locks taken by a
+# closure, a recursion, a task inside a lock, and one of two mutexes.
+for prog in transfer lock_chain; do
+  expect_file "s20_$prog" "examples/own/$prog.own"
+  for env in OWN_THREADS=1 OWN_ORACLE=1; do
+    got="$(env $env timeout 60 "$LANGWB" "examples/own/$prog.own" 2>&1)" || true
+    if [[ "$got" == "$(cat "examples/own/$prog.expected")" ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s20_${prog}_$env]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+done
+expect_file_error "s20_transfer_bad" "examples/own/transfer_bad.own" "16:50: error: tasks may wait for each other forever: this locks the mutex made at 12:14 while the mutex made at 13:12 is locked"
+expect_file_error "s20_transfer_bad_other" "examples/own/transfer_bad.own" "9:24: note: the mutex made at 13:12 is locked here while the mutex made at 12:14 is, by the lock at 15:12"
+expect_file_error "s20_relock_bad" "examples/own/relock_bad.own" "15:4: error: this may wait forever: it locks the mutex made at 12:14, inside a lock of it (rule 12)"
+expect_file_error "s20_relock_bad_inner" "examples/own/relock_bad.own" "8:13: note: and again here"
+expect_file_error "s20_lock_cycle_bad" "examples/own/lock_cycle_bad.own" "8:15: note: the mutex made at 16:10 is locked here while the mutex made at 15:10 is, by the lock at 10:18"
+OWN20_PUT='fn put(m) { lock m as y { y.n = y.n + 1; } }'
+expect_error "s20_relock_closure" "$(own20 "$OWN20_PUT
+fn app(f) { f(1) }
+fn main() { let a = mutex(B(1)); lock a as x { x.n = 5; app(|z| { put(a); z }); }; 0 }")" "it locks the mutex made at 6:20, inside a lock of it (rule 12)"
+expect_error "s20_relock_recursion" "$(own20 'fn go(m, k) { lock m as x { x.n = k; if k > 0 { go(m, k - 1) } else { 0 } } }
+fn main() { let a = mutex(B(1)); go(a, 3); 0 }')" "it locks the mutex made at 5:20, inside a lock of it (rule 12)"
+expect_error "s20_relock_maybe" "$(own20 "$OWN20_PUT
+fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let k = if get(shared(1)) > 0 { a } else { b }; lock a as x { x.n = 5; put(k); }; 0 }")" "it locks the mutex made at 5:20, inside a lock of it (rule 12)"
+expect_error "s20_cycle_task_in_lock" "$(own20 "$OWN20_PUT
+fn main() { let a = mutex(B(1)); let b = mutex(B(2)); scope { spawn { lock b as x { x.n = 1; put(a); } } spawn { lock a as y { y.n = 2; scope { spawn { put(b); } } } } }; 0 }")" "tasks may wait for each other forever"
+# `check program`: once, on the whole program, if the other checks pass.
+got="$("$LANGWB" -e 'check program => syntax_warning(syntax_form(), "whole program"); def f = fn(a) => a + 1; f(f(2))' 2>&1)" || true
+if [[ "$(grep -c 'whole program' <<<"$got")" == 1 && "$got" == *4 ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s20_check_program]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+expect_error "s20_check_program_error" 'check program => syntax_error(syntax_form(), "no programs"); 1' "no programs"
+
 # Before Step 20: a store into a field uses the borrow it goes through and
 # writes the place that borrow is of (rule 4), however deep the path.
 store20() { printf '#lang own\ntype B = B(n);\ntype M = M(val, w);\nfn main() { let k = M(B(1), B(2)); %s 0 }\n' "$1"; }

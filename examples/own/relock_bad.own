@@ -1,0 +1,18 @@
+#lang own
+# relock_bad.own — rule 12 (docs/STEP20_LOCK_ORDER.md §2): `log` locks the
+# mutex its caller holds, two calls down. With threads the program waits
+# for itself; without, `s` and `t` are both `&mut` to one value.
+
+type Stats = Stats(hits);
+
+fn bump(m) { lock m as t { t.hits = t.hits + 1; } }
+fn log(m) { bump(m); }
+
+fn main() {
+  let stats = mutex(Stats(0));
+  lock stats as s {
+    s.hits = 1;
+    log(stats);
+    println(s.hits);
+  }
+}

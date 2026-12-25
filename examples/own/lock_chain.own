@@ -1,0 +1,23 @@
+#lang own
+# lock_chain.own — one function, several pairs of mutexes
+# (docs/STEP20_LOCK_ORDER.md §4, question 2): `both` locks (a, b) in one
+# call and (b, c) in another. The order a, b, c has no cycle, though over
+# all of its calls `both` may hold `b` and lock `b`.
+
+type Box = Box(n);
+
+fn both(p, q) {
+  lock p as x { lock q as y { y.n = y.n + x.n; } }
+}
+
+fn main() {
+  let a = mutex(Box(1));
+  let b = mutex(Box(10));
+  let c = mutex(Box(100));
+  scope {
+    spawn { both(a, b); }
+    spawn { both(b, c); }
+  }
+  both(a, c);
+  lock b as y { println(y.n); }          # 11
+}

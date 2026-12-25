@@ -1,5 +1,6 @@
 #include "workbench/workbench.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fcntl.h>
 #include <set>
@@ -1760,6 +1761,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
+      if (entry.kind == CheckKind::Program) continue;
       // Checking what analysis macros wrote: only new nodes a macro made,
       // and not a language's check on its own macros' output.
       if (checked_nodes_) {
@@ -1851,6 +1853,20 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
       if (!run_static_checks(c, gram, scopes, attrs, param_binders)) ok = false;
     }
   }
+  return ok;
+}
+
+// Step 20: `check program`, on the root of the tree, with the analysis the
+// other checks had. (Not on what analysis macros write later: a language's
+// checks skip its own macros' output, and the rest was here.)
+bool Workbench::run_program_checks(syntax::SyntaxObj *root, const parse::DynamicGrammar &gram,
+                                   syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs) {
+  auto it = static_checks_.find("program");
+  if (!root || it == static_checks_.end()) return true;
+  bool ok = true;
+  macro::MacroContext ctx(gram, scopes, root->scopes, &attrs, &analysis_stage_, 0, 64, &grammar_def_);
+  for (const auto &entry : it->second)
+    if (entry.kind == CheckKind::Program && !entry.fn(root, ctx)) ok = false;
   return ok;
 }
 
@@ -1984,7 +2000,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     };
     for (const auto &[target, entries] : static_checks_) {
       for (const auto &e : entries) {
-        if (!e.from_lang) return true;
+        if (!e.from_lang || e.kind == CheckKind::Program) return true;
       }
     }
     // Mirrors `run_static_checks`'s matching, without the analysis's
@@ -2104,6 +2120,9 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
               break;
             }
           }
+          if (std::all_of(entries.begin(), entries.end(),
+                          [](const auto &e) { return e.kind == CheckKind::Program; }))
+            continue;
           bool is_core = !all_call && parse::is_core_form_name(target);
           if (!is_core && !prims_.has(target) && !seen_ids.count(target)) {
             diag::emitf(diag::Severity::Warning, "check", diag::SourceRange{},
@@ -2114,6 +2133,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         }
         attrs.begin_demand_recording();
         bool ok = run_static_checks(cur, gram, scopes, attrs);
+        if (ok) ok = run_program_checks(cur, gram, scopes, attrs);
         auto check_demands = attrs.end_demand_recording();
         collect_checked(cur, checked_ids);
         if (!ok) return false;

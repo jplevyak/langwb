@@ -2673,18 +2673,6 @@ for_syntax own_held_from => fn(n, f, i, held) =>
   let j = own_mutex_effect(f, i) in
   if j < 0 then held
   else cons(analysis_effect_group(f, j), cons(n, cons(analysis_effect_made(f, j), own_held_from(n, f, j + 1, held))));
-# Rule 12 (so far, where both locks are written in one function): a lock
-# inside a lock of the same mutex waits for itself with threads, and lends
-# its value mutably twice. `f` is the inner lock's `__lk__.val`.
-for_syntax own_relocks => fn(n, f, held) =>
-  if is_nil(held) != 0 then 0
-  else if own_mutex_group_in(f, 0, own_nth(held, 0)) < 0 then own_relocks(n, f, tail(tail(tail(held))))
-  else {
-    syntax_note(own_nth(held, 1), "it is locked here, until after this lock");
-    syntax_note(own_nth(held, 2), "help: mutexes made at one place can't be told apart: make each at its own");
-    syntax_error(n, cat3("this lock may wait forever: it is inside a lock of the same mutex, made at ",
-                         syntax_location(own_nth(held, 2)), " (rule 12)"))
-  };
 # A task (its call's effects `fx`) that locks a mutex in `held`.
 for_syntax own_deadlocks => fn(x, call, held) =>
   if is_nil(held) != 0 then 0
@@ -2729,10 +2717,6 @@ for_syntax own_races => fn(n) => own_races_h(n, []);
 for_syntax own_races_h => fn(n, held) =>
   if syntax_core_form_is(n, "lambda") then 0
   else {
-    if is_nil(held) != 0 then 0
-    else if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__lk__") else false) then
-      (let f = own_lock_field(syntax_core_child(n, "body")) in if f != 0 then own_relocks(n, f, held) else 0)
-    else 0;
     if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false)
     then {
       own_race_task(n);
@@ -2746,6 +2730,101 @@ for_syntax own_races_h => fn(n, held) =>
   };
 for_syntax own_races_from => fn(n, i, held) =>
   if i >= syntax_child_count(n) then 0 else { own_races_h(syntax_child(n, i), held); own_races_from(n, i + 1, held) };
+
+# ---------------------------------------------------------------------------
+# Rule 12 (Step 20, docs/STEP20_LOCK_ORDER.md): locks are taken in an order.
+# Checked once, on the whole program: an edge g -> h is a lock of a mutex of
+# group h (written in the block of a lock of g, or in what that block calls,
+# or in a task whose scope ends in it) in a call where g is held. A cycle of
+# edges is an error: threads may each hold one lock and wait for the next's;
+# an edge from a group to itself waits for itself, and lends one value
+# mutably twice. An edge is seven: g, h, the lock of g, the node in its
+# block that locks h, where g and h are made, and where h is locked.
+for_syntax own_edge_has => fn(l, g, h) =>
+  if is_nil(l) != 0 then false
+  else if (if own_nth(l, 0) == g then own_nth(l, 1) == h else false) then true
+  else own_edge_has(own_skip5(l), g, h);
+# The edges from lock `n` (its mutex read at `f`) to what node `at` locks.
+for_syntax own_edges_at => fn(n, f, at, j, acc) =>
+  let i = own_mutex_effect(at, j) in
+  if i < 0 then acc else own_edges_at(n, f, at, i + 1, own_edges_held(n, f, at, i, 0, acc));
+for_syntax own_edges_held => fn(n, f, at, i, j, acc) =>
+  let k = own_mutex_effect(f, j) in
+  if k < 0 then acc
+  else
+    let g = analysis_effect_group(f, k) in
+    let h = analysis_effect_group(at, i) in
+    own_edges_held(n, f, at, i, k + 1,
+      if own_edge_has(acc, g, h) then acc
+      else if analysis_effects_meet(f, k, at, i) == false then acc
+      else own_e5(g, h, n, at, analysis_effect_made(f, k), analysis_effect_made(at, i), analysis_effect_site(at, i), acc));
+# ... to what its block locks: not lock `n`'s own read of the mutex.
+for_syntax own_edges_in => fn(n, f, b, acc) =>
+  if syntax_core_form_is(b, "lambda") then acc
+  else if (if own_is_var_field(b)
+           then syntax_free_identifiers_equal(own_unwrap(syntax_core_child(b, "obj")), own_unwrap(syntax_core_child(n, "bind")))
+           else false) then acc
+  else own_edges_in_from(n, f, b, 0,
+    if (if syntax_core_form_is(b, "app") then true else syntax_core_form_is(b, "field")) then own_edges_at(n, f, b, 0, acc) else acc);
+for_syntax own_edges_in_from => fn(n, f, b, i, acc) =>
+  if i >= syntax_child_count(b) then acc
+  else own_edges_in_from(n, f, b, i + 1, own_edges_in(n, f, syntax_child(b, i), acc));
+# Every lock's, in the whole program.
+for_syntax own_lock_edges => fn(n, acc) =>
+  let here = if (if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__lk__") else false)
+             then (let f = own_lock_field(syntax_core_child(n, "body")) in
+                   if f != 0 then own_edges_in(n, f, syntax_core_child(n, "body"), acc) else acc)
+             else acc in
+  own_lock_edges_from(n, 0, here);
+for_syntax own_lock_edges_from => fn(n, i, acc) =>
+  if i >= syntax_child_count(n) then acc else own_lock_edges_from(n, i + 1, own_lock_edges(syntax_child(n, i), acc));
+# A path of edges from group `from` to group `to`, as edges, or [] (`seen`:
+# the groups tried, as a string).
+for_syntax own_lock_path => fn(all, l, from, to, seen) =>
+  if is_nil(l) != 0 then l
+  else if own_nth(l, 0) != from then own_lock_path(all, own_skip5(l), from, to, seen)
+  else
+    let h = own_nth(l, 1) in
+    if h == to then own_copy_entry(l, [])
+    else if own_has_word(seen, int64_to_string(h), " ") then own_lock_path(all, own_skip5(l), from, to, seen)
+    else
+      let p = own_lock_path(all, all, h, to, own_add_word(seen, int64_to_string(h), " ")) in
+      if is_nil(p) == 0 then own_copy_entry(l, p)
+      else own_lock_path(all, own_skip5(l), from, to, own_add_word(seen, int64_to_string(h), " "));
+for_syntax own_made_at => fn(m) => cat3("the mutex made at ", if m != 0 then syntax_location(m) else "?", "");
+for_syntax own_path_notes => fn(p) =>
+  if is_nil(p) != 0 then 0
+  else {
+    syntax_note(own_nth(p, 6), cat3(cat3(own_made_at(own_nth(p, 5)), " is locked here while ", own_made_at(own_nth(p, 4))),
+                                    " is, by the lock at ", syntax_location(own_nth(p, 2))));
+    own_path_notes(own_skip(p))
+  };
+for_syntax own_path_groups => fn(p, acc) =>
+  if is_nil(p) != 0 then acc else own_path_groups(own_skip(p), own_add_word(acc, int64_to_string(own_nth(p, 0)), " "));
+# Each cycle once (`done`: the groups of those reported).
+for_syntax own_lock_cycles => fn(all, l, done) =>
+  if is_nil(l) != 0 then 0
+  else if own_has_word(done, int64_to_string(own_nth(l, 0)), " ") then own_lock_cycles(all, own_skip5(l), done)
+  else if own_nth(l, 0) == own_nth(l, 1) then {
+    syntax_note(own_nth(l, 2), "it is locked here, until the end of this block");
+    if string_equal(syntax_location(own_nth(l, 6)), syntax_location(own_nth(l, 3))) then 0
+    else syntax_note(own_nth(l, 6), "and again here");
+    syntax_note(own_nth(l, 4), "help: mutexes made at one place can't be told apart: make each at its own");
+    syntax_error(own_nth(l, 3), cat3("this may wait forever: it locks ", own_made_at(own_nth(l, 4)),
+                                     ", inside a lock of it (rule 12)"));
+    own_lock_cycles(all, own_skip5(l), own_add_word(done, int64_to_string(own_nth(l, 0)), " "))
+  } else
+    let p = own_lock_path(all, all, own_nth(l, 1), own_nth(l, 0), int64_to_string(own_nth(l, 1))) in
+    if is_nil(p) != 0 then own_lock_cycles(all, own_skip5(l), done)
+    else {
+      syntax_note(own_nth(l, 2), "it is locked here");
+      own_path_notes(p);
+      syntax_note(own_nth(l, 4), "help: lock the mutexes in one order everywhere");
+      syntax_error(own_nth(l, 3), cat3(cat3("tasks may wait for each other forever: this locks ", own_made_at(own_nth(l, 5)), " while "),
+                                       own_made_at(own_nth(l, 4)), " is locked, and elsewhere the order is the other way (rule 12)"));
+      own_lock_cycles(all, own_skip5(l), own_path_groups(p, own_add_word(done, int64_to_string(own_nth(l, 0)), " ")))
+    };
+check program => let all = own_lock_edges(syntax_form(), []) in own_lock_cycles(all, all, "");
 
 check core lambda =>
   let lam = syntax_form() in

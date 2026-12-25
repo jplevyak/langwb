@@ -1,0 +1,23 @@
+#lang own
+# lock_cycle_bad.own — rule 12 (docs/STEP20_LOCK_ORDER.md §2): three
+# functions each lock one mutex inside another. No two disagree, but the
+# three orders together are a cycle: a, b, c, a.
+
+type Box = Box(n);
+
+fn add(m, k) { lock m as y { y.n = y.n + k; } }
+fn first(a, b) { lock a as x { x.n = 1; add(b, 1); } }
+fn second(b, c) { lock b as x { x.n = 2; add(c, 2); } }
+fn third(c, a) { lock c as x { x.n = 3; add(a, 3); } }
+
+fn main() {
+  let a = mutex(Box(1));
+  let b = mutex(Box(10));
+  let c = mutex(Box(100));
+  scope {
+    spawn { first(a, b); }
+    spawn { second(b, c); }
+    spawn { third(c, a); }
+  }
+  lock a as x { println(x.n); }
+}

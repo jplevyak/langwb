@@ -141,8 +141,8 @@ Plan: [STEP19_NO_COLLECTOR.md](STEP19_NO_COLLECTOR.md). **M0 (the spike) done:**
 - **Own:** free glue for every owned value and closure, partial moves (E0509 only for types with a `drop`), strings and handles counted, rule 8 with counts (a shared value may then have a `drop`).
 - **Done when:** the 20 programs, built with no collector, print the same, leak nothing (LSan), and link no `libgc`; other languages and pyc unchanged.
 
-### Step 20 — Lock Order in Own (planned)
-Plan: [STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md). Rule 12: a program whose mutexes can be locked in a cyclic order is rejected, with the order inferred from the whole program and nothing declared. **Done so far:** a shadowing name is its own variable to a check, so nested locks work; a lock written inside a lock of the same mutex is an error.
+### Step 20 — Lock Order in Own
+Plan: [STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md). Rule 12: a program whose mutexes can be locked in a cyclic order is rejected, with the order inferred from the whole program and nothing declared. **M0–M3 done:** a cycle of any length, and a relock through calls, are errors with each lock noted; one function that locks different pairs in different calls is accepted. General gains: `check program` and `analysis_effects_meet`. No IFA change. **Next (M4):** the oracle records lock order; locks taken by a `drop`.
 
 ### Deferred (needs a concrete use case or data)
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `analysis_macro`, and `check` declarations of imported modules (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); selective and qualified imports (`import "m" (f, g);`, `m.f`).

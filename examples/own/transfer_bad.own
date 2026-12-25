@@ -1,0 +1,19 @@
+#lang own
+# transfer_bad.own — rule 12 (docs/STEP20_LOCK_ORDER.md §2): the natural way
+# to write transfer.own. Each task locks the account it takes from first,
+# so with threads each may hold one lock and wait for the other's.
+
+type Account = Account(balance);
+
+fn withdraw(x, amount) { x.balance = x.balance - amount; }
+fn deposit(m, amount) { lock m as y { y.balance = y.balance + amount; } }
+
+fn main() {
+  let alice = mutex(Account(100));
+  let bob = mutex(Account(50));
+  scope {
+    spawn { lock alice as x { withdraw(&mut x, 30); deposit(bob, 30); } }
+    spawn { lock bob as x { withdraw(&mut x, 10); deposit(alice, 10); } }
+  }
+  lock alice as x { println(x.balance); }
+}

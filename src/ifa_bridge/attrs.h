@@ -120,6 +120,9 @@ struct NodeAttr {
     const syntax::SyntaxObj *made = nullptr;
     // When only some contours of the function have it: a call reaching one.
     const syntax::SyntaxObj *via = nullptr;
+    // Step 20: the contours of the node's function that have it, sorted
+    // (their addresses, only compared: `analysis_effects_meet`).
+    std::vector<const void *> contours;
   };
   std::vector<Effect> effects;
   // Step 19: the record groups the node's value may be (ids, as an

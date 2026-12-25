@@ -323,7 +323,13 @@ node itself).
 check call name => e;     # each call of `name`
 check core kind => e;     # each core form of a kind (§6.2), e.g. `check core binop`
 check name => e;          # either
+check program => e;       # the whole program, once
 ```
+
+`check program` runs after the others, if they all passed, with
+`syntax_form()` the root of the expanded program: for a rule about how
+functions fit together (Own's rule 12, the order of locks). A function
+named `program` is checked by `check call program`.
 
 A check runs after the analysis, on the expanded program, and rejects it
 with `syntax_error(node, "message")`; its value is otherwise ignored. Every
@@ -642,6 +648,7 @@ being expanded), unless it says otherwise.
 | `analysis_effect_via(n, i)` | when only some contours of `n`'s function have the effect: a call from outside the function (climbing its recursive calls) that reaches one of them; `0` otherwise (Step 18 M4) |
 | `analysis_value_group_count(n)`, `analysis_value_group(n, i)`, `analysis_value_group_type(n, i)` | the record groups `n`'s value may be (ids, as an effect's: by where they are made), and their types' names (Step 19) |
 | `analysis_group_reaches(g, h)` | `1` when an object of group `g` may hold one of group `h` through one or more fields (records only; `g == h`: a cycle through `g`) (Step 19) |
+| `analysis_effects_meet(a, i, b, j)` | whether some contour of the function that nodes `a` and `b` are both in has `a`'s effect `i` and `b`'s effect `j`. Effects are joined over a function's calls, so without this `both(a, b); both(b, c)` looks as if one call had `b` twice (Step 20) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)

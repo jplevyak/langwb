@@ -1,5 +1,6 @@
 #include "ifa_bridge/meta_abi.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -781,6 +782,17 @@ extern "C" int64_t _CG_attr_effect_via(int64_t h, int64_t i) {
   if (syntax_stage_reads_analysis("analysis_effect_via")) return 0;
   const auto *e = effect_at(h, i);
   return e && e->via ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->via)) : 0;
+}
+// Step 20: whether some contour of the function `a` and `b` are both in has
+// `a`'s effect `i` and `b`'s effect `j`: joined over its calls, a function
+// has pairs of effects that no one call has.
+extern "C" int64_t _CG_attr_effects_meet(int64_t a, int64_t i, int64_t b, int64_t j) {
+  if (syntax_stage_reads_analysis("analysis_effects_meet")) return 0;
+  const auto *x = effect_at(a, i), *y = effect_at(b, j);
+  if (!x || !y) return 0;
+  for (const void *c : x->contours)
+    if (std::binary_search(y->contours.begin(), y->contours.end(), c, std::less<const void *>())) return 1;
+  return 0;
 }
 // Step 19: the record groups `h`'s value may be (`analysis_value_group_*`),
 // and whether a group's objects may reach another's through fields, one
@@ -1984,6 +1996,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_effect_site", true);
   reg_i64("attr_effect_made", true);
   reg_i64("attr_effect_via", true);
+  reg_i64("attr_effects_meet", true);
   reg_i64("attr_value_group_count", true);
   reg_i64("attr_value_group", true);
   reg_i64("attr_group_reaches", true);
