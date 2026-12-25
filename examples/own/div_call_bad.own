@@ -1,0 +1,7 @@
+#lang own
+# div_call_bad.own — one call divides by zero, another doesn't.
+fn div(a, b) { a / b }
+fn main() {
+  println(div(7, 2));
+  println(div(7, 0));
+}

@@ -3105,6 +3105,424 @@ std::string fun_shown(Fun *g, bool quoted) {
   }
   return quoted ? "'" + n + "'" : n;
 }
+// ---------------------------------------------------------------------------
+// Integer ranges (Step 21 M0, a spike; docs/STEP21_INT_RANGES.md). One
+// contour at a time: a parameter, a field and a call's result have the
+// constants IFA found, or the full range. `LANGWB_DEBUG_RANGES=1` prints
+// each division's divisor (`=2`: every variable too) and the time.
+struct IntRange {
+  int64_t lo = 1, hi = 0;  // empty when lo > hi: not reached
+  bool nz = false;         // not zero, which an interval around 0 can't say
+  bool empty() const { return lo > hi; }
+  static IntRange full() { return {INT64_MIN, INT64_MAX, false}; }
+  static IntRange of(int64_t a, int64_t b, bool nz = false) { return IntRange{a, b, nz}.norm(); }
+  IntRange norm() const {
+    IntRange r = *this;
+    if (r.lo > 0 || r.hi < 0) r.nz = true;
+    if (r.nz && r.lo == 0) r.lo = 1;
+    if (r.nz && r.hi == 0) r.hi = -1;
+    if (r.lo > r.hi) return IntRange{};
+    return r;
+  }
+  bool operator==(const IntRange &o) const { return (empty() && o.empty()) || (lo == o.lo && hi == o.hi && nz == o.nz); }
+  IntRange join(const IntRange &o) const {
+    if (empty()) return o;
+    if (o.empty()) return *this;
+    return IntRange{std::min(lo, o.lo), std::max(hi, o.hi), nz && o.nz};
+  }
+  IntRange meet(const IntRange &o) const {
+    if (empty() || o.empty()) return IntRange{};
+    return IntRange{std::max(lo, o.lo), std::min(hi, o.hi), nz || o.nz}.norm();
+  }
+  std::string text() const {
+    if (empty()) return "unreached";
+    auto b = [](int64_t v) { return v == INT64_MIN ? std::string("min") : v == INT64_MAX ? std::string("max") : std::to_string(v); };
+    return "[" + b(lo) + ", " + b(hi) + "]" + (nz && lo < 0 && hi > 0 ? " not 0" : "");
+  }
+};
+
+// `a <op> b` holds: what `a` may be.
+IntRange range_where(int op, IntRange a, IntRange b) {
+  if (a.empty() || b.empty()) return IntRange{};
+  switch (op) {
+    case P_prim_equal: return a.meet(b);
+    case P_prim_notequal:
+      if (b.lo != b.hi) return a;
+      if (b.lo == 0) a.nz = true;
+      if (a.lo == b.lo && a.lo == a.hi) return IntRange{};
+      if (a.lo == b.lo) ++a.lo;
+      else if (a.hi == b.lo) --a.hi;
+      return a.norm();
+    case P_prim_less: return b.hi == INT64_MIN ? IntRange{} : a.meet({INT64_MIN, b.hi - 1, false});
+    case P_prim_lessorequal: return a.meet({INT64_MIN, b.hi, false});
+    case P_prim_greater: return b.lo == INT64_MAX ? IntRange{} : a.meet({b.lo + 1, INT64_MAX, false});
+    case P_prim_greaterorequal: return a.meet({b.lo, INT64_MAX, false});
+  }
+  return a;
+}
+int range_op_not(int op) {
+  switch (op) {
+    case P_prim_equal: return P_prim_notequal;
+    case P_prim_notequal: return P_prim_equal;
+    case P_prim_less: return P_prim_greaterorequal;
+    case P_prim_lessorequal: return P_prim_greater;
+    case P_prim_greater: return P_prim_lessorequal;
+    case P_prim_greaterorequal: return P_prim_less;
+  }
+  return -1;
+}
+int range_op_swap(int op) {
+  switch (op) {
+    case P_prim_less: return P_prim_greater;
+    case P_prim_lessorequal: return P_prim_greaterorequal;
+    case P_prim_greater: return P_prim_less;
+    case P_prim_greaterorequal: return P_prim_lessorequal;
+  }
+  return op;
+}
+// `*wraps`: the result may leave int64 (and is then the full range).
+IntRange range_arith(int op, IntRange a, IntRange b, bool *wraps) {
+  if (a.empty() || b.empty()) return IntRange{};
+  __int128 c[4];
+  int n = 0;
+  switch (op) {
+    case P_prim_add: c[n++] = (__int128)a.lo + b.lo; c[n++] = (__int128)a.hi + b.hi; break;
+    case P_prim_subtract: c[n++] = (__int128)a.lo - b.hi; c[n++] = (__int128)a.hi - b.lo; break;
+    case P_prim_mult:
+      for (int64_t x : {a.lo, a.hi}) for (int64_t y : {b.lo, b.hi}) c[n++] = (__int128)x * y;
+      break;
+    case P_prim_div: {
+      // The divisor's parts on each side of 0 (0 stops the program).
+      IntRange out;
+      for (IntRange d : {b.meet({1, INT64_MAX, true}), b.meet({INT64_MIN, -1, true})}) {
+        if (d.empty()) continue;
+        __int128 lo = 0, hi = 0;
+        bool first = true;
+        for (int64_t x : {a.lo, a.hi}) for (int64_t y : {d.lo, d.hi}) {
+          __int128 q = (__int128)x / y;
+          if (first || q < lo) lo = q;
+          if (first || q > hi) hi = q;
+          first = false;
+        }
+        if (hi > INT64_MAX) { *wraps = true; return IntRange::full(); }
+        out = out.join(IntRange::of((int64_t)lo, (int64_t)hi));
+      }
+      return out;
+    }
+    case P_prim_mod: {
+      // The sign of the dividend, and smaller than the divisor.
+      if (b.lo == 0 && b.hi == 0) return IntRange{};
+      __int128 m = std::max(b.hi < 0 ? -(__int128)b.hi : (__int128)b.hi, b.lo < 0 ? -(__int128)b.lo : (__int128)b.lo) - 1;
+      int64_t k = m > INT64_MAX ? INT64_MAX : (int64_t)m;
+      return IntRange::of(a.lo >= 0 ? 0 : std::max(-k, a.lo), a.hi <= 0 ? 0 : std::min(k, a.hi));
+    }
+    default: return IntRange::full();
+  }
+  __int128 lo = *std::min_element(c, c + n), hi = *std::max_element(c, c + n);
+  if (lo < INT64_MIN || hi > INT64_MAX) { *wraps = true; return IntRange::full(); }
+  return IntRange::of((int64_t)lo, (int64_t)hi, op == P_prim_mult && a.nz && b.nz);
+}
+
+struct RangePass {
+  Fun *f;
+  EntrySet *es;
+  std::vector<PNode *> order;
+  std::unordered_map<Var *, IntRange> val;
+  std::unordered_map<Var *, int> visits;
+  std::unordered_map<Var *, PNode *> def;  // the node (a phi or phy has its own)
+  std::unordered_map<Var *, PNode *> host;
+  std::unordered_set<PNode *> reached;
+  std::vector<int64_t> steps;  // the constants widening stops at
+  bool widen = true, grew = false;
+  int rounds = 0;
+
+  // What IFA knows: the hull of the constants, when it is only constants.
+  IntRange known(Var *v) {
+    if (!v) return IntRange::full();
+    if (v->sym == sym_true) return IntRange::of(1, 1);
+    if (v->sym == sym_false) return IntRange::of(0, 0);
+    if (v->sym && v->sym->is_constant && v->sym->imm.const_kind == IF1_NUM_KIND_INT)
+      return IntRange::of(v->sym->imm.v_int64, v->sym->imm.v_int64);
+    AVar *av = make_AVar(v, es);
+    if (!av || !av->out || !av->out->n) return IntRange::full();
+    IntRange r;
+    bool nz = true;
+    for (CreationSet *cs : *av->out) {
+      if (!cs) continue;
+      Sym *s = cs->sym;
+      if (s && s->is_constant && s->imm.const_kind == IF1_NUM_KIND_INT) {
+        r = r.join(IntRange::of(s->imm.v_int64, s->imm.v_int64));
+        nz = nz && s->imm.v_int64 != 0;
+      } else return IntRange::full();
+    }
+    if (r.empty()) return IntRange::full();
+    r.nz = nz;
+    return r.norm();
+  }
+  IntRange get(Var *v) {
+    if (!v) return IntRange::full();
+    if (!def.count(v)) return known(v);
+    auto it = val.find(v);
+    return it == val.end() ? IntRange{} : it->second;
+  }
+  bool is_int(Var *v) {
+    AVar *av = v ? make_AVar(v, es) : nullptr;
+    if (!av || !av->out || !av->out->n) return false;
+    for (CreationSet *cs : *av->out) {
+      if (!cs) continue;
+      Sym *t = cs->sym && cs->sym->is_constant ? cs->sym->type : cs->sym;
+      if (t != sym_int64) return false;
+    }
+    return true;
+  }
+  void put(Var *v, IntRange r, bool merge) {
+    if (!v) return;
+    r = r.meet(known(v));
+    IntRange &cur = val[v];
+    if (widen) {
+      r = cur.join(r);
+      if (r == cur) return;
+      if (merge && ++visits[v] > 3 && !cur.empty()) {
+        if (r.lo < cur.lo) {
+          int64_t to = INT64_MIN;
+          for (int64_t s : steps) if (s <= r.lo) to = std::max(to, s);
+          r.lo = to;
+        }
+        if (r.hi > cur.hi) {
+          int64_t to = INT64_MAX;
+          for (int64_t s : steps) if (s >= r.hi) to = std::min(to, s);
+          r.hi = to;
+        }
+        r = r.norm();
+      }
+    } else {
+      r = r.meet(cur);
+      if (r == cur) return;
+    }
+    cur = r;
+    grew = true;
+  }
+  static int succ_index(PNode *pn, PNode *s) {
+    for (int i = 0; i < pn->cfg_succ.n; ++i) if (pn->cfg_succ[i] == s) return i;
+    return -1;
+  }
+  // The operands of a comparison or an operator, and its primitive.
+  static int op_of(PNode *pn, Var **a, Var **b) {
+    if (!pn || !pn->code || pn->code->kind != Code_SEND) return -1;
+    if (pn->rvals.n >= 4 && pn->rvals[1] && pn->rvals[1]->sym && pn->rvals[1]->sym->name &&
+        pn->rvals[0] && pn->rvals[0]->sym == sym_primitive) {
+      const char *n = pn->rvals[1]->sym->name;
+      *a = pn->rvals[2];
+      *b = pn->rvals[3];
+      if (!strcmp(n, "wb_eq")) return P_prim_equal;
+      if (!strcmp(n, "wb_ne")) return P_prim_notequal;
+      return -1;
+    }
+    if (!pn->prim || pn->rvals.n != 4) return -1;
+    *a = pn->rvals[1];
+    *b = pn->rvals[3];
+    return pn->prim->index;
+  }
+  // Can the edge `pn` -> successor `i` be taken?
+  bool edge(PNode *pn, int i) {
+    if (!reached.count(pn)) return false;
+    if (!pn->code || pn->code->kind != Code_IF || pn->cfg_succ.n != 2 || !pn->rvals.n) return true;
+    IntRange c = get(pn->rvals[0]);
+    if (c.empty()) return false;
+    return i == 0 ? !(c.lo == 0 && c.hi == 0) : !c.nz;
+  }
+  // What `v`, now `r`, may be when `cond` is `truth`.
+  IntRange where(Var *cond, bool truth, Var *v, IntRange r, int depth) {
+    if (depth > 12 || r.empty() || !cond) return r;
+    IntRange c = get(cond);
+    if (def.count(cond) && c.empty()) return IntRange{};
+    if (truth ? (c.lo == 0 && c.hi == 0) : (!c.empty() && c.nz)) return IntRange{};
+    auto it = def.find(cond);
+    if (it == def.end()) return r;
+    PNode *d = it->second, *h = host[cond];
+    if (d != h) {
+      if (d->rvals.n == 1) return where(d->rvals[0], truth, v, r, depth + 1);  // a phy: the same value
+      // A phi: through each way in that can give `truth`, with the branches
+      // on that way (`and` and `or` are nested ifs).
+      PNode *vp = nullptr;
+      if (auto vi = def.find(v); vi != def.end() && vi->second != h && host[v] == h && vi->second->rvals.n > 1) vp = vi->second;
+      IntRange out;
+      for (int i = 0; i < d->rvals.n && i < h->cfg_pred.n; ++i) {
+        PNode *p = h->cfg_pred[i];
+        if (!edge(p, succ_index(p, h))) continue;
+        int k = slot(h, p);
+        Var *vi = vp && k < vp->rvals.n ? vp->rvals[k] : v;
+        IntRange x = vp ? get(vi).meet(r) : r;
+        x = where(d->rvals[k], truth, vi, x, depth + 1);
+        out = out.join(way_in(p, h, vi, x, depth + 1));
+      }
+      return out;
+    }
+    if (!d->code) return r;
+    if (d->code->kind == Code_MOVE) {
+      for (int i = 0; i < d->lvals.n && i < d->rvals.n; ++i)
+        if (d->lvals[i] == cond) return where(d->rvals[i], truth, v, r, depth + 1);
+      return r;
+    }
+    if (d->code->kind == Code_SEND && d->prim && (d->prim->index == P_prim_lnot || d->prim->index == P_prim_not))
+      return where(d->rvals[d->rvals.n - 1], !truth, v, r, depth + 1);
+    Var *a = nullptr, *b = nullptr;
+    int op = op_of(d, &a, &b);
+    if (op < 0) return r;
+    if (!truth) op = range_op_not(op);
+    if (op < 0 || !is_int(a) || !is_int(b)) return r;
+    if (same(a, v)) r = range_where(op, r, get(b));
+    if (same(b, v)) r = range_where(range_op_swap(op), r, get(a));
+    return r;
+  }
+  static int slot(PNode *h, PNode *p) {
+    for (int i = 0; i < h->cfg_pred.n; ++i) if (h->cfg_pred[i] == p) return h->cfg_pred_index.get(p);
+    return 0;
+  }
+  // One value under two names: SSU's splits and moves copy it.
+  Var *root(Var *v) {
+    for (int n = 0; n < 32; ++n) {
+      auto it = def.find(v);
+      if (it == def.end()) return v;
+      PNode *d = it->second;
+      if (d != host[v]) { if (d->rvals.n != 1) return v; v = d->rvals[0]; continue; }
+      if (!d->code || d->code->kind != Code_MOVE) return v;
+      int i = 0;
+      while (i < d->lvals.n && d->lvals[i] != v) ++i;
+      if (i >= d->rvals.n) return v;
+      v = d->rvals[i];
+    }
+    return v;
+  }
+  bool same(Var *a, Var *b) { return a == b || root(a) == root(b); }
+  // The branches passed on the only way back from `p` (which goes to `to`).
+  IntRange way_in(PNode *p, PNode *to, Var *v, IntRange r, int depth) {
+    Var *rv = root(v);
+    for (int n = 0; n < 64 && p && !r.empty(); ++n) {
+      if (p->code && p->code->kind == Code_IF && p->cfg_succ.n == 2 && p->rvals.n)
+        r = where(p->rvals[0], succ_index(p, to) == 0, v, r, depth + 1);
+      if (auto h = host.find(rv); h != host.end() && h->second == p) break;
+      if (p->cfg_pred.n != 1) break;
+      to = p;
+      p = p->cfg_pred[0];
+    }
+    return r;
+  }
+
+  void node(PNode *pn) {
+    if (pn == f->entry) reached.insert(pn);
+    for (PNode *p : pn->cfg_pred) if (p && edge(p, succ_index(p, pn)) && reached.insert(pn).second) grew = true;
+    if (!reached.count(pn)) return;
+    for (PNode *m : pn->phi) {
+      if (!m || !m->lvals.n) continue;
+      IntRange r;
+      for (PNode *p : pn->cfg_pred) {
+        if (!p || !edge(p, succ_index(p, pn))) continue;
+        int i = slot(pn, p);
+        if (i < m->rvals.n) r = r.join(get(m->rvals[i]));
+      }
+      put(m->lvals[0], r, true);
+    }
+    if (pn->code && pn->code->kind == Code_MOVE) {
+      for (int i = 0; i < pn->lvals.n; ++i) put(pn->lvals[i], i < pn->rvals.n ? get(pn->rvals[i]) : IntRange::full(), false);
+    } else if (pn->code && pn->code->kind == Code_SEND) {
+      Var *a = nullptr, *b = nullptr;
+      int op = op_of(pn, &a, &b);
+      IntRange r = IntRange::full();
+      bool wraps = false;
+      if (op >= 0 && a && b && is_int(a) && is_int(b)) {
+        IntRange x = get(a), y = get(b);
+        if (range_op_not(op) >= 0) {
+          bool may = !range_where(op, x, y).empty(), may_not = !range_where(range_op_not(op), x, y).empty();
+          if (op == P_prim_equal && x.nz && y.lo == 0 && y.hi == 0) may = false;
+          r = may ? IntRange::of(may_not ? 0 : 1, 1) : may_not ? IntRange::of(0, 0) : IntRange{};
+        } else r = range_arith(op, x, y, &wraps);
+      }
+      for (Var *v : pn->lvals) put(v, r, false);
+    } else {
+      for (Var *v : pn->lvals) put(v, IntRange::full(), false);
+    }
+    for (PNode *m : pn->phy) {
+      if (!m || !m->rvals.n) continue;
+      IntRange r = get(m->rvals[0]);
+      const bool test = pn->code && pn->code->kind == Code_IF && pn->cfg_succ.n == 2 && pn->rvals.n;
+      for (int i = 0; i < m->lvals.n; ++i) {
+        IntRange x = !edge(pn, i) ? IntRange{} : test ? where(pn->rvals[0], i == 0, m->rvals[0], r, 0) : r;
+        put(m->lvals[i], x, false);
+      }
+    }
+  }
+  void run() {
+    std::unordered_set<PNode *> seen;
+    std::vector<std::pair<PNode *, int>> st;
+    if (f->entry) { st.push_back({f->entry, 0}); seen.insert(f->entry); }
+    while (!st.empty()) {
+      PNode *p = st.back().first;
+      if (st.back().second < p->cfg_succ.n) {
+        PNode *s = p->cfg_succ[st.back().second++];
+        if (s && seen.insert(s).second) st.push_back({s, 0});
+      } else { order.push_back(p); st.pop_back(); }
+    }
+    std::reverse(order.begin(), order.end());
+    for (PNode *p : order) {
+      auto note = [&](PNode *m) { for (Var *v : m->lvals) if (v) { def[v] = m; host[v] = p; } };
+      for (PNode *m : p->phi) if (m) note(m);
+      note(p);
+      for (PNode *m : p->phy) if (m) note(m);
+      for (Var *v : p->rvals)
+        if (v && v->sym && v->sym->is_constant && v->sym->imm.const_kind == IF1_NUM_KIND_INT) {
+          int64_t k = v->sym->imm.v_int64;
+          steps.push_back(k);
+          if (k > INT64_MIN) steps.push_back(k - 1);
+          if (k < INT64_MAX) steps.push_back(k + 1);
+        }
+    }
+    do { grew = false; ++rounds; for (PNode *p : order) node(p); } while (grew && rounds < 1000);
+    if (rounds >= 1000) for (auto &[v, r] : val) r = IntRange::full();
+    // Down again: each value may only shrink, so any number of sweeps is safe.
+    widen = false;
+    for (int i = 0; i < 2; ++i) for (PNode *p : order) node(p);
+  }
+};
+
+void debug_ranges(FA *fa) {
+  const char *want = std::getenv("LANGWB_DEBUG_RANGES");
+  if (!fa || !want) return;
+  auto t0 = std::chrono::steady_clock::now();
+  int contours = 0, most = 0, sums = 0, kept = 0;
+  std::string out;
+  for (Fun *f : fa->funs) {
+    if (!f || !f->entry) continue;
+    for (EntrySet *es : f->ess) {
+      if (!es) continue;
+      RangePass p;
+      p.f = f;
+      p.es = es;
+      p.run();
+      ++contours;
+      most = std::max(most, p.rounds);
+      for (PNode *pn : p.order) {
+        Var *a = nullptr, *b = nullptr;
+        int op = RangePass::op_of(pn, &a, &b);
+        if (*want == '2') for (Var *v : pn->lvals) if (v && p.is_int(v)) out += "    " + std::string(v->sym && v->sym->name ? v->sym->name : "_") + " " + p.get(v).text() + "\n";
+        if (op < 0 || !a || !b || !p.is_int(a) || !p.is_int(b)) continue;
+        const syntax::SyntaxObj *at = code_node(pn);
+        if (!at || at->line <= 0) continue;
+        if (op == P_prim_add || op == P_prim_subtract || op == P_prim_mult) {
+          bool w = false;
+          if (p.reached.count(pn)) { range_arith(op, p.get(a), p.get(b), &w); ++sums; kept += !w; }
+        }
+        if (op != P_prim_div && op != P_prim_mod) continue;
+        IntRange r = p.reached.count(pn) ? p.get(b) : IntRange{};
+        out += "  " + std::to_string(at->line) + ":" + std::to_string(at->col) + " in " + fun_shown(f, false) + ": divisor " + r.text() +
+               (r.empty() ? "" : r.nz ? ": never zero" : r.lo == 0 && r.hi == 0 ? ": ALWAYS ZERO" : ": may be zero") + "\n";
+      }
+    }
+  }
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::fprintf(stderr, "ranges: %d contours, at most %d rounds, %d of %d + - * can't wrap, %.2f ms\n%s", contours, most, kept, sums, ms, out.c_str());
+}
+
 std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
 
 void compute_param_modes(FA *fa) {
@@ -5469,6 +5887,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   compute_purity(pdb->fa);
   compute_param_modes(pdb->fa);
   compute_unwritten(pdb->fa);
+  debug_ranges(pdb->fa);
 
   for (const auto &[binder_node, depth] : resolved.binder_depth) {
     (void)depth;

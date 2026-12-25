@@ -1,0 +1,7 @@
+#lang own
+# average_bad.own — the branches of average.own swapped.
+fn average(sum, n) { if n == 0 { sum / n } else { 0 } }
+fn main() {
+  println(average(0, 0));
+  println(average(12, 4));
+}

@@ -6111,6 +6111,31 @@ expect_error "s20_drop_cycle" "$(own20 "${OWN20_DROP}let b = mutex(B(2)); lock a
 expect_eval "s20_drop_ok" "$(own20 'type L = L(m);
 drop L(m) { lock m as y { y.n = y.n + 1; } }
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let l = L(b); lock a as x { x.n = 5; let c = a; let d = mutex(B(3)); lock d as q { q.n = 1; }; let e = b; println(x.n); }; 0 }')" "$(printf '5\n0')"
+# Step 21 M0: integer ranges (a spike, printed by LANGWB_DEBUG_RANGES).
+for prog in average div_loop div_input; do expect_file "s21_$prog" "examples/own/$prog.own"; done
+ranges21() {  # name, program, expected line
+  got="$(LANGWB_DEBUG_RANGES=1 timeout 60 "$LANGWB" "$2" 2>&1)" || true
+  if [[ "$got" == *"$3"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [$1]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+}
+ranges21 "s21_ranges_guard" examples/own/average.own "in average: divisor [min, max] not 0: never zero"
+ranges21 "s21_ranges_zero" examples/own/average_bad.own "in average: divisor [0, 0]: ALWAYS ZERO"
+ranges21 "s21_ranges_loop" examples/own/div_loop.own "in main: divisor [1, 5]: never zero"
+ranges21 "s21_ranges_input" examples/own/div_input.own "in main: divisor [min, max]: may be zero"
+mkdir -p "$STG/r21"
+cat > "$STG/r21/tests.own" <<'OWN'
+#lang own
+fn f(a, n) { if a > 1 and n != 0 { a / n } else { 0 } }
+fn g(a, n) { if a < 1 or n == 0 { 0 } else { a / n } }
+fn h(a, n) { if not (n == 0) { a / n } else { 1 } }
+fn m(a, n) { match n { 0 => 0, _ => a / n } }
+fn p(a, n) { if a > 1 or n != 0 { a / n } else { 0 } }
+fn main() { let c = shared(3); set(c, get(c) + 1); let n = get(c);
+  println(f(9, n)); println(g(9, n)); println(h(9, n)); println(m(9, n)); println(p(9, n)); }
+OWN
+for fn in f g h m; do ranges21 "s21_ranges_test_$fn" "$STG/r21/tests.own" "in $fn: divisor [min, max] not 0: never zero"; done
+ranges21 "s21_ranges_test_p" "$STG/r21/tests.own" "in p: divisor [min, max]: may be zero"
+
 # M4: the oracle on lock order, with a checker that reports nothing.
 mkdir -p "$STG/o20"
 { printf 'for_syntax own_noerr4 => fn(a, b, c, d) => 0;\nfor_syntax own_noerr2 => fn(a, b) => 0;\n'

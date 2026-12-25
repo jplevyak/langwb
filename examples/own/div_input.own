@@ -1,0 +1,7 @@
+#lang own
+# div_input.own — a divisor from a cell: it may be zero.
+fn main() {
+  let c = shared(3);
+  set(c, get(c) + 1);
+  println(100 / get(c));     # 25
+}

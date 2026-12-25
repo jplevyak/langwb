@@ -4,7 +4,9 @@
 > branches around it, and reject a division whose divisor is always zero,
 > or, if it chooses, one it can't show is not zero.
 >
-> **Status: planned.** No code yet. §4 has the open questions, for M0.
+> **Status: M0 (the spike) done (2026-12-25): go on.** Ranges are computed
+> one function at a time and only printed (`LANGWB_DEBUG_RANGES=1`); no
+> language reports anything yet. §7 has the findings. M1 is next.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 `a / b` is an obligation to prove, not a run-time check. langwb has no
@@ -115,7 +117,7 @@ disguise, and Own has none.
 
 ---
 
-## 4. Open Questions (for M0)
+## 4. Open Questions (before M0; answers in §7)
 
 1. **Do the conditions survive?** To narrow at a `phy` the pass must find
    the comparison the branch tests, through `and`/`or`/`not` (which lower
@@ -170,4 +172,43 @@ narrowing the pass proves little that constants don't.
 
 ## 7. Friction Log
 
-(Entries from M0 on.)
+### M0: the spike (2026-12-25)
+
+`debug_ranges` in `bridge.cc`, about 400 lines, after IFA and with no
+change to it. Parameters, fields and results are the full range unless IFA
+knows them as constants.
+
+| Program | The divisor | |
+|---|---|---|
+| `average` | any but 0 | proved |
+| `average_bad` | `[0, 0]` | always zero |
+| `div_loop` | `[1, 5]` | proved |
+| `div_input` | full | may be zero |
+| `div_call_bad` | full | may be zero, until M1 (FR-3) |
+
+- **FR-1. Conditions survive** (question 1). Comparisons, `not`, `and`,
+  `or`, a `match` on integers and nested `if`s all narrow. `and` and `or`
+  merge their result before the branch tests it, so the pass goes back
+  through the merge, taking the ways in that can give the outcome with the
+  branches passed on each. `if a > 1 or n != 0` rightly proves nothing.
+- **FR-2. Captured variables** (question 2). One that is never assigned
+  narrows inside the closure. One that is assigned is boxed and gets the
+  full range: safe, and imprecise.
+- **FR-3. §5 and question 3 disagreed.** `div_call_bad` is meant to be an
+  error, but `div(7, 2)` and `div(7, 0)` share a contour, where the divisor
+  is 2 or 0: "may be zero". M1 runs the pass on a callee once per call with
+  that call's arguments, so an error can name the call.
+- **FR-4. Widening to the program's constants** (each, and one either
+  side) is enough for `div_loop`: the test `i < 5` bounds `i`, so `i + 1`
+  can't wrap.
+- **FR-5. Unreached code** (question 4) is told apart: an edge whose
+  condition can't hold isn't taken.
+- **FR-6. Cost** (question 5): at most 3.4 ms on the 64 example programs,
+  and 18 rounds.
+- **FR-7. The ranges held.** 120 random programs (nested branches, loops,
+  assignments, `and`/`or`/`not`) printed 5194 values next to a division by
+  each: none was outside its range, and 2324 had a bounded one. The values
+  are small, so wrapping is not tested, nor calls. M1's run-time check
+  replaces this.
+- **FR-8. Overflow, a first count** (for M3): 256 of the 394 `+ - *` in the
+  examples can't wrap, constants included.
