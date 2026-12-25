@@ -208,7 +208,9 @@ class Workbench {
                                syntax::SyntaxObj *transfer_stx, std::string sig = {},
                                bool pure = false);
   // `Program`: once, on the whole program, after the others passed.
-  enum class CheckKind { Any, Core, Call, Program };
+  // `Output`: once, on the program as compiled (what analysis macros and
+  // hooks wrote is in it), if a check asked (`analysis_check_output`).
+  enum class CheckKind { Any, Core, Call, Program, Output };
   bool register_static_check_stx(std::string target_name, syntax::SyntaxObj *body_stx,
                                  CheckKind kind = CheckKind::Any);
   bool register_guest_macro_stx(macro::MacroExpander &target, bool is_form, bool is_analysis_stage,
@@ -234,7 +236,8 @@ class Workbench {
   // `param_binders`: the node ids of function parameters' binders (computed
   // from `node` when null); a `check call f` skips calls through them.
   bool run_program_checks(syntax::SyntaxObj *root, const parse::DynamicGrammar &gram,
-                          syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs);
+                          syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs,
+                          CheckKind kind = CheckKind::Program);
   bool run_static_checks(syntax::SyntaxObj *node, const parse::DynamicGrammar &gram,
                          syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs,
                          const std::unordered_set<uint64_t> *param_binders = nullptr);

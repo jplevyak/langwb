@@ -35,6 +35,7 @@ class MacroExpander;
 // nothing waits, and `analysis_is_final_round()` tells a macro that it must
 // decide now.
 struct AnalysisRound {
+  bool check_output = false;  // a check asked for `check output` (Step 20 M4)
   bool active = false;
   bool final = false;
   int deferred = 0;

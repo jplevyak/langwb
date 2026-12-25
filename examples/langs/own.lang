@@ -272,13 +272,37 @@ macro shared => syntax_template("expr", "OwnCell($1)", syntax_argument(syntax_fo
 macro mutex => syntax_template("expr", "OwnMutex($1)", syntax_argument(syntax_form(), 0));
 prim own_rt_mutex_lock c_call "_CG_wb_mutex_lock";
 prim own_rt_mutex_unlock c_call "_CG_wb_mutex_unlock";
+prim own_rt_order_lock c_call "_CG_wb_order_lock";
+prim own_rt_order_unlock c_call "_CG_wb_order_unlock";
+# The lock's read of the mutex is tagged: an effect apart from other reads
+# (a handle's drop reads the mutex too), which rules 11 and 12 look for.
+# The oracle records the order of locks (Step 20 M4), without threads.
 form_macro lock_e =>
   let c = syntax_form() in
-  if own_threads(0) then
-    syntax_template("expr", "{ let __lk__ = $1; own_rt_mutex_lock(__lk__); let __lr__ = { let $2 = &mut __lk__.val; $3 }; own_rt_mutex_unlock(__lk__); __lr__ }",
-                    syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4))
-  else syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
-                       syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4));
+  let t =
+    if own_oracle(0) then
+      syntax_replace(syntax_replace(syntax_replace(
+        syntax_parse("expr", cat3(cat3("{ let __lk__ = __M__; let __lo__ = own_rt_order_lock(__lk__); if __lo__ == 1 ",
+                                       own_trap("a lock inside a lock of the same mutex (rule 12)", syntax_location(c)), " else if __lo__ == 2 "),
+                                  own_trap("mutexes locked in an order that another lock reverses (rule 12)", syntax_location(c)),
+                                  " else { 0 }; let __lr__ = { let __X__ = &mut __lk__.val; __B__ }; own_rt_order_unlock(__lk__); __lr__ }")),
+        "__M__", syntax_child(c, 1)), "__X__", syntax_child(c, 3)), "__B__", syntax_child(c, 4))
+    else if own_threads(0) then
+      syntax_template("expr", "{ let __lk__ = $1; own_rt_mutex_lock(__lk__); let __lr__ = { let $2 = &mut __lk__.val; $3 }; own_rt_mutex_unlock(__lk__); __lr__ }",
+                      syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4))
+    else syntax_template("expr", "{ let __lk__ = $1; let $2 = &mut __lk__.val; $3 }",
+                         syntax_child(c, 1), syntax_child(c, 3), syntax_child(c, 4)) in {
+    own_tag_locks(t, 0);
+    t
+  };
+for_syntax own_tag_locks => fn(n, i) =>
+  if own_is_lock_read(n) then syntax_annotate(own_unwrap(syntax_core_child(n, "field")), "effect_tag", 1)
+  else if i >= syntax_child_count(n) then 0
+  else { own_tag_locks(syntax_child(n, i), 0); own_tag_locks(n, i + 1) };
+for_syntax own_is_lock_read => fn(n) =>
+  if syntax_core_form_is(n, "field") == false then false
+  else let o = own_unwrap(syntax_core_child(n, "obj")) in
+       if syntax_is_identifier(o) then syntax_text_is(o, "__lk__") else false;
 # A cell's or a mutex's handle.
 for_syntax own_is_handle_type => fn(t) =>
   if string_equal(t, "OwnCell::OwnCell") then true else string_equal(t, "OwnMutex::OwnMutex");
@@ -720,6 +744,7 @@ form_macro drop_item =>
   let body = syntax_child(c, syntax_child_count(c) - 1) in
   let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
   compile_time_set(cat3("own_drop:", ctor, ""), 1);
+  compile_time_set("own_drops", 1);
   syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),
                  "__dropname__", syntax_unhygienic_identifier(cat3("__drop_", ctor, "")))
   };
@@ -2651,17 +2676,14 @@ for_syntax own_race_task => fn(t) =>
 # three: the group, the lock (a node), where the mutex is made.
 for_syntax own_lock_field => fn(n) =>
   if syntax_core_form_is(n, "lambda") then 0
-  else if (if syntax_core_form_is(n, "field") then
-             (let o = own_unwrap(syntax_core_child(n, "obj")) in
-              if syntax_is_identifier(o) then syntax_text_is(o, "__lk__") else false)
-           else false) then n
+  else if own_is_lock_read(n) then n
   else own_lock_field_from(n, 0);
 for_syntax own_lock_field_from => fn(n, i) =>
   if i >= syntax_child_count(n) then 0
   else let f = own_lock_field(syntax_child(n, i)) in if f != 0 then f else own_lock_field_from(n, i + 1);
 for_syntax own_mutex_effect => fn(n, i) =>
   if i >= analysis_effect_count(n) then 0 - 1
-  else if string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") then i
+  else if (if analysis_effect_is_tagged(n, i) then string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") else false) then i
   else own_mutex_effect(n, i + 1);
 # The locks `held` gains at `n` (a lock's `let __lk__`), or `held`.
 for_syntax own_held_at => fn(n, held) =>
@@ -2687,7 +2709,7 @@ for_syntax own_deadlocks => fn(x, call, held) =>
     };
 for_syntax own_mutex_group_in => fn(n, i, g) =>
   if i >= analysis_effect_count(n) then 0 - 1
-  else if (if analysis_effect_group(n, i) == g then string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") else false) then i
+  else if (if (if analysis_effect_group(n, i) == g then analysis_effect_is_tagged(n, i) else false) then string_equal(analysis_effect_type(n, i), "OwnMutex::OwnMutex") else false) then i
   else own_mutex_group_in(n, i + 1, g);
 # Where a task was spawned, from its name (`__task_19_4`: 19:4).
 for_syntax own_task_at => fn(x) => syntax_location(x);
@@ -2802,29 +2824,46 @@ for_syntax own_path_notes => fn(p) =>
 for_syntax own_path_groups => fn(p, acc) =>
   if is_nil(p) != 0 then acc else own_path_groups(own_skip(p), own_add_word(acc, int64_to_string(own_nth(p, 0)), " "));
 # Each cycle once (`done`: the groups of those reported).
-for_syntax own_lock_cycles => fn(all, l, done) =>
+# (`out`: found only in the final program, so a drop has a part in it.)
+for_syntax own_drop_note => fn(l, out) =>
+  if out then syntax_note(own_nth(l, 3), "help: a lock here is taken by a type's 'drop', which runs where Own drops a value") else 0;
+for_syntax own_lock_cycles => fn(all, l, done, out) =>
   if is_nil(l) != 0 then 0
-  else if own_has_word(done, int64_to_string(own_nth(l, 0)), " ") then own_lock_cycles(all, own_skip5(l), done)
+  else if own_has_word(done, int64_to_string(own_nth(l, 0)), " ") then own_lock_cycles(all, own_skip5(l), done, out)
   else if own_nth(l, 0) == own_nth(l, 1) then {
     syntax_note(own_nth(l, 2), "it is locked here, until the end of this block");
     if string_equal(syntax_location(own_nth(l, 6)), syntax_location(own_nth(l, 3))) then 0
     else syntax_note(own_nth(l, 6), "and again here");
     syntax_note(own_nth(l, 4), "help: mutexes made at one place can't be told apart: make each at its own");
+    own_drop_note(l, out);
     syntax_error(own_nth(l, 3), cat3("this may wait forever: it locks ", own_made_at(own_nth(l, 4)),
                                      ", inside a lock of it (rule 12)"));
-    own_lock_cycles(all, own_skip5(l), own_add_word(done, int64_to_string(own_nth(l, 0)), " "))
+    own_lock_cycles(all, own_skip5(l), own_add_word(done, int64_to_string(own_nth(l, 0)), " "), out)
   } else
     let p = own_lock_path(all, all, own_nth(l, 1), own_nth(l, 0), int64_to_string(own_nth(l, 1))) in
-    if is_nil(p) != 0 then own_lock_cycles(all, own_skip5(l), done)
+    if is_nil(p) != 0 then own_lock_cycles(all, own_skip5(l), done, out)
     else {
       syntax_note(own_nth(l, 2), "it is locked here");
       own_path_notes(p);
       syntax_note(own_nth(l, 4), "help: lock the mutexes in one order everywhere");
+      own_drop_note(l, out);
       syntax_error(own_nth(l, 3), cat3(cat3("tasks may wait for each other forever: this locks ", own_made_at(own_nth(l, 5)), " while "),
                                        own_made_at(own_nth(l, 4)), " is locked, and elsewhere the order is the other way (rule 12)"));
-      own_lock_cycles(all, own_skip5(l), own_path_groups(p, own_add_word(done, int64_to_string(own_nth(l, 0)), " ")))
+      own_lock_cycles(all, own_skip5(l), own_path_groups(p, own_add_word(done, int64_to_string(own_nth(l, 0)), " ")), out)
     };
-check program => let all = own_lock_edges(syntax_form(), []) in own_lock_cycles(all, all, "");
+for_syntax own_lock_order => fn(n, out) => let all = own_lock_edges(n, []) in own_lock_cycles(all, all, "", out);
+for_syntax own_has_lock => fn(n, i) =>
+  if own_is_lock_read(n) then true
+  else if i >= syntax_child_count(n) then false
+  else if own_has_lock(syntax_child(n, i), 0) then true
+  else own_has_lock(n, i + 1);
+check program => {
+  own_lock_order(syntax_form(), false);
+  # A type's `drop` may lock, and is called where Own writes the drops,
+  # after the checks: with both, the final program is checked too (M4).
+  if (if compile_time_get("own_drops") != 0 then own_has_lock(syntax_form(), 0) else false) then analysis_check_output() else 0
+};
+check output => own_lock_order(syntax_form(), true);
 
 check core lambda =>
   let lam = syntax_form() in

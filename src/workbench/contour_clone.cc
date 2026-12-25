@@ -1761,7 +1761,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
     for (const auto &entry : it->second) {
       if (is_core_match && entry.kind == CheckKind::Call) continue;
       if (!is_core_match && entry.kind == CheckKind::Core) continue;
-      if (entry.kind == CheckKind::Program) continue;
+      if (entry.kind == CheckKind::Program || entry.kind == CheckKind::Output) continue;
       // Checking what analysis macros wrote: only new nodes a macro made,
       // and not a language's check on its own macros' output.
       if (checked_nodes_) {
@@ -1857,16 +1857,16 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
 }
 
 // Step 20: `check program`, on the root of the tree, with the analysis the
-// other checks had. (Not on what analysis macros write later: a language's
-// checks skip its own macros' output, and the rest was here.)
+// other checks had; and `check output`, on the final program with its own.
 bool Workbench::run_program_checks(syntax::SyntaxObj *root, const parse::DynamicGrammar &gram,
-                                   syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs) {
-  auto it = static_checks_.find("program");
+                                   syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs &attrs,
+                                   CheckKind kind) {
+  auto it = static_checks_.find(kind == CheckKind::Output ? "output" : "program");
   if (!root || it == static_checks_.end()) return true;
   bool ok = true;
   macro::MacroContext ctx(gram, scopes, root->scopes, &attrs, &analysis_stage_, 0, 64, &grammar_def_);
   for (const auto &entry : it->second)
-    if (entry.kind == CheckKind::Program && !entry.fn(root, ctx)) ok = false;
+    if (entry.kind == kind && !entry.fn(root, ctx)) ok = false;
   return ok;
 }
 
@@ -2121,7 +2121,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
             }
           }
           if (std::all_of(entries.begin(), entries.end(),
-                          [](const auto &e) { return e.kind == CheckKind::Program; }))
+                          [](const auto &e) { return e.kind == CheckKind::Program || e.kind == CheckKind::Output; }))
             continue;
           bool is_core = !all_call && parse::is_core_form_name(target);
           if (!is_core && !prims_.has(target) && !seen_ids.count(target)) {
@@ -2269,6 +2269,13 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       r1.final = true;
       final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
       if (!final_stx) return false;
+    }
+    if (final_stx && r1.check_output && static_checks_.count("output")) {
+      r1.final = true;
+      ifa_bridge::AnalysisAttrs attrs;
+      ifa_bridge::ScopedAnalysisPurpose purpose("check-output");
+      if (!ifa_bridge::analyze_syntax(final_stx, &prims_, &attrs)) return false;
+      if (!run_program_checks(final_stx, gram, scopes, attrs, CheckKind::Output)) return false;
     }
   }
 

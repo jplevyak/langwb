@@ -783,6 +783,19 @@ extern "C" int64_t _CG_attr_effect_via(int64_t h, int64_t i) {
   const auto *e = effect_at(h, i);
   return e && e->via ? g_meta_session->intern(const_cast<langwb::syntax::SyntaxObj *>(e->via)) : 0;
 }
+// Step 20 M4: whether effect `i` is of the reads marked with the property
+// `effect_tag` (they are effects apart from the group's others).
+extern "C" int64_t _CG_attr_effect_is_tagged(int64_t h, int64_t i) {
+  if (syntax_stage_reads_analysis("analysis_effect_is_tagged")) return 0;
+  const auto *e = effect_at(h, i);
+  return e && e->tagged ? 1 : 0;
+}
+// `analysis_check_output()`: asks for `check output` on the final program.
+extern "C" int64_t _CG_attr_check_output() {
+  if (syntax_stage_reads_analysis("analysis_check_output")) return 0;
+  langwb::macro::analysis_round().check_output = true;
+  return 1;
+}
 // Step 20: whether some contour of the function `a` and `b` are both in has
 // `a`'s effect `i` and `b`'s effect `j`: joined over its calls, a function
 // has pairs of effects that no one call has.
@@ -1997,6 +2010,8 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_effect_made", true);
   reg_i64("attr_effect_via", true);
   reg_i64("attr_effects_meet", true);
+  reg_i64("attr_effect_is_tagged", true);
+  reg_i64("attr_check_output", false);
   reg_i64("attr_value_group_count", true);
   reg_i64("attr_value_group", true);
   reg_i64("attr_group_reaches", true);

@@ -2784,7 +2784,11 @@ std::unordered_map<EntrySet *, std::set<CreationSet *>> g_es_writes;
 // what it calls, with an access each (the first found).
 struct EsEffect {
   PNode *read = nullptr, *write = nullptr;
+  // Step 20 M4: a read whose node the language marked (`effect_tag`): an
+  // effect of its own, so a check can tell a lock from a drop's read.
+  PNode *tagged = nullptr;
 };
+static bool effect_tagged(PNode *pn);
 std::unordered_map<EntrySet *, std::map<CreationSet *, EsEffect>> g_es_direct, g_es_total;
 
 static bool is_record_cs(CreationSet *cs) { return cs && cs->sym && cs->sym->type_kind == Type_RECORD; }
@@ -2868,6 +2872,7 @@ void compute_unwritten(FA *fa) {
         for (CreationSet *cs : *av->out) {
           if (!is_record_cs(cs)) continue;
           EsEffect &e = d[cs];
+          if (rd && effect_tagged(pn)) { if (!e.tagged) e.tagged = pn; continue; }
           if (rd && !e.read) e.read = pn;
           if (wr && !e.write) e.write = pn;
         }
@@ -2889,6 +2894,7 @@ void compute_unwritten(FA *fa) {
             EsEffect &x = t[cs];
             if (ce.read && !x.read) { x.read = ce.read; grew = true; }
             if (ce.write && !x.write) { x.write = ce.write; grew = true; }
+            if (ce.tagged && !x.tagged) { x.tagged = ce.tagged; grew = true; }
           }
         }
       }
@@ -3952,6 +3958,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         for (auto &[cs, ce] : it->second) {
           EsEffect &x = fx[cs];
           if (ce.read && !x.read) x.read = ce.read;
+          else if (ce.tagged && !x.read) x.read = ce.tagged;
           if (ce.write && !x.write) x.write = ce.write;
         }
       }
@@ -3992,13 +3999,15 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   // Step 18 W1: the node's effects: a call's (each target contour's, with
   // what it calls), or a field read's or write's own.
   {
-    std::map<CreationSet *, EsEffect> eff;
-    std::map<CreationSet *, std::set<EntrySet *>> eff_es;  // the contours with it
+    using Key = std::pair<CreationSet *, bool>;  // the group, and whether tagged
+    std::map<Key, EsEffect> eff;
+    std::map<Key, std::set<EntrySet *>> eff_es;  // the contours with it
     std::map<Sym *, std::set<EntrySet *>> fun_es;  // by function (clones joined)
     EntrySet *cur_es = nullptr;
-    auto add = [&](CreationSet *cs, PNode *rd, PNode *wr) {
-      eff_es[cs].insert(cur_es);
-      EsEffect &x = eff[cs];
+    auto add = [&](CreationSet *cs, bool tagged, PNode *rd, PNode *wr) {
+      if (!rd && !wr) return;
+      eff_es[{cs, tagged}].insert(cur_es);
+      EsEffect &x = eff[{cs, tagged}];
       if (rd && !x.read) x.read = rd;
       if (wr && !x.write) x.write = wr;
     };
@@ -4012,7 +4021,10 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
             if (!e || !e->to) continue;
             auto it = g_es_total.find(e->to);
             if (it != g_es_total.end())
-              for (auto &[cs, ce] : it->second) add(cs, ce.read, ce.write);
+              for (auto &[cs, ce] : it->second) {
+                add(cs, false, ce.read, ce.write);
+                add(cs, true, ce.tagged, nullptr);
+              }
           }
         }
         if (!pn->code || pn->code->kind != Code_SEND || !pn->prim || pn->rvals.n < 2) continue;
@@ -4024,15 +4036,19 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         AVar *av = make_AVar(pn->rvals[1], es);
         if (!av || !av->out) continue;
         for (CreationSet *cs : *av->out)
-          if (is_record_cs(cs)) add(cs, rd ? pn : nullptr, wr ? pn : nullptr);
+          if (is_record_cs(cs)) add(cs, rd && effect_tagged(pn), rd ? pn : nullptr, wr ? pn : nullptr);
       }
     }
-    std::vector<CreationSet *> order;
-    for (auto &[cs, x] : eff) order.push_back(cs);
-    std::sort(order.begin(), order.end(), [](CreationSet *a, CreationSet *b) { return a->id < b->id; });
-    for (CreationSet *cs : order) {
-      const EsEffect &x = eff[cs];
+    std::vector<Key> order;
+    for (auto &[key, x] : eff) order.push_back(key);
+    std::sort(order.begin(), order.end(), [](const Key &a, const Key &b) {
+      return a.first->id != b.first->id ? a.first->id < b.first->id : a.second < b.second;
+    });
+    for (const Key &key : order) {
+      CreationSet *cs = key.first;
+      const EsEffect &x = eff[key];
       NodeAttr::Effect ef;
+      ef.tagged = key.second;
       ef.group = cs->id;
       ef.type = cs->sym && cs->sym->name ? cs->sym->name : "?";
       ef.writes = x.write != nullptr;
@@ -4042,7 +4058,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       // Per contour (M4): when only some of the function's contours have
       // the effect, the call from outside the function (through its own
       // recursive calls) that reaches one of them.
-      const std::set<EntrySet *> &with = eff_es[cs];
+      const std::set<EntrySet *> &with = eff_es[key];
       ef.contours.assign(with.begin(), with.end());
       std::sort(ef.contours.begin(), ef.contours.end(), std::less<const void *>());
       EntrySet *e0 = with.empty() ? nullptr : *with.begin();
@@ -4732,6 +4748,12 @@ const syntax::SyntaxObj *ast_node(IFAAST *ast) {
 
 const syntax::SyntaxObj *code_node(PNode *p) {
   return (p && p->code) ? ast_node(p->code->ast) : nullptr;
+}
+static bool effect_tagged(PNode *pn) {
+  const syntax::SyntaxObj *n = code_node(pn);
+  if (!n) return false;
+  auto it = n->props.find("effect_tag");
+  return it != n->props.end() && it->second != 0;
 }
 
 // The guest node of the location IFA reports a violation at (the same

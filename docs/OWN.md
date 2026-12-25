@@ -360,8 +360,10 @@ transfer_bad.own:13:12: note: help: lock the mutexes in one order everywhere
 
 A lock inside a lock of the same mutex waits for itself, and is an error
 too ([`relock_bad.own`](../examples/own/relock_bad.own)). Mutexes are told
-apart by where they are made, so two made by one helper count as the same.
-A lock taken by a type's `drop` isn't seen
+apart by where they are made, so two made by one helper count as the same,
+and so may two held in records of one type. Locks a type's `drop` takes
+count where the value is dropped. The oracle (`OWN_ORACLE=1`) records the
+order of locks as the program runs, and stops at one that reverses it
 ([STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md)).
 
 `OWN_THREADS=1`, when a program is compiled, runs each task on a thread

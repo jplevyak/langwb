@@ -910,6 +910,97 @@ int64_t _CG_wb_access(void *o, int64_t write) {
   return race;
 }
 
+// Step 20 M4: a lock-order oracle for tasks run one after another. The
+// runtime keeps the locks held and, per mutex, those locked inside it.
+// `_CG_wb_order_lock(m)` returns 0, 1 when `m` is held already, or 2 when
+// `m` was before (through any others) locked outside a mutex held now: with
+// threads, such a program may stop forever. `_CG_wb_order_unlock(m)` ends
+// the lock. A mutex locked inside another, or outside one, gets a state (4,
+// if it has none), so its address isn't reused.
+typedef struct {
+  void *key, **in;  // the mutexes locked while `key` was held
+  int64_t n, cap, seen;
+} wb_order_node;
+static wb_order_node *wb_order;
+static int64_t wb_order_cap, wb_order_used, wb_order_walk;
+static void **wb_held;
+static int64_t wb_held_n, wb_held_cap;
+static int64_t wb_order_index(void *o) {
+  int64_t i = (int64_t)(((uint64_t)(intptr_t)o * 0x9E3779B97F4A7C15ull) >> 20) & (wb_order_cap - 1);
+  while (wb_order[i].key && wb_order[i].key != o) i = (i + 1) & (wb_order_cap - 1);
+  return i;
+}
+static int64_t wb_order_at(void *o) {
+  if ((wb_order_used + 1) * 2 > wb_order_cap) {
+    wb_order_node *old = wb_order;
+    int64_t old_cap = wb_order_cap;
+    wb_order_cap = old_cap ? old_cap * 2 : 64;
+    wb_order = (wb_order_node *)calloc((size_t)wb_order_cap, sizeof(wb_order_node));
+    for (int64_t i = 0; i < old_cap; ++i)
+      if (old[i].key) wb_order[wb_order_index(old[i].key)] = old[i];
+    free(old);
+  }
+  int64_t i = wb_order_index(o);
+  if (!wb_order[i].key) {
+    wb_order[i].key = o;
+    ++wb_order_used;
+    if (_CG_wb_object_state(o) == 0) _CG_wb_set_object_state(o, 4);
+  }
+  return i;
+}
+// Is a held mutex reached from `o`? (Nothing is added to the table here.)
+static int wb_order_reaches_held(void *o) {
+  int64_t n = 0, cap = 64, walk = ++wb_order_walk;
+  int found = 0;
+  void **todo = (void **)malloc(sizeof(void *) * (size_t)cap);
+  todo[n++] = o;
+  while (n > 0 && !found) {
+    wb_order_node *x = &wb_order[wb_order_index(todo[--n])];
+    if (!x->key || x->seen == walk) continue;
+    x->seen = walk;
+    for (int64_t h = 0; h < wb_held_n; ++h)
+      if (wb_held[h] == x->key) found = 1;
+    if (n + x->n > cap) {
+      cap = (n + x->n) * 2;
+      todo = (void **)realloc(todo, sizeof(void *) * (size_t)cap);
+    }
+    for (int64_t i = 0; i < x->n; ++i) todo[n++] = x->in[i];
+  }
+  free(todo);
+  return found;
+}
+int64_t _CG_wb_order_lock(void *o) {
+  if (!o) return 0;
+  int64_t r = 0;
+  for (int64_t h = 0; h < wb_held_n; ++h)
+    if (wb_held[h] == o) r = 1;
+  if (!r && wb_held_n > 0) {
+    wb_order_at(o);
+    if (wb_order_reaches_held(o)) r = 2;
+    // Inside the innermost (that one is already inside the others).
+    wb_order_node *x = &wb_order[wb_order_at(wb_held[wb_held_n - 1])];
+    int known = 0;
+    for (int64_t i = 0; i < x->n && !known; ++i) known = x->in[i] == o;
+    if (!known) {
+      if (x->n == x->cap) {
+        x->cap = x->cap ? x->cap * 2 : 4;
+        x->in = (void **)realloc(x->in, sizeof(void *) * (size_t)x->cap);
+      }
+      x->in[x->n++] = o;
+    }
+  }
+  if (wb_held_n == wb_held_cap) {
+    wb_held_cap = wb_held_cap ? wb_held_cap * 2 : 16;
+    wb_held = (void **)realloc(wb_held, sizeof(void *) * (size_t)wb_held_cap);
+  }
+  wb_held[wb_held_n++] = o;
+  return r;
+}
+int64_t _CG_wb_order_unlock(void *o) {
+  if (o && wb_held_n > 0 && wb_held[wb_held_n - 1] == o) --wb_held_n;
+  return 0;
+}
+
 // A few int64 cells on the heap, zeroed (`_CG_wb_cells(n)`), read and
 // written by index; freed with `_CG_wb_free`. For a language's run-time
 // checks whose counters a closure reads while they change: a variable a

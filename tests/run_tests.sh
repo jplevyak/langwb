@@ -3514,7 +3514,7 @@ printf '#lang calc\nf(x) = 2x + 1;\nexport f;\n' > "$S125/clib.calc"
 printf 'import "ownlib.own";\ndef five = fn(u) => unbox(mk(5));\nexport five;\n' > "$S125/via_minilang.ml"
 expect_error "s125_import_other_lang_own_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/ownlib.own";\nunbox(mk(5))' "$S125")" \
-  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', check 'program', analysis macro 'own_copy', … would not run on it"
+  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', check 'output', check 'program', … would not run on it"
 expect_error "s125_import_other_lang_calc_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/clib.calc";\nf(3)' "$S125")" \
   "clib.calc:1:0: error: a module in 'calc' can't be imported into a program in 'mlite': calc's analysis macro 'qtimes'"
@@ -6087,6 +6087,48 @@ expect_error "s20_relock_maybe" "$(own20 "$OWN20_PUT
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let k = if get(shared(1)) > 0 { a } else { b }; lock a as x { x.n = 5; put(k); }; 0 }")" "it locks the mutex made at 5:20, inside a lock of it (rule 12)"
 expect_error "s20_cycle_task_in_lock" "$(own20 "$OWN20_PUT
 fn main() { let a = mutex(B(1)); let b = mutex(B(2)); scope { spawn { lock b as x { x.n = 1; put(a); } } spawn { lock a as y { y.n = 2; scope { spawn { put(b); } } } } }; 0 }")" "tasks may wait for each other forever"
+# M4: locks a type's `drop` takes, wherever Own writes the drop.
+OWN20_DROP="$OWN20_PUT"'
+type L = L(m);
+drop L(m) { put(m) }
+fn use(l) { println(1); }
+fn mk(a) { L(a) }
+fn main() { let a = mutex(B(1)); '
+for case in \
+  "let|lock a as x { x.n = 5; let l = L(a); println(1); }; 0 }|9:56" \
+  "arg|lock a as x { x.n = 5; use(L(a)); }; 0 }|9:56" \
+  "result|lock a as x { x.n = 5; mk(a); println(1); }; 0 }|9:56" \
+  "assign|let l = L(a); lock a as x { x.n = 5; l = L(mutex(B(3))); }; 0 }|9:70" \
+  "explicit|let l = L(a); lock a as x { x.n = 5; drop(l); }; 0 }|9:70" \
+  "closure|let l = L(a); let f = \|\| { drop(l); 1 }; lock a as x { x.n = 5; f(); }; 0 }|9:97"; do
+  name="${case%%|*}"; at="${case##*|}"; body="${case#*|}"; body="${body%|*}"; body="${body//\\|/|}"
+  expect_error "s20_drop_$name" "$(own20 "$OWN20_DROP$body")" \
+    "$at: error: this may wait forever: it locks the mutex made at 9:20, inside a lock of it (rule 12)"
+done
+expect_error "s20_drop_cycle" "$(own20 "${OWN20_DROP}let b = mutex(B(2)); lock a as x { x.n = 5; use(L(b)); }; lock b as x { x.n = 5; put(a); }; 0 }")" \
+  "a lock here is taken by a type's 'drop'"
+# (A handle's drop reads its mutex, and is no lock.)
+expect_eval "s20_drop_ok" "$(own20 'type L = L(m);
+drop L(m) { lock m as y { y.n = y.n + 1; } }
+fn main() { let a = mutex(B(1)); let b = mutex(B(2)); let l = L(b); lock a as x { x.n = 5; let c = a; let d = mutex(B(3)); lock d as q { q.n = 1; }; let e = b; println(x.n); }; 0 }')" "$(printf '5\n0')"
+# M4: the oracle on lock order, with a checker that reports nothing.
+mkdir -p "$STG/o20"
+{ printf 'for_syntax own_noerr4 => fn(a, b, c, d) => 0;\nfor_syntax own_noerr2 => fn(a, b) => 0;\n'
+  sed 's/syntax_error_note(/own_noerr4(/g; s/syntax_error(/own_noerr2(/g' examples/langs/own.lang; } > "$STG/o20/quiet.lang"
+for case in \
+  "transfer_bad|mutexes locked in an order that another lock reverses (rule 12) (9:24)" \
+  "relock_bad|a lock inside a lock of the same mutex (rule 12) (8:13)" \
+  "lock_cycle_bad|mutexes locked in an order that another lock reverses (rule 12) (8:15)" \
+  "deadlock_bad|a lock inside a lock of the same mutex (rule 12) (9:17)"; do
+  IFS='|' read -r prog want <<<"$case"
+  sed "1s|.*|#lang $STG/o20/quiet|" "examples/own/$prog.own" > "$STG/o20/$prog.own"
+  got="$(OWN_ORACLE=1 timeout 60 "$LANGWB" "$STG/o20/$prog.own" 2>&1)" || true
+  if [[ "$got" == *"own oracle: $want"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s20_oracle_$prog]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# `check output`: the final program, only when a check asks for it.
+expect_error "s20_check_output" 'check program => analysis_check_output(); check output => syntax_error(syntax_form(), "seen at the end"); 1' "seen at the end"
+expect_eval "s20_check_output_unasked" 'check output => syntax_error(syntax_form(), "seen at the end"); 1' "1"
 # `check program`: once, on the whole program, if the other checks pass.
 got="$("$LANGWB" -e 'check program => syntax_warning(syntax_form(), "whole program"); def f = fn(a) => a + 1; f(f(2))' 2>&1)" || true
 if [[ "$(grep -c 'whole program' <<<"$got")" == 1 && "$got" == *4 ]]; then PASS=$((PASS + 1)); else

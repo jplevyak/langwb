@@ -4,10 +4,10 @@
 > order, the way it rejects a race (rule 10): inferred from the whole
 > program, with no lock levels or other declarations.
 >
-> **Status: M0–M3 done (2026-12-25).** The spike's prototype met every
-> target program, so it stayed: rule 12 is `check program` in `own.lang`,
-> with two small general additions to the workbench and none to IFA (§9).
-> M4 (the oracle, and locks a `drop` takes) is next.
+> **Status: done (M0–M4, 2026-12-25).** Rule 12 is `check program` and
+> `check output` in `own.lang`, with small general additions to the
+> workbench and none to IFA (§9). Left open: FK-4, FK-6 and FK-7, valid
+> programs that are rejected.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), whose
 `Mutex<T, Leveled>` gives each lock a numeric level and makes the program
@@ -182,11 +182,34 @@ check and without).
 - **FK-5. A lock taken by a `drop` isn't seen.** With `drop L(m) { lock m
   as y { … } }`, an `L(a)` dropped inside a lock of `a` is accepted, and
   hangs with threads. Drops are written into the program after the checks
-  run, so no check sees what they do (rule 10 neither). M4 has to ask, at
-  each place marked for a drop, what the type's `drop` locks.
+  run, so no check saw what they do (rule 10 still doesn't). *Fixed in M4
+  (FK-8).*
 - **FK-6. A parent can't lock a mutex a running task uses** (older than
   this step). `scope { spawn { put(a); } lock a as y { … } }` is rejected
   by rule 4: the task's closure writes through the handle `a`, so it counts
   as borrowing it mutably until the scope ends, though a handle is meant to
   be copied. Two tasks that lock one mutex are fine. A program can spawn
   the parent's part as a task.
+
+### M4: drops and the oracle (2026-12-25)
+
+- **FK-7. Mutexes held in records of one type may count as one.** `let r =
+  R(a); let s = R(b); lock a as x { put(s.m); }` is rejected as a relock of
+  `a`: the analysis keeps written objects apart by where they are made, and
+  nothing writes an `R`, so both are one group whose field is `a` or `b`.
+  Safe, but a valid program is refused; it needs more separation in IFA, as
+  FK-4 does.
+- **FK-8. Drops are checked in the final program.** `check output` runs on
+  the program as compiled, where a drop is a call like any other, so a
+  `drop` that locks is found at a `let`'s end, after a call, at an
+  assignment, in a closure. It needs one more analysis, so Own asks for it
+  only when a program has both a lock and a `drop`; on a small program the
+  time didn't change measurably (0.5 s).
+- **FK-9. A lock isn't the only read of a mutex.** Dropping a handle reads
+  it too, which the final program shows. The lock's read is marked
+  (`effect_tag`), and is an effect apart (`analysis_effect_is_tagged`).
+- **FK-10. The oracle** keeps the locks held and what was locked inside
+  each, and traps at a relock or at a lock that reverses an order, though
+  the run (one task after another) never stops. With the checks silenced it
+  traps on every `_bad` program, and not on `transfer.own` or
+  `lock_chain.own`.
