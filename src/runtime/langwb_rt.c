@@ -910,6 +910,16 @@ int64_t _CG_wb_access(void *o, int64_t write) {
   return race;
 }
 
+// Step 21: `LANGWB_CHECK_RANGES=1`: `v`, at `at` (line * 10000 + column), is in
+// the range the analysis gave it, or the analysis has a bug.
+int64_t _CG_wb_range_probe(int64_t v, int64_t lo, int64_t hi, int64_t nz, int64_t at) {
+  if (v >= lo && v <= hi && (v || !nz)) return 0;
+  fflush(stdout);
+  fprintf(stderr, "langwb: range check: %lld at %lld:%lld is outside [%lld, %lld]%s\n", (long long)v, (long long)(at / 10000),
+          (long long)(at % 10000), (long long)lo, (long long)hi, nz ? " not 0" : "");
+  exit(71);
+}
+
 // Step 20 M4: a lock-order oracle for tasks run one after another. The
 // runtime keeps the locks held and, per mutex, those locked inside it.
 // `_CG_wb_order_lock(m)` returns 0, 1 when `m` is held already, or 2 when

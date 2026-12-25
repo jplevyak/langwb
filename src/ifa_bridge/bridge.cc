@@ -1320,6 +1320,18 @@ Sym *name_literal_condition(Sym *cond, Code **cond_code, const syntax::SyntaxObj
   return named;
 }
 
+// `LANGWB_CHECK_RANGES`: tests `v`'s range here as the program runs.
+bool g_range_probes = false;
+void probe_range(Sym *v, const syntax::SyntaxObj *at, Code **code, LowerCtx &lctx) {
+  static int64_t ids = 0;
+  if (!g_range_probes || !v || v->is_fun) return;
+  Sym *id = if1_const(if1, sym_int64, std::to_string(++ids).c_str());
+  Sym *d = new_local(lctx);
+  attach_loc(d, at);
+  Code *c = if1_send(if1, code, 4, 1, sym_primitive, if1_make_symbol(if1, "wb_range_probe"), v, id, d);
+  attach_loc(c, at, d);
+}
+
 Sym *make_box(Sym *init_val, const syntax::SyntaxObj *loc_node, Code **code, LowerCtx &lctx) {
   Sym *box_type = new_Sym("record { _val }");
   attach_loc(box_type, loc_node);
@@ -1759,6 +1771,8 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Sym *rhs = lower_expr(node->children[static_cast<size_t>(node->core.rhs)], code, env, lctx);
       if (!lhs || !rhs) return nullptr;
       const syntax::SyntaxObj *op_node = node->children[static_cast<size_t>(node->core.op)];
+      probe_range(lhs, op_node, code, lctx);
+      probe_range(rhs, op_node, code, lctx);
       Sym *res = new_local(lctx);
       attach_loc(res, op_node);
       if ((op_node->text == "==" || op_node->text == "!=") && PrimRegistry::active() &&
@@ -1772,6 +1786,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       Sym *op = if1_make_symbol(if1, op_node->text.c_str());
       Code *bin_send = if1_send(if1, code, 4, 1, sym_operator, lhs, op, rhs, res);
       attach_loc(bin_send, op_node, res);
+      probe_range(res, op_node, code, lctx);
       return record(res);
     }
 
@@ -1951,6 +1966,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       for (const syntax::SyntaxObj *an : arg_nodes) {
         Sym *as = lower_expr(an, code, env, lctx);
         if (!as) return nullptr;
+        probe_range(as, an, code, lctx);
         arg_syms.push_back(as);
       }
 
@@ -2354,7 +2370,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (!rhs) return nullptr;
       if (lctx.boxed_syms.count(*bound)) {
         box_write(*bound, rhs, node, code, lctx);
-      } else {
+      } else if (rhs != *bound) {  // `x = x` moves nothing
         Code *mv = if1_move(if1, code, rhs, *bound);
         attach_loc(mv, node, *bound);
       }
@@ -3106,10 +3122,11 @@ std::string fun_shown(Fun *g, bool quoted) {
   return quoted ? "'" + n + "'" : n;
 }
 // ---------------------------------------------------------------------------
-// Integer ranges (Step 21 M0, a spike; docs/STEP21_INT_RANGES.md). One
-// contour at a time: a parameter, a field and a call's result have the
-// constants IFA found, or the full range. `LANGWB_DEBUG_RANGES=1` prints
-// each division's divisor (`=2`: every variable too) and the time.
+// Integer ranges (Step 21; docs/STEP21_INT_RANGES.md): a pass over every
+// contour, to a fixed point over calls, results and record fields.
+// `LANGWB_DEBUG_RANGES=1` prints each division's divisor (`=2`: every
+// variable too) and the time; `LANGWB_CHECK_RANGES=1` tests the ranges as
+// the program runs (`wb_range_probe`).
 struct IntRange {
   int64_t lo = 1, hi = 0;  // empty when lo > hi: not reached
   bool nz = false;         // not zero, which an interval around 0 can't say
@@ -3223,17 +3240,64 @@ IntRange range_arith(int op, IntRange a, IntRange b, bool *wraps) {
   return IntRange::of((int64_t)lo, (int64_t)hi, op == P_prim_mult && a.nz && b.nz);
 }
 
+struct RangePass;
+// What the contours share.
+struct RangeWorld {
+  std::map<int, RangePass *> passes;  // by EntrySet id: a stable order
+  std::unordered_map<EntrySet *, RangePass *> of;
+  std::map<std::pair<int, std::string>, IntRange> fields;  // by object group
+  std::map<std::pair<int, std::string>, int> field_visits;
+  std::set<int> untracked;        // groups something else may write
+  std::unordered_set<Fun *> external;  // C may call it
+  std::vector<int64_t> steps;     // the constants widening stops at
+  bool widen = true, grew = false;
+  IntRange toward(IntRange cur, IntRange r) const;
+  bool merge(IntRange &cur, IntRange r, int &visits);
+};
+IntRange RangeWorld::toward(IntRange cur, IntRange r) const {
+  if (r.lo < cur.lo) {
+    auto it = std::upper_bound(steps.begin(), steps.end(), r.lo);
+    r.lo = it == steps.begin() ? INT64_MIN : *std::prev(it);
+  }
+  if (r.hi > cur.hi) {
+    auto it = std::lower_bound(steps.begin(), steps.end(), r.hi);
+    r.hi = it == steps.end() ? INT64_MAX : *it;
+  }
+  return r.norm();
+}
+// Up: joins `r` into `cur`, widening after a few visits. Down: `r` is all of
+// it, and may only shrink `cur`.
+bool RangeWorld::merge(IntRange &cur, IntRange r, int &visits) {
+  if (widen) {
+    r = cur.join(r);
+    if (r == cur) return false;
+    if (++visits > 3 && !cur.empty()) r = toward(cur, r);
+  } else {
+    r = r.meet(cur);
+    if (r == cur) return false;
+  }
+  cur = r;
+  return grew = true;
+}
+
 struct RangePass {
+  RangeWorld *w = nullptr;
   Fun *f;
   EntrySet *es;
+  std::unordered_map<Var *, IntRange> params;  // the positional formals
+  std::unordered_map<Var *, int> param_visits;
+  std::vector<IntRange> rets;
+  std::vector<int> ret_visits;
+  bool called = false;
+  bool stale = true;  // (up) an input changed since it was computed
+  std::set<std::pair<int, std::string>> reads;  // the fields it read
   std::vector<PNode *> order;
   std::unordered_map<Var *, IntRange> val;
   std::unordered_map<Var *, int> visits;
   std::unordered_map<Var *, PNode *> def;  // the node (a phi or phy has its own)
   std::unordered_map<Var *, PNode *> host;
   std::unordered_set<PNode *> reached;
-  std::vector<int64_t> steps;  // the constants widening stops at
-  bool widen = true, grew = false;
+  bool grew = false;
   int rounds = 0;
 
   // What IFA knows: the hull of the constants, when it is only constants.
@@ -3243,7 +3307,9 @@ struct RangePass {
     if (v->sym == sym_false) return IntRange::of(0, 0);
     if (v->sym && v->sym->is_constant && v->sym->imm.const_kind == IF1_NUM_KIND_INT)
       return IntRange::of(v->sym->imm.v_int64, v->sym->imm.v_int64);
-    AVar *av = make_AVar(v, es);
+    return known(make_AVar(v, es));
+  }
+  static IntRange known(AVar *av) {
     if (!av || !av->out || !av->out->n) return IntRange::full();
     IntRange r;
     bool nz = true;
@@ -3261,7 +3327,10 @@ struct RangePass {
   }
   IntRange get(Var *v) {
     if (!v) return IntRange::full();
-    if (!def.count(v)) return known(v);
+    if (!def.count(v)) {
+      auto pit = params.find(v);
+      return pit == params.end() ? known(v) : pit->second.meet(known(v));
+    }
     auto it = val.find(v);
     return it == val.end() ? IntRange{} : it->second;
   }
@@ -3279,22 +3348,10 @@ struct RangePass {
     if (!v) return;
     r = r.meet(known(v));
     IntRange &cur = val[v];
-    if (widen) {
+    if (w->widen) {
       r = cur.join(r);
       if (r == cur) return;
-      if (merge && ++visits[v] > 3 && !cur.empty()) {
-        if (r.lo < cur.lo) {
-          int64_t to = INT64_MIN;
-          for (int64_t s : steps) if (s <= r.lo) to = std::max(to, s);
-          r.lo = to;
-        }
-        if (r.hi > cur.hi) {
-          int64_t to = INT64_MAX;
-          for (int64_t s : steps) if (s >= r.hi) to = std::min(to, s);
-          r.hi = to;
-        }
-        r = r.norm();
-      }
+      if (merge && ++visits[v] > 3 && !cur.empty()) r = w->toward(cur, r);
     } else {
       r = r.meet(cur);
       if (r == cur) return;
@@ -3351,6 +3408,7 @@ struct RangePass {
         PNode *p = h->cfg_pred[i];
         if (!edge(p, succ_index(p, h))) continue;
         int k = slot(h, p);
+        if (k < 0 || k >= d->rvals.n) return r;
         Var *vi = vp && k < vp->rvals.n ? vp->rvals[k] : v;
         IntRange x = vp ? get(vi).meet(r) : r;
         x = where(d->rvals[k], truth, vi, x, depth + 1);
@@ -3375,9 +3433,16 @@ struct RangePass {
     if (same(b, v)) r = range_where(range_op_swap(op), r, get(a));
     return r;
   }
-  static int slot(PNode *h, PNode *p) {
-    for (int i = 0; i < h->cfg_pred.n; ++i) if (h->cfg_pred[i] == p) return h->cfg_pred_index.get(p);
-    return 0;
+  // The value a phi at `h` takes on the way in from `p` (in a function IFA
+  // copied, `h` still names its ways in by the original's nodes), or -1.
+  int slot(PNode *h, PNode *p) {
+    PNode *was = nullptr;
+    if (auto it = node_was.find(p); it != node_was.end()) was = it->second;
+    for (int i = 0; i < h->cfg_pred_index.n; ++i) {
+      PNode *k = h->cfg_pred_index.v[i].key;
+      if (k && (k == p || k == was)) return h->cfg_pred_index.v[i].value;
+    }
+    return -1;
   }
   // One value under two names: SSU's splits and moves copy it.
   Var *root(Var *v) {
@@ -3419,7 +3484,7 @@ struct RangePass {
       for (PNode *p : pn->cfg_pred) {
         if (!p || !edge(p, succ_index(p, pn))) continue;
         int i = slot(pn, p);
-        if (i < m->rvals.n) r = r.join(get(m->rvals[i]));
+        r = r.join(i >= 0 && i < m->rvals.n ? get(m->rvals[i]) : IntRange::full());
       }
       put(m->lvals[0], r, true);
     }
@@ -3437,8 +3502,33 @@ struct RangePass {
           if (op == P_prim_equal && x.nz && y.lo == 0 && y.hi == 0) may = false;
           r = may ? IntRange::of(may_not ? 0 : 1, 1) : may_not ? IntRange::of(0, 0) : IntRange{};
         } else r = range_arith(op, x, y, &wraps);
+        if (op == P_prim_mult && !wraps && same(a, b)) r = r.meet({0, INT64_MAX, false});  // a square
+      } else if (pn->prim && pn->prim->index == P_prim_period) {
+        r = field_read(pn);
+      } else if (pn->prim && pn->prim->index == P_prim_setter) {
+        if (pn->rvals.n >= 5) field_store(pn);
+      }
+      // A call: what each function it may reach returns.
+      if (!pn->prim || pn->prim->index == P_prim_apply) {
+        if (Vec<AEdge *> *edges = edges_at(pn)) {
+          bool any = false;
+          std::vector<IntRange> got(static_cast<size_t>(pn->lvals.n));
+          for (AEdge *e : *edges) {
+            if (!e || !e->to) continue;
+            auto to = w->of.find(e->to);
+            for (size_t i = 0; i < got.size(); ++i)
+              got[i] = got[i].join(to == w->of.end() ? IntRange::full()
+                                   : i < to->second->rets.size() ? to->second->rets[i] : IntRange{});
+            any = true;
+          }
+          if (any) {
+            for (int i = 0; i < pn->lvals.n; ++i) put(pn->lvals[i], got[static_cast<size_t>(i)], false);
+            goto done;
+          }
+        }
       }
       for (Var *v : pn->lvals) put(v, r, false);
+    done:;
     } else {
       for (Var *v : pn->lvals) put(v, IntRange::full(), false);
     }
@@ -3452,7 +3542,50 @@ struct RangePass {
       }
     }
   }
-  void run() {
+  // A function IFA copied: its contours' call edges are keyed by the
+  // original's nodes, and hold the original's variables.
+  std::unordered_map<PNode *, PNode *> node_was;
+  std::unordered_map<Var *, Var *> var_now;
+  Vec<AEdge *> *edges_at(PNode *pn) {
+    if (Vec<AEdge *> *e = es->out_edge_map.get(pn)) return e;
+    auto it = node_was.find(pn);
+    return it == node_was.end() ? nullptr : es->out_edge_map.get(it->second);
+  }
+  static const char *field_name(PNode *pn) {
+    return pn->rvals.n > 3 && pn->rvals[3] && pn->rvals[3]->sym ? pn->rvals[3]->sym->name : nullptr;
+  }
+  IntRange field_read(PNode *pn) {
+    const char *name = field_name(pn);
+    AVar *o = pn->rvals.n > 1 && pn->rvals[1] ? make_AVar(pn->rvals[1], es) : nullptr;
+    if (!name || !o || !o->out || !o->out->n) return IntRange::full();
+    IntRange r;
+    for (CreationSet *cs : *o->out) {
+      if (!cs) continue;
+      if (w->untracked.count(cs->id)) return IntRange::full();
+      reads.insert({cs->id, name});
+      if (auto it = w->fields.find({cs->id, name}); it != w->fields.end()) r = r.join(it->second);
+    }
+    return r;
+  }
+  void field_store(PNode *pn) {
+    const char *name = field_name(pn);
+    AVar *o = make_AVar(pn->rvals[1], es);
+    if (!name || !o || !o->out) return;
+    Var *x = pn->rvals[pn->rvals.n - 1];
+    IntRange r = is_int(x) ? get(x) : IntRange::full();
+    for (CreationSet *cs : *o->out) if (cs) stores.emplace_back(std::make_pair(cs->id, std::string(name)), r);
+  }
+  std::vector<std::pair<std::pair<int, std::string>, IntRange>> stores;
+
+  void setup() {
+    if (f->nmap)
+      for (int i = 0; i < f->nmap->n; ++i)
+        if (f->nmap->v[i].key && f->nmap->v[i].value) node_was[f->nmap->v[i].value] = f->nmap->v[i].key;
+    if (f->vmap)
+      for (int i = 0; i < f->vmap->n; ++i)
+        if (f->vmap->v[i].key && f->vmap->v[i].value) var_now[f->vmap->v[i].key] = f->vmap->v[i].value;
+    for (int i = 0; i < f->positional_arg_positions.n; ++i)
+      if (Var *v = f->args.get(f->positional_arg_positions[i])) params[v] = IntRange{};
     std::unordered_set<PNode *> seen;
     std::vector<std::pair<PNode *, int>> st;
     if (f->entry) { st.push_back({f->entry, 0}); seen.insert(f->entry); }
@@ -3472,55 +3605,227 @@ struct RangePass {
       for (Var *v : p->rvals)
         if (v && v->sym && v->sym->is_constant && v->sym->imm.const_kind == IF1_NUM_KIND_INT) {
           int64_t k = v->sym->imm.v_int64;
-          steps.push_back(k);
-          if (k > INT64_MIN) steps.push_back(k - 1);
-          if (k < INT64_MAX) steps.push_back(k + 1);
+          w->steps.push_back(k);
+          if (k > INT64_MIN) w->steps.push_back(k - 1);
+          if (k < INT64_MAX) w->steps.push_back(k + 1);
         }
     }
-    do { grew = false; ++rounds; for (PNode *p : order) node(p); } while (grew && rounds < 1000);
-    if (rounds >= 1000) for (auto &[v, r] : val) r = IntRange::full();
-    // Down again: each value may only shrink, so any number of sweeps is safe.
-    widen = false;
-    for (int i = 0; i < 2; ++i) for (PNode *p : order) node(p);
+  }
+  void all_params_full() { for (auto &[v, r] : params) r = IntRange::full(); }
+  void sweep() { stores.clear(); for (PNode *p : order) node(p); }
+  // Up, to this contour's own fixed point.
+  void up() { do { grew = false; ++rounds; sweep(); } while (grew); }
+  std::vector<IntRange> returned() {
+    std::vector<IntRange> out;
+    for (PNode *pn : order) {
+      if (!reached.count(pn) || !pn->code || pn->code->kind != Code_SEND || !pn->prim || pn->prim->index != P_prim_reply) continue;
+      for (int i = 3; i < pn->rvals.n; ++i) {
+        if (out.size() <= static_cast<size_t>(i - 3)) out.resize(static_cast<size_t>(i - 2));
+        out[static_cast<size_t>(i - 3)] = out[static_cast<size_t>(i - 3)].join(is_int(pn->rvals[i]) ? get(pn->rvals[i]) : IntRange::full());
+      }
+    }
+    return out;
+  }
+  // The callee's formals as call `e` (from this contour) gives them.
+  std::unordered_map<Var *, IntRange> given(AEdge *e) {
+    std::unordered_map<Var *, IntRange> out;
+    Fun *g = e->to->fun;
+    for (int i = 0; i < g->positional_arg_positions.n; ++i) {
+      MPosition *at = g->positional_arg_positions[i];
+      Var *v = g->args.get(at);
+      if (!v) continue;
+      AVar *a = e->args.get(at);
+      Var *x = a && a->contour_is_entry_set && a->contour == es ? a->var : nullptr;
+      if (auto it = var_now.find(x); x && it != var_now.end()) x = it->second;
+      out[v] = !a ? IntRange::full() : x ? (is_int(x) ? get(x) : IntRange::full()) : known(a);
+    }
+    return out;
+  }
+  template <class F> void each_call(F &&fn) {
+    for (PNode *pn : order) {
+      if (!reached.count(pn)) continue;
+      if (Vec<AEdge *> *edges = edges_at(pn))
+        for (AEdge *e : *edges) if (e && e->to) fn(pn, e);
+    }
   }
 };
+
+bool new_made(CreationSet *cs) {
+  if (!cs->defs.n) return false;
+  for (AVar *d : cs->defs)
+    if (!d || !d->var || !d->var->def || !d->var->def->prim || d->var->def->prim->index != P_prim_new) return false;
+  return true;
+}
+
+struct RangeAnalysis {
+  RangeWorld w;
+  std::vector<std::unique_ptr<RangePass>> own;
+  int rounds = 0;
+  double ms = 0;
+
+  explicit RangeAnalysis(FA *fa) {
+    auto t0 = std::chrono::steady_clock::now();
+    for (CreationSet *cs : fa->css) if (cs && !new_made(cs)) w.untracked.insert(cs->id);
+    for (Fun *f : fa->funs) {
+      if (!f || !f->entry) continue;
+      for (EntrySet *es : f->ess) {
+        if (!es) continue;
+        own.push_back(std::make_unique<RangePass>());
+        RangePass *p = own.back().get();
+        p->w = &w;
+        p->f = f;
+        p->es = es;
+        w.passes[es->id] = p;
+        w.of[es] = p;
+        p->setup();
+        for (PNode *pn : p->order) outside(pn, es);
+      }
+    }
+    std::sort(w.steps.begin(), w.steps.end());
+    w.steps.erase(std::unique(w.steps.begin(), w.steps.end()), w.steps.end());
+    Fun *top = if1->top ? if1->top->fun : nullptr;
+    for (auto &[id, p] : w.passes)
+      if (p->f == top || w.external.count(p->f)) { p->called = true; p->all_params_full(); }
+    do { w.grew = false; ++rounds; round(); } while (w.grew);
+    // Down again, from a sound answer: any number of sweeps is safe.
+    w.widen = false;
+    for (int i = 0; i < 2; ++i) round();
+    ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  }
+  // What a node lets code the analysis doesn't see do: call a function it is
+  // given, write an object by a computed index.
+  void outside(PNode *pn, EntrySet *es) {
+    if (!pn->code || pn->code->kind != Code_SEND) return;
+    if (pn->prim && pn->prim->index == P_prim_set_index_object && pn->rvals.n > 1) {
+      AVar *o = make_AVar(pn->rvals[1], es);
+      if (o && o->out) for (CreationSet *cs : *o->out) if (cs) w.untracked.insert(cs->id);
+    }
+    if (!pn->rvals.n || !pn->rvals[0] || pn->rvals[0]->sym != sym_primitive) return;
+    if (pn->prim && (pn->prim->index == P_prim_reply || pn->prim->index == P_prim_new)) return;
+    for (int i = 2; i < pn->rvals.n; ++i) {
+      AVar *a = pn->rvals[i] ? make_AVar(pn->rvals[i], es) : nullptr;
+      if (a && a->out) for (CreationSet *cs : *a->out) function_in(cs, 0);
+    }
+  }
+  void function_in(CreationSet *cs, int depth) {
+    if (!cs || depth > 2) return;
+    if (cs->sym && cs->sym->is_fun && cs->sym->fun) w.external.insert(cs->sym->fun);
+    if (cs->sym == sym_closure || (cs->sym && cs->sym->type == sym_closure))
+      for (AVar *v : cs->vars) if (v && v->out) for (CreationSet *x : *v->out) function_in(x, depth + 1);
+  }
+  void round() {
+    std::map<std::pair<int, std::string>, IntRange> stored;
+    std::map<RangePass *, std::unordered_map<Var *, IntRange>> passed;
+    for (auto &[id, p] : w.passes) {
+      // (Up, what an unchanged contour gives was joined in already.)
+      if (!p->called || (w.widen && !p->stale)) continue;
+      p->stale = false;
+      if (w.widen) p->up(); else p->sweep();
+      for (auto &[k, r] : p->stores) stored[k] = stored[k].join(r);
+      auto ret = p->returned();
+      if (p->rets.size() < ret.size()) { p->rets.resize(ret.size()); p->ret_visits.resize(ret.size()); }
+      for (size_t i = 0; i < ret.size(); ++i)
+        if (w.merge(p->rets[i], ret[i], p->ret_visits[i]))
+          for (AEdge *e : p->es->edges)
+            if (e) if (auto c = w.of.find(e->from); c != w.of.end()) c->second->stale = true;
+      p->each_call([&](PNode *, AEdge *e) {
+        auto to = w.of.find(e->to);
+        if (to == w.of.end()) return;
+        auto &in = passed[to->second];
+        for (auto &[v, r] : p->given(e)) in[v] = in[v].join(r);
+        if (!to->second->called) to->second->called = w.grew = true;
+      });
+    }
+    for (auto &[k, r] : stored)
+      if (w.merge(w.fields[k], r, w.field_visits[k]))
+        for (auto &[id, p] : w.passes) if (p->reads.count(k)) p->stale = true;
+    for (auto &[q, in] : passed) {
+      if (w.external.count(q->f)) continue;
+      for (auto &[v, r] : in) if (auto it = q->params.find(v); it != q->params.end() && w.merge(it->second, r, q->param_visits[v])) q->stale = true;
+    }
+  }
+  // Contour `p` as one call gives its formals: what is so in that call only.
+  std::unique_ptr<RangePass> as_called(RangePass *p, const std::unordered_map<Var *, IntRange> &params) {
+    auto q = std::make_unique<RangePass>(*p);
+    q->val.clear();
+    q->visits.clear();
+    q->reached.clear();
+    q->called = true;
+    for (auto &[v, r] : params) if (auto it = q->params.find(v); it != q->params.end()) it->second = r.meet(it->second);
+    w.widen = true;
+    q->up();
+    w.widen = false;
+    for (int i = 0; i < 2; ++i) q->sweep();
+    return q;
+  }
+};
+
+// `LANGWB_CHECK_RANGES=1`: `wb_range_probe(v, id)`, written by the lowering at
+// operands, results and arguments, tests `v` against its range over every
+// contour (`g_probe_ranges`) as the program runs.
+std::map<int64_t, IntRange> g_probe_ranges;
+void note_probe_ranges() {
+  g_probe_ranges.clear();
+  if (!g_range_probes) return;
+  RangeAnalysis a(pdb->fa);
+  for (auto &[id, p] : a.w.passes)
+    for (PNode *pn : p->order) {
+      if (!pn->code || pn->code->kind != Code_SEND || pn->rvals.n < 4 || !pn->rvals[1] || !pn->rvals[1]->sym ||
+          !pn->rvals[1]->sym->name || strcmp(pn->rvals[1]->sym->name, "wb_range_probe")) continue;
+      IntRange &r = g_probe_ranges[std::strtoll(pn->rvals[3]->sym->constant, nullptr, 10)];
+      if (p->called && p->reached.count(pn)) r = r.join(p->is_int(pn->rvals[2]) ? p->get(pn->rvals[2]) : IntRange::full());
+    }
+}
 
 void debug_ranges(FA *fa) {
   const char *want = std::getenv("LANGWB_DEBUG_RANGES");
   if (!fa || !want) return;
-  auto t0 = std::chrono::steady_clock::now();
-  int contours = 0, most = 0, sums = 0, kept = 0;
+  RangeAnalysis a(fa);
+  int most = 0, sums = 0, kept = 0;
   std::string out;
-  for (Fun *f : fa->funs) {
-    if (!f || !f->entry) continue;
-    for (EntrySet *es : f->ess) {
-      if (!es) continue;
-      RangePass p;
-      p.f = f;
-      p.es = es;
-      p.run();
-      ++contours;
-      most = std::max(most, p.rounds);
-      for (PNode *pn : p.order) {
-        Var *a = nullptr, *b = nullptr;
-        int op = RangePass::op_of(pn, &a, &b);
-        if (*want == '2') for (Var *v : pn->lvals) if (v && p.is_int(v)) out += "    " + std::string(v->sym && v->sym->name ? v->sym->name : "_") + " " + p.get(v).text() + "\n";
-        if (op < 0 || !a || !b || !p.is_int(a) || !p.is_int(b)) continue;
-        const syntax::SyntaxObj *at = code_node(pn);
-        if (!at || at->line <= 0) continue;
-        if (op == P_prim_add || op == P_prim_subtract || op == P_prim_mult) {
-          bool w = false;
-          if (p.reached.count(pn)) { range_arith(op, p.get(a), p.get(b), &w); ++sums; kept += !w; }
-        }
-        if (op != P_prim_div && op != P_prim_mod) continue;
-        IntRange r = p.reached.count(pn) ? p.get(b) : IntRange{};
-        out += "  " + std::to_string(at->line) + ":" + std::to_string(at->col) + " in " + fun_shown(f, false) + ": divisor " + r.text() +
-               (r.empty() ? "" : r.nz ? ": never zero" : r.lo == 0 && r.hi == 0 ? ": ALWAYS ZERO" : ": may be zero") + "\n";
+  auto verdict = [](IntRange r) { return r.empty() ? "" : r.nz ? ": never zero" : r.lo == 0 && r.hi == 0 ? ": ALWAYS ZERO" : ": may be zero"; };
+  auto place = [](const syntax::SyntaxObj *at) { return at ? std::to_string(at->line) + ":" + std::to_string(at->col) : std::string("?"); };
+  for (auto &[id, p] : a.w.passes) {
+    most = std::max(most, p->rounds);
+    std::vector<PNode *> open;
+    for (PNode *pn : p->order) {
+      Var *x = nullptr, *y = nullptr;
+      int op = RangePass::op_of(pn, &x, &y);
+      if (*want == '2') for (Var *v : pn->lvals) if (v && p->is_int(v)) out += "    " + std::string(v->sym && v->sym->name ? v->sym->name : "_") + " " + p->get(v).text() + "\n";
+      if (op < 0 || !x || !y || !p->is_int(x) || !p->is_int(y)) continue;
+      const syntax::SyntaxObj *at = code_node(pn);
+      if (!at || at->line <= 0) continue;
+      const bool on = p->called && p->reached.count(pn);
+      if (on && (op == P_prim_add || op == P_prim_subtract || op == P_prim_mult)) {
+        bool wraps = false;
+        range_arith(op, p->get(x), p->get(y), &wraps);
+        ++sums;
+        kept += !wraps;
       }
+      if (op != P_prim_div && op != P_prim_mod) continue;
+      IntRange r = on ? p->get(y) : IntRange{};
+      out += "  " + place(at) + " in " + fun_shown(p->f, false) + ": divisor " + r.text() + verdict(r) + "\n";
+      if (!r.empty() && !r.nz && !(r.lo == 0 && r.hi == 0)) open.push_back(pn);
+    }
+    if (open.empty()) continue;
+    // Where it may be zero: is it always, in some call?
+    for (auto &[cid, c] : a.w.passes) {
+      if (!c->called) continue;
+      c->each_call([&](PNode *from, AEdge *e) {
+        if (e->to != p->es) return;
+        auto q = a.as_called(p, c->given(e));
+        for (PNode *pn : open) {
+          Var *x = nullptr, *y = nullptr;
+          RangePass::op_of(pn, &x, &y);
+          IntRange r = q->reached.count(pn) ? q->get(y) : IntRange{};
+          if (!r.empty() && r.lo == 0 && r.hi == 0)
+            out += "  " + place(code_node(pn)) + " in " + fun_shown(p->f, false) + ": ALWAYS ZERO in the call at " + place(code_node(from)) + "\n";
+        }
+      });
     }
   }
-  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-  std::fprintf(stderr, "ranges: %d contours, at most %d rounds, %d of %d + - * can't wrap, %.2f ms\n%s", contours, most, kept, sums, ms, out.c_str());
+  std::fprintf(stderr, "ranges: %zu contours, at most %d rounds in one, %d over calls, %d of %d + - * can't wrap, %.2f ms\n%s",
+               a.w.passes.size(), most, a.rounds, kept, sums, a.ms, out.c_str());
 }
 
 std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
@@ -4608,6 +4913,30 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                                         .is_functional = false,
                                         .is_visible = true,
                                     });
+  }
+  if (!reg->has("wb_range_probe")) {
+    reg->register_prim(
+        "wb_range_probe",
+        PrimitiveHandler{
+            .transfer = [](PNode *pn, EntrySet *es) { prim_emit_result(pn, es, make_abstract_type(sym_void)); },
+            .emit_llvm =
+                [](PNode *pn, Fun * /*f*/) {
+                  if (pn->rvals.n < 4 || !pn->rvals[2] || !pn->rvals[3] || !pn->rvals[3]->sym) return;
+                  auto it = g_probe_ranges.find(const_id(pn->rvals[3]->sym));
+                  if (it == g_probe_ranges.end()) return;
+                  IntRange r = it->second;
+                  llvm::Value *v = llvm_emit_get_var(pn->rvals[2]);
+                  llvm::Type *i64 = llvm::Type::getInt64Ty(*TheContext);
+                  if (!v || v->getType() != i64 || r == IntRange::full()) return;
+                  llvm::FunctionType *ft = llvm::FunctionType::get(i64, {i64, i64, i64, i64, i64}, false);
+                  llvm::FunctionCallee fn = TheModule->getOrInsertFunction("_CG_wb_range_probe", ft);
+                  const syntax::SyntaxObj *at = code_node(pn);
+                  auto k = [&](int64_t n) { return llvm::ConstantInt::getSigned(i64, n); };
+                  Builder->CreateCall(ft, fn.getCallee(), {v, k(r.lo), k(r.hi), k(r.nz), k(at ? at->line * 10000 + at->col : 0)});
+                },
+            .is_functional = false,
+            .is_visible = true,
+        });
   }
   // FO-40: `closure_is(v, id)`: is `v` a function, or a closure of one,
   // written at node `id` (`analysis_function_id`)? IFA narrows `v` on it
@@ -5824,6 +6153,8 @@ ScopedLowerPhase::ScopedLowerPhase(LowerPhase phase) : prev_(g_lower_phase) {
 }
 ScopedLowerPhase::~ScopedLowerPhase() { g_lower_phase = prev_; }
 
+void set_range_probes(bool on) { g_range_probes = on; }
+
 bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, AnalysisAttrs *out_attrs) {
   if (!root || !out_attrs) return false;
 
@@ -6162,6 +6493,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     end_ifa_run();
     return false;
   }
+  note_probe_ranges();
   capture_root_const_info(val, out_info);
   ifa_optimize();
 
@@ -6289,6 +6621,7 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
     end_ifa_run();
     return false;
   }
+  note_probe_ranges();
   capture_root_const_info(val, out_info);
   ifa_optimize();
 
@@ -6416,6 +6749,7 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
     end_ifa_run();
     return false;
   }
+  note_probe_ranges();
   ifa_optimize();
 
   FILE *ll_fp = std::fopen(out_ll_path.c_str(), "w");

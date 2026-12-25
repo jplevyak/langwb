@@ -2314,6 +2314,10 @@ bool Workbench::run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::Dynamic
     out_inspect->ok = true;
     return true;
   }
+  struct Probes {  // the program's own code only, not its macros'
+    Probes() { const char *e = std::getenv("LANGWB_CHECK_RANGES"); ifa_bridge::set_range_probes(e && *e == '1'); }
+    ~Probes() { ifa_bridge::set_range_probes(false); }
+  } probes;
   if (aot_ll_path) {
     return ifa_bridge::compile_to_llvm_ir(final_stx, *aot_ll_path, &prims_);
   }

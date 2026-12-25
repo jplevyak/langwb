@@ -6118,10 +6118,11 @@ ranges21() {  # name, program, expected line
   if [[ "$got" == *"$3"* ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [$1]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 }
-ranges21 "s21_ranges_guard" examples/own/average.own "in average: divisor [min, max] not 0: never zero"
+ranges21 "s21_ranges_guard" examples/own/average.own "in average: divisor [1, 4]: never zero"
 ranges21 "s21_ranges_zero" examples/own/average_bad.own "in average: divisor [0, 0]: ALWAYS ZERO"
 ranges21 "s21_ranges_loop" examples/own/div_loop.own "in main: divisor [1, 5]: never zero"
 ranges21 "s21_ranges_input" examples/own/div_input.own "in main: divisor [min, max]: may be zero"
+ranges21 "s21_ranges_call" examples/own/div_call_bad.own "in div: ALWAYS ZERO in the call at 6:10"
 mkdir -p "$STG/r21"
 cat > "$STG/r21/tests.own" <<'OWN'
 #lang own
@@ -6134,6 +6135,41 @@ fn main() { let c = shared(3); set(c, get(c) + 1); let n = get(c);
   println(f(9, n)); println(g(9, n)); println(h(9, n)); println(m(9, n)); println(p(9, n)); }
 OWN
 for fn in f g h m; do ranges21 "s21_ranges_test_$fn" "$STG/r21/tests.own" "in $fn: divisor [min, max] not 0: never zero"; done
+cat > "$STG/r21/calls.own" <<'OWN'
+#lang own
+type P = P(x, y);
+fn sq(x) { if x < 100 { if x > 0 - 100 { x * x + 1 } else { 1 } } else { 1 } }
+fn fact(n) { if n <= 1 { 1 } else { if n > 9 { 1 } else { n * fact(n - 1) } } }
+fn main() {
+  let c = shared(3); set(c, get(c) + 1); let n = get(c);
+  println(7 / sq(n));
+  let p = P(3, 4);
+  println(100 / p.x);
+  if n > 90 { p.x = 5; } else { p.x = 6; }
+  println(5 / (fact(n) + n * n));
+  let f = |z| { 30 / z };
+  println(f(9) + f(10));
+}
+OWN
+ranges21 "s21_ranges_result" "$STG/r21/calls.own" "7:12 in main: divisor [1, 9802]: never zero"
+ranges21 "s21_ranges_field" "$STG/r21/calls.own" "9:14 in main: divisor [3, 6]: never zero"
+ranges21 "s21_ranges_closure" "$STG/r21/calls.own" "divisor [9, 10]: never zero"
+printf '#lang own\nfn main() { let x = 3; x = x; println(x + 1); }\n' > "$STG/r21/self.own"
+printf '4\n0\n' > "$STG/r21/self.expected"
+expect_file "s21_assign_itself" "$STG/r21/self.own"
+printf '#lang mlite\ntype List = Nil | Cons(head, tail);\nfun len(xs) = case xs of Nil => 0 | Cons(_, t) => 1 + len(t) end;\nprintln(len(Cons(1, Cons(2, Nil))));\nprintln(len(Cons("x", Cons("y", Cons("z", Nil)))))\n' > "$STG/r21/len.mlite"
+# Step 21 M1: the ranges tested as the programs run: the same output, and no
+# value outside its range.
+for f in "$STG/r21/calls.own" "$STG/r21/tests.own" "$STG/r21/len.mlite" examples/own/*.own examples/mlite/*.mlite; do
+  exp="${f%.*}.expected"
+  [[ "$f" == examples/* && ! -f "$exp" ]] && continue
+  (want="$([[ -f "$exp" ]] && cat "$exp" || "$LANGWB" "$f" 2>&1)"
+   got="$(LANGWB_CHECK_RANGES=1 timeout 60 "$LANGWB" "$f" 2>&1)"
+   [[ "$got" == "$want" ]] || echo "$(basename "$f"): got '$got'" > "$STG/r21/$(basename "$f").bad") &
+done
+wait
+if ! compgen -G "$STG/r21/*.bad" >/dev/null; then PASS=$((PASS + 1)); else
+  echo "FAIL [s21_ranges_hold]: $(cat "$STG"/r21/*.bad)" >&2; FAIL=$((FAIL + 1)); fi
 ranges21 "s21_ranges_test_p" "$STG/r21/tests.own" "in p: divisor [min, max]: may be zero"
 
 # M4: the oracle on lock order, with a checker that reports nothing.

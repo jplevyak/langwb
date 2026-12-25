@@ -4,9 +4,10 @@
 > branches around it, and reject a division whose divisor is always zero,
 > or, if it chooses, one it can't show is not zero.
 >
-> **Status: M0 (the spike) done (2026-12-25): go on.** Ranges are computed
-> one function at a time and only printed (`LANGWB_DEBUG_RANGES=1`); no
-> language reports anything yet. §7 has the findings. M1 is next.
+> **Status: M0 and M1 done (2026-12-25).** Ranges are computed for the
+> whole program and only printed (`LANGWB_DEBUG_RANGES=1`), or tested as it
+> runs (`LANGWB_CHECK_RANGES=1`); no language reports anything yet. §7 has
+> the findings. M2 (the queries and the checks) is next.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 `a / b` is an obligation to prove, not a run-time check. langwb has no
@@ -180,7 +181,7 @@ knows them as constants.
 
 | Program | The divisor | |
 |---|---|---|
-| `average` | any but 0 | proved |
+| `average` | any but 0 (M1: `[1, 4]`) | proved |
 | `average_bad` | `[0, 0]` | always zero |
 | `div_loop` | `[1, 5]` | proved |
 | `div_input` | full | may be zero |
@@ -212,3 +213,33 @@ knows them as constants.
   replaces this.
 - **FR-8. Overflow, a first count** (for M3): 256 of the 394 `+ - *` in the
   examples can't wrap, constants included.
+
+### M1: calls, results and fields (2026-12-25)
+
+Ranges flow through call edges, results and record fields to a fixed
+point; only contours whose inputs changed are computed again. A parameter
+of a function C may call, and a field of an object not made by a
+constructor or a record literal, have the full range.
+
+- **FR-9. The test found what reading didn't.** `LANGWB_CHECK_RANGES=1`
+  writes a probe at each operand, result and argument, which stops the
+  program at a value outside its range. The examples hit two bugs at once,
+  both in functions IFA had copied: their call edges, and the ways into
+  their merges, are still named by the original's nodes. Either made live
+  code look unreached, and would have been a wrong "proved". The second was
+  in M0 too, whose random programs had no copied functions.
+- **FR-10. The test can fail.** Five bugs planted in a copy of the pass (a
+  lost widening, field store or call, `<=` off by one, wrapping ignored)
+  were caught by 7 to 192 of 200 random programs each. Unplanted, 1000
+  random programs (calls, recursion, records, assigned captures, large
+  numbers) and the 91 examples print the same with probes, and none stops.
+- **FR-11. An error for one call** (FR-3): where a divisor may be zero, the
+  function is computed again as each call gives its arguments, one call
+  deep. `div_call_bad` is "always zero in the call at 6:10".
+- **FR-12. Fields don't follow the order of the code:** `p.x = p.x + 1`
+  gives `p.x` no upper bound, as every store counts at every read. An
+  assigned variable that a closure captures is such a field.
+- **FR-13. Cost:** about 5 ms on the largest examples (`tree`, `persist`),
+  of a 0.5 to 1 s compile. M2 should run it only when a check asks.
+- **FR-14. `x = x` crashed the compiler** (an assertion, older than this
+  step), found by the random programs. Fixed.
