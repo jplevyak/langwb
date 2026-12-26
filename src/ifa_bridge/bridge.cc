@@ -3030,6 +3030,8 @@ struct ParamModeInfo {
   // It may hold a record (a value ownership moves); else its mode says
   // nothing (numbers, strings and functions are copied).
   bool owned = false;
+  // Kept because the function takes it apart (Step 22 M3).
+  bool apart = false;
 };
 const syntax::SyntaxObj *code_node(PNode *p);
 const syntax::SyntaxObj *ast_node(IFAAST *ast);
@@ -4280,6 +4282,10 @@ void compute_param_modes(FA *fa) {
               each_bit(sunk_whole(v), [&](int k) {
                 raise(k, PM_Keep, says.empty() ? "passes it to '" + pname + "', which keeps it" : says);
               });
+              // (Its field, moved: the function has the rest to drop.)
+              const bool it = says.size() > 3 && says.ends_with(" it");
+              note_moved(v, it ? says.substr(0, says.size() - 2) + "its field '%s'"
+                               : "passes its field '%s' to '" + pname + "', which keeps it");
               each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into '" + pname + "'"); });
             }
           }
@@ -4413,14 +4419,62 @@ void compute_param_modes(FA *fa) {
       at = why_at.second;
       if (auto at = w.find("%s"); at != std::string::npos) w.replace(at, 2, o.second);
       raise(o.first, PM_Keep, w + " and puts nothing back");
+      if (o.first >= 0 && static_cast<size_t>(o.first) < modes.size()) modes[o.first].apart = true;
     }
     return changed_modes;
   };
   const auto started = std::chrono::steady_clock::now();
   int rounds = 0;
+  // The contours of one function have one body. Where it takes a parameter
+  // apart, or keeps it at a call another contour never reaches (its test is
+  // a constant there), the body drops what is left for them all: kept in
+  // one, it is kept in each that is passed a record, or its caller would
+  // drop it again (Step 22 M3). But a call both reach, of a function each
+  // was passed (`apply(f, x)`), keeps `x` in one and may only read it in
+  // the other.
+  std::map<const syntax::SyntaxObj *, std::vector<EntrySet *>> families;
+  for (EntrySet *es : all) {
+    const syntax::SyntaxObj *n = es->fun->sym ? ast_node(es->fun->sym->ast) : nullptr;
+    if (n) families[n].push_back(es);
+  }
+  auto takes_record = [&](EntrySet *es, size_t i) {
+    Fun *f = es->fun;
+    if (i >= static_cast<size_t>(f->positional_arg_positions.n)) return false;
+    return owned(f->args.get(f->positional_arg_positions[static_cast<int>(i)]), es);
+  };
+  auto calls_at = [&](EntrySet *es, const syntax::SyntaxObj *site) {
+    if (!site) return false;
+    for (AEdge *e : es->out_edges) if (e && e->pnode && e->to && code_node(e->pnode) == site) return true;
+    return false;
+  };
+  auto join_family = [&](const std::vector<EntrySet *> &family) {
+    bool changed = false;
+    if (family.size() < 2) return changed;
+    size_t n = 0;
+    for (EntrySet *es : family) n = std::max(n, g_param_modes[es].size());
+    for (size_t i = 1; i < n; ++i) {
+      for (EntrySet *from : family) {
+        const auto &fm = g_param_modes[from];
+        if (i >= fm.size() || fm[i].mode != PM_Keep || !takes_record(from, i)) continue;
+        const ParamModeInfo top = fm[i];
+        for (EntrySet *es : family) {
+          auto &modes = g_param_modes[es];
+          if (i >= modes.size() || modes[i].mode == PM_Keep || !takes_record(es, i)) continue;
+          if (!top.apart && (!calls_at(from, top.site) || calls_at(es, top.site))) continue;
+          modes[i].mode = top.mode;
+          modes[i].reason = top.reason;
+          modes[i].site = top.site;
+          modes[i].apart = top.apart;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  };
   for (bool changed = true; changed && rounds < 32; ++rounds) {
     changed = false;
     for (EntrySet *es : all) changed = analyze(es) || changed;
+    for (const auto &[n, family] : families) changed = join_family(family) || changed;
   }
   if (debug) {
     for (EntrySet *es : all) {

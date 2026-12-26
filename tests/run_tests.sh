@@ -6851,6 +6851,55 @@ twice|7:30: note: commit drops it|fn main() { let t = Tx(1); commit(t); commit(t
 OWN
 lsp_expect "s22_must_lsp" "$PWD/examples/own/tx_bad.own" '[]' "DIAG 6:11 Own can't fully check this: nothing calls it, so the analysis never reached it | 9:6 't' may not be finished: a Tx must go to commit or rollback (rule 13)"
 
+# Step 22 M3: random programs (tests/own_must_random.py) found these. Drops:
+# a part a match doesn't name, a variant with no fields freed, a value two
+# contours of a function disagree on, a flag's mark left on a copy of a
+# function, a counted field's glue.
+own22_run() {  # name, program, expected output: plainly, by the oracle, without frees
+  local got mode f="$STG/own22_$1.own"
+  printf '#lang own\ntype Tx = Tx(id);\ntype Box = Box(v, w);\ntype List = Nil | Cons(head, tail);\ntype E = A(v) | B(w, k) | C;\ntype Opt = None | Some(x);\ndrop Tx(id) { println(100 + id) }\nfn commit(t) { println(t.id); drop(t); }\n%s\n' "$2" > "$f"
+  for mode in OWN_ORACLE=0 OWN_ORACLE=1 OWN_FREE=0; do
+    got="$(env "$mode" "$LANGWB" "$f" 2>&1 | grep -v "nothing calls it" | tr '\n' ' ')" || true
+    if [[ "$got" == "$3 " ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s22_m3_$1 $mode]: expected '$3', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+}
+while IFS='|' read -r name want prog; do own22_run "$name" "${prog//@/|}" "$want"; done <<'OWN'
+unnamed_part|1 101 102 0|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, _) => { commit(v); 0 } }; 0 }
+other_arm|1 101 102 0|fn f(e) { match e { A(v) => { commit(v); 0 }, B(_, k) => k, C => 0 } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }
+catch_all|1 101 102 0|fn f(e) { match e { A(v) => { commit(v); 0 }, _ => 0 } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }
+catch_all_nested|1 101 107 108 102 107 108 0|fn f(e) { match e { A(v) => { commit(v); 0 }, _ => match e2() { A(v) => { commit(v); 0 }, _ => 5 } } } fn e2() { B(Tx(7), Tx(8)) } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }
+bound_all|1 101 7 102 7 0|fn f(e) { match e { A(v) => { commit(v); 0 }, x => { println(7); 0 } } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }
+by_contour|101 102 0|fn f(e) { match e { A(v) => { drop(v); 0 }, B(x, k) => 5 } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); 0 }
+dead_arm|102 0|fn f(e) { match e { A(v) => { drop(v); 0 }, B(x, k) => k, C => 0 } } fn main() { f(B(Tx(2), 3)); f(C); 0 }
+drop_part|101 0|fn f(p) { match p { Box(a, b) => { drop(a); 0 } }; 0 } fn main() { f(Box(Tx(1), 2)); 0 }
+copied_param|1 101 102 0|fn f(t, c) { if c > 0 { 0 } else { match Cons(3, Cons(4, Nil)) { Nil => 0, Cons(a, s) => 0 }; commit(t); 0 }; 0 } fn main() { f(Tx(1), 0); f(Tx(2), 1); 0 }
+copied_let|101 101 0|fn all(l) { match l { Nil => 0, Cons(h, t) => { drop(h); all(t) } } } fn sk(l) { match l { Nil => 0, Cons(h, t) => sk(t) } } fn f(c) { let v = Cons(Tx(1), Nil); if c > 0 { all(v); 0 } else { sk(v); 0 }; 0 } fn main() { f(0); f(1); 0 }
+task_one_path|101 101 0|fn f(b, c) { let v = Tx(b); if c > 0 { scope { spawn { drop(v); } }; 0 } else { 0 }; 0 } fn main() { let i = 0; while i < 2 { f(1, i); i = i + 1; }; 0 }
+task_param_one_path|101 101 0|fn f(v, c) { if c > 0 { scope { spawn { drop(v); } }; 0 } else { 0 }; 0 } fn main() { let i = 0; while i < 2 { f(Tx(1), i); i = i + 1; }; 0 }
+assign_nullary|701 0|fn main() { let v = Some(Tx(601)); v = None; 0 }
+assign_nullary_back|701 0|fn main() { let v = None; v = Some(Tx(601)); v = None; 0 }
+assign_nullary_captured|701 0|fn main() { let v = Some(Tx(601)); let g = || { v = None; 0 }; g(); 0 }
+assign_nullary_loop|701 701 0|fn main() { let v = None; let i = 0; while i < 4 { v = if i == 1 { None } else { if i == 3 { None } else { Some(Tx(601)) } }; i = i + 1; }; 0 }
+assign_nullary_one_path|701 701 0|fn f(c) { let v = Some(Tx(601)); if c > 0 { drop(v); 0 } else { 0 }; v = None; 0 } fn main() { f(0); f(1); 0 }
+copied_task|101 101 0|fn one(l) { match l { Nil => 0, Cons(h, t) => { drop(h); 0 } } } fn f(b, c) { let v = Cons(Tx(b), Nil); if c > 0 { scope { spawn { one(v); } }; 0 } else { 0 }; 0 } fn main() { f(1, 0); f(1, 1); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s22_must_${name}_bad" "$(must22 "$prog")" "$want"; done <<'OWN'
+unnamed|11:39: error: a part this match doesn't take may be a Tx, which must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, _) => commit(v) }; 0 }
+assign_nullary|11:33: error: 'v' is overwritten while it may hold a Tx, which must go to commit or rollback (rule 13)|fn main() { let v = Some(Tx(1)); v = None; 0 }
+lost_type|11:66: error: 'q' may not be finished: a Tx must go to commit or rollback (rule 13)|fn all8(l) { match l { Nil => 0, Cons(a, s) => { match a { Box(p, q) => { commit(p); 0 } }; all8(s) } } } fn all15(l) { match l { Nil => 0, Cons(a, s) => { all15(s) } } } fn f(b, c2, c3) { let e = Nil; let v = if c2 > 0 { e } else { Cons(Box(Tx(b + 3), Tx(b + 4)), Cons(Box(Tx(b + 1), Tx(b + 2)), Nil)) }; if c3 > 0 { let g = || { all8(v); 0 }; g(); let w = Tx(b + 5); rollback(w); 0 } else { all15(v); 0 }; 0 } fn main() { f(5000, 0, 1); f(7000, 1, 1); 0 }
+drop_head|11:53: error: this drop doesn't finish 'a': a Tx must go to commit or rollback (rule 13)|fn all(l) { match l { Nil => 0, Cons(a, s) => { drop(a); all(s) } } } fn main() { all(Cons(Tx(1), Nil)); 0 }
+OWN
+# A few random programs (with more: `tests/own_must_random.py --programs 400
+# --seed N`), and that the tester sees a rule 13 that misses values.
+got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s22_m3_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+sed 's/^for_syntax own_must_n => fn(t) => .*/for_syntax own_must_n => fn(t) => 0;/' \
+  examples/langs/own.lang > "$STG/own_no_rule13.lang"
+got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 10 --jobs 4 --only forgotten --lang "$STG/own_no_rule13.lang" 2>&1)" || true
+if [[ "$got" == *"missed: "* && "$got" != *"broken"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s22_m3_random_misses]: $got" >&2; FAIL=$((FAIL + 1)); fi
+
 wait_for_tests
 
 rm -rf "$STG"

@@ -485,6 +485,10 @@ constructor a silent `drop C(..) { 0 }`; the checker must then reject the
 program or the oracle find nothing. That is how the matching rules above
 were found.
 
+`tests/own_must_random.py --programs 200 --seed N` writes random programs and
+compares rule 13's errors with what each program really forgets when it runs,
+and with the oracle.
+
 ### What Own leaves out
 
 No `unsafe`, no shared ownership of values that are written (cells and

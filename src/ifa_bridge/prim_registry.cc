@@ -36,6 +36,7 @@ bool is_monotone_extension(AType *before, AType *after) {
   if (!after) return false;
   for (int i = 0; i < before->n; ++i) {
     CreationSet *cs = before->v[i];
+    if (!cs) continue;  // (An empty slot: a larger set is a hash table.)
     if (after->set_in(cs)) continue;
     bool subsumed = false;
     if (cs && cs->sym && cs->sym->is_constant && cs->sym->type) {

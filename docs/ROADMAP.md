@@ -147,13 +147,16 @@ Plan: [STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md). Rule 12: a program whose mut
 ### Step 21 — Integer Ranges
 Plan: [STEP21_INT_RANGES.md](STEP21_INT_RANGES.md). A pass after IFA gives each integer a range, narrowed by branches, and a language can reject a division whose divisor is always zero; where it can't tell, the run-time check stays. Indexing waits for a language with arrays. **M0 (the spike) done:** branches, `and`/`or`/`not`, `match` and loops narrow as hoped, in under 4 ms; ranges are printed only. **M1 done:** calls, results and record fields, about 5 ms on the largest examples; `LANGWB_CHECK_RANGES=1` tests every range as the program runs. **M2 done:** the queries (`analysis_int_zero` and others), hover, and Own and MLite reject a divisor that is always zero, in every call or in one. **M3 done (Step 21 done):** overflow is not reported: of the 145 `+ - *` in the examples that are not constant, 12% can be shown to fit, and none always wraps. More would need contracts, not better ranges.
 
-### Step 22 — Must-Use Values in Own (in progress)
+### Step 22 — Must-Use Values in Own (done)
 Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: a value that may be let go any other way is an error (rule 13), opt-in per constructor.
 - **M0 (done):** bugs in Own's drops: a `drop` skipped when a field holds a number elsewhere, cells and mutexes that couldn't hold a type with a `drop`, and a field moved out through a local borrow, a `lock` or a longer path, which was dropped twice. A spike chose where to check: the glue marks each place, and `check output` reports those a must-use value reaches.
 - **M1 (done):** the rule, for every way a value can end; examples `tx`, `tx_list`, `tx_state`, `tx_closure`.
 - **M2 (done):** messages: how the value would be lost, the moves the other
   paths make, the call that passes it.
-- **Next (M3):** random programs against run time.
+- **M3 (done, Step 22 done):** random programs against run time
+  (`tests/own_must_random.py`). They found eight bugs, now fixed, mostly in
+  Own's ordinary drops (values lost or dropped twice), and one still open
+  (MU-19). On the final code, 510 programs: none accepted that forgets a value.
 
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.

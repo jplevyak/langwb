@@ -4,7 +4,7 @@
 > functions (a transaction: committed or rolled back). Own rejects a
 > program that may let one go any other way.
 >
-> **Status: M0, M1 and M2 done (2026-12-25).** The bugs of §3, and more like
+> **Status: done, M0 to M3 (2026-12-25).** The bugs of §3, and more like
 > them, are fixed; the spike answered §4; rule 13 is in Own.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
@@ -167,7 +167,7 @@ In `examples/own/`, each with a `_bad` twin:
 | **M0** (done) | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
 | **M1** (done) | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
 | **M2** (done) | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
-| **M3** | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
+| **M3** (done) | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
 
 M3 is what makes the rule worth trusting. The oracle (`OWN_ORACLE=1`)
 already follows each value to its drop: under it, a must-use value that is
@@ -225,6 +225,43 @@ soon as it was made.
   reported at its function's start and at the closure, and a mutex at its
   `lock` and its variable. Each is now one error, at the closure and at the
   variable.
+
+- **MU-11 (fixed in M3). A part a match doesn't name was never dropped** when
+  its arm took another (`Box(v, _) => commit(v)`), nor what `_ => ...` left.
+- **MU-12 (fixed). A value dropped by a function and again by its caller:** the
+  analysis splits a function by its arguments' types, and a caller was told
+  the mode of its own split. Where the body takes the parameter apart, or the
+  call that keeps it is dead in a split, the splits now share the mode.
+- **MU-13 (fixed). Marks left on a copy of a function:** the analysis copies one
+  for a caller's constant, with the drop flags an earlier check marked. The
+  copy dropped a parameter twice, or didn't compile. They are made again.
+- **MU-14 (fixed). Two that didn't compile:** a task that takes a value on one
+  path only, and a match on a value with a counted field.
+- **MU-15 (fixed). A type lost:** in a copy analyzed a second time a value may have
+  no type, so its drop was written as nothing. Drops no longer wait for that,
+  and one with no type leaves `own_must_check` for the final check. Why the
+  type is lost isn't known.
+- **MU-16 (fixed). `v = None` didn't drop what `v` held:** whether an assignment
+  drops was asked of the new value.
+- **MU-17 (fixed). `drop(a)` of a parameter's part** was "not a borrow"'s error:
+  a primitive that keeps a part now counts as a call that does.
+- **MU-18 (fixed). A debug check of the analysis stopped the compiler:** it took an
+  empty slot of a large type set for a lost type.
+- **MU-19 (open). A recursive function copied for one caller** sometimes isn't
+  found (`unbound identifier 'all'`), in about 1 random program in 150.
+
+**M3's result.** `tests/own_must_random.py` writes random functions that make,
+move, hold and finish values, and doesn't judge them itself: each value
+prints when made and when finished, and the program is run without its `must`
+line for every combination of its conditions. That is compared with the
+rule's errors. It found MU-11 to MU-19; all but MU-19 were in Own's drops or
+the analysis, and most would lose or free twice an ordinary value with a
+`drop`. After the last fix, 510 programs: none accepted that forgets a value
+or that the oracle stops; 203 rightly rejected; 266 rightly accepted; 19
+rejected with no run that forgets (7% of the good ones: mostly one `Box` type
+nested several ways, whose contents the analysis merges); 22 not compiled for
+other reasons, mostly a number and a record in one place. Each kind of loss
+silenced in the rule on purpose is caught. The suite runs 16 programs.
 
 **M2's result.** An error says how the value would be lost: at its scope's
 end, overwritten, thrown away, dropped after a call that only read it, in a
