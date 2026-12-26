@@ -3852,7 +3852,7 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
-  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 36 trees 0' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 39 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
   'run 8 syntax_stage ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 9 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
@@ -6971,6 +6971,57 @@ sed 's/^for_syntax own_must_n => fn(t) => .*/for_syntax own_must_n => fn(t) => 0
 got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 10 --jobs 4 --only forgotten --lang "$STG/own_no_rule13.lang" 2>&1)" || true
 if [[ "$got" == *"missed: "* && "$got" != *"broken"* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s22_m3_random_misses]: $got" >&2; FAIL=$((FAIL + 1)); fi
+
+# ---------------------------------------------------------------------------
+# Step 23 M1 (docs/STEP23_PATTERNS.md): patterns that were accepted and meant
+# something else, and the head of an empty list.
+S23='type L = Cons(h, t) | Nil; type O = Some(v) | None; '
+expect_eval "s23_false" 'match false { true => 1, false => 0 }' "0"
+expect_eval "s23_bool_arms" 'let f = fn(b) => match b { false => 3, true => 4 } in f(1 == 1) * 10 + f(1 == 2)' "43"
+expect_eval "s23_bool_default" 'match 1 == 2 { true => 1, _ => 7 }' "7"
+expect_eval "s23_wildcards_repeat" "$S23 match Cons(1, Nil) { Cons(_, _) => 7, _ => 0 }" "7"
+expect_error "s23_bool_on_number" 'match 1 { true => 1, _ => 2 }' "invalid operand in 'match': bool"
+expect_error "s23_ctor_inside" "$S23 match Some(Some(1)) { Some(None) => 1, _ => 2 }" \
+  "1:80: error: 'None' can't be used inside a pattern: name the part, and match it in the arm"
+expect_error "s23_bool_inside" "$S23 match Some(true) { Some(false) => 1, _ => 2 }" "'false' can't be used inside a pattern"
+expect_error "s23_ctor_in_list" 'match [1, 2] { [Nil | t] => 1, _ => 0 }' "1:16: error: 'Nil' can't be used inside a pattern"
+expect_error "s23_ctor_in_record" 'match {a: 1} { {a: Nil} => 1 }' "'Nil' can't be used inside a pattern"
+expect_error "s23_named_twice" "$S23 match Cons(1, Nil) { Cons(a, a) => a, _ => 0 }" "1:82: error: 'a' is named twice in one pattern"
+expect_error "s23_named_twice_list" 'match [1, 2] { [h | h] => 1, _ => 0 }' "'h' is named twice in one pattern"
+expect_error "s23_named_twice_record" 'match {a: 1, b: 2} { {a, b: a} => a }' "'a' is named twice in one pattern"
+for fn in head head_str head_bool head_list tail; do
+  expect_error "s23_empty_$fn" "$fn([])" "langwb: $fn of an empty list"
+done
+expect_eval "s23_guarded_head" 'let f = fn(l) => if is_nil(l) == 1 then 5 else head(l) in f([]) * 10 + f([3])' "53"
+expect_eval "s23_head_tag_asks" 'head_tag([])' "-1"
+# In a macro or a check, it is an error where that is used, and the compiler
+# goes on (the REPL too).
+S23E="error: compile-time code failed here:"
+expect_error "s23_macro_head" 'macro m => syntax_int64(head([])); let x = 1 in x + m(1)' "1:52: $S23E head of an empty list"
+expect_error "s23_macro_match" 'for_syntax h => fn(x) => match x { 1 => 2 }; macro m => syntax_int64(h(5)); m(1)' "1:76: $S23E no pattern matched the value"
+expect_error "s23_check_tail" 'check call f => tail([]); def f = fn(x) => x; f(3)' "1:46: $S23E tail of an empty list"
+got="$(printf 'macro m => syntax_int64(head([]));\nm(1)\n1 + 2\n' | "$LANGWB" --repl 2>&1)" || true
+if [[ "$got" == *"<input>:1:0: $S23E head of an empty list"* && "$got" == *"=> 3"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s23_repl_after_failure]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+mkdir -p "$STG/s23"
+printf 'macro m => syntax_int64(head([]));\nlet x = 1 in\n  x + m(1)\n' > "$STG/s23/lsp_head.ml"
+lsp_expect "s23_lsp_macro_head" "$STG/s23/lsp_head.ml" '[]' \
+  "DIAG 2:6 compile-time code failed here: head of an empty list"
+# The same in MLite and Own: `name|output or error|program`.
+while IFS='|' read -r name want prog; do
+  printf '%s\n' "#lang ${name%%_*}" "${prog//@/|}" > "$STG/s23/$name.txt"
+  got="$("$LANGWB" "$STG/s23/$name.txt" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "$want "* || ( "$want" == *error* && "$got" == *"$want"* && "$got" != *"' failed"* ) ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s23_$name]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'LANGS'
+mlite_false|0|case false of true => 1 @ false => 0 end
+mlite_bool_inside|2:58: error: 'true' can't be used inside a pattern|type o = None @ Some(v); case Some(true) of _ => 0 @ Some(true) => 1 end
+mlite_named_twice|2:36: error: 'x' is named twice in one pattern|type P = P(a, b); case P(1, 2) of P(x, x) => 1 end
+own_bools|0 1 0|fn f(b) { match b { true => 1, false => 0 } } fn main() { println(f(false)); println(f(true)); 0 }
+own_bool_inside|2:48: error: 'true' can't be used inside a pattern|type P = P(a, b); fn main() { match P(1, 2) { P(true, x) => println(x) }; 0 }
+own_named_twice|2:48: error: 'x' is named twice in one pattern|type P = P(a, b); fn main() { match P(1, 2) { P(x, x) => println(x) }; 0 }
+own_drop_named_twice|2:25: error: 'x' is named twice in one pattern|type P = P(a, b); drop P(x, x) { println(x); } fn main() { let p = P(1, 2); 0 }
+LANGS
 
 wait_for_tests
 

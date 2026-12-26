@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cerrno>
 #include <charconv>
+#include <csetjmp>
 #include <chrono>
 #include <map>
 #include <algorithm>
@@ -46,13 +47,42 @@ extern "C" void _CG_wb_set_emit_sink(void (*fn)(const char *, size_t));
 // Step 19: a program of a language with no collector, run by the JIT (in a
 // child of langwb's process), allocates with calloc (langwb_rt.c).
 extern "C" int _CG_wb_no_collector;
+extern "C" void (*_CG_wb_fail_hook)(const char *msg);
 namespace {
+// The compile-time run under way, for a failure in it (`head([])`, a `match`
+// no arm takes) to come back to: only the macro's own code and the runtime's
+// C lie between.
+std::jmp_buf *g_compile_time_jb = nullptr;
+void compile_time_failed(const char *msg) {
+  langwb::ifa_bridge::report_compile_time_failure(msg);
+  std::longjmp(*g_compile_time_jb, 1);
+}
+// Runs `call`, compile-time code, in this process; 1 if it failed.
+template <class F>
+int run_compile_time(F &&call) {
+  std::jmp_buf jb;
+  std::jmp_buf *const saved_jb = g_compile_time_jb;
+  auto *const saved_hook = _CG_wb_fail_hook;
+  g_compile_time_jb = &jb;
+  _CG_wb_fail_hook = compile_time_failed;
+  volatile int status = 1;
+  if (setjmp(jb) == 0) status = call();
+  g_compile_time_jb = saved_jb;
+  _CG_wb_fail_hook = saved_hook;
+  return status;
+}
+
 struct ProgramMemory {
   int saved;
+  // (A program run by the JIT, in a child, stops as a program does.)
+  void (*saved_hook)(const char *) = std::exchange(_CG_wb_fail_hook, nullptr);
   explicit ProgramMemory(const langwb::ifa_bridge::PrimRegistry *prims) : saved(_CG_wb_no_collector) {
     _CG_wb_no_collector = prims && prims->no_collector() ? 1 : 0;
   }
-  ~ProgramMemory() { _CG_wb_no_collector = saved; }
+  ~ProgramMemory() {
+    _CG_wb_no_collector = saved;
+    _CG_wb_fail_hook = saved_hook;
+  }
 };
 }  // namespace
 
@@ -6859,7 +6889,7 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     g_in_process_mode = true;
     g_in_process_has_result = false;
     g_in_process_result = 0;
-    int status = llvm_jit_execute_in_process(1, argv);
+    int status = run_compile_time([&] { return llvm_jit_execute_in_process(1, argv); });
     ok = (status == 0 && g_in_process_has_result);
     result = g_in_process_result;
     g_in_process_mode = saved_mode;
@@ -7409,7 +7439,7 @@ bool run_persistent_i64(const std::shared_ptr<LLVMJitModule> &mod, int64_t *out_
   g_in_process_mode = true;
   g_in_process_has_result = false;
   g_in_process_result = 0;
-  int status = llvm_jit_call_persistent(mod.get(), 1, argv);
+  int status = run_compile_time([&] { return llvm_jit_call_persistent(mod.get(), 1, argv); });
   bool ok = (status == 0 && g_in_process_has_result);
   int64_t res = g_in_process_result;
   g_in_process_mode = saved_mode;

@@ -328,6 +328,18 @@ std::vector<std::unordered_map<std::string, langwb::syntax::SyntaxObj **>> g_com
 // The types named by `analysis_separate_contents`, per compilation.
 std::vector<std::unordered_set<std::string>> g_separate_contents;
 }
+void report_compile_time_failure(const char *msg) {
+  syntax::SyntaxObj *at = g_meta_session ? g_meta_session->call_site : nullptr;
+  {
+    diag::Builder b(diag::Severity::Error, "macro", at ? syntax::range_of(at) : diag::SourceRange{},
+                    at ? at->node_id : 0);
+    b.printf("compile-time code failed here: %s", msg);
+    if (at) {
+      for (diag::Diagnostic &n : syntax::expansion_notes(at)) b.note(std::move(n));
+    }
+  }
+  if (g_meta_session) g_meta_session->had_error = true;
+}
 bool separate_contents(const std::string &type) {
   return !g_separate_contents.empty() && g_separate_contents.back().count(type) != 0;
 }

@@ -55,6 +55,10 @@ struct ScopedCompileTimeStore {
   ScopedCompileTimeStore &operator=(const ScopedCompileTimeStore &) = delete;
 };
 
+// A macro, hook or check failed as it ran (`head` of an empty list, a `match`
+// no arm takes): an error where it is used.
+void report_compile_time_failure(const char *msg);
+
 // Whether this compilation asked `analysis_separate_contents(type)`: the
 // objects that may hold a `type` are kept apart by what they hold.
 bool separate_contents(const std::string &type);

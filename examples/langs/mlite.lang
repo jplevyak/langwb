@@ -51,7 +51,8 @@ grammar {
 # ---------------------------------------------------------------------------
 # M1: `case ... of ... end`
 #
-# Patterns: `Ctor`, `Ctor(x, _, y)`, integer literals, a variable, or `_`.
+# Patterns: `Ctor`, `Ctor(x, _, y)`, integer literals, `true`, `false`, a
+# variable, or `_`.
 # Constructors and variables are told apart lexically (`[A-Z]...` vs
 # `[a-z_]...`), which is unambiguous because the pattern regexes only apply in
 # pattern position. Arms are `|`-separated; a nested `case` in an arm body is
@@ -86,6 +87,26 @@ for_syntax case_at => fn (tmpl, loc) =>
 # A constructor pattern's variables, as a list of `pat_var` nodes.
 for_syntax case_vars => fn (p) => syntax_children_named(syntax_child(p, 2), "pat_var");
 
+# A pattern's names for parts: `true` and `false` are values, not names, and
+# a name is given once. Reports the first that isn't so.
+for_syntax case_is_bool => fn (id) =>
+  if syntax_text_is(id, "true") then true else syntax_text_is(id, "false");
+for_syntax case_named => fn (vs, id) =>
+  if is_nil(vs) == 1 then false
+  else if string_equal(syntax_text(syntax_child(head(vs), 0)), syntax_text(id)) then true
+  else case_named(tail(vs), id);
+for_syntax case_check_vars => fn (vs) =>
+  if is_nil(vs) == 1 then 0
+  else
+    let val v = syntax_child(head(vs), 0) in
+      if syntax_text_is(v, "_") then case_check_vars(tail(vs))
+      else if case_is_bool(v) then
+        syntax_error(v, cat3("'", syntax_text(v), "' can't be used inside a pattern: name the part, and match it in the arm"))
+      else if case_named(tail(vs), v) then
+        syntax_error(v, cat3("'", syntax_text(v), "' is named twice in one pattern"))
+      else case_check_vars(tail(vs))
+    end;
+
 for_syntax case_shown_vars => fn (vs) =>
   if is_nil(tail(vs)) == 1 then syntax_text(head(vs))
   else cat3(syntax_text(head(vs)), ", ", case_shown_vars(tail(vs)));
@@ -111,6 +132,9 @@ for_syntax case_arm_lower => fn (arm, acc) =>
                       syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
     else if syntax_production_is(p, "pat_var") then
       if syntax_text_is(syntax_child(p, 0), "_") then body
+      else if case_is_bool(syntax_child(p, 0)) then
+        syntax_template("expr", "if __m__ == $1 then $2 else $3",
+                        syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
       else syntax_template("expr", "let val $1 = __m__ in $2 end", syntax_child(p, 0), body)
     else if syntax_production_is(p, "pat_ctor") then
       case_at(syntax_template("expr", "if variant_matches(__m__, $1, 0) then $2 else $3",
@@ -119,13 +143,14 @@ for_syntax case_arm_lower => fn (arm, acc) =>
     else
       let val ctor = syntax_text(syntax_child(p, 0)) in
       let val vs = case_vars(p) in
+      let val checked = case_check_vars(vs) in
         case_at(syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) then $4 else $5",
                                 syntax_parse("expr", case_q(ctor)),
                                 syntax_int64(list_len(vs)),
                                 syntax_parse("expr", case_q(cat3(ctor, "(", cat3(case_shown_vars(vs), ")", "")))),
                                 case_bind_vars(vs, ctor, 0, body), acc),
                 syntax_child(p, 0))
-      end end
+      end end end
   end end;
 
 # The arms, last first, each in front of the lowering of those after it.

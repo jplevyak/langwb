@@ -2114,6 +2114,26 @@ void Workbench::init_default_minilang() {
     };
     gather_arms(form->children[3]);
     if (arms.empty()) return nullptr;
+    // A pattern's names for parts (Step 23): `true`, `false` and constructors
+    // are values, not names, and a name is given once.
+    auto names_parts = [](const std::vector<SyntaxObj *> &names) {
+      for (size_t i = 0; i < names.size(); ++i) {
+        const std::string &t = names[i]->text;
+        if (t == "_") continue;
+        if (t == "true" || t == "false" || (t[0] >= 'A' && t[0] <= 'Z')) {
+          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(names[i]),
+                      "'%s' can't be used inside a pattern: name the part, and match it in the arm\n", t.c_str());
+          return false;
+        }
+        for (size_t j = 0; j < i; ++j) {
+          if (names[j]->text != t) continue;
+          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(names[i]),
+                      "'%s' is named twice in one pattern\n", t.c_str());
+          return false;
+        }
+      }
+      return true;
+    };
 
     SyntaxObj *cur = ctx.parse_template("expr", "wb_match_fail()", {}, true);
     for (size_t i = arms.size(); i-- > 0;) {
@@ -2129,6 +2149,9 @@ void Workbench::init_default_minilang() {
                                    {{"__k__", pat->children[0]},
                                     {"__b__", body},
                                     {"__n__", cur}});
+        } else if (tok == "true" || tok == "false") {
+          cur = ctx.parse_template("expr", "if __m__ == " + tok + " then __b__ else __n__",
+                                   {{"__b__", body}, {"__n__", cur}});
         } else if (tok == "_") {
           cur = body;
         } else if (!tok.empty() && tok[0] >= 'A' && tok[0] <= 'Z') {
@@ -2178,6 +2201,7 @@ void Workbench::init_default_minilang() {
           for (SyntaxObj *c : n->children) gather_pv(c);
         };
         gather_pv(pat->children[2]);
+        if (!names_parts(pvars)) return nullptr;
         SyntaxObj *inner = body;
         for (size_t pi = pvars.size(); pi-- > 0;) {
           if (pvars[pi]->text == "_") continue;
@@ -2214,6 +2238,7 @@ void Workbench::init_default_minilang() {
                  pat->children[2]->text == "|") {
         SyntaxObj *h_id = pat->children[1];
         SyntaxObj *t_id = pat->children[3];
+        if (!names_parts({h_id, t_id})) return nullptr;
         cur = ctx.parse_template(
             "expr",
             "if is_nil(__m__) == 0 then let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__ "
@@ -2231,6 +2256,7 @@ void Workbench::init_default_minilang() {
         };
         gather_pf(pat->children[1]);
         SyntaxObj *inner = body;
+        std::vector<SyntaxObj *> bound;
         for (size_t fi = pfields.size(); fi-- > 0;) {
           SyntaxObj *pf = pfields[fi];
           std::vector<SyntaxObj *> ids;
@@ -2246,9 +2272,11 @@ void Workbench::init_default_minilang() {
           if (ids.empty()) continue;
           SyntaxObj *fname = ids[0];
           SyntaxObj *bname = (ids.size() >= 2) ? ids[1] : ids[0];
+          bound.insert(bound.begin(), bname);
           inner = ctx.parse_template("expr", "let __v__ = __m__.__f__ in __b__",
                                      {{"__v__", bname}, {"__f__", fname}, {"__b__", inner}});
         }
+        if (!names_parts(bound)) return nullptr;
         cur = inner;
       } else {
         return nullptr;

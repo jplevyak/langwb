@@ -157,7 +157,7 @@ to (§6.2).
 
 Minilang's own syntax extensions add `unless c then a else b`, the
 anaphoric `aif c then a else b` (binds `it`), lists `[1, 2]`, `match e {
-pat => e, … }` (patterns: integers, `[]`, `[h | t]`, records `{ x, y: z }`,
+pat => e, … }` (patterns: integers, `true`, `false`, `[]`, `[h | t]`, records `{ x, y: z }`,
 constructors `C(a, b)`, names), and grammar-checked quasiquote ``
 `[expr| … ,(x) … ] ``.
 
@@ -391,7 +391,7 @@ records with a hidden tag: their fields can be read and assigned. Matching
 is done by the language (minilang's `match`, MLite's `case`), with the
 lowering primitives `variant_matches`, `variant_field` and
 `match_failure`. A constructor pattern lists every field; patterns are one
-level deep. Comparing with `==` works when one side can only be a nullary
+level deep, so inside one there are only names (each once) and `_`. Comparing with `==` works when one side can only be a nullary
 constructor.
 
 ### 5.10 `provide`: what programs see (`.lang` only)

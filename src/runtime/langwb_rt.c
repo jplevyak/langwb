@@ -376,15 +376,30 @@ static const char *wb_tag_name(int64_t tag) {
   }
 }
 
-static void wb_tag_fail(const char *fn, int64_t expected, int64_t got) {
-  fprintf(stderr, "langwb: %s expected %s element, got %s\n", fn, wb_tag_name(expected),
-          wb_tag_name(got));
+// How the runtime stops a program (Step 23): `langwb: <msg>`, status 1. In a
+// macro or a check, which run inside the compiler, the hook takes it: the
+// compiler reports it where the macro is used, and doesn't return here.
+void (*_CG_wb_fail_hook)(const char *msg) = 0;
+static void wb_fail(const char *msg) {
+  if (_CG_wb_fail_hook) _CG_wb_fail_hook(msg);
+  fprintf(stderr, "langwb: %s\n", msg);
   exit(1);
+}
+static void wb_empty_fail(const char *fn) {
+  char msg[64];
+  snprintf(msg, sizeof(msg), "%s of an empty list", fn);
+  wb_fail(msg);
+}
+
+static void wb_tag_fail(const char *fn, int64_t expected, int64_t got) {
+  char msg[128];
+  snprintf(msg, sizeof(msg), "%s expected %s element, got %s", fn, wb_tag_name(expected), wb_tag_name(got));
+  wb_fail(msg);
 }
 
 int64_t _CG_wb_head(int64_t xs) {
   WbCons *c = (WbCons *)(uintptr_t)xs;
-  if (!c) return 0;
+  if (!c) wb_empty_fail("head");
   if (c->elem_tag != WB_TAG_INT) wb_tag_fail("head", WB_TAG_INT, c->elem_tag);
   return c->head;
 }
@@ -396,28 +411,29 @@ int64_t _CG_wb_head_tag(int64_t xs) {
 
 const char *_CG_wb_head_str(int64_t xs) {
   WbCons *c = (WbCons *)(uintptr_t)xs;
-  if (!c) return "";
+  if (!c) wb_empty_fail("head_str");
   if (c->elem_tag != WB_TAG_STR) wb_tag_fail("head_str", WB_TAG_STR, c->elem_tag);
   return c->head ? (const char *)(uintptr_t)c->head : "";
 }
 
 int8_t _CG_wb_head_bool(int64_t xs) {
   WbCons *c = (WbCons *)(uintptr_t)xs;
-  if (!c) return 0;
+  if (!c) wb_empty_fail("head_bool");
   if (c->elem_tag != WB_TAG_BOOL) wb_tag_fail("head_bool", WB_TAG_BOOL, c->elem_tag);
   return c->head != 0 ? 1 : 0;
 }
 
 int64_t _CG_wb_head_list(int64_t xs) {
   WbCons *c = (WbCons *)(uintptr_t)xs;
-  if (!c) return 0;
+  if (!c) wb_empty_fail("head_list");
   if (c->elem_tag != WB_TAG_LIST) wb_tag_fail("head_list", WB_TAG_LIST, c->elem_tag);
   return c->head;
 }
 
 int64_t _CG_wb_tail(int64_t xs) {
   WbCons *c = (WbCons *)(uintptr_t)xs;
-  return c ? (int64_t)(uintptr_t)c->tail : 0;
+  if (!c) wb_empty_fail("tail");
+  return (int64_t)(uintptr_t)c->tail;
 }
 
 int64_t _CG_wb_is_nil(int64_t xs) { return xs == 0 ? 1 : 0; }
@@ -429,8 +445,8 @@ int64_t _CG_wb_list_len(int64_t xs) {
 }
 
 int64_t _CG_wb_match_fail(void) {
-  fprintf(stderr, "langwb: no pattern matched the value\n");
-  exit(1);
+  wb_fail("no pattern matched the value");
+  return 0;
 }
 
 void _CG_wb_emit_i64(int64_t v) {

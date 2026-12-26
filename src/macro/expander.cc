@@ -505,14 +505,18 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     ctx.set_intro_scope(intro);
     AnalysisRound &r1 = analysis_round();
     const bool asked_before = r1.asked_final;
+    const size_t errors_before = diag::error_count();
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
     if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
       r1.note_waiting(syntax::form_display_name(node), node);
     }
     form_origin_symbols()[syntax::form_display_name(node)].insert(node->symbol);
     if (!expanded) {
-      diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
-                  "form macro '%s' failed\n", node->symbol.c_str());
+      // (The macro's own error says why, if it gave one.)
+      if (diag::error_count() == errors_before) {
+        diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
+                    "form macro '%s' failed\n", node->symbol.c_str());
+      }
       return nullptr;
     }
     if (expanded != flipped_in) {
@@ -999,14 +1003,18 @@ syntax::SyntaxObj *MacroExpander::expand_head(
     ctx.set_intro_scope(intro);
     AnalysisRound &r1 = analysis_round();
     const bool asked_before = r1.asked_final;
+    const size_t errors_before = diag::error_count();
     syntax::SyntaxObj *expanded = it->second(flipped_in, ctx);
     if (phase_ == 1 && r1.active && !asked_before && r1.asked_final) {
       r1.note_waiting(syntax::form_display_name(node), node);
     }
     form_origin_symbols()[syntax::form_display_name(node)].insert(node->symbol);
     if (!expanded) {
-      diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
-                  "form macro '%s' failed\n", node->symbol.c_str());
+      // (The macro's own error says why, if it gave one.)
+      if (diag::error_count() == errors_before) {
+        diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
+                    "form macro '%s' failed\n", node->symbol.c_str());
+      }
       return nullptr;
     }
     if (expanded != flipped_in) {

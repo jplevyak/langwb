@@ -62,6 +62,24 @@ for_syntax own_threads => fn(u) =>
 # `match e { Pat => e, ... }`, lowered as MLite lowers `case`:
 #   { let __m__ = e; if variant_matches(__m__, "C", n, "C(..)") { ... } else ... }
 for_syntax own_pat_vars => fn(p) => syntax_children_named(syntax_child(p, 2), "pat_var");
+# A pattern's names for parts: `true` and `false` are values, not names, and
+# a name is given once. Reports the first that isn't so.
+for_syntax own_is_bool => fn(id) =>
+  if syntax_text_is(id, "true") then true else syntax_text_is(id, "false");
+for_syntax own_named => fn(vs, id) =>
+  if is_nil(vs) != 0 then false
+  else if string_equal(syntax_text(syntax_child(head(vs), 0)), syntax_text(id)) then true
+  else own_named(tail(vs), id);
+for_syntax own_check_vars => fn(vs) =>
+  if is_nil(vs) != 0 then 0
+  else
+    let v = syntax_child(head(vs), 0) in
+    if syntax_text_is(v, "_") then own_check_vars(tail(vs))
+    else if own_is_bool(v) then
+      syntax_error(v, cat3("'", syntax_text(v), "' can't be used inside a pattern: name the part, and match it in the arm"))
+    else if own_named(tail(vs), v) then
+      syntax_error(v, cat3("'", syntax_text(v), "' is named twice in one pattern"))
+    else own_check_vars(tail(vs));
 for_syntax own_shown_vars => fn(vs) =>
   if is_nil(tail(vs)) != 0 then syntax_text(head(vs))
   else cat3(syntax_text(head(vs)), ", ", own_shown_vars(tail(vs)));
@@ -103,6 +121,9 @@ for_syntax own_arm_lower => fn(arm, acc, binds) =>
   if syntax_production_is(p, "pat_int") then
     syntax_template("expr", "if __m__ == $1 { $2 } else { $3 }",
                     syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
+  else if (if syntax_production_is(p, "pat_var") then own_is_bool(syntax_child(p, 0)) else false) then
+    syntax_template("expr", "if __m__ == $1 { $2 } else { $3 }",
+                    syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
   else if syntax_production_is(p, "pat_var") then
     (if syntax_text_is(syntax_child(p, 0), "_") then
        (if binds then syntax_template("expr", "{ let $1 = __m__; $2 }", syntax_identifier_like(syntax_child(p, 0), "__w__"), body)
@@ -114,6 +135,7 @@ for_syntax own_arm_lower => fn(arm, acc, binds) =>
   else
     let ctor = syntax_text(syntax_child(p, 0)) in
     let vs = own_pat_vars(p) in
+    let checked = own_check_vars(vs) in
     syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) { $4 } else { $5 }",
                     syntax_parse("expr", quote(ctor)), syntax_int64(list_len(vs)),
                     syntax_parse("expr", quote(cat3(ctor, "(", cat3(own_shown_vars(vs), ")", "")))),
@@ -830,6 +852,7 @@ form_macro drop_item =>
   let ctor = syntax_text(syntax_child(c, 1)) in
   let body = syntax_child(c, syntax_child_count(c) - 1) in
   let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
+  own_check_vars(vs);
   compile_time_set(cat3("own_drop:", ctor, ""), 1);
   compile_time_set("own_drops", 1);
   syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),
@@ -1479,7 +1502,10 @@ for_syntax own_borrow => fn(id, place, mutable, l) => own_entry7(id, 0, 0 - 1, p
 for_syntax own_is_borrow_alias => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in
   if syntax_is_identifier(u) then own_is_borrow_local(moved, u) else false;
-for_syntax own_borrow_kind => fn(rhs, moved) => own_nth(own_find(moved, own_unwrap(rhs), 0), 4);
+# 0 for a variable with no entry: it is no borrow.
+for_syntax own_borrow_kind => fn(rhs, moved) =>
+  let e = own_find(moved, own_unwrap(rhs), 0) in
+  if is_nil(e) != 0 then 0 else own_nth(e, 4);
 
 # An action on place `r.f` at `act`, of kind `ck` (1 lend mutably, 2 lend,
 # 3 move, 4 assign, 5 use): each live borrow of an overlapping place it
