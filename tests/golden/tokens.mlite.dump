@@ -1,0 +1,618 @@
+=== IFA AnalysisAttrs ===
+expr "let val __id__ = 4 in __body__ end" [id=4828 type=int64]
+  [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=4839 type=int64 const=4]
+  expr "4" [id=4833 type=int64 const=4]
+  module "" [id=4827 type=int64]
+      [a-zA-Z_][a-zA-Z0-9_]* "value" [id=3695 type=__wb_deffn_value_1]
+            [a-zA-Z_][a-zA-Z0-9_]* "t" [id=3700 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+        expr "case t of
+    Word("one") => 1
+  | Word("two") => 2
+  | Word(_) => 0
+  | Sign(-1) => 100
+  | Sign(1) => 200
+  | Sign(_) => 300
+  | End => 400
+  end" [id=3704 type=int64 ctr=3]
+          expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4058 type=int64 ctr=3]
+            [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4061 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+            expr "t" [id=3707 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4661 type=int64 ctr=3]
+              expr "if __wb_t1__ then __wb_t2__ else false" [id=4630 type=bool ctr=3]
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4573 type=bool ctr=3]
+                    expr "__m__" [id=4571 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                expr "__wb_t1__ == __wb_t2__" [id=4621 type=bool]
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4600 type=string]
+                      expr "__m__" [id=4840 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                  expr ""one"" [id=4628 type=string]
+                expr "false" [id=4638 type=int64 const=0]
+              expr "1" [id=3723 type=int64 const=1]
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4561 type=int64 ctr=3]
+                expr "if __wb_t1__ then __wb_t2__ else false" [id=4530 type=bool ctr=3]
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4473 type=bool ctr=3]
+                      expr "__m__" [id=4471 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                  expr "__wb_t1__ == __wb_t2__" [id=4521 type=bool]
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4500 type=string]
+                        expr "__m__" [id=4842 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                    expr ""two"" [id=4528 type=string]
+                  expr "false" [id=4538 type=int64 const=0]
+                expr "2" [id=3740 type=int64 const=2]
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4461 type=int64 ctr=3]
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4392 type=bool ctr=3]
+                      expr "__m__" [id=4390 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                  expr "0" [id=3756 type=int64 const=0]
+                  expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4380 type=int64 ctr=2]
+                    expr "if __wb_t1__ then __wb_t2__ else false" [id=4349 type=bool ctr=2]
+                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4288 type=bool ctr=2]
+                          expr "__m__" [id=4286 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                      expr "__wb_t1__ == __wb_t2__" [id=4336 type=bool]
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4315 type=int64]
+                            expr "__m__" [id=4844 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                        expr "-1" [id=4343 type=int64 const=-1]
+                          expr "(0 - __wb_h_a__)" [id=4671 type=int64 const=-1]
+                            expr "0 - __wb_h_a__" [id=4673 type=int64 const=-1]
+                              expr "0" [id=4674 type=int64 const=0]
+                              expr "1" [id=4347 type=int64 const=1]
+                      expr "false" [id=4357 type=int64 const=0]
+                    expr "100" [id=3772 type=int64 const=100]
+                    expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4276 type=int64 ctr=2]
+                      expr "if __wb_t1__ then __wb_t2__ else false" [id=4245 type=bool ctr=2]
+                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4188 type=bool ctr=2]
+                            expr "__m__" [id=4186 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                        expr "__wb_t1__ == __wb_t2__" [id=4236 type=bool]
+                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4215 type=int64]
+                              expr "__m__" [id=4846 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                          expr "1" [id=4243 type=int64 const=1]
+                        expr "false" [id=4253 type=int64 const=0]
+                      expr "200" [id=3788 type=int64 const=200]
+                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4176 type=int64 ctr=2]
+                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4107 type=bool ctr=2]
+                            expr "__m__" [id=4105 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                        expr "300" [id=3804 type=int64 const=300]
+                        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4095 type=int64 const=400]
+                          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=4076 type=bool const=1]
+                              expr "__m__" [id=4074 type=Tok::End|Tok::Sign|Tok::Word fields={_tag,s,n} ctr=3]
+                          expr "400" [id=3813 type=int64 const=400]
+                          expr "match_failure()" [id=4069]
+    expr "println(value(Word("one")) + value(Word("two")) + value(Word("ten")))" [id=4682 type=int64]
+        expr "value(Word("one")) + value(Word("two")) + value(Word("ten"))" [id=4687 type=int64]
+          expr "value(Word("one")) + value(Word("two"))" [id=4688 type=int64]
+            expr "value(Word("one"))" [id=4689 type=int64]
+              expr "value" [id=4690 type=__wb_deffn_value_1]
+                expr "Word("one")" [id=4694 type=Tok::Word fields={s}]
+                    expr ""one"" [id=4699 type=string]
+            expr "value(Word("two"))" [id=4707 type=int64]
+              expr "value" [id=4708 type=__wb_deffn_value_1]
+                expr "Word("two")" [id=4712 type=Tok::Word fields={s}]
+                    expr ""two"" [id=4717 type=string]
+          expr "value(Word("ten"))" [id=4725 type=int64]
+            expr "value" [id=4726 type=__wb_deffn_value_1]
+              expr "Word("ten")" [id=4730 type=Tok::Word fields={s}]
+                  expr ""ten"" [id=4735 type=string]
+    expr "println(value(Sign(0 - 1)))" [id=4744 type=int64]
+        expr "value(Sign(0 - 1))" [id=4749 type=int64]
+          expr "value" [id=4750 type=__wb_deffn_value_1]
+            expr "Sign(0 - 1)" [id=4754 type=Tok::Sign fields={n}]
+                expr "0 - 1" [id=4759 type=int64 const=-1]
+                  expr "0" [id=4760 type=int64 const=0]
+                  expr "1" [id=4764 type=int64 const=1]
+    expr "println(value(Sign(1)) + value(Sign(5)) + value(End))" [id=4773 type=int64]
+        expr "value(Sign(1)) + value(Sign(5)) + value(End)" [id=4778 type=int64]
+          expr "value(Sign(1)) + value(Sign(5))" [id=4779 type=int64]
+            expr "value(Sign(1))" [id=4780 type=int64]
+              expr "value" [id=4781 type=__wb_deffn_value_1]
+                expr "Sign(1)" [id=4785 type=Tok::Sign fields={n}]
+                    expr "1" [id=4790 type=int64 const=1]
+            expr "value(Sign(5))" [id=4798 type=int64]
+              expr "value" [id=4799 type=__wb_deffn_value_1]
+                expr "Sign(5)" [id=4803 type=Tok::Sign fields={n}]
+                    expr "5" [id=4808 type=int64 const=5]
+          expr "value(End)" [id=4816 type=int64 const=400]
+            expr "value" [id=4817 type=__wb_deffn_value_1]
+              expr "End" [id=4821 type=Tok::End fields={_tag}]
+=== Expanded SyntaxObj ===
+expr "let val __id__ = 4 in __body__ end" {2,7}
+  let "let" {2,7}
+  val "val" {2,7}
+  [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" {8}
+  = "=" {2,7}
+  expr "4" {2,7}
+    [0-9]+ "4" {2,7}
+  in "in" {2,7}
+  module "" {8}
+    stmt "fun value(t) =
+  case t of
+    Word("one") => 1
+  | Word("two") => 2
+  | Word(_) => 0
+  | Sign(-1) => 100
+  | Sign(1) => 200
+  | Sign(_) => 300
+  | End => 400
+  end" {1,8,9}
+      fun "fun" {1,8,9}
+      [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+      fun_rhs "(t) =
+  case t of
+    Word("one") => 1
+  | Word("two") => 2
+  | Word(_) => 0
+  | Sign(-1) => 100
+  | Sign(1) => 200
+  | Sign(_) => 300
+  | End => 400
+  end" {1,8,9}
+        ( "(" {1,8,9}
+        params "t" {1,3,8,9,10}
+          [a-zA-Z_][a-zA-Z0-9_]* "t" {1,3,8,9,10}
+          params__16 "" {1,3,8,9,10}
+        ) ")" {1,8,9}
+        = "=" {1,8,9}
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" {2,4,8,9,10}
+          let "let" {2,4,8,9,10}
+          val "val" {2,4,8,9,10}
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+          = "=" {2,4,8,9,10}
+          expr "t" {1,3,8,9,10}
+            [a-zA-Z_][a-zA-Z0-9_]* "t" {1,3,8,9,10}
+          in "in" {2,4,8,9,10}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+            if "if" {2,4,5,8,9,10,11}
+            expr "if __wb_t1__ then __wb_t2__ else false" {2,4,5,8,9,10,11}
+              if "if" {2,4,5,8,9,10,11}
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                expr "variant_matches" {2,4,5,8,9,10,11}
+                  [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                ( "(" {2,4,5,8,9,10,11}
+                args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                  expr "__m__" {2,4,5,8,9,10,11}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                  args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                    args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                      , "," {2,4,5,8,9,10,11}
+                      expr ""Word"" {2,4,5,8,9,10,11}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Word"" {2,4,5,8,9,10,11}
+                    args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                      , "," {2,4,5,8,9,10,11}
+                      expr "1" {2,4,5,8,9,10,11}
+                        [0-9]+ "1" {2,4,5,8,9,10,11}
+                    args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                      , "," {2,4,5,8,9,10,11}
+                      expr ""Word(\"one\")"" {2,4,5,8,9,10,11}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Word(\"one\")"" {2,4,5,8,9,10,11}
+                ) ")" {2,4,5,8,9,10,11}
+              then "then" {2,4,5,8,9,10,11}
+              expr "__wb_t1__ == __wb_t2__" {2,4,5,8,9,10,11}
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,4,5,8,9,10,11}
+                  expr "variant_field" {2,4,5,8,9,10,11}
+                    [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,4,5,8,9,10,11}
+                  ( "(" {2,4,5,8,9,10,11}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                    expr "__m__" {2,4,5,8,9,10,11}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                    args__13 ", __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr ""Word"" {2,4,5,8,9,10,11}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Word"" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr "0" {2,4,5,8,9,10,11}
+                          [0-9]+ "0" {2,4,5,8,9,10,11}
+                  ) ")" {2,4,5,8,9,10,11}
+                eq_op "==" {2,4,5,8,9,10,11}
+                  == "==" {2,4,5,8,9,10,11}
+                expr ""one"" {2,4,5,8,9,10,11}
+                  \"([^\"\\\\]|\\\\[^])*\" ""one"" {2,4,5,8,9,10,11}
+              else "else" {2,4,5,8,9,10,11}
+              expr "false" {2,4,5,8,9,10,11}
+                [a-zA-Z_][a-zA-Z0-9_]* "false" {2,4,5,8,9,10,11}
+            then "then" {2,4,5,8,9,10,11}
+            expr "1" {1,3,5,8,9,10,11}
+              [0-9]+ "1" {1,3,5,8,9,10,11}
+            else "else" {2,4,5,8,9,10,11}
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+              if "if" {2,4,5,8,9,10,11}
+              expr "if __wb_t1__ then __wb_t2__ else false" {2,4,5,8,9,10,11}
+                if "if" {2,4,5,8,9,10,11}
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                  expr "variant_matches" {2,4,5,8,9,10,11}
+                    [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                  ( "(" {2,4,5,8,9,10,11}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                    expr "__m__" {2,4,5,8,9,10,11}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr ""Word"" {2,4,5,8,9,10,11}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Word"" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr "1" {2,4,5,8,9,10,11}
+                          [0-9]+ "1" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr ""Word(\"two\")"" {2,4,5,8,9,10,11}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Word(\"two\")"" {2,4,5,8,9,10,11}
+                  ) ")" {2,4,5,8,9,10,11}
+                then "then" {2,4,5,8,9,10,11}
+                expr "__wb_t1__ == __wb_t2__" {2,4,5,8,9,10,11}
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,4,5,8,9,10,11}
+                    expr "variant_field" {2,4,5,8,9,10,11}
+                      [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,4,5,8,9,10,11}
+                    ( "(" {2,4,5,8,9,10,11}
+                    args "__wb_t1__, __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                      expr "__m__" {2,4,5,8,9,10,11}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                      args__13 ", __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                        args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                          , "," {2,4,5,8,9,10,11}
+                          expr ""Word"" {2,4,5,8,9,10,11}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Word"" {2,4,5,8,9,10,11}
+                        args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                          , "," {2,4,5,8,9,10,11}
+                          expr "0" {2,4,5,8,9,10,11}
+                            [0-9]+ "0" {2,4,5,8,9,10,11}
+                    ) ")" {2,4,5,8,9,10,11}
+                  eq_op "==" {2,4,5,8,9,10,11}
+                    == "==" {2,4,5,8,9,10,11}
+                  expr ""two"" {2,4,5,8,9,10,11}
+                    \"([^\"\\\\]|\\\\[^])*\" ""two"" {2,4,5,8,9,10,11}
+                else "else" {2,4,5,8,9,10,11}
+                expr "false" {2,4,5,8,9,10,11}
+                  [a-zA-Z_][a-zA-Z0-9_]* "false" {2,4,5,8,9,10,11}
+              then "then" {2,4,5,8,9,10,11}
+              expr "2" {1,3,5,8,9,10,11}
+                [0-9]+ "2" {1,3,5,8,9,10,11}
+              else "else" {2,4,5,8,9,10,11}
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+                if "if" {2,4,5,8,9,10,11}
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                  expr "variant_matches" {2,4,5,8,9,10,11}
+                    [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                  ( "(" {2,4,5,8,9,10,11}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                    expr "__m__" {2,4,5,8,9,10,11}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr ""Word"" {2,4,5,8,9,10,11}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Word"" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr "1" {2,4,5,8,9,10,11}
+                          [0-9]+ "1" {2,4,5,8,9,10,11}
+                      args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                        , "," {2,4,5,8,9,10,11}
+                        expr ""Word(_)"" {2,4,5,8,9,10,11}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Word(_)"" {2,4,5,8,9,10,11}
+                  ) ")" {2,4,5,8,9,10,11}
+                then "then" {2,4,5,8,9,10,11}
+                expr "0" {1,3,5,8,9,10,11}
+                  [0-9]+ "0" {1,3,5,8,9,10,11}
+                else "else" {2,4,5,8,9,10,11}
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+                  if "if" {2,4,5,8,9,10,11}
+                  expr "if __wb_t1__ then __wb_t2__ else false" {2,4,5,8,9,10,11}
+                    if "if" {2,4,5,8,9,10,11}
+                    expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                      expr "variant_matches" {2,4,5,8,9,10,11}
+                        [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                      ( "(" {2,4,5,8,9,10,11}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                        expr "__m__" {2,4,5,8,9,10,11}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                        args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                          args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                            , "," {2,4,5,8,9,10,11}
+                            expr ""Sign"" {2,4,5,8,9,10,11}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Sign"" {2,4,5,8,9,10,11}
+                          args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                            , "," {2,4,5,8,9,10,11}
+                            expr "1" {2,4,5,8,9,10,11}
+                              [0-9]+ "1" {2,4,5,8,9,10,11}
+                          args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                            , "," {2,4,5,8,9,10,11}
+                            expr ""Sign(-1)"" {2,4,5,8,9,10,11}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Sign(-1)"" {2,4,5,8,9,10,11}
+                      ) ")" {2,4,5,8,9,10,11}
+                    then "then" {2,4,5,8,9,10,11}
+                    expr "__wb_t1__ == __wb_t2__" {2,4,5,8,9,10,11}
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,4,5,8,9,10,11}
+                        expr "variant_field" {2,4,5,8,9,10,11}
+                          [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,4,5,8,9,10,11}
+                        ( "(" {2,4,5,8,9,10,11}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                          expr "__m__" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                          args__13 ", __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr ""Sign"" {2,4,5,8,9,10,11}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Sign"" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr "0" {2,4,5,8,9,10,11}
+                                [0-9]+ "0" {2,4,5,8,9,10,11}
+                        ) ")" {2,4,5,8,9,10,11}
+                      eq_op "==" {2,4,5,8,9,10,11}
+                        == "==" {2,4,5,8,9,10,11}
+                      expr "(0 - __wb_h_a__)" {2,6,8,9,10,11}
+                        ( "(" {2,6,8,9,10,11}
+                        expr "0 - __wb_h_a__" {2,6,8,9,10,11}
+                          expr "0" {2,6,8,9,10,11}
+                            [0-9]+ "0" {2,6,8,9,10,11}
+                          add_op "-" {2,6,8,9,10,11}
+                            - "-" {2,6,8,9,10,11}
+                          expr "1" {2,4,5,8,9,10,11}
+                            [0-9]+ "1" {2,4,5,8,9,10,11}
+                        ) ")" {2,6,8,9,10,11}
+                    else "else" {2,4,5,8,9,10,11}
+                    expr "false" {2,4,5,8,9,10,11}
+                      [a-zA-Z_][a-zA-Z0-9_]* "false" {2,4,5,8,9,10,11}
+                  then "then" {2,4,5,8,9,10,11}
+                  expr "100" {1,3,5,8,9,10,11}
+                    [0-9]+ "100" {1,3,5,8,9,10,11}
+                  else "else" {2,4,5,8,9,10,11}
+                  expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+                    if "if" {2,4,5,8,9,10,11}
+                    expr "if __wb_t1__ then __wb_t2__ else false" {2,4,5,8,9,10,11}
+                      if "if" {2,4,5,8,9,10,11}
+                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                        expr "variant_matches" {2,4,5,8,9,10,11}
+                          [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                        ( "(" {2,4,5,8,9,10,11}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                          expr "__m__" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                          args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr ""Sign"" {2,4,5,8,9,10,11}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Sign"" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr "1" {2,4,5,8,9,10,11}
+                                [0-9]+ "1" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr ""Sign(1)"" {2,4,5,8,9,10,11}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Sign(1)"" {2,4,5,8,9,10,11}
+                        ) ")" {2,4,5,8,9,10,11}
+                      then "then" {2,4,5,8,9,10,11}
+                      expr "__wb_t1__ == __wb_t2__" {2,4,5,8,9,10,11}
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,4,5,8,9,10,11}
+                          expr "variant_field" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,4,5,8,9,10,11}
+                          ( "(" {2,4,5,8,9,10,11}
+                          args "__wb_t1__, __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                            expr "__m__" {2,4,5,8,9,10,11}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                            args__13 ", __wb_t2__, __wb_t3__" {2,4,5,8,9,10,11}
+                              args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                                , "," {2,4,5,8,9,10,11}
+                                expr ""Sign"" {2,4,5,8,9,10,11}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Sign"" {2,4,5,8,9,10,11}
+                              args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                                , "," {2,4,5,8,9,10,11}
+                                expr "0" {2,4,5,8,9,10,11}
+                                  [0-9]+ "0" {2,4,5,8,9,10,11}
+                          ) ")" {2,4,5,8,9,10,11}
+                        eq_op "==" {2,4,5,8,9,10,11}
+                          == "==" {2,4,5,8,9,10,11}
+                        expr "1" {2,4,5,8,9,10,11}
+                          [0-9]+ "1" {2,4,5,8,9,10,11}
+                      else "else" {2,4,5,8,9,10,11}
+                      expr "false" {2,4,5,8,9,10,11}
+                        [a-zA-Z_][a-zA-Z0-9_]* "false" {2,4,5,8,9,10,11}
+                    then "then" {2,4,5,8,9,10,11}
+                    expr "200" {1,3,5,8,9,10,11}
+                      [0-9]+ "200" {1,3,5,8,9,10,11}
+                    else "else" {2,4,5,8,9,10,11}
+                    expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+                      if "if" {2,4,5,8,9,10,11}
+                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,4,5,8,9,10,11}
+                        expr "variant_matches" {2,4,5,8,9,10,11}
+                          [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                        ( "(" {2,4,5,8,9,10,11}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                          expr "__m__" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                          args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr ""Sign"" {2,4,5,8,9,10,11}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Sign"" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t3__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr "1" {2,4,5,8,9,10,11}
+                                [0-9]+ "1" {2,4,5,8,9,10,11}
+                            args__12 ", __wb_t4__" {2,4,5,8,9,10,11}
+                              , "," {2,4,5,8,9,10,11}
+                              expr ""Sign(_)"" {2,4,5,8,9,10,11}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Sign(_)"" {2,4,5,8,9,10,11}
+                        ) ")" {2,4,5,8,9,10,11}
+                      then "then" {2,4,5,8,9,10,11}
+                      expr "300" {1,3,5,8,9,10,11}
+                        [0-9]+ "300" {1,3,5,8,9,10,11}
+                      else "else" {2,4,5,8,9,10,11}
+                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,4,5,8,9,10,11}
+                        if "if" {2,4,5,8,9,10,11}
+                        expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {2,4,5,8,9,10,11}
+                          expr "variant_matches" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,4,5,8,9,10,11}
+                          ( "(" {2,4,5,8,9,10,11}
+                          args "__wb_t1__, __wb_t2__, 0" {2,4,5,8,9,10,11}
+                            expr "__m__" {2,4,5,8,9,10,11}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,4,5,8,9,10,11}
+                            args__13 ", __wb_t2__, 0" {2,4,5,8,9,10,11}
+                              args__12 ", __wb_t2__" {2,4,5,8,9,10,11}
+                                , "," {2,4,5,8,9,10,11}
+                                expr ""End"" {2,4,5,8,9,10,11}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""End"" {2,4,5,8,9,10,11}
+                              args__12 ", 0" {2,4,5,8,9,10,11}
+                                , "," {2,4,5,8,9,10,11}
+                                expr "0" {2,4,5,8,9,10,11}
+                                  [0-9]+ "0" {2,4,5,8,9,10,11}
+                          ) ")" {2,4,5,8,9,10,11}
+                        then "then" {2,4,5,8,9,10,11}
+                        expr "400" {1,3,5,8,9,10,11}
+                          [0-9]+ "400" {1,3,5,8,9,10,11}
+                        else "else" {2,4,5,8,9,10,11}
+                        expr "match_failure()" {2,4,5,8,9,10,11}
+                          expr "match_failure" {2,4,5,8,9,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "match_failure" {2,4,5,8,9,10,11}
+                          ( "(" {2,4,5,8,9,10,11}
+                          ) ")" {2,4,5,8,9,10,11}
+          end "end" {2,4,8,9,10}
+    expr "println(value(Word("one")) + value(Word("two")) + value(Word("ten")))" {1,8,9}
+      expr "println" {1,8,9}
+        [a-zA-Z_][a-zA-Z0-9_]* "println" {1,8,9}
+      ( "(" {1,8,9}
+      args "value(Word("one")) + value(Word("two")) + value(Word("ten"))" {1,8,9}
+        expr "value(Word("one")) + value(Word("two")) + value(Word("ten"))" {1,8,9}
+          expr "value(Word("one")) + value(Word("two"))" {1,8,9}
+            expr "value(Word("one"))" {1,8,9}
+              expr "value" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+              ( "(" {1,8,9}
+              args "Word("one")" {1,8,9}
+                expr "Word("one")" {1,8,9}
+                  expr "Word" {1,8,9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "Word" {1,8,9}
+                  ( "(" {1,8,9}
+                  args ""one"" {1,8,9}
+                    expr ""one"" {1,8,9}
+                      \"([^\"\\\\]|\\\\[^])*\" ""one"" {1,8,9}
+                    args__13 "" {1,8,9}
+                  ) ")" {1,8,9}
+                args__13 "" {1,8,9}
+              ) ")" {1,8,9}
+            add_op "+" {1,8,9}
+              + "+" {1,8,9}
+            expr "value(Word("two"))" {1,8,9}
+              expr "value" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+              ( "(" {1,8,9}
+              args "Word("two")" {1,8,9}
+                expr "Word("two")" {1,8,9}
+                  expr "Word" {1,8,9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "Word" {1,8,9}
+                  ( "(" {1,8,9}
+                  args ""two"" {1,8,9}
+                    expr ""two"" {1,8,9}
+                      \"([^\"\\\\]|\\\\[^])*\" ""two"" {1,8,9}
+                    args__13 "" {1,8,9}
+                  ) ")" {1,8,9}
+                args__13 "" {1,8,9}
+              ) ")" {1,8,9}
+          add_op "+" {1,8,9}
+            + "+" {1,8,9}
+          expr "value(Word("ten"))" {1,8,9}
+            expr "value" {1,8,9}
+              [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+            ( "(" {1,8,9}
+            args "Word("ten")" {1,8,9}
+              expr "Word("ten")" {1,8,9}
+                expr "Word" {1,8,9}
+                  [a-zA-Z_][a-zA-Z0-9_]* "Word" {1,8,9}
+                ( "(" {1,8,9}
+                args ""ten"" {1,8,9}
+                  expr ""ten"" {1,8,9}
+                    \"([^\"\\\\]|\\\\[^])*\" ""ten"" {1,8,9}
+                  args__13 "" {1,8,9}
+                ) ")" {1,8,9}
+              args__13 "" {1,8,9}
+            ) ")" {1,8,9}
+        args__13 "" {1,8,9}
+      ) ")" {1,8,9}
+    expr "println(value(Sign(0 - 1)))" {1,8,9}
+      expr "println" {1,8,9}
+        [a-zA-Z_][a-zA-Z0-9_]* "println" {1,8,9}
+      ( "(" {1,8,9}
+      args "value(Sign(0 - 1))" {1,8,9}
+        expr "value(Sign(0 - 1))" {1,8,9}
+          expr "value" {1,8,9}
+            [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+          ( "(" {1,8,9}
+          args "Sign(0 - 1)" {1,8,9}
+            expr "Sign(0 - 1)" {1,8,9}
+              expr "Sign" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "Sign" {1,8,9}
+              ( "(" {1,8,9}
+              args "0 - 1" {1,8,9}
+                expr "0 - 1" {1,8,9}
+                  expr "0" {1,8,9}
+                    [0-9]+ "0" {1,8,9}
+                  add_op "-" {1,8,9}
+                    - "-" {1,8,9}
+                  expr "1" {1,8,9}
+                    [0-9]+ "1" {1,8,9}
+                args__13 "" {1,8,9}
+              ) ")" {1,8,9}
+            args__13 "" {1,8,9}
+          ) ")" {1,8,9}
+        args__13 "" {1,8,9}
+      ) ")" {1,8,9}
+    expr "println(value(Sign(1)) + value(Sign(5)) + value(End))" {1,8,9}
+      expr "println" {1,8,9}
+        [a-zA-Z_][a-zA-Z0-9_]* "println" {1,8,9}
+      ( "(" {1,8,9}
+      args "value(Sign(1)) + value(Sign(5)) + value(End)" {1,8,9}
+        expr "value(Sign(1)) + value(Sign(5)) + value(End)" {1,8,9}
+          expr "value(Sign(1)) + value(Sign(5))" {1,8,9}
+            expr "value(Sign(1))" {1,8,9}
+              expr "value" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+              ( "(" {1,8,9}
+              args "Sign(1)" {1,8,9}
+                expr "Sign(1)" {1,8,9}
+                  expr "Sign" {1,8,9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "Sign" {1,8,9}
+                  ( "(" {1,8,9}
+                  args "1" {1,8,9}
+                    expr "1" {1,8,9}
+                      [0-9]+ "1" {1,8,9}
+                    args__13 "" {1,8,9}
+                  ) ")" {1,8,9}
+                args__13 "" {1,8,9}
+              ) ")" {1,8,9}
+            add_op "+" {1,8,9}
+              + "+" {1,8,9}
+            expr "value(Sign(5))" {1,8,9}
+              expr "value" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+              ( "(" {1,8,9}
+              args "Sign(5)" {1,8,9}
+                expr "Sign(5)" {1,8,9}
+                  expr "Sign" {1,8,9}
+                    [a-zA-Z_][a-zA-Z0-9_]* "Sign" {1,8,9}
+                  ( "(" {1,8,9}
+                  args "5" {1,8,9}
+                    expr "5" {1,8,9}
+                      [0-9]+ "5" {1,8,9}
+                    args__13 "" {1,8,9}
+                  ) ")" {1,8,9}
+                args__13 "" {1,8,9}
+              ) ")" {1,8,9}
+          add_op "+" {1,8,9}
+            + "+" {1,8,9}
+          expr "value(End)" {1,8,9}
+            expr "value" {1,8,9}
+              [a-zA-Z_][a-zA-Z0-9_]* "value" {1,8,9}
+            ( "(" {1,8,9}
+            args "End" {1,8,9}
+              expr "End" {1,8,9}
+                [a-zA-Z_][a-zA-Z0-9_]* "End" {1,8,9}
+              args__13 "" {1,8,9}
+            ) ")" {1,8,9}
+        args__13 "" {1,8,9}
+      ) ")" {1,8,9}
+  end "end" {2,7}
+3
+100
+900
+0
+exit 0

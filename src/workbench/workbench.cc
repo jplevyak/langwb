@@ -235,6 +235,156 @@ void reserve_evaluation_heap() {
 }
 
 namespace {
+
+// A pattern of minilang's `match`, taken apart (Step 23): the tests a value
+// must pass, in order, and the names it gives to parts. Both are
+// template text over the matched value, `__m__`; a test is only evaluated when those
+// before it hold, so it may take apart what they found.
+struct MatchPattern {
+  struct Test {
+    std::string text;
+    syntax::SyntaxObj *at;  // where to report it; null for the whole match
+  };
+  std::vector<Test> tests;
+  std::vector<std::pair<syntax::SyntaxObj *, std::string>> binds;
+
+  static bool is_ctor(const std::string &t) { return !t.empty() && t[0] >= 'A' && t[0] <= 'Z'; }
+  static bool is_bool(const std::string &t) { return t == "true" || t == "false"; }
+  static bool is_number(const std::string &t) {
+    return !t.empty() && ((t[0] >= '0' && t[0] <= '9') || t[0] == '-');
+  }
+  static bool fail(const syntax::SyntaxObj *at, const std::string &msg) {
+    diag::emitf(diag::Severity::Error, "macro", syntax::range_of(at), "%s\n", msg.c_str());
+    return false;
+  }
+  // The nodes of `symbol` under `n`, not those inside one.
+  static std::vector<syntax::SyntaxObj *> parts(syntax::SyntaxObj *n, const char *symbol) {
+    std::vector<syntax::SyntaxObj *> out;
+    std::function<void(syntax::SyntaxObj *)> go = [&](syntax::SyntaxObj *c) {
+      if (!c) return;
+      if (c->symbol == symbol) {
+        out.push_back(c);
+        return;
+      }
+      for (syntax::SyntaxObj *k : c->children) go(k);
+    };
+    go(n);
+    return out;
+  }
+  // The pattern as written, for a message about its number of fields.
+  static std::string shown(const syntax::SyntaxObj *n) {
+    if (n->is_terminal) return n->text == "," ? ", " : n->text == ":" ? ": " : n->text == "|" ? " | " : n->text;
+    std::string s;
+    for (const syntax::SyntaxObj *c : n->children) s += shown(c);
+    return s;
+  }
+  static std::string quoted(const std::string &s) {
+    std::string q = "\"";
+    for (char c : s) {
+      if (c == '"' || c == '\\') q += '\\';
+      q += c;
+    }
+    return q + "\"";
+  }
+
+  bool name(syntax::SyntaxObj *id, std::string path) {
+    if (id->text == "_") return true;
+    for (const auto &b : binds) {
+      if (b.first->text == id->text) return fail(id, "'" + id->text + "' is named twice in one pattern");
+    }
+    binds.emplace_back(id, std::move(path));
+    return true;
+  }
+
+  // `path`: the value `pat` is matched against.
+  bool walk(syntax::SyntaxObj *pat, const std::string &path) {
+    const auto &kids = pat->children;
+    if (kids.empty()) return fail(pat, "this pattern can't be matched");
+    syntax::SyntaxObj *first = kids[0];
+    const std::string &tok = first->text;
+    const bool nested = path != "__m__";
+    if (kids.size() == 1) {
+      if (tok[0] == '"') {
+        tests.push_back({path + " == " + tok, nested ? first : nullptr});
+      } else if (is_number(tok)) {
+        if (tok.find_first_of(".eE") != std::string::npos)
+          return fail(first, "a float can't be a pattern: name the value, and compare it in the arm");
+        std::string n = tok[0] == '-' ? "(0 - " + tok.substr(1) + ")" : tok;
+        tests.push_back({path + " == " + n, nested ? first : nullptr});
+      } else if (is_bool(tok)) {
+        tests.push_back({path + " == " + tok, nested ? first : nullptr});
+      } else if (is_ctor(tok)) {
+        tests.push_back({"__wb_is_variant(" + path + ", \"" + tok + "\", 0)", first});
+      } else {
+        return name(first, path);
+      }
+      return true;
+    }
+    if (tok == "[") return walk_list(pat, path);
+    if (tok == "{") {
+      for (syntax::SyntaxObj *f : parts(kids[1], "pat_field")) {
+        std::string field = path + "." + f->children[0]->text;
+        auto sub = parts(f, "match_pat");
+        if (sub.empty()) {
+          const std::string &n = f->children[0]->text;
+          if (is_bool(n) || is_ctor(n)) return fail(f->children[0], "'" + n + "' can't name a part: write '" + n + ": name'");
+          if (!name(f->children[0], field)) return false;
+        } else if (!walk(sub[0], field)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    // `C(p, …)` or `C()`
+    if (!is_ctor(tok) && is_bool(tok)) return fail(first, "'" + tok + "' is no constructor");
+    auto sub = kids.size() == 4 ? parts(kids[2], "match_pat") : std::vector<syntax::SyntaxObj *>{};
+    std::string test = "__wb_is_variant(" + path + ", \"" + tok + "\", " + std::to_string(sub.size());
+    if (!sub.empty()) test += ", " + quoted(shown(pat));
+    tests.push_back({test + ")", first});
+    for (size_t k = 0; k < sub.size(); ++k) {
+      if (!walk(sub[k], "__wb_variant_field(" + path + ", \"" + tok + "\", " + std::to_string(k) + ")")) return false;
+    }
+    return true;
+  }
+
+  // `[]`, `[p, q]`, `[p, q | rest]`. A list's elements carry their type at run
+  // time, so an element is tested for its type first, and one of another type
+  // doesn't match.
+  bool walk_list(syntax::SyntaxObj *pat, std::string path) {
+    const auto &kids = pat->children;
+    const bool open = kids.size() == 5;
+    auto elems = kids.size() > 2 ? parts(kids[1], "match_pat") : std::vector<syntax::SyntaxObj *>{};
+    for (syntax::SyntaxObj *e : elems) {
+      tests.push_back({"is_nil(" + path + ") == 0", nullptr});
+      const std::string &t = e->children[0]->text;
+      const bool one = e->children.size() == 1;
+      const char *read = "head";
+      int tag = -1;
+      if (t == "[") {
+        read = "head_list";
+        tag = 3;
+      } else if (one && t[0] == '"') {
+        read = "head_str";
+        tag = 2;
+      } else if (one && is_bool(t)) {
+        read = "head_bool";
+        tag = 1;
+      } else if (one && is_number(t)) {
+        tag = 0;
+      } else if (!one || is_ctor(t)) {
+        return fail(e->children[0], "a list's element can't be taken apart by '" + shown(e) + "': only numbers, strings, "
+                                    "booleans and lists can be told apart in a list");
+      }
+      if (tag >= 0) tests.push_back({"head_tag(" + path + ") == " + std::to_string(tag), nullptr});
+      if (!walk(e, std::string(read) + "(" + path + ")")) return false;
+      path = "tail(" + path + ")";
+    }
+    if (open) return walk(parts(kids[3], "match_pat")[0], path);
+    tests.push_back({"is_nil(" + path + ") != 0", nullptr});
+    return true;
+  }
+};
+
 // Minilang's library (Step 15 §6): its demo primitives, `c_call`, and its
 // C++ call macros. Every workbench registers the primitives; only minilang
 // (the default workbench) shows them to its programs.
@@ -2035,16 +2185,20 @@ void Workbench::init_default_minilang() {
   ext.add_rule("match_expr", "'match' expr '{' match_arms '}'");
   ext.add_rule("match_arms", "match_arm (',' match_arm)*");
   ext.add_rule("match_arm", "match_pat '=>' expr", "$right 0");
-  ext.add_rule("match_pat", "\"[0-9]+\"");
+  ext.add_rule("match_pat", "\"\\-?[0-9]+\"");
+  // (A float is no pattern: the rule is there to say so.)
+  ext.add_rule("match_pat", "\"\\-?([0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)?|[0-9]+[eE][\\-+]?[0-9]+)\"");
+  ext.add_rule("match_pat", R"d("\"([^\"\\]|\\[^])*\"")d");
   ext.add_rule("match_pat", "'[' ']'");
-  ext.add_rule("match_pat", "'[' \"[a-zA-Z_][a-zA-Z0-9_]*\" '|' \"[a-zA-Z_][a-zA-Z0-9_]*\" ']'");
+  ext.add_rule("match_pat", "'[' pat_args ']'");
+  ext.add_rule("match_pat", "'[' pat_args '|' match_pat ']'");
   ext.add_rule("match_pat", "'{' pat_fields '}'");
   ext.add_rule("match_pat", R"d("[a-zA-Z_][a-zA-Z0-9_]*" '(' pat_args ')')d");
   ext.add_rule("match_pat", R"d("[a-zA-Z_][a-zA-Z0-9_]*" '(' ')')d");
   ext.add_rule("match_pat", "\"[a-zA-Z_][a-zA-Z0-9_]*\"");
-  ext.add_rule("pat_args", R"d("[a-zA-Z_][a-zA-Z0-9_]*" (',' "[a-zA-Z_][a-zA-Z0-9_]*")*)d");
+  ext.add_rule("pat_args", "match_pat (',' match_pat)*");
   ext.add_rule("pat_fields", "pat_field (',' pat_field)*");
-  ext.add_rule("pat_field", "\"[a-zA-Z_][a-zA-Z0-9_]*\" (':' \"[a-zA-Z_][a-zA-Z0-9_]*\")?");
+  ext.add_rule("pat_field", "\"[a-zA-Z_][a-zA-Z0-9_]*\" (':' match_pat)?");
   ext.add_rule("quasiquote_expr", "'`' '[' \"[a-zA-Z_][a-zA-Z0-9_]*\" '|' qq_body ']'");
   ext.add_rule("qq_body", "qq_atom+");
   ext.add_rule("qq_atom", "'[' qq_body? ']'");
@@ -2114,173 +2268,36 @@ void Workbench::init_default_minilang() {
     };
     gather_arms(form->children[3]);
     if (arms.empty()) return nullptr;
-    // A pattern's names for parts (Step 23): `true`, `false` and constructors
-    // are values, not names, and a name is given once.
-    auto names_parts = [](const std::vector<SyntaxObj *> &names) {
-      for (size_t i = 0; i < names.size(); ++i) {
-        const std::string &t = names[i]->text;
-        if (t == "_") continue;
-        if (t == "true" || t == "false" || (t[0] >= 'A' && t[0] <= 'Z')) {
-          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(names[i]),
-                      "'%s' can't be used inside a pattern: name the part, and match it in the arm\n", t.c_str());
-          return false;
-        }
-        for (size_t j = 0; j < i; ++j) {
-          if (names[j]->text != t) continue;
-          diag::emitf(diag::Severity::Error, "macro", syntax::range_of(names[i]),
-                      "'%s' is named twice in one pattern\n", t.c_str());
-          return false;
-        }
-      }
-      return true;
-    };
-
     SyntaxObj *cur = ctx.parse_template("expr", "wb_match_fail()", {}, true);
     for (size_t i = arms.size(); i-- > 0;) {
       SyntaxObj *arm = arms[i];
       if (arm->children.size() < 3) return nullptr;
-      SyntaxObj *pat = arm->children[0];
-      SyntaxObj *body = arm->children[2];
-
-      if (pat->children.size() == 1 && pat->children[0]->is_terminal) {
-        const std::string &tok = pat->children[0]->text;
-        if (!tok.empty() && tok[0] >= '0' && tok[0] <= '9') {
-          cur = ctx.parse_template("expr", "if __m__ == __k__ then __b__ else __n__",
-                                   {{"__k__", pat->children[0]},
-                                    {"__b__", body},
-                                    {"__n__", cur}});
-        } else if (tok == "true" || tok == "false") {
-          cur = ctx.parse_template("expr", "if __m__ == " + tok + " then __b__ else __n__",
-                                   {{"__b__", body}, {"__n__", cur}});
-        } else if (tok == "_") {
-          cur = body;
-        } else if (!tok.empty() && tok[0] >= 'A' && tok[0] <= 'Z') {
-          std::string tmpl =
-              "if __wb_is_variant(__m__, \"" + tok + "\", 0) then __b__ else __n__";
-          cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}}, true);
-          if (cur && cur->core.test >= 0 &&
-              static_cast<size_t>(cur->core.test) < cur->children.size()) {
-            auto *t = cur->children[static_cast<size_t>(cur->core.test)];
-            t->located = true;  // at the pattern
-            t->line = pat->children[0]->line;
-            t->col = pat->children[0]->col;
-            t->end_line = pat->children[0]->end_line;
-            t->end_col = pat->children[0]->end_col;
-            t->scopes = pat->children[0]->scopes;
-          }
-        } else {
-          cur = ctx.parse_template("expr", "let __v__ = __m__ in __b__",
-                                   {{"__v__", pat->children[0]}, {"__b__", body}});
+      MatchPattern pat;
+      if (!pat.walk(arm->children[0], "__m__")) return nullptr;
+      // One test for the whole pattern, then its names (Step 23): the arms
+      // after it are needed in one place only, however deep it is.
+      SyntaxObj *test = nullptr;
+      for (const MatchPattern::Test &t : pat.tests) {
+        SyntaxObj *one = ctx.parse_template("expr", t.text, {}, true);
+        if (!one) return nullptr;
+        if (t.at) {  // at the pattern
+          one->located = true;
+          one->line = t.at->line;
+          one->col = t.at->col;
+          one->end_line = t.at->end_line;
+          one->end_col = t.at->end_col;
+          one->scopes = t.at->scopes;
         }
-      } else if (pat->children.size() == 3 && pat->children[1]->text == "(" &&
-                 pat->children[2]->text == ")") {
-        const std::string &ctor = pat->children[0]->text;
-        std::string tmpl =
-            "if __wb_is_variant(__m__, \"" + ctor + "\", 0) then __b__ else __n__";
-        cur = ctx.parse_template("expr", tmpl, {{"__b__", body}, {"__n__", cur}}, true);
-        if (cur && cur->core.test >= 0 &&
-            static_cast<size_t>(cur->core.test) < cur->children.size()) {
-          auto *t = cur->children[static_cast<size_t>(cur->core.test)];
-          t->located = true;  // at the pattern
-          t->line = pat->children[0]->line;
-          t->col = pat->children[0]->col;
-          t->end_line = pat->children[0]->end_line;
-          t->end_col = pat->children[0]->end_col;
-          t->scopes = pat->children[0]->scopes;
-        }
-      } else if (pat->children.size() == 4 && pat->children[1]->text == "(" &&
-                 pat->children[3]->text == ")") {
-        const std::string &ctor = pat->children[0]->text;
-        std::vector<SyntaxObj *> pvars;
-        std::function<void(SyntaxObj *)> gather_pv = [&](SyntaxObj *n) {
-          if (!n) return;
-          if (n->is_terminal && n->text != ",") {
-            pvars.push_back(n);
-            return;
-          }
-          for (SyntaxObj *c : n->children) gather_pv(c);
-        };
-        gather_pv(pat->children[2]);
-        if (!names_parts(pvars)) return nullptr;
-        SyntaxObj *inner = body;
-        for (size_t pi = pvars.size(); pi-- > 0;) {
-          if (pvars[pi]->text == "_") continue;
-          std::string bind_tmpl = "let __v__ = __wb_variant_field(__m__, \"" + ctor + "\", " +
-                                  std::to_string(pi) + ") in __b__";
-          inner = ctx.parse_template("expr", bind_tmpl, {{"__v__", pvars[pi]}, {"__b__", inner}},
-                                     true);
-        }
-        std::string shown = ctor + "(";
-        for (size_t pi = 0; pi < pvars.size(); ++pi) {
-          if (pi > 0) shown += ", ";
-          shown += pvars[pi]->text;
-        }
-        shown += ")";
-        std::string guard_tmpl = "if __wb_is_variant(__m__, \"" + ctor + "\", " +
-                                 std::to_string(pvars.size()) + ", \"" + shown +
-                                 "\") then __b__ else __n__";
-        cur = ctx.parse_template("expr", guard_tmpl, {{"__b__", inner}, {"__n__", cur}}, true);
-        if (cur && cur->core.test >= 0 &&
-            static_cast<size_t>(cur->core.test) < cur->children.size()) {
-          auto *t = cur->children[static_cast<size_t>(cur->core.test)];
-          t->located = true;  // at the pattern
-          t->line = pat->children[0]->line;
-          t->col = pat->children[0]->col;
-          t->end_line = pat->children[0]->end_line;
-          t->end_col = pat->children[0]->end_col;
-          t->scopes = pat->children[0]->scopes;
-        }
-      } else if (pat->children.size() == 2 && pat->children[0]->text == "[" &&
-                 pat->children[1]->text == "]") {
-        cur = ctx.parse_template("expr", "if is_nil(__m__) != 0 then __b__ else __n__",
-                                 {{"__b__", body}, {"__n__", cur}});
-      } else if (pat->children.size() == 5 && pat->children[0]->text == "[" &&
-                 pat->children[2]->text == "|") {
-        SyntaxObj *h_id = pat->children[1];
-        SyntaxObj *t_id = pat->children[3];
-        if (!names_parts({h_id, t_id})) return nullptr;
-        cur = ctx.parse_template(
-            "expr",
-            "if is_nil(__m__) == 0 then let __h__ = head(__m__) in let __t__ = tail(__m__) in __b__ "
-            "else __n__",
-            {{"__h__", h_id}, {"__t__", t_id}, {"__b__", body}, {"__n__", cur}});
-      } else if (pat->children.size() == 3 && pat->children[0]->text == "{") {
-        std::vector<SyntaxObj *> pfields;
-        std::function<void(SyntaxObj *)> gather_pf = [&](SyntaxObj *n) {
-          if (!n) return;
-          if (n->symbol == "pat_field") {
-            pfields.push_back(n);
-            return;
-          }
-          for (SyntaxObj *c : n->children) gather_pf(c);
-        };
-        gather_pf(pat->children[1]);
-        SyntaxObj *inner = body;
-        std::vector<SyntaxObj *> bound;
-        for (size_t fi = pfields.size(); fi-- > 0;) {
-          SyntaxObj *pf = pfields[fi];
-          std::vector<SyntaxObj *> ids;
-          std::function<void(SyntaxObj *)> gather_ids = [&](SyntaxObj *n) {
-            if (!n) return;
-            if (n->is_terminal && n->text != ":") {
-              ids.push_back(n);
-              return;
-            }
-            for (SyntaxObj *c : n->children) gather_ids(c);
-          };
-          gather_ids(pf);
-          if (ids.empty()) continue;
-          SyntaxObj *fname = ids[0];
-          SyntaxObj *bname = (ids.size() >= 2) ? ids[1] : ids[0];
-          bound.insert(bound.begin(), bname);
-          inner = ctx.parse_template("expr", "let __v__ = __m__.__f__ in __b__",
-                                     {{"__v__", bname}, {"__f__", fname}, {"__b__", inner}});
-        }
-        if (!names_parts(bound)) return nullptr;
-        cur = inner;
-      } else {
-        return nullptr;
+        test = test ? ctx.parse_template("expr", "if __a__ then __b__ else false", {{"__a__", test}, {"__b__", one}}) : one;
       }
+      SyntaxObj *body = arm->children[2];
+      for (size_t b = pat.binds.size(); b-- > 0;) {
+        body = ctx.parse_template("expr", "let __v__ = " + pat.binds[b].second + " in __b__",
+                                  {{"__v__", pat.binds[b].first}, {"__b__", body}}, true);
+      }
+      cur = test ? ctx.parse_template("expr", "if __t__ then __b__ else __n__",
+                                      {{"__t__", test}, {"__b__", body}, {"__n__", cur}})
+                 : body;
     }
     return ctx.parse_template("expr", "let __m__ = __s__ in __body__",
                               {{"__s__", scrut}, {"__body__", cur}});

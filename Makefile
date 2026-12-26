@@ -175,6 +175,7 @@ test: $(TARGET) $(RT_LIB) $(RT_NC_LIB)
 	@test "$$(./$(TARGET) examples/minilang/scoped_glr.ml)" = "42"
 	@test "$$(./$(TARGET) examples/minilang/step6_demo.ml)" = "{ rec_total: 22, lst_total: 20, grand: 42 }"
 	@test "$$(./$(TARGET) examples/minilang/step7_checks.ml)" = "42"
+	@test "$$(./$(TARGET) examples/minilang/simplify.ml | tail -1)" = "Num(0)"
 	@echo "examples/minilang/*.ml passed"
 	bash tests/golden.sh ./$(TARGET)
 	bash tests/run_tests.sh ./$(TARGET)

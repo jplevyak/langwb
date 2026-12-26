@@ -1095,7 +1095,11 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
                       const syntax::SyntaxObj *pn = args[3];
                       while (pn && !pn->is_terminal && pn->children.size() == 1) pn = pn->children[0];
                       if (pn && pn->text.size() >= 2 && pn->text.front() == '"') {
-                        shown = pn->text.substr(1, pn->text.size() - 2);
+                        shown.clear();
+                        for (size_t c = 1; c + 1 < pn->text.size(); ++c) {
+                          if (pn->text[c] == '\\' && c + 2 < pn->text.size()) ++c;  // `\"`, `\\`
+                          shown += pn->text[c];
+                        }
                       }
                     }
                     std::string hint;

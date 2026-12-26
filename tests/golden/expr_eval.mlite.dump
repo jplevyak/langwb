@@ -1,319 +1,319 @@
 === IFA AnalysisAttrs ===
-program "" [id=6914 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "map_opt" [id=3038 type=__wb_deffn_map_opt_1]
-          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=3043]
-              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3047]
+program "" [id=8419 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "map_opt" [id=3695 type=__wb_deffn_map_opt_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=3700]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3704]
       expr "case o of
     None    => None
   | Some(v) => Some(f(v))
-  end" [id=3050]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3321]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3324]
-          expr "o" [id=3053]
-          expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=3402]
-            expr "variant_matches(__m__, __wb_t1__, 0)" [id=3404]
-                expr "__m__" [id=3409]
-            expr "None" [id=3062]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3337]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3339]
-                  expr "__m__" [id=3344]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3372]
-                [a-z_][a-zA-Z0-9_]* "v" [id=3074]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3377]
-                    expr "__m__" [id=3382]
-                expr "Some(f(v))" [id=3078]
-                    expr "f(v)" [id=3083]
-                      expr "f" [id=3084]
-                        expr "v" [id=3088]
-              expr "match_failure()" [id=3332]
-    [a-zA-Z_][a-zA-Z0-9_]* "unwrap_or" [id=3431 type=__wb_deffn_unwrap_or_2]
-          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=3436 type=Option::None|Option::Some fields={value,_tag}]
-              [a-zA-Z_][a-zA-Z0-9_]* "d" [id=3440 type=int64 const=0]
+  end" [id=3707]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3995]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3998]
+          expr "o" [id=3710]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4124]
+            expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=4105]
+                expr "__m__" [id=4103]
+            expr "None" [id=3719]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4093]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4013]
+                  expr "__m__" [id=4011]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4082]
+                [a-z_][a-zA-Z0-9_]* "v" [id=3732]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4061]
+                    expr "__m__" [id=8420]
+                expr "Some(f(v))" [id=3736]
+                    expr "f(v)" [id=3741]
+                      expr "f" [id=3742]
+                        expr "v" [id=3746]
+              expr "match_failure()" [id=4006]
+    [a-zA-Z_][a-zA-Z0-9_]* "unwrap_or" [id=4136 type=__wb_deffn_unwrap_or_2]
+          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=4141 type=Option::None|Option::Some fields={value,_tag}]
+              [a-zA-Z_][a-zA-Z0-9_]* "d" [id=4145 type=int64 const=0]
       expr "case o of
     None    => d
   | Some(v) => v
-  end" [id=3443 type=int64]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3474 type=int64]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3477 type=Option::None|Option::Some fields={value,_tag}]
-          expr "o" [id=3446 type=Option::None|Option::Some fields={value,_tag}]
-          expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=3555 type=int64]
-            expr "variant_matches(__m__, __wb_t1__, 0)" [id=3557 type=bool]
-                expr "__m__" [id=3562 type=Option::None|Option::Some fields={value,_tag}]
-            expr "d" [id=3455 type=int64 const=0]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3490 type=int64]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3492 type=bool const=1]
-                  expr "__m__" [id=3497 type=Option::None|Option::Some fields={value,_tag}]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3525 type=int64]
-                [a-z_][a-zA-Z0-9_]* "v" [id=3467 type=int64]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3530 type=int64]
-                    expr "__m__" [id=3535 type=Option::None|Option::Some fields={value,_tag}]
-                expr "v" [id=3471 type=int64]
-              expr "match_failure()" [id=3485]
-    [a-zA-Z_][a-zA-Z0-9_]* "is_some" [id=3584 type=__wb_deffn_is_some_3]
-          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=3589]
+  end" [id=4148 type=int64]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4180 type=int64]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4183 type=Option::None|Option::Some fields={value,_tag}]
+          expr "o" [id=4151 type=Option::None|Option::Some fields={value,_tag}]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4309 type=int64]
+            expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=4290 type=bool]
+                expr "__m__" [id=4288 type=Option::None|Option::Some fields={value,_tag}]
+            expr "d" [id=4160 type=int64 const=0]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4278 type=int64]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4198 type=bool const=1]
+                  expr "__m__" [id=4196 type=Option::None|Option::Some fields={value,_tag}]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4267 type=int64]
+                [a-z_][a-zA-Z0-9_]* "v" [id=4173 type=int64]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4246 type=int64]
+                    expr "__m__" [id=8422 type=Option::None|Option::Some fields={value,_tag}]
+                expr "v" [id=4177 type=int64]
+              expr "match_failure()" [id=4191]
+    [a-zA-Z_][a-zA-Z0-9_]* "is_some" [id=4321 type=__wb_deffn_is_some_3]
+          [a-zA-Z_][a-zA-Z0-9_]* "o" [id=4326]
       expr "case o of
     None    => false
   | Some(_) => true
-  end" [id=3593]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3624]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3627]
-          expr "o" [id=3596]
-          expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=3675]
-            expr "variant_matches(__m__, __wb_t1__, 0)" [id=3677]
-                expr "__m__" [id=3682]
-            expr "false" [id=3605 type=int64 const=0]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3640]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3642]
-                  expr "__m__" [id=3647]
-              expr "true" [id=3621 type=int64 const=1]
-              expr "match_failure()" [id=3635]
-    ident "is_some" [id=3702 type=__wb_deffn_is_some_3]
-    ident "is_some" [id=3703 type=__wb_deffn_is_some_3]
-    ident "map_opt" [id=3705 type=__wb_deffn_map_opt_1]
-    ident "map_opt" [id=3706 type=__wb_deffn_map_opt_1]
-    ident "unwrap_or" [id=3708 type=__wb_deffn_unwrap_or_2]
-    ident "unwrap_or" [id=3709 type=__wb_deffn_unwrap_or_2]
-    [a-zA-Z_][a-zA-Z0-9_]* "map_ok" [id=3713 type=__wb_deffn_map_ok_4]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=3718 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3722 type=__wb_deffn_cube_13|closure ctr=2]
+  end" [id=4330]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4362]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4365]
+          expr "o" [id=4333]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4480]
+            expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=4461]
+                expr "__m__" [id=4459]
+            expr "false" [id=4342 type=int64 const=0]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4449]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4380]
+                  expr "__m__" [id=4378]
+              expr "true" [id=4359 type=int64 const=1]
+              expr "match_failure()" [id=4373]
+    ident "is_some" [id=4490 type=__wb_deffn_is_some_3]
+    ident "is_some" [id=4491 type=__wb_deffn_is_some_3]
+    ident "map_opt" [id=4493 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=4494 type=__wb_deffn_map_opt_1]
+    ident "unwrap_or" [id=4496 type=__wb_deffn_unwrap_or_2]
+    ident "unwrap_or" [id=4497 type=__wb_deffn_unwrap_or_2]
+    [a-zA-Z_][a-zA-Z0-9_]* "map_ok" [id=4501 type=__wb_deffn_map_ok_4]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4506 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=4510 type=__wb_deffn_cube_13|closure ctr=2]
       expr "case r of
     Ok(v)  => Ok(f(v))
   | Err(m) => Err(m)
-  end" [id=3725 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3783 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3786 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-          expr "r" [id=3728 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3864 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3866 type=bool ctr=2]
-                expr "__m__" [id=3871 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3899 type=Result::Ok fields={value} ctr=2]
-              [a-z_][a-zA-Z0-9_]* "v" [id=3739 type=int64 ctr=2]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3904 type=int64 ctr=2]
-                  expr "__m__" [id=3909 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-              expr "Ok(f(v))" [id=3743 type=Result::Ok fields={value} ctr=2]
-                  expr "f(v)" [id=3748 type=int64 ctr=2]
-                    expr "f" [id=3749 type=__wb_deffn_cube_13|closure ctr=2]
-                      expr "v" [id=3753 type=int64 ctr=2]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3799 type=Result::Err fields={msg}]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3801 type=bool const=1]
-                  expr "__m__" [id=3806 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3834 type=Result::Err fields={msg}]
-                [a-z_][a-zA-Z0-9_]* "m" [id=3769 type=string]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3839 type=string]
-                    expr "__m__" [id=3844 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-                expr "Err(m)" [id=3773 type=Result::Err fields={msg}]
-                    expr "m" [id=3778 type=string]
-              expr "match_failure()" [id=3794]
-    [a-zA-Z_][a-zA-Z0-9_]* "and_then" [id=3931 type=__wb_deffn_and_then_5]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=3936 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3940 type=closure ctr=9]
+  end" [id=4513 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4573 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4576 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+          expr "r" [id=4516 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4763 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4683 type=bool ctr=2]
+                expr "__m__" [id=4681 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4752 type=Result::Ok fields={value} ctr=2]
+              [a-z_][a-zA-Z0-9_]* "v" [id=4528 type=int64 ctr=2]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4731 type=int64 ctr=2]
+                  expr "__m__" [id=8424 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+              expr "Ok(f(v))" [id=4532 type=Result::Ok fields={value} ctr=2]
+                  expr "f(v)" [id=4537 type=int64 ctr=2]
+                    expr "f" [id=4538 type=__wb_deffn_cube_13|closure ctr=2]
+                      expr "v" [id=4542 type=int64 ctr=2]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4671 type=Result::Err fields={msg}]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4591 type=bool const=1]
+                  expr "__m__" [id=4589 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4660 type=Result::Err fields={msg}]
+                [a-z_][a-zA-Z0-9_]* "m" [id=4559 type=string]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4639 type=string]
+                    expr "__m__" [id=8426 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+                expr "Err(m)" [id=4563 type=Result::Err fields={msg}]
+                    expr "m" [id=4568 type=string]
+              expr "match_failure()" [id=4584]
+    [a-zA-Z_][a-zA-Z0-9_]* "and_then" [id=4775 type=__wb_deffn_and_then_5]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4780 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=4784 type=closure ctr=9]
       expr "case r of
     Ok(v)  => f(v)
   | Err(m) => Err(m)
-  end" [id=3943 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3994 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3997 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
-          expr "r" [id=3946 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4075 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4077 type=bool ctr=9]
-                expr "__m__" [id=4082 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4110 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-              [a-z_][a-zA-Z0-9_]* "v" [id=3957 type=int64 ctr=9]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4115 type=int64 ctr=9]
-                  expr "__m__" [id=4120 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
-              expr "f(v)" [id=3961 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
-                expr "f" [id=3962 type=closure ctr=9]
-                  expr "v" [id=3966 type=int64 ctr=9]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4010 type=Result::Err fields={msg} ctr=8]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4012 type=bool const=1 ctr=8]
-                  expr "__m__" [id=4017 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4045 type=Result::Err fields={msg} ctr=8]
-                [a-z_][a-zA-Z0-9_]* "m" [id=3980 type=string ctr=8]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4050 type=string ctr=8]
-                    expr "__m__" [id=4055 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
-                expr "Err(m)" [id=3984 type=Result::Err fields={msg} ctr=8]
-                    expr "m" [id=3989 type=string ctr=8]
-              expr "match_failure()" [id=4005]
-    [a-zA-Z_][a-zA-Z0-9_]* "unwrap_ok_or" [id=4142 type=__wb_deffn_unwrap_ok_or_6]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4147]
-              [a-zA-Z_][a-zA-Z0-9_]* "d" [id=4151]
+  end" [id=4787 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4840 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4843 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
+          expr "r" [id=4790 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5030 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4950 type=bool ctr=9]
+                expr "__m__" [id=4948 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5019 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+              [a-z_][a-zA-Z0-9_]* "v" [id=4802 type=int64 ctr=9]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4998 type=int64 ctr=9]
+                  expr "__m__" [id=8428 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
+              expr "f(v)" [id=4806 type=Result::Err|Result::Ok fields={msg,value} ctr=9]
+                expr "f" [id=4807 type=closure ctr=9]
+                  expr "v" [id=4811 type=int64 ctr=9]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4938 type=Result::Err fields={msg} ctr=8]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4858 type=bool const=1 ctr=8]
+                  expr "__m__" [id=4856 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4927 type=Result::Err fields={msg} ctr=8]
+                [a-z_][a-zA-Z0-9_]* "m" [id=4826 type=string ctr=8]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4906 type=string ctr=8]
+                    expr "__m__" [id=8430 type=Result::Err|Result::Ok fields={value,msg} ctr=9]
+                expr "Err(m)" [id=4830 type=Result::Err fields={msg} ctr=8]
+                    expr "m" [id=4835 type=string ctr=8]
+              expr "match_failure()" [id=4851]
+    [a-zA-Z_][a-zA-Z0-9_]* "unwrap_ok_or" [id=5042 type=__wb_deffn_unwrap_ok_or_6]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=5047]
+              [a-zA-Z_][a-zA-Z0-9_]* "d" [id=5051]
       expr "case r of
     Ok(v)  => v
   | Err(_) => d
-  end" [id=4154]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4191]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4194]
-          expr "r" [id=4157]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4242]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4244]
-                expr "__m__" [id=4249]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4277]
-              [a-z_][a-zA-Z0-9_]* "v" [id=4168]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4282]
-                  expr "__m__" [id=4287]
-              expr "v" [id=4172]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4207]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4209]
-                  expr "__m__" [id=4214]
-              expr "d" [id=4188]
-              expr "match_failure()" [id=4202]
-    [a-zA-Z_][a-zA-Z0-9_]* "ok_opt" [id=4309 type=__wb_deffn_ok_opt_7]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4314 type=Result::Err|Result::Ok fields={msg,value}]
+  end" [id=5054]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5093]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5096]
+          expr "r" [id=5057]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5272]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5192]
+                expr "__m__" [id=5190]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5261]
+              [a-z_][a-zA-Z0-9_]* "v" [id=5069]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5240]
+                  expr "__m__" [id=8432]
+              expr "v" [id=5073]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5180]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5111]
+                  expr "__m__" [id=5109]
+              expr "d" [id=5090]
+              expr "match_failure()" [id=5104]
+    [a-zA-Z_][a-zA-Z0-9_]* "ok_opt" [id=5284 type=__wb_deffn_ok_opt_7]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=5289 type=Result::Err|Result::Ok fields={msg,value}]
       expr "case r of
     Ok(v)  => Some(v)
   | Err(_) => None
-  end" [id=4318 type=Option::None|Option::Some fields={value,_tag}]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4362 type=Option::None|Option::Some fields={value,_tag}]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4365 type=Result::Err|Result::Ok fields={msg,value}]
-          expr "r" [id=4321 type=Result::Err|Result::Ok fields={msg,value}]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4413 type=Option::None|Option::Some fields={value,_tag}]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4415 type=bool]
-                expr "__m__" [id=4420 type=Result::Err|Result::Ok fields={msg,value}]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4448 type=Option::Some fields={value}]
-              [a-z_][a-zA-Z0-9_]* "v" [id=4332 type=int64]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4453 type=int64]
-                  expr "__m__" [id=4458 type=Result::Err|Result::Ok fields={msg,value}]
-              expr "Some(v)" [id=4336 type=Option::Some fields={value}]
-                  expr "v" [id=4341 type=int64]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4378 type=Option::None fields={_tag}]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4380 type=bool const=1]
-                  expr "__m__" [id=4385 type=Result::Err|Result::Ok fields={msg,value}]
-              expr "None" [id=4359 type=Option::None fields={_tag}]
-              expr "match_failure()" [id=4373]
-    [a-zA-Z_][a-zA-Z0-9_]* "show_tagged" [id=4480 type=__wb_deffn_show_tagged_8]
-          [a-zA-Z_][a-zA-Z0-9_]* "tag" [id=4485 type=string]
-              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=4489 type=string]
-      expr "str_concat(str_concat(tag, " "), s)" [id=4492 type=string]
-          expr "str_concat(tag, " ")" [id=4497 type=string]
-              expr "tag" [id=4502 type=string]
-                  expr "" "" [id=4507 type=string]
-              expr "s" [id=4513 type=string]
-    [a-zA-Z_][a-zA-Z0-9_]* "show_result" [id=4518 type=__wb_deffn_show_result_9]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4523 type=Result::Err|Result::Ok fields={msg,value}]
-              [a-zA-Z_][a-zA-Z0-9_]* "show" [id=4527 type=__wb_deffn_show_int_15]
+  end" [id=5293 type=Option::None|Option::Some fields={value,_tag}]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5339 type=Option::None|Option::Some fields={value,_tag}]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5342 type=Result::Err|Result::Ok fields={msg,value}]
+          expr "r" [id=5296 type=Result::Err|Result::Ok fields={msg,value}]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5518 type=Option::None|Option::Some fields={value,_tag}]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5438 type=bool]
+                expr "__m__" [id=5436 type=Result::Err|Result::Ok fields={msg,value}]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5507 type=Option::Some fields={value}]
+              [a-z_][a-zA-Z0-9_]* "v" [id=5308 type=int64]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5486 type=int64]
+                  expr "__m__" [id=8434 type=Result::Err|Result::Ok fields={msg,value}]
+              expr "Some(v)" [id=5312 type=Option::Some fields={value}]
+                  expr "v" [id=5317 type=int64]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5426 type=Option::None fields={_tag}]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5357 type=bool const=1]
+                  expr "__m__" [id=5355 type=Result::Err|Result::Ok fields={msg,value}]
+              expr "None" [id=5336 type=Option::None fields={_tag}]
+              expr "match_failure()" [id=5350]
+    [a-zA-Z_][a-zA-Z0-9_]* "show_tagged" [id=5530 type=__wb_deffn_show_tagged_8]
+          [a-zA-Z_][a-zA-Z0-9_]* "tag" [id=5535 type=string]
+              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=5539 type=string]
+      expr "str_concat(str_concat(tag, " "), s)" [id=5542 type=string]
+          expr "str_concat(tag, " ")" [id=5547 type=string]
+              expr "tag" [id=5552 type=string]
+                  expr "" "" [id=5557 type=string]
+              expr "s" [id=5563 type=string]
+    [a-zA-Z_][a-zA-Z0-9_]* "show_result" [id=5568 type=__wb_deffn_show_result_9]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=5573 type=Result::Err|Result::Ok fields={msg,value}]
+              [a-zA-Z_][a-zA-Z0-9_]* "show" [id=5577 type=__wb_deffn_show_int_15]
       expr "case r of
     Ok(v)  => show_tagged("Ok", show(v))
   | Err(m) => show_tagged("Err", m)
-  end" [id=4530 type=string]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4596 type=string]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4599 type=Result::Err|Result::Ok fields={msg,value}]
-          expr "r" [id=4533 type=Result::Err|Result::Ok fields={msg,value}]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4677 type=string]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4679 type=bool]
-                expr "__m__" [id=4684 type=Result::Err|Result::Ok fields={msg,value}]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4712 type=string]
-              [a-z_][a-zA-Z0-9_]* "v" [id=4544 type=int64]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4717 type=int64]
-                  expr "__m__" [id=4722 type=Result::Err|Result::Ok fields={msg,value}]
-              expr "show_tagged("Ok", show(v))" [id=4548 type=string]
-                expr "show_tagged" [id=4549 type=__wb_deffn_show_tagged_8]
-                  expr ""Ok"" [id=4553 type=string]
-                      expr "show(v)" [id=4558 type=string]
-                        expr "show" [id=4559 type=__wb_deffn_show_int_15]
-                          expr "v" [id=4563 type=int64]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4612 type=string]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4614 type=bool const=1]
-                  expr "__m__" [id=4619 type=Result::Err|Result::Ok fields={msg,value}]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4647 type=string]
-                [a-z_][a-zA-Z0-9_]* "m" [id=4578 type=string]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4652 type=string]
-                    expr "__m__" [id=4657 type=Result::Err|Result::Ok fields={msg,value}]
-                expr "show_tagged("Err", m)" [id=4582 type=string]
-                  expr "show_tagged" [id=4583 type=__wb_deffn_show_tagged_8]
-                    expr ""Err"" [id=4587 type=string]
-                        expr "m" [id=4592 type=string]
-              expr "match_failure()" [id=4607]
-    [a-zA-Z_][a-zA-Z0-9_]* "safe_div" [id=4744 type=__wb_deffn_safe_div_10]
-          [a-zA-Z_][a-zA-Z0-9_]* "a" [id=4749 type=int64]
-              [a-zA-Z_][a-zA-Z0-9_]* "b" [id=4753 type=int64]
-      expr "if b == 0 then Err("division by zero") else Ok(a / b)" [id=4756 type=Result::Err|Result::Ok fields={msg,value}]
-        expr "b == 0" [id=4758 type=bool]
-          expr "b" [id=4759 type=int64]
-          expr "0" [id=4763 type=int64 const=0]
-        expr "Err("division by zero")" [id=4766 type=Result::Err fields={msg}]
-            expr ""division by zero"" [id=4771 type=string]
-        expr "Ok(a / b)" [id=4776 type=Result::Ok fields={value}]
-            expr "a / b" [id=4781 type=int64]
-              expr "a" [id=4782 type=int64]
-              expr "b" [id=4786 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "pick_ok" [id=4792 type=__wb_deffn_pick_ok_11]
-          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=4797 type=Result::Err|Result::Ok fields={msg,value} ctr=2]
-              [a-zA-Z_][a-zA-Z0-9_]* "default_thunk" [id=4801 type=closure ctr=2]
+  end" [id=5580 type=string]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5648 type=string]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5651 type=Result::Err|Result::Ok fields={msg,value}]
+          expr "r" [id=5583 type=Result::Err|Result::Ok fields={msg,value}]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5838 type=string]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5758 type=bool]
+                expr "__m__" [id=5756 type=Result::Err|Result::Ok fields={msg,value}]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5827 type=string]
+              [a-z_][a-zA-Z0-9_]* "v" [id=5595 type=int64]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5806 type=int64]
+                  expr "__m__" [id=8436 type=Result::Err|Result::Ok fields={msg,value}]
+              expr "show_tagged("Ok", show(v))" [id=5599 type=string]
+                expr "show_tagged" [id=5600 type=__wb_deffn_show_tagged_8]
+                  expr ""Ok"" [id=5604 type=string]
+                      expr "show(v)" [id=5609 type=string]
+                        expr "show" [id=5610 type=__wb_deffn_show_int_15]
+                          expr "v" [id=5614 type=int64]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5746 type=string]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5666 type=bool const=1]
+                  expr "__m__" [id=5664 type=Result::Err|Result::Ok fields={msg,value}]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5735 type=string]
+                [a-z_][a-zA-Z0-9_]* "m" [id=5630 type=string]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5714 type=string]
+                    expr "__m__" [id=8438 type=Result::Err|Result::Ok fields={msg,value}]
+                expr "show_tagged("Err", m)" [id=5634 type=string]
+                  expr "show_tagged" [id=5635 type=__wb_deffn_show_tagged_8]
+                    expr ""Err"" [id=5639 type=string]
+                        expr "m" [id=5644 type=string]
+              expr "match_failure()" [id=5659]
+    [a-zA-Z_][a-zA-Z0-9_]* "safe_div" [id=5850 type=__wb_deffn_safe_div_10]
+          [a-zA-Z_][a-zA-Z0-9_]* "a" [id=5855 type=int64]
+              [a-zA-Z_][a-zA-Z0-9_]* "b" [id=5859 type=int64]
+      expr "if b == 0 then Err("division by zero") else Ok(a / b)" [id=5862 type=Result::Err|Result::Ok fields={msg,value}]
+        expr "b == 0" [id=5864 type=bool]
+          expr "b" [id=5865 type=int64]
+          expr "0" [id=5869 type=int64 const=0]
+        expr "Err("division by zero")" [id=5872 type=Result::Err fields={msg}]
+            expr ""division by zero"" [id=5877 type=string]
+        expr "Ok(a / b)" [id=5882 type=Result::Ok fields={value}]
+            expr "a / b" [id=5887 type=int64]
+              expr "a" [id=5888 type=int64]
+              expr "b" [id=5892 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "pick_ok" [id=5898 type=__wb_deffn_pick_ok_11]
+          [a-zA-Z_][a-zA-Z0-9_]* "r" [id=5903 type=Result::Err|Result::Ok fields={msg,value} ctr=2]
+              [a-zA-Z_][a-zA-Z0-9_]* "default_thunk" [id=5907 type=closure ctr=2]
       expr "case r of
     Ok(v)  => v
   | Err(_) => default_thunk()
-  end" [id=4804 type=int64 ctr=2]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4844 type=int64 ctr=2]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4847 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-          expr "r" [id=4807 type=Result::Err|Result::Ok fields={msg,value} ctr=2]
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4895 type=int64 ctr=2]
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4897 type=bool ctr=2]
-                expr "__m__" [id=4902 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4930 type=int64 ctr=2]
-              [a-z_][a-zA-Z0-9_]* "v" [id=4818 type=int64 ctr=2]
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4935 type=int64 ctr=2]
-                  expr "__m__" [id=4940 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-              expr "v" [id=4822 type=int64 ctr=2]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4860 type=int64 const=0 ctr=2]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4862 type=bool const=1 ctr=2]
-                  expr "__m__" [id=4867 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
-              expr "default_thunk()" [id=4838 type=int64 const=0 ctr=2]
-                expr "default_thunk" [id=4839 type=closure ctr=2]
-              expr "match_failure()" [id=4855]
-    ident "and_then" [id=4960 type=__wb_deffn_and_then_5]
-    ident "and_then" [id=4961 type=__wb_deffn_and_then_5]
-    ident "map_ok" [id=4963 type=__wb_deffn_map_ok_4]
-    ident "map_ok" [id=4964 type=__wb_deffn_map_ok_4]
-    ident "ok_opt" [id=4966 type=__wb_deffn_ok_opt_7]
-    ident "ok_opt" [id=4967 type=__wb_deffn_ok_opt_7]
-    ident "safe_div" [id=4969 type=__wb_deffn_safe_div_10]
-    ident "safe_div" [id=4970 type=__wb_deffn_safe_div_10]
-    ident "show_result" [id=4972 type=__wb_deffn_show_result_9]
-    ident "show_result" [id=4973 type=__wb_deffn_show_result_9]
-    ident "unwrap_ok_or" [id=4975 type=__wb_deffn_unwrap_ok_or_6]
-    ident "unwrap_ok_or" [id=4976 type=__wb_deffn_unwrap_ok_or_6]
-    ident "is_some" [id=4978 type=__wb_deffn_is_some_3]
-    ident "is_some" [id=4979 type=__wb_deffn_is_some_3]
-    ident "map_opt" [id=4981 type=__wb_deffn_map_opt_1]
-    ident "map_opt" [id=4982 type=__wb_deffn_map_opt_1]
-    ident "unwrap_or" [id=4984 type=__wb_deffn_unwrap_or_2]
-    ident "unwrap_or" [id=4985 type=__wb_deffn_unwrap_or_2]
-    [a-zA-Z_][a-zA-Z0-9_]* "assert" [id=4989 type=__wb_deffn_assert_12]
-          [a-zA-Z_][a-zA-Z0-9_]* "c" [id=4994 type=bool]
-              [a-zA-Z_][a-zA-Z0-9_]* "msg" [id=4998 type=string]
+  end" [id=5910 type=int64 ctr=2]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5952 type=int64 ctr=2]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5955 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+          expr "r" [id=5913 type=Result::Err|Result::Ok fields={msg,value} ctr=2]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=6131 type=int64 ctr=2]
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=6051 type=bool ctr=2]
+                expr "__m__" [id=6049 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=6120 type=int64 ctr=2]
+              [a-z_][a-zA-Z0-9_]* "v" [id=5925 type=int64 ctr=2]
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=6099 type=int64 ctr=2]
+                  expr "__m__" [id=8440 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+              expr "v" [id=5929 type=int64 ctr=2]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=6039 type=int64 const=0 ctr=2]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5970 type=bool const=1 ctr=2]
+                  expr "__m__" [id=5968 type=Result::Err|Result::Ok fields={value,msg} ctr=2]
+              expr "default_thunk()" [id=5946 type=int64 const=0 ctr=2]
+                expr "default_thunk" [id=5947 type=closure ctr=2]
+              expr "match_failure()" [id=5963]
+    ident "and_then" [id=6141 type=__wb_deffn_and_then_5]
+    ident "and_then" [id=6142 type=__wb_deffn_and_then_5]
+    ident "map_ok" [id=6144 type=__wb_deffn_map_ok_4]
+    ident "map_ok" [id=6145 type=__wb_deffn_map_ok_4]
+    ident "ok_opt" [id=6147 type=__wb_deffn_ok_opt_7]
+    ident "ok_opt" [id=6148 type=__wb_deffn_ok_opt_7]
+    ident "safe_div" [id=6150 type=__wb_deffn_safe_div_10]
+    ident "safe_div" [id=6151 type=__wb_deffn_safe_div_10]
+    ident "show_result" [id=6153 type=__wb_deffn_show_result_9]
+    ident "show_result" [id=6154 type=__wb_deffn_show_result_9]
+    ident "unwrap_ok_or" [id=6156 type=__wb_deffn_unwrap_ok_or_6]
+    ident "unwrap_ok_or" [id=6157 type=__wb_deffn_unwrap_ok_or_6]
+    ident "is_some" [id=6159 type=__wb_deffn_is_some_3]
+    ident "is_some" [id=6160 type=__wb_deffn_is_some_3]
+    ident "map_opt" [id=6162 type=__wb_deffn_map_opt_1]
+    ident "map_opt" [id=6163 type=__wb_deffn_map_opt_1]
+    ident "unwrap_or" [id=6165 type=__wb_deffn_unwrap_or_2]
+    ident "unwrap_or" [id=6166 type=__wb_deffn_unwrap_or_2]
+    [a-zA-Z_][a-zA-Z0-9_]* "assert" [id=6170 type=__wb_deffn_assert_12]
+          [a-zA-Z_][a-zA-Z0-9_]* "c" [id=6175 type=bool]
+              [a-zA-Z_][a-zA-Z0-9_]* "msg" [id=6179 type=string]
       expr "if c then true
   else do
     println(str_concat("assertion failed: ", msg));
     exit_with(1);
     false
-  end" [id=5001 type=bool]
-        expr "c" [id=5003 type=bool]
-        expr "true" [id=5006 type=int64 const=1]
+  end" [id=6182 type=bool]
+        expr "c" [id=6184 type=bool]
+        expr "true" [id=6187 type=int64 const=1]
         expr "do
     println(str_concat("assertion failed: ", msg));
     exit_with(1);
     false
-  end" [id=5009 type=int64 const=0]
-          expr "println(str_concat("assertion failed: ", msg))" [id=5013 type=int64]
-              expr "str_concat("assertion failed: ", msg)" [id=5018 type=string]
-                  expr ""assertion failed: "" [id=5023 type=string]
-                      expr "msg" [id=5028 type=string]
-          expr "exit_with(1)" [id=5037 type=void_type]
-              expr "1" [id=5042 type=int64 const=1]
-          expr "false" [id=5049 type=int64 const=0]
-    ident "assert" [id=5052 type=__wb_deffn_assert_12]
-    ident "assert" [id=5053 type=__wb_deffn_assert_12]
-  expr "let val __id__ = 4 in __body__ end" [id=6902 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=6913 type=int64 const=4]
-    expr "4" [id=6907 type=int64 const=4]
-    module "" [id=6901 type=int64]
-        [a-zA-Z_][a-zA-Z0-9_]* "cube" [id=5057 type=__wb_deffn_cube_13]
-              [a-zA-Z_][a-zA-Z0-9_]* "x" [id=5062 type=int64]
-          expr "fast_pow(x, 3)" [id=5066 type=int64]
-              expr "x" [id=5071 type=int64]
-                  expr "3" [id=5076 type=int64 const=3]
-        [a-zA-Z_][a-zA-Z0-9_]* "eval_expr" [id=5081 type=closure]
-              [a-zA-Z_][a-zA-Z0-9_]* "e" [id=5086 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={base,lhs,rhs,n} ctr=5]
+  end" [id=6190 type=int64 const=0]
+          expr "println(str_concat("assertion failed: ", msg))" [id=6194 type=int64]
+              expr "str_concat("assertion failed: ", msg)" [id=6199 type=string]
+                  expr ""assertion failed: "" [id=6204 type=string]
+                      expr "msg" [id=6209 type=string]
+          expr "exit_with(1)" [id=6218 type=void_type]
+              expr "1" [id=6223 type=int64 const=1]
+          expr "false" [id=6230 type=int64 const=0]
+    ident "assert" [id=6233 type=__wb_deffn_assert_12]
+    ident "assert" [id=6234 type=__wb_deffn_assert_12]
+  expr "let val __id__ = 4 in __body__ end" [id=8407 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=8418 type=int64 const=4]
+    expr "4" [id=8412 type=int64 const=4]
+    module "" [id=8406 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "cube" [id=6238 type=__wb_deffn_cube_13]
+              [a-zA-Z_][a-zA-Z0-9_]* "x" [id=6243 type=int64]
+          expr "fast_pow(x, 3)" [id=6247 type=int64]
+              expr "x" [id=6252 type=int64]
+                  expr "3" [id=6257 type=int64 const=3]
+        [a-zA-Z_][a-zA-Z0-9_]* "eval_expr" [id=6262 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "e" [id=6267 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={base,lhs,rhs,n} ctr=5]
           expr "case e of
     Lit(n)    => Ok(n)
   | Add(l, r) =>
@@ -332,30 +332,30 @@ program "" [id=6914 type=int64]
       eval_expr(r) |> and_then(fn (rv) =>
       eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv)))
   | Cube(b) => eval_expr(b) |> map_ok(cube)
-  end" [id=5090 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
-            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5453 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
-              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5456 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-              expr "e" [id=5093 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={base,lhs,rhs,n} ctr=5]
-              expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5819 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
-                expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5821 type=bool ctr=5]
-                    expr "__m__" [id=5826 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5854 type=Result::Ok fields={value} ctr=5]
-                  [a-z_][a-zA-Z0-9_]* "n" [id=5104 type=int64 ctr=5]
-                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5859 type=int64 ctr=5]
-                      expr "__m__" [id=5864 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                  expr "Ok(n)" [id=5108 type=Result::Ok fields={value} ctr=5]
-                      expr "n" [id=5113 type=int64 ctr=5]
-                expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5724 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                  expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5726 type=bool ctr=4]
-                      expr "__m__" [id=5731 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5789 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                    [a-z_][a-zA-Z0-9_]* "r" [id=5132 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5794 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                        expr "__m__" [id=5799 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5759 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                      [a-z_][a-zA-Z0-9_]* "l" [id=5127 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5764 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                          expr "__m__" [id=5769 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+  end" [id=6271 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
+            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=6646 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
+              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=6649 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+              expr "e" [id=6274 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={base,lhs,rhs,n} ctr=5]
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7271 type=Result::Err|Result::Ok fields={msg,value} ctr=5]
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7191 type=bool ctr=5]
+                    expr "__m__" [id=7189 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7260 type=Result::Ok fields={value} ctr=5]
+                  [a-z_][a-zA-Z0-9_]* "n" [id=6286 type=int64 ctr=5]
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7239 type=int64 ctr=5]
+                      expr "__m__" [id=8442 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                  expr "Ok(n)" [id=6290 type=Result::Ok fields={value} ctr=5]
+                      expr "n" [id=6295 type=int64 ctr=5]
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7179 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7046 type=bool ctr=4]
+                      expr "__m__" [id=7044 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7168 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                    [a-z_][a-zA-Z0-9_]* "r" [id=6316 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7147 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                        expr "__m__" [id=8444 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7136 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                      [a-z_][a-zA-Z0-9_]* "l" [id=6310 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7115 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                          expr "__m__" [id=8446 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
                       expr "case eval_expr(l) of
         Err(m) => Err(m)
       | Ok(lv) =>
@@ -363,274 +363,274 @@ program "" [id=6914 type=int64]
             Err(m) => Err(m)
           | Ok(rv) => Ok(lv + rv)
           end
-      end" [id=5135 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5884 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5887 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                          expr "eval_expr(l)" [id=5138 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                            expr "eval_expr" [id=5139 type=__wb_deffn_eval_expr_14]
-                              expr "l" [id=5143 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5965 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5967 type=bool ctr=4]
-                                expr "__m__" [id=5972 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=6000 type=Result::Err fields={msg} ctr=4]
-                              [a-z_][a-zA-Z0-9_]* "m" [id=5156 type=string ctr=4]
-                              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=6005 type=string ctr=4]
-                                  expr "__m__" [id=6010 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                              expr "Err(m)" [id=5160 type=Result::Err fields={msg} ctr=4]
-                                  expr "m" [id=5165 type=string ctr=4]
-                            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5900 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5902 type=bool const=1 ctr=4]
-                                  expr "__m__" [id=5907 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5935 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                [a-z_][a-zA-Z0-9_]* "lv" [id=5179 type=int64 ctr=4]
-                                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5940 type=int64 ctr=4]
-                                    expr "__m__" [id=5945 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+      end" [id=6319 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=7281 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=7284 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                          expr "eval_expr(l)" [id=6322 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                            expr "eval_expr" [id=6323 type=__wb_deffn_eval_expr_14]
+                              expr "l" [id=6327 type=Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7471 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7391 type=bool ctr=4]
+                                expr "__m__" [id=7389 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7460 type=Result::Err fields={msg} ctr=4]
+                              [a-z_][a-zA-Z0-9_]* "m" [id=6341 type=string ctr=4]
+                              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7439 type=string ctr=4]
+                                  expr "__m__" [id=8448 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                              expr "Err(m)" [id=6345 type=Result::Err fields={msg} ctr=4]
+                                  expr "m" [id=6350 type=string ctr=4]
+                            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7379 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7299 type=bool const=1 ctr=4]
+                                  expr "__m__" [id=7297 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7368 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                [a-z_][a-zA-Z0-9_]* "lv" [id=6365 type=int64 ctr=4]
+                                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7347 type=int64 ctr=4]
+                                    expr "__m__" [id=8450 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
                                 expr "case eval_expr(r) of
             Err(m) => Err(m)
           | Ok(rv) => Ok(lv + rv)
-          end" [id=5183 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                  expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=6030 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=6033 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                    expr "eval_expr(r)" [id=5186 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                      expr "eval_expr" [id=5187 type=__wb_deffn_eval_expr_14]
-                                        expr "r" [id=5191 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
-                                    expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=6111 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                      expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=6113 type=bool ctr=4]
-                                          expr "__m__" [id=6118 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                      expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=6146 type=Result::Err fields={msg} ctr=4]
-                                        [a-z_][a-zA-Z0-9_]* "m" [id=5204 type=string ctr=4]
-                                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=6151 type=string ctr=4]
-                                            expr "__m__" [id=6156 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                        expr "Err(m)" [id=5208 type=Result::Err fields={msg} ctr=4]
-                                            expr "m" [id=5213 type=string ctr=4]
-                                      expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=6046 type=Result::Ok fields={value} ctr=4]
-                                        expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=6048 type=bool const=1 ctr=4]
-                                            expr "__m__" [id=6053 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                        expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=6081 type=Result::Ok fields={value} ctr=4]
-                                          [a-z_][a-zA-Z0-9_]* "rv" [id=5227 type=int64 ctr=4]
-                                          expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=6086 type=int64 ctr=4]
-                                              expr "__m__" [id=6091 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                          expr "Ok(lv + rv)" [id=5231 type=Result::Ok fields={value} ctr=4]
-                                              expr "lv + rv" [id=5236 type=int64 ctr=4]
-                                                expr "lv" [id=5237 type=int64 ctr=4]
-                                                expr "rv" [id=5241 type=int64 ctr=4]
-                                        expr "match_failure()" [id=6041]
-                              expr "match_failure()" [id=5895]
-                  expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5629 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                    expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5631 type=bool ctr=4]
-                        expr "__m__" [id=5636 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5694 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                      [a-z_][a-zA-Z0-9_]* "r" [id=5261 type=Expr::Lit fields={n} ctr=4]
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5699 type=Expr::Lit fields={n} ctr=4]
-                          expr "__m__" [id=5704 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                      expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5664 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                        [a-z_][a-zA-Z0-9_]* "l" [id=5256 type=Expr::Lit fields={n} ctr=4]
-                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5669 type=Expr::Lit fields={n} ctr=4]
-                            expr "__m__" [id=5674 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+          end" [id=6369 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                  expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=7481 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=7484 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                    expr "eval_expr(r)" [id=6372 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                      expr "eval_expr" [id=6373 type=__wb_deffn_eval_expr_14]
+                                        expr "r" [id=6377 type=Expr::Div|Expr::Lit|Expr::Mul fields={lhs,rhs,n} ctr=4]
+                                    expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7671 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7591 type=bool ctr=4]
+                                          expr "__m__" [id=7589 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                      expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7660 type=Result::Err fields={msg} ctr=4]
+                                        [a-z_][a-zA-Z0-9_]* "m" [id=6391 type=string ctr=4]
+                                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7639 type=string ctr=4]
+                                            expr "__m__" [id=8452 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                        expr "Err(m)" [id=6395 type=Result::Err fields={msg} ctr=4]
+                                            expr "m" [id=6400 type=string ctr=4]
+                                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7579 type=Result::Ok fields={value} ctr=4]
+                                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=7499 type=bool const=1 ctr=4]
+                                            expr "__m__" [id=7497 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                        expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7568 type=Result::Ok fields={value} ctr=4]
+                                          [a-z_][a-zA-Z0-9_]* "rv" [id=6415 type=int64 ctr=4]
+                                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7547 type=int64 ctr=4]
+                                              expr "__m__" [id=8454 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                          expr "Ok(lv + rv)" [id=6419 type=Result::Ok fields={value} ctr=4]
+                                              expr "lv + rv" [id=6424 type=int64 ctr=4]
+                                                expr "lv" [id=6425 type=int64 ctr=4]
+                                                expr "rv" [id=6429 type=int64 ctr=4]
+                                        expr "match_failure()" [id=7492]
+                              expr "match_failure()" [id=7292]
+                  expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=7034 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                    expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=6901 type=bool ctr=4]
+                        expr "__m__" [id=6899 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=7023 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                      [a-z_][a-zA-Z0-9_]* "r" [id=6451 type=Expr::Lit fields={n} ctr=4]
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=7002 type=Expr::Lit fields={n} ctr=4]
+                          expr "__m__" [id=8456 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                      expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=6991 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                        [a-z_][a-zA-Z0-9_]* "l" [id=6445 type=Expr::Lit fields={n} ctr=4]
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=6970 type=Expr::Lit fields={n} ctr=4]
+                            expr "__m__" [id=8458 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
                         expr "eval_expr(l) |> and_then(fn (lv) =>
-      eval_expr(r) |> map_ok(fn (rv) => lv * rv))" [id=5264 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                          expr "__f__(__x__, __a__)" [id=6176 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                            expr "and_then" [id=5278 type=__wb_deffn_and_then_5 ctr=4]
-                              expr "eval_expr(l)" [id=5266 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                expr "eval_expr" [id=5267 type=__wb_deffn_eval_expr_14]
-                                  expr "l" [id=5271 type=Expr::Lit fields={n} ctr=4]
+      eval_expr(r) |> map_ok(fn (rv) => lv * rv))" [id=6454 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                          expr "__f__(__x__, __a__)" [id=7681 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                            expr "and_then" [id=6468 type=__wb_deffn_and_then_5 ctr=4]
+                              expr "eval_expr(l)" [id=6456 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                expr "eval_expr" [id=6457 type=__wb_deffn_eval_expr_14]
+                                  expr "l" [id=6461 type=Expr::Lit fields={n} ctr=4]
                                     expr "fn (lv) =>
-      eval_expr(r) |> map_ok(fn (rv) => lv * rv)" [id=5282 type=closure ctr=4]
-                                          [a-zA-Z_][a-zA-Z0-9_]* "lv" [id=5287 type=int64]
-                                      expr "eval_expr(r) |> map_ok(fn (rv) => lv * rv)" [id=5291 type=Result::Ok fields={value}]
-                                        expr "__f__(__x__, __a__)" [id=6189 type=Result::Ok fields={value}]
-                                          expr "map_ok" [id=5305 type=__wb_deffn_map_ok_4]
-                                            expr "eval_expr(r)" [id=5293 type=Result::Ok fields={value}]
-                                              expr "eval_expr" [id=5294 type=__wb_deffn_eval_expr_14]
-                                                expr "r" [id=5298 type=Expr::Lit fields={n}]
-                                                  expr "fn (rv) => lv * rv" [id=5309 type=closure]
-                                                        [a-zA-Z_][a-zA-Z0-9_]* "rv" [id=5314 type=int64]
-                                                    expr "lv * rv" [id=5318 type=int64]
-                                                      expr "lv" [id=5319 type=int64]
-                                                      expr "rv" [id=5323 type=int64]
-                    expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5534 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                      expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5536 type=bool ctr=4]
-                          expr "__m__" [id=5541 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                      expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5599 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                        [a-z_][a-zA-Z0-9_]* "r" [id=5343 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
-                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5604 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
-                            expr "__m__" [id=5609 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                        expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5569 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                          [a-z_][a-zA-Z0-9_]* "l" [id=5338 type=Expr::Lit fields={n} ctr=4]
-                          expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5574 type=Expr::Lit fields={n} ctr=4]
-                              expr "__m__" [id=5579 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+      eval_expr(r) |> map_ok(fn (rv) => lv * rv)" [id=6472 type=closure ctr=4]
+                                          [a-zA-Z_][a-zA-Z0-9_]* "lv" [id=6477 type=int64]
+                                      expr "eval_expr(r) |> map_ok(fn (rv) => lv * rv)" [id=6481 type=Result::Ok fields={value}]
+                                        expr "__f__(__x__, __a__)" [id=7694 type=Result::Ok fields={value}]
+                                          expr "map_ok" [id=6495 type=__wb_deffn_map_ok_4]
+                                            expr "eval_expr(r)" [id=6483 type=Result::Ok fields={value}]
+                                              expr "eval_expr" [id=6484 type=__wb_deffn_eval_expr_14]
+                                                expr "r" [id=6488 type=Expr::Lit fields={n}]
+                                                  expr "fn (rv) => lv * rv" [id=6499 type=closure]
+                                                        [a-zA-Z_][a-zA-Z0-9_]* "rv" [id=6504 type=int64]
+                                                    expr "lv * rv" [id=6508 type=int64]
+                                                      expr "lv" [id=6509 type=int64]
+                                                      expr "rv" [id=6513 type=int64]
+                    expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=6889 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=6756 type=bool ctr=4]
+                          expr "__m__" [id=6754 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                      expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=6878 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                        [a-z_][a-zA-Z0-9_]* "r" [id=6535 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=6857 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
+                            expr "__m__" [id=8460 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                        expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=6846 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                          [a-z_][a-zA-Z0-9_]* "l" [id=6529 type=Expr::Lit fields={n} ctr=4]
+                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=6825 type=Expr::Lit fields={n} ctr=4]
+                              expr "__m__" [id=8462 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
                           expr "eval_expr(r) |> and_then(fn (rv) =>
-      eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv)))" [id=5346 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                            expr "__f__(__x__, __a__)" [id=6202 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                              expr "and_then" [id=5360 type=__wb_deffn_and_then_5 ctr=4]
-                                expr "eval_expr(r)" [id=5348 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
-                                  expr "eval_expr" [id=5349 type=__wb_deffn_eval_expr_14]
-                                    expr "r" [id=5353 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
+      eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv)))" [id=6538 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                            expr "__f__(__x__, __a__)" [id=7707 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                              expr "and_then" [id=6552 type=__wb_deffn_and_then_5 ctr=4]
+                                expr "eval_expr(r)" [id=6540 type=Result::Err|Result::Ok fields={msg,value} ctr=4]
+                                  expr "eval_expr" [id=6541 type=__wb_deffn_eval_expr_14]
+                                    expr "r" [id=6545 type=Expr::Add|Expr::Lit fields={n,lhs,rhs} ctr=4]
                                       expr "fn (rv) =>
-      eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv))" [id=5364 type=closure ctr=4]
-                                            [a-zA-Z_][a-zA-Z0-9_]* "rv" [id=5369 type=int64]
-                                        expr "eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv))" [id=5373 type=Result::Err|Result::Ok fields={msg,value}]
-                                          expr "__f__(__x__, __a__)" [id=6215 type=Result::Err|Result::Ok fields={msg,value}]
-                                            expr "and_then" [id=5387 type=__wb_deffn_and_then_5]
-                                              expr "eval_expr(l)" [id=5375 type=Result::Ok fields={value}]
-                                                expr "eval_expr" [id=5376 type=__wb_deffn_eval_expr_14]
-                                                  expr "l" [id=5380 type=Expr::Lit fields={n}]
-                                                    expr "fn (lv) => safe_div(lv, rv)" [id=5391 type=closure]
-                                                          [a-zA-Z_][a-zA-Z0-9_]* "lv" [id=5396 type=int64]
-                                                      expr "safe_div(lv, rv)" [id=5400 type=Result::Err|Result::Ok fields={msg,value}]
-                                                        expr "safe_div" [id=5401 type=__wb_deffn_safe_div_10]
-                                                          expr "lv" [id=5405 type=int64]
-                                                              expr "rv" [id=5410 type=int64]
-                      expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=5469 type=Result::Err|Result::Ok fields={msg,value}]
-                        expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=5471 type=bool const=1]
-                            expr "__m__" [id=5476 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                        expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5504 type=Result::Err|Result::Ok fields={msg,value}]
-                          [a-z_][a-zA-Z0-9_]* "b" [id=5426 type=Expr::Add fields={lhs,rhs}]
-                          expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5509 type=Expr::Add fields={lhs,rhs}]
-                              expr "__m__" [id=5514 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
-                          expr "eval_expr(b) |> map_ok(cube)" [id=5430 type=Result::Err|Result::Ok fields={msg,value}]
-                            expr "__f__(__x__, __a__)" [id=6228 type=Result::Err|Result::Ok fields={msg,value}]
-                              expr "map_ok" [id=5444 type=__wb_deffn_map_ok_4 ctr=4]
-                                expr "eval_expr(b)" [id=5432 type=Result::Err|Result::Ok fields={msg,value}]
-                                  expr "eval_expr" [id=5433 type=__wb_deffn_eval_expr_14]
-                                    expr "b" [id=5437 type=Expr::Add fields={lhs,rhs}]
-                                      expr "cube" [id=5448 type=__wb_deffn_cube_13]
-                        expr "match_failure()" [id=5464]
-        [a-zA-Z_][a-zA-Z0-9_]* "show_int" [id=6243 type=__wb_deffn_show_int_15]
-              [a-zA-Z_][a-zA-Z0-9_]* "v" [id=6248 type=int64]
-          expr "int_to_str(v)" [id=6252 type=string]
-              expr "v" [id=6257 type=int64]
-        [a-zA-Z_][a-zA-Z0-9_]* "report" [id=6263 type=closure]
-              [a-zA-Z_][a-zA-Z0-9_]* "name" [id=6268 type=string ctr=3]
-                  [a-zA-Z_][a-zA-Z0-9_]* "e" [id=6272 type=Expr::Add|Expr::Cube|Expr::Div fields={lhs,rhs,base} ctr=3]
-          expr "println(str_concat(str_concat(name, " = "), e |> eval_expr |> show_result(show_int)))" [id=6275 type=int64 ctr=3]
-              expr "str_concat(str_concat(name, " = "), e |> eval_expr |> show_result(show_int))" [id=6280 type=string ctr=3]
-                  expr "str_concat(name, " = ")" [id=6285 type=string ctr=3]
-                      expr "name" [id=6290 type=string ctr=3]
-                          expr "" = "" [id=6295 type=string]
-                      expr "e |> eval_expr |> show_result(show_int)" [id=6301 type=string ctr=3]
-                        expr "__f__(__x__, __a__)" [id=6325 type=string ctr=3]
-                          expr "show_result" [id=6314 type=__wb_deffn_show_result_9 ctr=3]
-                            expr "e |> eval_expr" [id=6303 type=Result::Err|Result::Ok fields={msg,value} ctr=3]
-                              expr "__f__(__x__)" [id=6338 type=Result::Err|Result::Ok fields={msg,value} ctr=3]
-                                expr "eval_expr" [id=6309 type=__wb_deffn_eval_expr_14]
-                                  expr "e" [id=6305 type=Expr::Add|Expr::Cube|Expr::Div fields={lhs,rhs,base} ctr=3]
-                                  expr "show_int" [id=6318 type=__wb_deffn_show_int_15]
-        [a-zA-Z_][a-zA-Z0-9_]* "prog" [id=6349 type=Expr::Add fields={lhs,rhs}]
-        expr "Add(Mul(Lit(3), Lit(10)), Div(Lit(24), Lit(2)))" [id=6351 type=Expr::Add fields={lhs,rhs}]
-            expr "Mul(Lit(3), Lit(10))" [id=6356 type=Expr::Mul fields={lhs,rhs}]
-                expr "Lit(3)" [id=6361 type=Expr::Lit fields={n}]
-                    expr "3" [id=6366 type=int64 const=3]
-                    expr "Lit(10)" [id=6373 type=Expr::Lit fields={n}]
-                        expr "10" [id=6378 type=int64 const=10]
-                expr "Div(Lit(24), Lit(2))" [id=6386 type=Expr::Div fields={lhs,rhs}]
-                    expr "Lit(24)" [id=6391 type=Expr::Lit fields={n}]
-                        expr "24" [id=6396 type=int64 const=24]
-                        expr "Lit(2)" [id=6403 type=Expr::Lit fields={n}]
-                            expr "2" [id=6408 type=int64 const=2]
-      expr "report("3 * 10 + 24 / 2", prog)" [id=6415 type=int64]
-        expr "report" [id=6416 type=closure]
-          expr ""3 * 10 + 24 / 2"" [id=6420 type=string]
-              expr "prog" [id=6425 type=Expr::Add fields={lhs,rhs}]
-      expr "report("cube(2 + 1)", Cube(Add(Lit(2), Lit(1))))" [id=6429 type=int64]
-        expr "report" [id=6430 type=closure]
-          expr ""cube(2 + 1)"" [id=6434 type=string]
-              expr "Cube(Add(Lit(2), Lit(1)))" [id=6439 type=Expr::Cube fields={base}]
-                  expr "Add(Lit(2), Lit(1))" [id=6444 type=Expr::Add fields={lhs,rhs}]
-                      expr "Lit(2)" [id=6449 type=Expr::Lit fields={n}]
-                          expr "2" [id=6454 type=int64 const=2]
-                          expr "Lit(1)" [id=6461 type=Expr::Lit fields={n}]
-                              expr "1" [id=6466 type=int64 const=1]
-      expr "report("7 / (1 - 1)", Div(Lit(7), Add(Lit(1), Mul(Lit(- 1), Lit(1)))))" [id=6475 type=int64]
-        expr "report" [id=6476 type=closure]
-          expr ""7 / (1 - 1)"" [id=6480 type=string]
-              expr "Div(Lit(7), Add(Lit(1), Mul(Lit(- 1), Lit(1))))" [id=6485 type=Expr::Div fields={lhs,rhs}]
-                  expr "Lit(7)" [id=6490 type=Expr::Lit fields={n}]
-                      expr "7" [id=6495 type=int64 const=7]
-                      expr "Add(Lit(1), Mul(Lit(- 1), Lit(1)))" [id=6502 type=Expr::Add fields={lhs,rhs}]
-                          expr "Lit(1)" [id=6507 type=Expr::Lit fields={n}]
-                              expr "1" [id=6512 type=int64 const=1]
-                              expr "Mul(Lit(- 1), Lit(1))" [id=6519 type=Expr::Mul fields={lhs,rhs}]
-                                  expr "Lit(- 1)" [id=6524 type=Expr::Lit fields={n}]
-                                      expr "- 1" [id=6529 type=int64 const=-1]
-                                        expr "(0 - __wb_h_a__)" [id=6553 type=int64 const=-1]
-                                          expr "0 - __wb_h_a__" [id=6555 type=int64 const=-1]
-                                            expr "0" [id=6556 type=int64 const=0]
-                                            expr "1" [id=6533 type=int64 const=1]
-                                      expr "Lit(1)" [id=6540 type=Expr::Lit fields={n}]
-                                          expr "1" [id=6545 type=int64 const=1]
-      expr "report("1 + 5 / 0", Add(Lit(1), Div(Lit(5), Lit(0))))" [id=6564 type=int64]
-        expr "report" [id=6565 type=closure]
-          expr ""1 + 5 / 0"" [id=6569 type=string]
-              expr "Add(Lit(1), Div(Lit(5), Lit(0)))" [id=6574 type=Expr::Add fields={lhs,rhs}]
-                  expr "Lit(1)" [id=6579 type=Expr::Lit fields={n}]
-                      expr "1" [id=6584 type=int64 const=1]
-                      expr "Div(Lit(5), Lit(0))" [id=6591 type=Expr::Div fields={lhs,rhs}]
-                          expr "Lit(5)" [id=6596 type=Expr::Lit fields={n}]
-                              expr "5" [id=6601 type=int64 const=5]
-                              expr "Lit(0)" [id=6608 type=Expr::Lit fields={n}]
-                                  expr "0" [id=6613 type=int64 const=0]
-        [a-zA-Z_][a-zA-Z0-9_]* "fallbacks" [id=6622 type=record { _val } fields={_val}]
-        expr "0" [id=6624 type=int64 const=0]
-        [a-zA-Z_][a-zA-Z0-9_]* "fallback" [id=6628 type=closure]
-          expr "do fallbacks := fallbacks + 1; 0 end" [id=6634 type=int64 const=0]
-            expr "fallbacks := fallbacks + 1" [id=6638 type=int64]
-              expr "fallbacks + 1" [id=6641 type=int64]
-                expr "fallbacks" [id=6642 type=int64]
-                expr "1" [id=6646 type=int64 const=1]
-            expr "0" [id=6652 type=int64 const=0]
-        [a-zA-Z_][a-zA-Z0-9_]* "total" [id=6657 type=int64]
+      eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv))" [id=6556 type=closure ctr=4]
+                                            [a-zA-Z_][a-zA-Z0-9_]* "rv" [id=6561 type=int64]
+                                        expr "eval_expr(l) |> and_then(fn (lv) => safe_div(lv, rv))" [id=6565 type=Result::Err|Result::Ok fields={msg,value}]
+                                          expr "__f__(__x__, __a__)" [id=7720 type=Result::Err|Result::Ok fields={msg,value}]
+                                            expr "and_then" [id=6579 type=__wb_deffn_and_then_5]
+                                              expr "eval_expr(l)" [id=6567 type=Result::Ok fields={value}]
+                                                expr "eval_expr" [id=6568 type=__wb_deffn_eval_expr_14]
+                                                  expr "l" [id=6572 type=Expr::Lit fields={n}]
+                                                    expr "fn (lv) => safe_div(lv, rv)" [id=6583 type=closure]
+                                                          [a-zA-Z_][a-zA-Z0-9_]* "lv" [id=6588 type=int64]
+                                                      expr "safe_div(lv, rv)" [id=6592 type=Result::Err|Result::Ok fields={msg,value}]
+                                                        expr "safe_div" [id=6593 type=__wb_deffn_safe_div_10]
+                                                          expr "lv" [id=6597 type=int64]
+                                                              expr "rv" [id=6602 type=int64]
+                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=6744 type=Result::Err|Result::Ok fields={msg,value}]
+                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=6664 type=bool const=1]
+                            expr "__m__" [id=6662 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                        expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=6733 type=Result::Err|Result::Ok fields={msg,value}]
+                          [a-z_][a-zA-Z0-9_]* "b" [id=6619 type=Expr::Add fields={lhs,rhs}]
+                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=6712 type=Expr::Add fields={lhs,rhs}]
+                              expr "__m__" [id=8464 type=Expr::Add|Expr::Cube|Expr::Div|Expr::Lit|Expr::Mul fields={n,base,lhs,rhs} ctr=5]
+                          expr "eval_expr(b) |> map_ok(cube)" [id=6623 type=Result::Err|Result::Ok fields={msg,value}]
+                            expr "__f__(__x__, __a__)" [id=7733 type=Result::Err|Result::Ok fields={msg,value}]
+                              expr "map_ok" [id=6637 type=__wb_deffn_map_ok_4 ctr=4]
+                                expr "eval_expr(b)" [id=6625 type=Result::Err|Result::Ok fields={msg,value}]
+                                  expr "eval_expr" [id=6626 type=__wb_deffn_eval_expr_14]
+                                    expr "b" [id=6630 type=Expr::Add fields={lhs,rhs}]
+                                      expr "cube" [id=6641 type=__wb_deffn_cube_13]
+                        expr "match_failure()" [id=6657]
+        [a-zA-Z_][a-zA-Z0-9_]* "show_int" [id=7748 type=__wb_deffn_show_int_15]
+              [a-zA-Z_][a-zA-Z0-9_]* "v" [id=7753 type=int64]
+          expr "int_to_str(v)" [id=7757 type=string]
+              expr "v" [id=7762 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "report" [id=7768 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "name" [id=7773 type=string ctr=3]
+                  [a-zA-Z_][a-zA-Z0-9_]* "e" [id=7777 type=Expr::Add|Expr::Cube|Expr::Div fields={lhs,rhs,base} ctr=3]
+          expr "println(str_concat(str_concat(name, " = "), e |> eval_expr |> show_result(show_int)))" [id=7780 type=int64 ctr=3]
+              expr "str_concat(str_concat(name, " = "), e |> eval_expr |> show_result(show_int))" [id=7785 type=string ctr=3]
+                  expr "str_concat(name, " = ")" [id=7790 type=string ctr=3]
+                      expr "name" [id=7795 type=string ctr=3]
+                          expr "" = "" [id=7800 type=string]
+                      expr "e |> eval_expr |> show_result(show_int)" [id=7806 type=string ctr=3]
+                        expr "__f__(__x__, __a__)" [id=7830 type=string ctr=3]
+                          expr "show_result" [id=7819 type=__wb_deffn_show_result_9 ctr=3]
+                            expr "e |> eval_expr" [id=7808 type=Result::Err|Result::Ok fields={msg,value} ctr=3]
+                              expr "__f__(__x__)" [id=7843 type=Result::Err|Result::Ok fields={msg,value} ctr=3]
+                                expr "eval_expr" [id=7814 type=__wb_deffn_eval_expr_14]
+                                  expr "e" [id=7810 type=Expr::Add|Expr::Cube|Expr::Div fields={lhs,rhs,base} ctr=3]
+                                  expr "show_int" [id=7823 type=__wb_deffn_show_int_15]
+        [a-zA-Z_][a-zA-Z0-9_]* "prog" [id=7854 type=Expr::Add fields={lhs,rhs}]
+        expr "Add(Mul(Lit(3), Lit(10)), Div(Lit(24), Lit(2)))" [id=7856 type=Expr::Add fields={lhs,rhs}]
+            expr "Mul(Lit(3), Lit(10))" [id=7861 type=Expr::Mul fields={lhs,rhs}]
+                expr "Lit(3)" [id=7866 type=Expr::Lit fields={n}]
+                    expr "3" [id=7871 type=int64 const=3]
+                    expr "Lit(10)" [id=7878 type=Expr::Lit fields={n}]
+                        expr "10" [id=7883 type=int64 const=10]
+                expr "Div(Lit(24), Lit(2))" [id=7891 type=Expr::Div fields={lhs,rhs}]
+                    expr "Lit(24)" [id=7896 type=Expr::Lit fields={n}]
+                        expr "24" [id=7901 type=int64 const=24]
+                        expr "Lit(2)" [id=7908 type=Expr::Lit fields={n}]
+                            expr "2" [id=7913 type=int64 const=2]
+      expr "report("3 * 10 + 24 / 2", prog)" [id=7920 type=int64]
+        expr "report" [id=7921 type=closure]
+          expr ""3 * 10 + 24 / 2"" [id=7925 type=string]
+              expr "prog" [id=7930 type=Expr::Add fields={lhs,rhs}]
+      expr "report("cube(2 + 1)", Cube(Add(Lit(2), Lit(1))))" [id=7934 type=int64]
+        expr "report" [id=7935 type=closure]
+          expr ""cube(2 + 1)"" [id=7939 type=string]
+              expr "Cube(Add(Lit(2), Lit(1)))" [id=7944 type=Expr::Cube fields={base}]
+                  expr "Add(Lit(2), Lit(1))" [id=7949 type=Expr::Add fields={lhs,rhs}]
+                      expr "Lit(2)" [id=7954 type=Expr::Lit fields={n}]
+                          expr "2" [id=7959 type=int64 const=2]
+                          expr "Lit(1)" [id=7966 type=Expr::Lit fields={n}]
+                              expr "1" [id=7971 type=int64 const=1]
+      expr "report("7 / (1 - 1)", Div(Lit(7), Add(Lit(1), Mul(Lit(- 1), Lit(1)))))" [id=7980 type=int64]
+        expr "report" [id=7981 type=closure]
+          expr ""7 / (1 - 1)"" [id=7985 type=string]
+              expr "Div(Lit(7), Add(Lit(1), Mul(Lit(- 1), Lit(1))))" [id=7990 type=Expr::Div fields={lhs,rhs}]
+                  expr "Lit(7)" [id=7995 type=Expr::Lit fields={n}]
+                      expr "7" [id=8000 type=int64 const=7]
+                      expr "Add(Lit(1), Mul(Lit(- 1), Lit(1)))" [id=8007 type=Expr::Add fields={lhs,rhs}]
+                          expr "Lit(1)" [id=8012 type=Expr::Lit fields={n}]
+                              expr "1" [id=8017 type=int64 const=1]
+                              expr "Mul(Lit(- 1), Lit(1))" [id=8024 type=Expr::Mul fields={lhs,rhs}]
+                                  expr "Lit(- 1)" [id=8029 type=Expr::Lit fields={n}]
+                                      expr "- 1" [id=8034 type=int64 const=-1]
+                                        expr "(0 - __wb_h_a__)" [id=8058 type=int64 const=-1]
+                                          expr "0 - __wb_h_a__" [id=8060 type=int64 const=-1]
+                                            expr "0" [id=8061 type=int64 const=0]
+                                            expr "1" [id=8038 type=int64 const=1]
+                                      expr "Lit(1)" [id=8045 type=Expr::Lit fields={n}]
+                                          expr "1" [id=8050 type=int64 const=1]
+      expr "report("1 + 5 / 0", Add(Lit(1), Div(Lit(5), Lit(0))))" [id=8069 type=int64]
+        expr "report" [id=8070 type=closure]
+          expr ""1 + 5 / 0"" [id=8074 type=string]
+              expr "Add(Lit(1), Div(Lit(5), Lit(0)))" [id=8079 type=Expr::Add fields={lhs,rhs}]
+                  expr "Lit(1)" [id=8084 type=Expr::Lit fields={n}]
+                      expr "1" [id=8089 type=int64 const=1]
+                      expr "Div(Lit(5), Lit(0))" [id=8096 type=Expr::Div fields={lhs,rhs}]
+                          expr "Lit(5)" [id=8101 type=Expr::Lit fields={n}]
+                              expr "5" [id=8106 type=int64 const=5]
+                              expr "Lit(0)" [id=8113 type=Expr::Lit fields={n}]
+                                  expr "0" [id=8118 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "fallbacks" [id=8127 type=record { _val } fields={_val}]
+        expr "0" [id=8129 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "fallback" [id=8133 type=closure]
+          expr "do fallbacks := fallbacks + 1; 0 end" [id=8139 type=int64 const=0]
+            expr "fallbacks := fallbacks + 1" [id=8143 type=int64]
+              expr "fallbacks + 1" [id=8146 type=int64]
+                expr "fallbacks" [id=8147 type=int64]
+                expr "1" [id=8151 type=int64 const=1]
+            expr "0" [id=8157 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "total" [id=8162 type=int64]
         expr "(prog |> eval_expr |> ok_opt |> unwrap_or(0))
   + ok_or(Div(Lit(1), Lit(0)) |> eval_expr, fallback())
-  + ok_or(prog |> eval_expr, fallback())" [id=6659 type=int64]
+  + ok_or(prog |> eval_expr, fallback())" [id=8164 type=int64]
           expr "(prog |> eval_expr |> ok_opt |> unwrap_or(0))
-  + ok_or(Div(Lit(1), Lit(0)) |> eval_expr, fallback())" [id=6660 type=int64]
-            expr "(prog |> eval_expr |> ok_opt |> unwrap_or(0))" [id=6661 type=int64]
-              expr "prog |> eval_expr |> ok_opt |> unwrap_or(0)" [id=6663 type=int64]
-                expr "__f__(__x__, __a__)" [id=6764 type=int64]
-                  expr "unwrap_or" [id=6682 type=__wb_deffn_unwrap_or_2]
-                    expr "prog |> eval_expr |> ok_opt" [id=6665 type=Option::None|Option::Some fields={value,_tag}]
-                      expr "__f__(__x__)" [id=6777 type=Option::None|Option::Some fields={value,_tag}]
-                        expr "ok_opt" [id=6677 type=__wb_deffn_ok_opt_7]
-                          expr "prog |> eval_expr" [id=6667 type=Result::Err|Result::Ok fields={msg,value}]
-                            expr "__f__(__x__)" [id=6786 type=Result::Err|Result::Ok fields={msg,value}]
-                              expr "eval_expr" [id=6673 type=__wb_deffn_eval_expr_14]
-                                expr "prog" [id=6669 type=Expr::Add fields={lhs,rhs}]
-                          expr "0" [id=6686 type=int64 const=0]
-            expr "pick_ok(__wb_h_r__, fn () => __wb_h_d__)" [id=6795 type=int64]
-              expr "pick_ok" [id=6796 type=__wb_deffn_pick_ok_11]
-                expr "Div(Lit(1), Lit(0)) |> eval_expr" [id=6698 type=Result::Err|Result::Ok fields={msg,value}]
-                  expr "__f__(__x__)" [id=6814 type=Result::Err|Result::Ok fields={msg,value}]
-                    expr "eval_expr" [id=6729 type=__wb_deffn_eval_expr_14]
-                      expr "Div(Lit(1), Lit(0))" [id=6700 type=Expr::Div fields={lhs,rhs}]
-                          expr "Lit(1)" [id=6705 type=Expr::Lit fields={n}]
-                              expr "1" [id=6710 type=int64 const=1]
-                              expr "Lit(0)" [id=6717 type=Expr::Lit fields={n}]
-                                  expr "0" [id=6722 type=int64 const=0]
-                    expr "fn () => __wb_h_d__" [id=6805 type=closure]
-                      expr "fallback()" [id=6734 type=int64 const=0]
-                        expr "fallback" [id=6735 type=__wb_deffn_fallback_17]
-          expr "pick_ok(__wb_h_r__, fn () => __wb_h_d__)" [id=6823 type=int64]
-            expr "pick_ok" [id=6824 type=__wb_deffn_pick_ok_11]
-              expr "prog |> eval_expr" [id=6747 type=Result::Err|Result::Ok fields={msg,value}]
-                expr "__f__(__x__)" [id=6842 type=Result::Err|Result::Ok fields={msg,value}]
-                  expr "eval_expr" [id=6753 type=__wb_deffn_eval_expr_14]
-                    expr "prog" [id=6749 type=Expr::Add fields={lhs,rhs}]
-                  expr "fn () => __wb_h_d__" [id=6833 type=closure]
-                    expr "fallback()" [id=6758 type=int64 const=0]
-                      expr "fallback" [id=6759 type=__wb_deffn_fallback_17]
-      expr "println(str_concat("fallbacks: ", int_to_str(fallbacks)))" [id=6852 type=int64]
-          expr "str_concat("fallbacks: ", int_to_str(fallbacks))" [id=6857 type=string]
-              expr ""fallbacks: "" [id=6862 type=string]
-                  expr "int_to_str(fallbacks)" [id=6867 type=string]
-                      expr "fallbacks" [id=6872 type=int64]
-      expr "assert(total == 84, "total is 84")" [id=6880 type=bool]
-        expr "assert" [id=6881 type=__wb_deffn_assert_12]
-          expr "total == 84" [id=6885 type=bool]
-            expr "total" [id=6886 type=int64]
-            expr "84" [id=6890 type=int64 const=84]
-              expr ""total is 84"" [id=6895 type=string]
-      expr "total" [id=6899 type=int64]
+  + ok_or(Div(Lit(1), Lit(0)) |> eval_expr, fallback())" [id=8165 type=int64]
+            expr "(prog |> eval_expr |> ok_opt |> unwrap_or(0))" [id=8166 type=int64]
+              expr "prog |> eval_expr |> ok_opt |> unwrap_or(0)" [id=8168 type=int64]
+                expr "__f__(__x__, __a__)" [id=8269 type=int64]
+                  expr "unwrap_or" [id=8187 type=__wb_deffn_unwrap_or_2]
+                    expr "prog |> eval_expr |> ok_opt" [id=8170 type=Option::None|Option::Some fields={value,_tag}]
+                      expr "__f__(__x__)" [id=8282 type=Option::None|Option::Some fields={value,_tag}]
+                        expr "ok_opt" [id=8182 type=__wb_deffn_ok_opt_7]
+                          expr "prog |> eval_expr" [id=8172 type=Result::Err|Result::Ok fields={msg,value}]
+                            expr "__f__(__x__)" [id=8291 type=Result::Err|Result::Ok fields={msg,value}]
+                              expr "eval_expr" [id=8178 type=__wb_deffn_eval_expr_14]
+                                expr "prog" [id=8174 type=Expr::Add fields={lhs,rhs}]
+                          expr "0" [id=8191 type=int64 const=0]
+            expr "pick_ok(__wb_h_r__, fn () => __wb_h_d__)" [id=8300 type=int64]
+              expr "pick_ok" [id=8301 type=__wb_deffn_pick_ok_11]
+                expr "Div(Lit(1), Lit(0)) |> eval_expr" [id=8203 type=Result::Err|Result::Ok fields={msg,value}]
+                  expr "__f__(__x__)" [id=8319 type=Result::Err|Result::Ok fields={msg,value}]
+                    expr "eval_expr" [id=8234 type=__wb_deffn_eval_expr_14]
+                      expr "Div(Lit(1), Lit(0))" [id=8205 type=Expr::Div fields={lhs,rhs}]
+                          expr "Lit(1)" [id=8210 type=Expr::Lit fields={n}]
+                              expr "1" [id=8215 type=int64 const=1]
+                              expr "Lit(0)" [id=8222 type=Expr::Lit fields={n}]
+                                  expr "0" [id=8227 type=int64 const=0]
+                    expr "fn () => __wb_h_d__" [id=8310 type=closure]
+                      expr "fallback()" [id=8239 type=int64 const=0]
+                        expr "fallback" [id=8240 type=__wb_deffn_fallback_17]
+          expr "pick_ok(__wb_h_r__, fn () => __wb_h_d__)" [id=8328 type=int64]
+            expr "pick_ok" [id=8329 type=__wb_deffn_pick_ok_11]
+              expr "prog |> eval_expr" [id=8252 type=Result::Err|Result::Ok fields={msg,value}]
+                expr "__f__(__x__)" [id=8347 type=Result::Err|Result::Ok fields={msg,value}]
+                  expr "eval_expr" [id=8258 type=__wb_deffn_eval_expr_14]
+                    expr "prog" [id=8254 type=Expr::Add fields={lhs,rhs}]
+                  expr "fn () => __wb_h_d__" [id=8338 type=closure]
+                    expr "fallback()" [id=8263 type=int64 const=0]
+                      expr "fallback" [id=8264 type=__wb_deffn_fallback_17]
+      expr "println(str_concat("fallbacks: ", int_to_str(fallbacks)))" [id=8357 type=int64]
+          expr "str_concat("fallbacks: ", int_to_str(fallbacks))" [id=8362 type=string]
+              expr ""fallbacks: "" [id=8367 type=string]
+                  expr "int_to_str(fallbacks)" [id=8372 type=string]
+                      expr "fallbacks" [id=8377 type=int64]
+      expr "assert(total == 84, "total is 84")" [id=8385 type=bool]
+        expr "assert" [id=8386 type=__wb_deffn_assert_12]
+          expr "total == 84" [id=8390 type=bool]
+            expr "total" [id=8391 type=int64]
+            expr "84" [id=8395 type=int64 const=84]
+              expr ""total is 84"" [id=8400 type=string]
+      expr "total" [id=8404 type=int64]
 === Expanded SyntaxObj ===
 program "" {}
   stmt "fun map_opt(o, f) =
@@ -661,17 +661,17 @@ program "" {}
         expr "o" {5,7}
           [a-zA-Z_][a-zA-Z0-9_]* "o" {5,7}
         in "in" {6,8}
-        expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {6,8,9}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,8,9}
           if "if" {6,8,9}
-          expr "variant_matches(__m__, __wb_t1__, 0)" {6,8,9}
+          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {6,8,9}
             expr "variant_matches" {6,8,9}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,8,9}
             ( "(" {6,8,9}
-            args "__m__, __wb_t1__, 0" {6,8,9}
+            args "__wb_t1__, __wb_t2__, 0" {6,8,9}
               expr "__m__" {6,8,9}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,8,9}
-              args__13 ", __wb_t1__, 0" {6,8,9}
-                args__12 ", __wb_t1__" {6,8,9}
+              args__13 ", __wb_t2__, 0" {6,8,9}
+                args__12 ", __wb_t2__" {6,8,9}
                   , "," {6,8,9}
                   expr ""None"" {6,8,9}
                     \"([^\"\\\\]|\\\\[^])*\" ""None"" {6,8,9}
@@ -684,40 +684,40 @@ program "" {}
           expr "None" {5,7,9}
             [a-zA-Z_][a-zA-Z0-9_]* "None" {5,7,9}
           else "else" {6,8,9}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {6,8,9}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,8,9}
             if "if" {6,8,9}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {6,8,9}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {6,8,9}
               expr "variant_matches" {6,8,9}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,8,9}
               ( "(" {6,8,9}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {6,8,9}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {6,8,9}
                 expr "__m__" {6,8,9}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,8,9}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {6,8,9}
-                  args__12 ", __wb_t1__" {6,8,9}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {6,8,9}
+                  args__12 ", __wb_t2__" {6,8,9}
                     , "," {6,8,9}
                     expr ""Some"" {6,8,9}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some"" {6,8,9}
-                  args__12 ", __wb_t2__" {6,8,9}
+                  args__12 ", __wb_t3__" {6,8,9}
                     , "," {6,8,9}
                     expr "1" {6,8,9}
                       [0-9]+ "1" {6,8,9}
-                  args__12 ", __wb_t3__" {6,8,9}
+                  args__12 ", __wb_t4__" {6,8,9}
                     , "," {6,8,9}
                     expr ""Some(v)"" {6,8,9}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some(v)"" {6,8,9}
               ) ")" {6,8,9}
             then "then" {6,8,9}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {6,8,9}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {6,8,9}
               let "let" {6,8,9}
               val "val" {6,8,9}
               [a-z_][a-zA-Z0-9_]* "v" {5,7,9,10}
               = "=" {6,8,9}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {6,8,9}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {6,8,9}
                 expr "variant_field" {6,8,9}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {6,8,9}
                 ( "(" {6,8,9}
-                args "__m__, __wb_t2__, __wb_t3__" {6,8,9}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {6,8,9}
                   expr "__m__" {6,8,9}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,8,9}
                   args__13 ", __wb_t2__, __wb_t3__" {6,8,9}
@@ -783,17 +783,17 @@ program "" {}
         expr "o" {5,11}
           [a-zA-Z_][a-zA-Z0-9_]* "o" {5,11}
         in "in" {6,12}
-        expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {6,12,13}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,12,13}
           if "if" {6,12,13}
-          expr "variant_matches(__m__, __wb_t1__, 0)" {6,12,13}
+          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {6,12,13}
             expr "variant_matches" {6,12,13}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,12,13}
             ( "(" {6,12,13}
-            args "__m__, __wb_t1__, 0" {6,12,13}
+            args "__wb_t1__, __wb_t2__, 0" {6,12,13}
               expr "__m__" {6,12,13}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,12,13}
-              args__13 ", __wb_t1__, 0" {6,12,13}
-                args__12 ", __wb_t1__" {6,12,13}
+              args__13 ", __wb_t2__, 0" {6,12,13}
+                args__12 ", __wb_t2__" {6,12,13}
                   , "," {6,12,13}
                   expr ""None"" {6,12,13}
                     \"([^\"\\\\]|\\\\[^])*\" ""None"" {6,12,13}
@@ -806,40 +806,40 @@ program "" {}
           expr "d" {5,11,13}
             [a-zA-Z_][a-zA-Z0-9_]* "d" {5,11,13}
           else "else" {6,12,13}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {6,12,13}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,12,13}
             if "if" {6,12,13}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {6,12,13}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {6,12,13}
               expr "variant_matches" {6,12,13}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,12,13}
               ( "(" {6,12,13}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {6,12,13}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {6,12,13}
                 expr "__m__" {6,12,13}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,12,13}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {6,12,13}
-                  args__12 ", __wb_t1__" {6,12,13}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {6,12,13}
+                  args__12 ", __wb_t2__" {6,12,13}
                     , "," {6,12,13}
                     expr ""Some"" {6,12,13}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some"" {6,12,13}
-                  args__12 ", __wb_t2__" {6,12,13}
+                  args__12 ", __wb_t3__" {6,12,13}
                     , "," {6,12,13}
                     expr "1" {6,12,13}
                       [0-9]+ "1" {6,12,13}
-                  args__12 ", __wb_t3__" {6,12,13}
+                  args__12 ", __wb_t4__" {6,12,13}
                     , "," {6,12,13}
                     expr ""Some(v)"" {6,12,13}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some(v)"" {6,12,13}
               ) ")" {6,12,13}
             then "then" {6,12,13}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {6,12,13}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {6,12,13}
               let "let" {6,12,13}
               val "val" {6,12,13}
               [a-z_][a-zA-Z0-9_]* "v" {5,11,13,14}
               = "=" {6,12,13}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {6,12,13}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {6,12,13}
                 expr "variant_field" {6,12,13}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {6,12,13}
                 ( "(" {6,12,13}
-                args "__m__, __wb_t2__, __wb_t3__" {6,12,13}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {6,12,13}
                   expr "__m__" {6,12,13}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,12,13}
                   args__13 ", __wb_t2__, __wb_t3__" {6,12,13}
@@ -889,17 +889,17 @@ program "" {}
         expr "o" {5,15}
           [a-zA-Z_][a-zA-Z0-9_]* "o" {5,15}
         in "in" {6,16}
-        expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {6,16,17}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,16,17}
           if "if" {6,16,17}
-          expr "variant_matches(__m__, __wb_t1__, 0)" {6,16,17}
+          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {6,16,17}
             expr "variant_matches" {6,16,17}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,16,17}
             ( "(" {6,16,17}
-            args "__m__, __wb_t1__, 0" {6,16,17}
+            args "__wb_t1__, __wb_t2__, 0" {6,16,17}
               expr "__m__" {6,16,17}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,16,17}
-              args__13 ", __wb_t1__, 0" {6,16,17}
-                args__12 ", __wb_t1__" {6,16,17}
+              args__13 ", __wb_t2__, 0" {6,16,17}
+                args__12 ", __wb_t2__" {6,16,17}
                   , "," {6,16,17}
                   expr ""None"" {6,16,17}
                     \"([^\"\\\\]|\\\\[^])*\" ""None"" {6,16,17}
@@ -912,25 +912,25 @@ program "" {}
           expr "false" {5,15,17}
             [a-zA-Z_][a-zA-Z0-9_]* "false" {5,15,17}
           else "else" {6,16,17}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {6,16,17}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {6,16,17}
             if "if" {6,16,17}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {6,16,17}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {6,16,17}
               expr "variant_matches" {6,16,17}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {6,16,17}
               ( "(" {6,16,17}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {6,16,17}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {6,16,17}
                 expr "__m__" {6,16,17}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {6,16,17}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {6,16,17}
-                  args__12 ", __wb_t1__" {6,16,17}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {6,16,17}
+                  args__12 ", __wb_t2__" {6,16,17}
                     , "," {6,16,17}
                     expr ""Some"" {6,16,17}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some"" {6,16,17}
-                  args__12 ", __wb_t2__" {6,16,17}
+                  args__12 ", __wb_t3__" {6,16,17}
                     , "," {6,16,17}
                     expr "1" {6,16,17}
                       [0-9]+ "1" {6,16,17}
-                  args__12 ", __wb_t3__" {6,16,17}
+                  args__12 ", __wb_t4__" {6,16,17}
                     , "," {6,16,17}
                     expr ""Some(_)"" {6,16,17}
                       \"([^\"\\\\]|\\\\[^])*\" ""Some(_)"" {6,16,17}
@@ -982,40 +982,40 @@ program "" {}
         expr "r" {3,18}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,18}
         in "in" {4,19}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,19,20}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,19,20}
           if "if" {4,19,20}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,19,20}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,19,20}
             expr "variant_matches" {4,19,20}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,19,20}
             ( "(" {4,19,20}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,19,20}
               expr "__m__" {4,19,20}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,19,20}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
-                args__12 ", __wb_t1__" {4,19,20}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,19,20}
+                args__12 ", __wb_t2__" {4,19,20}
                   , "," {4,19,20}
                   expr ""Ok"" {4,19,20}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,19,20}
-                args__12 ", __wb_t2__" {4,19,20}
+                args__12 ", __wb_t3__" {4,19,20}
                   , "," {4,19,20}
                   expr "1" {4,19,20}
                     [0-9]+ "1" {4,19,20}
-                args__12 ", __wb_t3__" {4,19,20}
+                args__12 ", __wb_t4__" {4,19,20}
                   , "," {4,19,20}
                   expr ""Ok(v)"" {4,19,20}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,19,20}
             ) ")" {4,19,20}
           then "then" {4,19,20}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,19,20}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,19,20}
             let "let" {4,19,20}
             val "val" {4,19,20}
             [a-z_][a-zA-Z0-9_]* "v" {3,18,20,21}
             = "=" {4,19,20}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,19,20}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,19,20}
               expr "variant_field" {4,19,20}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,19,20}
               ( "(" {4,19,20}
-              args "__m__, __wb_t2__, __wb_t3__" {4,19,20}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
                 expr "__m__" {4,19,20}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,19,20}
                 args__13 ", __wb_t2__, __wb_t3__" {4,19,20}
@@ -1047,40 +1047,40 @@ program "" {}
               ) ")" {3,18,20,21}
             end "end" {4,19,20}
           else "else" {4,19,20}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,19,20}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,19,20}
             if "if" {4,19,20}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,19,20}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,19,20}
               expr "variant_matches" {4,19,20}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,19,20}
               ( "(" {4,19,20}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,19,20}
                 expr "__m__" {4,19,20}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,19,20}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
-                  args__12 ", __wb_t1__" {4,19,20}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,19,20}
+                  args__12 ", __wb_t2__" {4,19,20}
                     , "," {4,19,20}
                     expr ""Err"" {4,19,20}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,19,20}
-                  args__12 ", __wb_t2__" {4,19,20}
+                  args__12 ", __wb_t3__" {4,19,20}
                     , "," {4,19,20}
                     expr "1" {4,19,20}
                       [0-9]+ "1" {4,19,20}
-                  args__12 ", __wb_t3__" {4,19,20}
+                  args__12 ", __wb_t4__" {4,19,20}
                     , "," {4,19,20}
                     expr ""Err(m)"" {4,19,20}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(m)"" {4,19,20}
               ) ")" {4,19,20}
             then "then" {4,19,20}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,19,20}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,19,20}
               let "let" {4,19,20}
               val "val" {4,19,20}
               [a-z_][a-zA-Z0-9_]* "m" {3,18,20,22}
               = "=" {4,19,20}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,19,20}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,19,20}
                 expr "variant_field" {4,19,20}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,19,20}
                 ( "(" {4,19,20}
-                args "__m__, __wb_t2__, __wb_t3__" {4,19,20}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {4,19,20}
                   expr "__m__" {4,19,20}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,19,20}
                   args__13 ", __wb_t2__, __wb_t3__" {4,19,20}
@@ -1139,40 +1139,40 @@ program "" {}
         expr "r" {3,23}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,23}
         in "in" {4,24}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,24,25}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,24,25}
           if "if" {4,24,25}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,24,25}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,24,25}
             expr "variant_matches" {4,24,25}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,24,25}
             ( "(" {4,24,25}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,24,25}
               expr "__m__" {4,24,25}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,24,25}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
-                args__12 ", __wb_t1__" {4,24,25}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,24,25}
+                args__12 ", __wb_t2__" {4,24,25}
                   , "," {4,24,25}
                   expr ""Ok"" {4,24,25}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,24,25}
-                args__12 ", __wb_t2__" {4,24,25}
+                args__12 ", __wb_t3__" {4,24,25}
                   , "," {4,24,25}
                   expr "1" {4,24,25}
                     [0-9]+ "1" {4,24,25}
-                args__12 ", __wb_t3__" {4,24,25}
+                args__12 ", __wb_t4__" {4,24,25}
                   , "," {4,24,25}
                   expr ""Ok(v)"" {4,24,25}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,24,25}
             ) ")" {4,24,25}
           then "then" {4,24,25}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,24,25}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,24,25}
             let "let" {4,24,25}
             val "val" {4,24,25}
             [a-z_][a-zA-Z0-9_]* "v" {3,23,25,26}
             = "=" {4,24,25}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,24,25}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,24,25}
               expr "variant_field" {4,24,25}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,24,25}
               ( "(" {4,24,25}
-              args "__m__, __wb_t2__, __wb_t3__" {4,24,25}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
                 expr "__m__" {4,24,25}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,24,25}
                 args__13 ", __wb_t2__, __wb_t3__" {4,24,25}
@@ -1197,40 +1197,40 @@ program "" {}
               ) ")" {3,23,25,26}
             end "end" {4,24,25}
           else "else" {4,24,25}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,24,25}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,24,25}
             if "if" {4,24,25}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,24,25}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,24,25}
               expr "variant_matches" {4,24,25}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,24,25}
               ( "(" {4,24,25}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,24,25}
                 expr "__m__" {4,24,25}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,24,25}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
-                  args__12 ", __wb_t1__" {4,24,25}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,24,25}
+                  args__12 ", __wb_t2__" {4,24,25}
                     , "," {4,24,25}
                     expr ""Err"" {4,24,25}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,24,25}
-                  args__12 ", __wb_t2__" {4,24,25}
+                  args__12 ", __wb_t3__" {4,24,25}
                     , "," {4,24,25}
                     expr "1" {4,24,25}
                       [0-9]+ "1" {4,24,25}
-                  args__12 ", __wb_t3__" {4,24,25}
+                  args__12 ", __wb_t4__" {4,24,25}
                     , "," {4,24,25}
                     expr ""Err(m)"" {4,24,25}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(m)"" {4,24,25}
               ) ")" {4,24,25}
             then "then" {4,24,25}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,24,25}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,24,25}
               let "let" {4,24,25}
               val "val" {4,24,25}
               [a-z_][a-zA-Z0-9_]* "m" {3,23,25,27}
               = "=" {4,24,25}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,24,25}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,24,25}
                 expr "variant_field" {4,24,25}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,24,25}
                 ( "(" {4,24,25}
-                args "__m__, __wb_t2__, __wb_t3__" {4,24,25}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {4,24,25}
                   expr "__m__" {4,24,25}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,24,25}
                   args__13 ", __wb_t2__, __wb_t3__" {4,24,25}
@@ -1289,40 +1289,40 @@ program "" {}
         expr "r" {3,28}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,28}
         in "in" {4,29}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,29,30}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,29,30}
           if "if" {4,29,30}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,29,30}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,29,30}
             expr "variant_matches" {4,29,30}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,29,30}
             ( "(" {4,29,30}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,29,30}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,29,30}
               expr "__m__" {4,29,30}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,29,30}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,29,30}
-                args__12 ", __wb_t1__" {4,29,30}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,29,30}
+                args__12 ", __wb_t2__" {4,29,30}
                   , "," {4,29,30}
                   expr ""Ok"" {4,29,30}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,29,30}
-                args__12 ", __wb_t2__" {4,29,30}
+                args__12 ", __wb_t3__" {4,29,30}
                   , "," {4,29,30}
                   expr "1" {4,29,30}
                     [0-9]+ "1" {4,29,30}
-                args__12 ", __wb_t3__" {4,29,30}
+                args__12 ", __wb_t4__" {4,29,30}
                   , "," {4,29,30}
                   expr ""Ok(v)"" {4,29,30}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,29,30}
             ) ")" {4,29,30}
           then "then" {4,29,30}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,29,30}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,29,30}
             let "let" {4,29,30}
             val "val" {4,29,30}
             [a-z_][a-zA-Z0-9_]* "v" {3,28,30,31}
             = "=" {4,29,30}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,29,30}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,29,30}
               expr "variant_field" {4,29,30}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,29,30}
               ( "(" {4,29,30}
-              args "__m__, __wb_t2__, __wb_t3__" {4,29,30}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,29,30}
                 expr "__m__" {4,29,30}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,29,30}
                 args__13 ", __wb_t2__, __wb_t3__" {4,29,30}
@@ -1340,25 +1340,25 @@ program "" {}
               [a-zA-Z_][a-zA-Z0-9_]* "v" {3,28,30,31}
             end "end" {4,29,30}
           else "else" {4,29,30}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,29,30}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,29,30}
             if "if" {4,29,30}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,29,30}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,29,30}
               expr "variant_matches" {4,29,30}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,29,30}
               ( "(" {4,29,30}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,29,30}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,29,30}
                 expr "__m__" {4,29,30}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,29,30}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,29,30}
-                  args__12 ", __wb_t1__" {4,29,30}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,29,30}
+                  args__12 ", __wb_t2__" {4,29,30}
                     , "," {4,29,30}
                     expr ""Err"" {4,29,30}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,29,30}
-                  args__12 ", __wb_t2__" {4,29,30}
+                  args__12 ", __wb_t3__" {4,29,30}
                     , "," {4,29,30}
                     expr "1" {4,29,30}
                       [0-9]+ "1" {4,29,30}
-                  args__12 ", __wb_t3__" {4,29,30}
+                  args__12 ", __wb_t4__" {4,29,30}
                     , "," {4,29,30}
                     expr ""Err(_)"" {4,29,30}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(_)"" {4,29,30}
@@ -1399,40 +1399,40 @@ program "" {}
         expr "r" {3,32}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,32}
         in "in" {4,33}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,33,34}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,33,34}
           if "if" {4,33,34}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,33,34}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,33,34}
             expr "variant_matches" {4,33,34}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,33,34}
             ( "(" {4,33,34}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,33,34}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,33,34}
               expr "__m__" {4,33,34}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,33,34}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,33,34}
-                args__12 ", __wb_t1__" {4,33,34}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,33,34}
+                args__12 ", __wb_t2__" {4,33,34}
                   , "," {4,33,34}
                   expr ""Ok"" {4,33,34}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,33,34}
-                args__12 ", __wb_t2__" {4,33,34}
+                args__12 ", __wb_t3__" {4,33,34}
                   , "," {4,33,34}
                   expr "1" {4,33,34}
                     [0-9]+ "1" {4,33,34}
-                args__12 ", __wb_t3__" {4,33,34}
+                args__12 ", __wb_t4__" {4,33,34}
                   , "," {4,33,34}
                   expr ""Ok(v)"" {4,33,34}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,33,34}
             ) ")" {4,33,34}
           then "then" {4,33,34}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,33,34}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,33,34}
             let "let" {4,33,34}
             val "val" {4,33,34}
             [a-z_][a-zA-Z0-9_]* "v" {3,32,34,35}
             = "=" {4,33,34}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,33,34}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,33,34}
               expr "variant_field" {4,33,34}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,33,34}
               ( "(" {4,33,34}
-              args "__m__, __wb_t2__, __wb_t3__" {4,33,34}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,33,34}
                 expr "__m__" {4,33,34}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,33,34}
                 args__13 ", __wb_t2__, __wb_t3__" {4,33,34}
@@ -1457,25 +1457,25 @@ program "" {}
               ) ")" {3,32,34,35}
             end "end" {4,33,34}
           else "else" {4,33,34}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,33,34}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,33,34}
             if "if" {4,33,34}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,33,34}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,33,34}
               expr "variant_matches" {4,33,34}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,33,34}
               ( "(" {4,33,34}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,33,34}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,33,34}
                 expr "__m__" {4,33,34}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,33,34}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,33,34}
-                  args__12 ", __wb_t1__" {4,33,34}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,33,34}
+                  args__12 ", __wb_t2__" {4,33,34}
                     , "," {4,33,34}
                     expr ""Err"" {4,33,34}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,33,34}
-                  args__12 ", __wb_t2__" {4,33,34}
+                  args__12 ", __wb_t3__" {4,33,34}
                     , "," {4,33,34}
                     expr "1" {4,33,34}
                       [0-9]+ "1" {4,33,34}
-                  args__12 ", __wb_t3__" {4,33,34}
+                  args__12 ", __wb_t4__" {4,33,34}
                     , "," {4,33,34}
                     expr ""Err(_)"" {4,33,34}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(_)"" {4,33,34}
@@ -1552,40 +1552,40 @@ program "" {}
         expr "r" {3,37}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,37}
         in "in" {4,38}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,38,39}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,38,39}
           if "if" {4,38,39}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,38,39}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,38,39}
             expr "variant_matches" {4,38,39}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,38,39}
             ( "(" {4,38,39}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,38,39}
               expr "__m__" {4,38,39}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,38,39}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
-                args__12 ", __wb_t1__" {4,38,39}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,38,39}
+                args__12 ", __wb_t2__" {4,38,39}
                   , "," {4,38,39}
                   expr ""Ok"" {4,38,39}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,38,39}
-                args__12 ", __wb_t2__" {4,38,39}
+                args__12 ", __wb_t3__" {4,38,39}
                   , "," {4,38,39}
                   expr "1" {4,38,39}
                     [0-9]+ "1" {4,38,39}
-                args__12 ", __wb_t3__" {4,38,39}
+                args__12 ", __wb_t4__" {4,38,39}
                   , "," {4,38,39}
                   expr ""Ok(v)"" {4,38,39}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,38,39}
             ) ")" {4,38,39}
           then "then" {4,38,39}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,38,39}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,38,39}
             let "let" {4,38,39}
             val "val" {4,38,39}
             [a-z_][a-zA-Z0-9_]* "v" {3,37,39,40}
             = "=" {4,38,39}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,38,39}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,38,39}
               expr "variant_field" {4,38,39}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,38,39}
               ( "(" {4,38,39}
-              args "__m__, __wb_t2__, __wb_t3__" {4,38,39}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
                 expr "__m__" {4,38,39}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,38,39}
                 args__13 ", __wb_t2__, __wb_t3__" {4,38,39}
@@ -1620,40 +1620,40 @@ program "" {}
               ) ")" {3,37,39,40}
             end "end" {4,38,39}
           else "else" {4,38,39}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,38,39}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,38,39}
             if "if" {4,38,39}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,38,39}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,38,39}
               expr "variant_matches" {4,38,39}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,38,39}
               ( "(" {4,38,39}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,38,39}
                 expr "__m__" {4,38,39}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,38,39}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
-                  args__12 ", __wb_t1__" {4,38,39}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,38,39}
+                  args__12 ", __wb_t2__" {4,38,39}
                     , "," {4,38,39}
                     expr ""Err"" {4,38,39}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,38,39}
-                  args__12 ", __wb_t2__" {4,38,39}
+                  args__12 ", __wb_t3__" {4,38,39}
                     , "," {4,38,39}
                     expr "1" {4,38,39}
                       [0-9]+ "1" {4,38,39}
-                  args__12 ", __wb_t3__" {4,38,39}
+                  args__12 ", __wb_t4__" {4,38,39}
                     , "," {4,38,39}
                     expr ""Err(m)"" {4,38,39}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(m)"" {4,38,39}
               ) ")" {4,38,39}
             then "then" {4,38,39}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,38,39}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,38,39}
               let "let" {4,38,39}
               val "val" {4,38,39}
               [a-z_][a-zA-Z0-9_]* "m" {3,37,39,41}
               = "=" {4,38,39}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,38,39}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,38,39}
                 expr "variant_field" {4,38,39}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,38,39}
                 ( "(" {4,38,39}
-                args "__m__, __wb_t2__, __wb_t3__" {4,38,39}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {4,38,39}
                   expr "__m__" {4,38,39}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,38,39}
                   args__13 ", __wb_t2__, __wb_t3__" {4,38,39}
@@ -1761,40 +1761,40 @@ program "" {}
         expr "r" {3,43}
           [a-zA-Z_][a-zA-Z0-9_]* "r" {3,43}
         in "in" {4,44}
-        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,44,45}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,44,45}
           if "if" {4,44,45}
-          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,44,45}
+          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,44,45}
             expr "variant_matches" {4,44,45}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,44,45}
             ( "(" {4,44,45}
-            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,44,45}
+            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,44,45}
               expr "__m__" {4,44,45}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,44,45}
-              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,44,45}
-                args__12 ", __wb_t1__" {4,44,45}
+              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,44,45}
+                args__12 ", __wb_t2__" {4,44,45}
                   , "," {4,44,45}
                   expr ""Ok"" {4,44,45}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {4,44,45}
-                args__12 ", __wb_t2__" {4,44,45}
+                args__12 ", __wb_t3__" {4,44,45}
                   , "," {4,44,45}
                   expr "1" {4,44,45}
                     [0-9]+ "1" {4,44,45}
-                args__12 ", __wb_t3__" {4,44,45}
+                args__12 ", __wb_t4__" {4,44,45}
                   , "," {4,44,45}
                   expr ""Ok(v)"" {4,44,45}
                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(v)"" {4,44,45}
             ) ")" {4,44,45}
           then "then" {4,44,45}
-          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,44,45}
+          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,44,45}
             let "let" {4,44,45}
             val "val" {4,44,45}
             [a-z_][a-zA-Z0-9_]* "v" {3,43,45,46}
             = "=" {4,44,45}
-            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,44,45}
+            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,44,45}
               expr "variant_field" {4,44,45}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,44,45}
               ( "(" {4,44,45}
-              args "__m__, __wb_t2__, __wb_t3__" {4,44,45}
+              args "__wb_t1__, __wb_t2__, __wb_t3__" {4,44,45}
                 expr "__m__" {4,44,45}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,44,45}
                 args__13 ", __wb_t2__, __wb_t3__" {4,44,45}
@@ -1812,25 +1812,25 @@ program "" {}
               [a-zA-Z_][a-zA-Z0-9_]* "v" {3,43,45,46}
             end "end" {4,44,45}
           else "else" {4,44,45}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,44,45}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,44,45}
             if "if" {4,44,45}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,44,45}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,44,45}
               expr "variant_matches" {4,44,45}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,44,45}
               ( "(" {4,44,45}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,44,45}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,44,45}
                 expr "__m__" {4,44,45}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,44,45}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,44,45}
-                  args__12 ", __wb_t1__" {4,44,45}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,44,45}
+                  args__12 ", __wb_t2__" {4,44,45}
                     , "," {4,44,45}
                     expr ""Err"" {4,44,45}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err"" {4,44,45}
-                  args__12 ", __wb_t2__" {4,44,45}
+                  args__12 ", __wb_t3__" {4,44,45}
                     , "," {4,44,45}
                     expr "1" {4,44,45}
                       [0-9]+ "1" {4,44,45}
-                  args__12 ", __wb_t3__" {4,44,45}
+                  args__12 ", __wb_t4__" {4,44,45}
                     , "," {4,44,45}
                     expr ""Err(_)"" {4,44,45}
                       \"([^\"\\\\]|\\\\[^])*\" ""Err(_)"" {4,44,45}
@@ -2046,40 +2046,40 @@ program "" {}
             expr "e" {1,52,97,98,100}
               [a-zA-Z_][a-zA-Z0-9_]* "e" {1,52,97,98,100}
             in "in" {2,53,97,98,100}
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,53,54,97,98,100,101}
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,53,54,97,98,100,101}
               if "if" {2,53,54,97,98,100,101}
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,53,54,97,98,100,101}
                 expr "variant_matches" {2,53,54,97,98,100,101}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,53,54,97,98,100,101}
                 ( "(" {2,53,54,97,98,100,101}
-                args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
                   expr "__m__" {2,53,54,97,98,100,101}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
-                  args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
-                    args__12 ", __wb_t1__" {2,53,54,97,98,100,101}
+                  args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
+                    args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
                       , "," {2,53,54,97,98,100,101}
                       expr ""Lit"" {2,53,54,97,98,100,101}
                         \"([^\"\\\\]|\\\\[^])*\" ""Lit"" {2,53,54,97,98,100,101}
-                    args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
+                    args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
                       , "," {2,53,54,97,98,100,101}
                       expr "1" {2,53,54,97,98,100,101}
                         [0-9]+ "1" {2,53,54,97,98,100,101}
-                    args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
+                    args__12 ", __wb_t4__" {2,53,54,97,98,100,101}
                       , "," {2,53,54,97,98,100,101}
                       expr ""Lit(n)"" {2,53,54,97,98,100,101}
                         \"([^\"\\\\]|\\\\[^])*\" ""Lit(n)"" {2,53,54,97,98,100,101}
                 ) ")" {2,53,54,97,98,100,101}
               then "then" {2,53,54,97,98,100,101}
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,97,98,100,101}
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,97,98,100,101}
                 let "let" {2,53,54,97,98,100,101}
                 val "val" {2,53,54,97,98,100,101}
                 [a-z_][a-zA-Z0-9_]* "n" {1,52,54,55,97,98,100,101,102}
                 = "=" {2,53,54,97,98,100,101}
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
                   expr "variant_field" {2,53,54,97,98,100,101}
                     [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,97,98,100,101}
                   ( "(" {2,53,54,97,98,100,101}
-                  args "__m__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
                     expr "__m__" {2,53,54,97,98,100,101}
                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
                     args__13 ", __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
@@ -2104,40 +2104,40 @@ program "" {}
                   ) ")" {1,52,54,55,97,98,100,101,102}
                 end "end" {2,53,54,97,98,100,101}
               else "else" {2,53,54,97,98,100,101}
-              expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,53,54,97,98,100,101}
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,53,54,97,98,100,101}
                 if "if" {2,53,54,97,98,100,101}
-                expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,53,54,97,98,100,101}
                   expr "variant_matches" {2,53,54,97,98,100,101}
                     [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,53,54,97,98,100,101}
                   ( "(" {2,53,54,97,98,100,101}
-                  args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
                     expr "__m__" {2,53,54,97,98,100,101}
                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
-                    args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
-                      args__12 ", __wb_t1__" {2,53,54,97,98,100,101}
+                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
+                      args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
                         , "," {2,53,54,97,98,100,101}
                         expr ""Add"" {2,53,54,97,98,100,101}
                           \"([^\"\\\\]|\\\\[^])*\" ""Add"" {2,53,54,97,98,100,101}
-                      args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
+                      args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
                         , "," {2,53,54,97,98,100,101}
                         expr "2" {2,53,54,97,98,100,101}
                           [0-9]+ "2" {2,53,54,97,98,100,101}
-                      args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
+                      args__12 ", __wb_t4__" {2,53,54,97,98,100,101}
                         , "," {2,53,54,97,98,100,101}
                         expr ""Add(l, r)"" {2,53,54,97,98,100,101}
                           \"([^\"\\\\]|\\\\[^])*\" ""Add(l, r)"" {2,53,54,97,98,100,101}
                   ) ")" {2,53,54,97,98,100,101}
                 then "then" {2,53,54,97,98,100,101}
-                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,97,98,100,101}
+                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,97,98,100,101}
                   let "let" {2,53,54,97,98,100,101}
                   val "val" {2,53,54,97,98,100,101}
                   [a-z_][a-zA-Z0-9_]* "r" {1,52,54,56,97,98,100,101,103}
                   = "=" {2,53,54,97,98,100,101}
-                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
                     expr "variant_field" {2,53,54,97,98,100,101}
                       [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,97,98,100,101}
                     ( "(" {2,53,54,97,98,100,101}
-                    args "__m__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                    args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
                       expr "__m__" {2,53,54,97,98,100,101}
                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
                       args__13 ", __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
@@ -2151,16 +2151,16 @@ program "" {}
                             [0-9]+ "1" {2,53,54,97,98,100,101}
                     ) ")" {2,53,54,97,98,100,101}
                   in "in" {2,53,54,97,98,100,101}
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,56,97,98,100,101,103}
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,56,97,98,100,101,103}
                     let "let" {2,53,54,56,97,98,100,101,103}
                     val "val" {2,53,54,56,97,98,100,101,103}
                     [a-z_][a-zA-Z0-9_]* "l" {1,52,54,56,57,97,98,100,101,103,104}
                     = "=" {2,53,54,56,97,98,100,101,103}
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,56,97,98,100,101,103}
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,56,97,98,100,101,103}
                       expr "variant_field" {2,53,54,56,97,98,100,101,103}
                         [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,56,97,98,100,101,103}
                       ( "(" {2,53,54,56,97,98,100,101,103}
-                      args "__m__, __wb_t2__, __wb_t3__" {2,53,54,56,97,98,100,101,103}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,56,97,98,100,101,103}
                         expr "__m__" {2,53,54,56,97,98,100,101,103}
                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,56,97,98,100,101,103}
                         args__13 ", __wb_t2__, __wb_t3__" {2,53,54,56,97,98,100,101,103}
@@ -2189,40 +2189,40 @@ program "" {}
                           args__13 "" {1,52,54,56,57,97,98,100,101,103,104}
                         ) ")" {1,52,54,56,57,97,98,100,101,103,104}
                       in "in" {2,58,97,98,100,101,103,104}
-                      expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,58,59,97,98,100,101,103,104,105}
+                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                         if "if" {2,58,59,97,98,100,101,103,104,105}
-                        expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
+                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,58,59,97,98,100,101,103,104,105}
                           expr "variant_matches" {2,58,59,97,98,100,101,103,104,105}
                             [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,58,59,97,98,100,101,103,104,105}
                           ( "(" {2,58,59,97,98,100,101,103,104,105}
-                          args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                          args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
                             expr "__m__" {2,58,59,97,98,100,101,103,104,105}
                               [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,58,59,97,98,100,101,103,104,105}
-                            args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
-                              args__12 ", __wb_t1__" {2,58,59,97,98,100,101,103,104,105}
+                            args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
+                              args__12 ", __wb_t2__" {2,58,59,97,98,100,101,103,104,105}
                                 , "," {2,58,59,97,98,100,101,103,104,105}
                                 expr ""Err"" {2,58,59,97,98,100,101,103,104,105}
                                   \"([^\"\\\\]|\\\\[^])*\" ""Err"" {2,58,59,97,98,100,101,103,104,105}
-                              args__12 ", __wb_t2__" {2,58,59,97,98,100,101,103,104,105}
+                              args__12 ", __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                                 , "," {2,58,59,97,98,100,101,103,104,105}
                                 expr "1" {2,58,59,97,98,100,101,103,104,105}
                                   [0-9]+ "1" {2,58,59,97,98,100,101,103,104,105}
-                              args__12 ", __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                              args__12 ", __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
                                 , "," {2,58,59,97,98,100,101,103,104,105}
                                 expr ""Err(m)"" {2,58,59,97,98,100,101,103,104,105}
                                   \"([^\"\\\\]|\\\\[^])*\" ""Err(m)"" {2,58,59,97,98,100,101,103,104,105}
                           ) ")" {2,58,59,97,98,100,101,103,104,105}
                         then "then" {2,58,59,97,98,100,101,103,104,105}
-                        expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,58,59,97,98,100,101,103,104,105}
+                        expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,58,59,97,98,100,101,103,104,105}
                           let "let" {2,58,59,97,98,100,101,103,104,105}
                           val "val" {2,58,59,97,98,100,101,103,104,105}
                           [a-z_][a-zA-Z0-9_]* "m" {1,52,54,56,57,59,60,97,98,100,101,103,104,105,106}
                           = "=" {2,58,59,97,98,100,101,103,104,105}
-                          expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
+                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
                             expr "variant_field" {2,58,59,97,98,100,101,103,104,105}
                               [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,58,59,97,98,100,101,103,104,105}
                             ( "(" {2,58,59,97,98,100,101,103,104,105}
-                            args "__m__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                            args "__wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                               expr "__m__" {2,58,59,97,98,100,101,103,104,105}
                                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,58,59,97,98,100,101,103,104,105}
                               args__13 ", __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
@@ -2247,40 +2247,40 @@ program "" {}
                             ) ")" {1,52,54,56,57,59,60,97,98,100,101,103,104,105,106}
                           end "end" {2,58,59,97,98,100,101,103,104,105}
                         else "else" {2,58,59,97,98,100,101,103,104,105}
-                        expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,58,59,97,98,100,101,103,104,105}
+                        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                           if "if" {2,58,59,97,98,100,101,103,104,105}
-                          expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
+                          expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,58,59,97,98,100,101,103,104,105}
                             expr "variant_matches" {2,58,59,97,98,100,101,103,104,105}
                               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,58,59,97,98,100,101,103,104,105}
                             ( "(" {2,58,59,97,98,100,101,103,104,105}
-                            args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                            args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
                               expr "__m__" {2,58,59,97,98,100,101,103,104,105}
                                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,58,59,97,98,100,101,103,104,105}
-                              args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
-                                args__12 ", __wb_t1__" {2,58,59,97,98,100,101,103,104,105}
+                              args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
+                                args__12 ", __wb_t2__" {2,58,59,97,98,100,101,103,104,105}
                                   , "," {2,58,59,97,98,100,101,103,104,105}
                                   expr ""Ok"" {2,58,59,97,98,100,101,103,104,105}
                                     \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {2,58,59,97,98,100,101,103,104,105}
-                                args__12 ", __wb_t2__" {2,58,59,97,98,100,101,103,104,105}
+                                args__12 ", __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                                   , "," {2,58,59,97,98,100,101,103,104,105}
                                   expr "1" {2,58,59,97,98,100,101,103,104,105}
                                     [0-9]+ "1" {2,58,59,97,98,100,101,103,104,105}
-                                args__12 ", __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                                args__12 ", __wb_t4__" {2,58,59,97,98,100,101,103,104,105}
                                   , "," {2,58,59,97,98,100,101,103,104,105}
                                   expr ""Ok(lv)"" {2,58,59,97,98,100,101,103,104,105}
                                     \"([^\"\\\\]|\\\\[^])*\" ""Ok(lv)"" {2,58,59,97,98,100,101,103,104,105}
                             ) ")" {2,58,59,97,98,100,101,103,104,105}
                           then "then" {2,58,59,97,98,100,101,103,104,105}
-                          expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,58,59,97,98,100,101,103,104,105}
+                          expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,58,59,97,98,100,101,103,104,105}
                             let "let" {2,58,59,97,98,100,101,103,104,105}
                             val "val" {2,58,59,97,98,100,101,103,104,105}
                             [a-z_][a-zA-Z0-9_]* "lv" {1,52,54,56,57,59,61,97,98,100,101,103,104,105,107}
                             = "=" {2,58,59,97,98,100,101,103,104,105}
-                            expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
+                            expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,58,59,97,98,100,101,103,104,105}
                               expr "variant_field" {2,58,59,97,98,100,101,103,104,105}
                                 [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,58,59,97,98,100,101,103,104,105}
                               ( "(" {2,58,59,97,98,100,101,103,104,105}
-                              args "__m__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
+                              args "__wb_t1__, __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
                                 expr "__m__" {2,58,59,97,98,100,101,103,104,105}
                                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,58,59,97,98,100,101,103,104,105}
                                 args__13 ", __wb_t2__, __wb_t3__" {2,58,59,97,98,100,101,103,104,105}
@@ -2309,40 +2309,40 @@ program "" {}
                                   args__13 "" {1,52,54,56,57,59,61,97,98,100,101,103,104,105,107}
                                 ) ")" {1,52,54,56,57,59,61,97,98,100,101,103,104,105,107}
                               in "in" {2,62,97,98,100,101,103,104,105,107}
-                              expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                 if "if" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   expr "variant_matches" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   ( "(" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                  args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     expr "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                    args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                      args__12 ", __wb_t1__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                      args__12 ", __wb_t2__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                         expr ""Err"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           \"([^\"\\\\]|\\\\[^])*\" ""Err"" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                      args__12 ", __wb_t2__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                      args__12 ", __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                         expr "1" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           [0-9]+ "1" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                      args__12 ", __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                      args__12 ", __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                         expr ""Err(m)"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           \"([^\"\\\\]|\\\\[^])*\" ""Err(m)"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   ) ")" {2,62,63,97,98,100,101,103,104,105,107,108}
                                 then "then" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   let "let" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   val "val" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   [a-z_][a-zA-Z0-9_]* "m" {1,52,54,56,57,59,61,63,64,97,98,100,101,103,104,105,107,108,109}
                                   = "=" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     expr "variant_field" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     ( "(" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                    args "__m__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                    args "__wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       expr "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       args__13 ", __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
@@ -2367,40 +2367,40 @@ program "" {}
                                     ) ")" {1,52,54,56,57,59,61,63,64,97,98,100,101,103,104,105,107,108,109}
                                   end "end" {2,62,63,97,98,100,101,103,104,105,107,108}
                                 else "else" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   if "if" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                  expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     expr "variant_matches" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     ( "(" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                    args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                    args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       expr "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                      args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                        args__12 ", __wb_t1__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                      args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                        args__12 ", __wb_t2__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                           expr ""Ok"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                             \"([^\"\\\\]|\\\\[^])*\" ""Ok"" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                        args__12 ", __wb_t2__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                        args__12 ", __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                           expr "1" {2,62,63,97,98,100,101,103,104,105,107,108}
                                             [0-9]+ "1" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                        args__12 ", __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                        args__12 ", __wb_t4__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           , "," {2,62,63,97,98,100,101,103,104,105,107,108}
                                           expr ""Ok(rv)"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                             \"([^\"\\\\]|\\\\[^])*\" ""Ok(rv)"" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     ) ")" {2,62,63,97,98,100,101,103,104,105,107,108}
                                   then "then" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     let "let" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     val "val" {2,62,63,97,98,100,101,103,104,105,107,108}
                                     [a-z_][a-zA-Z0-9_]* "rv" {1,52,54,56,57,59,61,63,65,97,98,100,101,103,104,105,107,108,110}
                                     = "=" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       expr "variant_field" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,62,63,97,98,100,101,103,104,105,107,108}
                                       ( "(" {2,62,63,97,98,100,101,103,104,105,107,108}
-                                      args "__m__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
+                                      args "__wb_t1__, __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         expr "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,62,63,97,98,100,101,103,104,105,107,108}
                                         args__13 ", __wb_t2__, __wb_t3__" {2,62,63,97,98,100,101,103,104,105,107,108}
@@ -2447,40 +2447,40 @@ program "" {}
                     end "end" {2,53,54,56,97,98,100,101,103}
                   end "end" {2,53,54,97,98,100,101}
                 else "else" {2,53,54,97,98,100,101}
-                expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,53,54,97,98,100,101}
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,53,54,97,98,100,101}
                   if "if" {2,53,54,97,98,100,101}
-                  expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,53,54,97,98,100,101}
                     expr "variant_matches" {2,53,54,97,98,100,101}
                       [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,53,54,97,98,100,101}
                     ( "(" {2,53,54,97,98,100,101}
-                    args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                    args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
                       expr "__m__" {2,53,54,97,98,100,101}
                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
-                      args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
-                        args__12 ", __wb_t1__" {2,53,54,97,98,100,101}
+                      args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
+                        args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
                           , "," {2,53,54,97,98,100,101}
                           expr ""Mul"" {2,53,54,97,98,100,101}
                             \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {2,53,54,97,98,100,101}
-                        args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
+                        args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
                           , "," {2,53,54,97,98,100,101}
                           expr "2" {2,53,54,97,98,100,101}
                             [0-9]+ "2" {2,53,54,97,98,100,101}
-                        args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
+                        args__12 ", __wb_t4__" {2,53,54,97,98,100,101}
                           , "," {2,53,54,97,98,100,101}
                           expr ""Mul(l, r)"" {2,53,54,97,98,100,101}
                             \"([^\"\\\\]|\\\\[^])*\" ""Mul(l, r)"" {2,53,54,97,98,100,101}
                     ) ")" {2,53,54,97,98,100,101}
                   then "then" {2,53,54,97,98,100,101}
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,97,98,100,101}
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,97,98,100,101}
                     let "let" {2,53,54,97,98,100,101}
                     val "val" {2,53,54,97,98,100,101}
                     [a-z_][a-zA-Z0-9_]* "r" {1,52,54,66,97,98,100,101,111}
                     = "=" {2,53,54,97,98,100,101}
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
                       expr "variant_field" {2,53,54,97,98,100,101}
                         [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,97,98,100,101}
                       ( "(" {2,53,54,97,98,100,101}
-                      args "__m__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
                         expr "__m__" {2,53,54,97,98,100,101}
                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
                         args__13 ", __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
@@ -2494,16 +2494,16 @@ program "" {}
                               [0-9]+ "1" {2,53,54,97,98,100,101}
                       ) ")" {2,53,54,97,98,100,101}
                     in "in" {2,53,54,97,98,100,101}
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,66,97,98,100,101,111}
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,66,97,98,100,101,111}
                       let "let" {2,53,54,66,97,98,100,101,111}
                       val "val" {2,53,54,66,97,98,100,101,111}
                       [a-z_][a-zA-Z0-9_]* "l" {1,52,54,66,67,97,98,100,101,111,112}
                       = "=" {2,53,54,66,97,98,100,101,111}
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,66,97,98,100,101,111}
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,66,97,98,100,101,111}
                         expr "variant_field" {2,53,54,66,97,98,100,101,111}
                           [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,66,97,98,100,101,111}
                         ( "(" {2,53,54,66,97,98,100,101,111}
-                        args "__m__, __wb_t2__, __wb_t3__" {2,53,54,66,97,98,100,101,111}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,66,97,98,100,101,111}
                           expr "__m__" {2,53,54,66,97,98,100,101,111}
                             [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,66,97,98,100,101,111}
                           args__13 ", __wb_t2__, __wb_t3__" {2,53,54,66,97,98,100,101,111}
@@ -2583,40 +2583,40 @@ program "" {}
                       end "end" {2,53,54,66,97,98,100,101,111}
                     end "end" {2,53,54,97,98,100,101}
                   else "else" {2,53,54,97,98,100,101}
-                  expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,53,54,97,98,100,101}
+                  expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,53,54,97,98,100,101}
                     if "if" {2,53,54,97,98,100,101}
-                    expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                    expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,53,54,97,98,100,101}
                       expr "variant_matches" {2,53,54,97,98,100,101}
                         [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,53,54,97,98,100,101}
                       ( "(" {2,53,54,97,98,100,101}
-                      args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
                         expr "__m__" {2,53,54,97,98,100,101}
                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
-                        args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
-                          args__12 ", __wb_t1__" {2,53,54,97,98,100,101}
+                        args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
+                          args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
                             , "," {2,53,54,97,98,100,101}
                             expr ""Div"" {2,53,54,97,98,100,101}
                               \"([^\"\\\\]|\\\\[^])*\" ""Div"" {2,53,54,97,98,100,101}
-                          args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
+                          args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
                             , "," {2,53,54,97,98,100,101}
                             expr "2" {2,53,54,97,98,100,101}
                               [0-9]+ "2" {2,53,54,97,98,100,101}
-                          args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
+                          args__12 ", __wb_t4__" {2,53,54,97,98,100,101}
                             , "," {2,53,54,97,98,100,101}
                             expr ""Div(l, r)"" {2,53,54,97,98,100,101}
                               \"([^\"\\\\]|\\\\[^])*\" ""Div(l, r)"" {2,53,54,97,98,100,101}
                       ) ")" {2,53,54,97,98,100,101}
                     then "then" {2,53,54,97,98,100,101}
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,97,98,100,101}
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,97,98,100,101}
                       let "let" {2,53,54,97,98,100,101}
                       val "val" {2,53,54,97,98,100,101}
                       [a-z_][a-zA-Z0-9_]* "r" {1,52,54,72,97,98,100,101,115}
                       = "=" {2,53,54,97,98,100,101}
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
                         expr "variant_field" {2,53,54,97,98,100,101}
                           [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,97,98,100,101}
                         ( "(" {2,53,54,97,98,100,101}
-                        args "__m__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
                           expr "__m__" {2,53,54,97,98,100,101}
                             [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
                           args__13 ", __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
@@ -2630,16 +2630,16 @@ program "" {}
                                 [0-9]+ "1" {2,53,54,97,98,100,101}
                         ) ")" {2,53,54,97,98,100,101}
                       in "in" {2,53,54,97,98,100,101}
-                      expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,72,97,98,100,101,115}
+                      expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,72,97,98,100,101,115}
                         let "let" {2,53,54,72,97,98,100,101,115}
                         val "val" {2,53,54,72,97,98,100,101,115}
                         [a-z_][a-zA-Z0-9_]* "l" {1,52,54,72,73,97,98,100,101,115,116}
                         = "=" {2,53,54,72,97,98,100,101,115}
-                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,72,97,98,100,101,115}
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,72,97,98,100,101,115}
                           expr "variant_field" {2,53,54,72,97,98,100,101,115}
                             [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,72,97,98,100,101,115}
                           ( "(" {2,53,54,72,97,98,100,101,115}
-                          args "__m__, __wb_t2__, __wb_t3__" {2,53,54,72,97,98,100,101,115}
+                          args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,72,97,98,100,101,115}
                             expr "__m__" {2,53,54,72,97,98,100,101,115}
                               [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,72,97,98,100,101,115}
                             args__13 ", __wb_t2__, __wb_t3__" {2,53,54,72,97,98,100,101,115}
@@ -2724,40 +2724,40 @@ program "" {}
                         end "end" {2,53,54,72,97,98,100,101,115}
                       end "end" {2,53,54,97,98,100,101}
                     else "else" {2,53,54,97,98,100,101}
-                    expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,53,54,97,98,100,101}
+                    expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,53,54,97,98,100,101}
                       if "if" {2,53,54,97,98,100,101}
-                      expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                      expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,53,54,97,98,100,101}
                         expr "variant_matches" {2,53,54,97,98,100,101}
                           [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,53,54,97,98,100,101}
                         ( "(" {2,53,54,97,98,100,101}
-                        args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                        args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
                           expr "__m__" {2,53,54,97,98,100,101}
                             [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
-                          args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
-                            args__12 ", __wb_t1__" {2,53,54,97,98,100,101}
+                          args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,53,54,97,98,100,101}
+                            args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
                               , "," {2,53,54,97,98,100,101}
                               expr ""Cube"" {2,53,54,97,98,100,101}
                                 \"([^\"\\\\]|\\\\[^])*\" ""Cube"" {2,53,54,97,98,100,101}
-                            args__12 ", __wb_t2__" {2,53,54,97,98,100,101}
+                            args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
                               , "," {2,53,54,97,98,100,101}
                               expr "1" {2,53,54,97,98,100,101}
                                 [0-9]+ "1" {2,53,54,97,98,100,101}
-                            args__12 ", __wb_t3__" {2,53,54,97,98,100,101}
+                            args__12 ", __wb_t4__" {2,53,54,97,98,100,101}
                               , "," {2,53,54,97,98,100,101}
                               expr ""Cube(b)"" {2,53,54,97,98,100,101}
                                 \"([^\"\\\\]|\\\\[^])*\" ""Cube(b)"" {2,53,54,97,98,100,101}
                         ) ")" {2,53,54,97,98,100,101}
                       then "then" {2,53,54,97,98,100,101}
-                      expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,53,54,97,98,100,101}
+                      expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,53,54,97,98,100,101}
                         let "let" {2,53,54,97,98,100,101}
                         val "val" {2,53,54,97,98,100,101}
                         [a-z_][a-zA-Z0-9_]* "b" {1,52,54,78,97,98,100,101,119}
                         = "=" {2,53,54,97,98,100,101}
-                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
+                        expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,53,54,97,98,100,101}
                           expr "variant_field" {2,53,54,97,98,100,101}
                             [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,53,54,97,98,100,101}
                           ( "(" {2,53,54,97,98,100,101}
-                          args "__m__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
+                          args "__wb_t1__, __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}
                             expr "__m__" {2,53,54,97,98,100,101}
                               [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,53,54,97,98,100,101}
                             args__13 ", __wb_t2__, __wb_t3__" {2,53,54,97,98,100,101}

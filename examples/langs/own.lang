@@ -70,16 +70,16 @@ for_syntax own_named => fn(vs, id) =>
   if is_nil(vs) != 0 then false
   else if string_equal(syntax_text(syntax_child(head(vs), 0)), syntax_text(id)) then true
   else own_named(tail(vs), id);
-for_syntax own_check_vars => fn(vs) =>
+for_syntax own_check_vars => fn(vs, seen) =>
   if is_nil(vs) != 0 then 0
   else
     let v = syntax_child(head(vs), 0) in
-    if syntax_text_is(v, "_") then own_check_vars(tail(vs))
+    if syntax_text_is(v, "_") then own_check_vars(tail(vs), seen)
     else if own_is_bool(v) then
       syntax_error(v, cat3("'", syntax_text(v), "' can't be used inside a pattern: name the part, and match it in the arm"))
-    else if own_named(tail(vs), v) then
+    else if own_named(seen, v) then
       syntax_error(v, cat3("'", syntax_text(v), "' is named twice in one pattern"))
-    else own_check_vars(tail(vs));
+    else own_check_vars(tail(vs), cons(head(vs), seen));
 for_syntax own_shown_vars => fn(vs) =>
   if is_nil(tail(vs)) != 0 then syntax_text(head(vs))
   else cat3(syntax_text(head(vs)), ", ", own_shown_vars(tail(vs)));
@@ -135,7 +135,7 @@ for_syntax own_arm_lower => fn(arm, acc, binds) =>
   else
     let ctor = syntax_text(syntax_child(p, 0)) in
     let vs = own_pat_vars(p) in
-    let checked = own_check_vars(vs) in
+    let checked = own_check_vars(vs, nil()) in
     syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) { $4 } else { $5 }",
                     syntax_parse("expr", quote(ctor)), syntax_int64(list_len(vs)),
                     syntax_parse("expr", quote(cat3(ctor, "(", cat3(own_shown_vars(vs), ")", "")))),
@@ -852,7 +852,7 @@ form_macro drop_item =>
   let ctor = syntax_text(syntax_child(c, 1)) in
   let body = syntax_child(c, syntax_child_count(c) - 1) in
   let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
-  own_check_vars(vs);
+  own_check_vars(vs, nil());
   compile_time_set(cat3("own_drop:", ctor, ""), 1);
   compile_time_set("own_drops", 1);
   syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),

@@ -3371,7 +3371,7 @@ _mlite_m5_aot_check() {
     FAIL=$((FAIL + 1))
   fi
 }
-for prog in aot_cli expr_eval wordcount graph_cycle; do
+for prog in aot_cli expr_eval wordcount graph_cycle tokens; do
   run_test_async _mlite_m5_aot_check "$prog"
 done
 printf '#lang mlite\nimport "%s/examples/mlite/std/result.mlite";\nsafe_div(1, 0)\n' "$(pwd)" > "$AOT_TMP_DIR/m5/bad.mlite"
@@ -3852,7 +3852,7 @@ fl20_check "s13_export_minilang" "$(printf '%s\n' 'top app.css app.js data ifa i
   bash -c "'$LANGWB_ABS' explore --export '$S13/export_cs' '$PWD/examples/minilang/contour_spec.ml' >/dev/null 2>&1 &&
     python3 -I '$S13/check_export.py' '$S13/export_cs'"
 fl20_check "s13_export_mlite" "$(printf '%s\n' 'top app.css app.js data ifa index.html record.db' \
-  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 39 trees 0' \
+  'modules 3 steps 25 True' 'module 0 wordcount.mlite forms 14 trees 12' 'module 1 mlite.lang forms 47 trees 0' \
   'module 2 list.mlite forms 10 trees 7' \
   'run 8 syntax_stage ok passes True files wordcount.mlite,mlite.lang,list.mlite' \
   'run 9 final ok passes True files wordcount.mlite,mlite.lang,list.mlite')" \
@@ -6981,11 +6981,6 @@ expect_eval "s23_bool_arms" 'let f = fn(b) => match b { false => 3, true => 4 } 
 expect_eval "s23_bool_default" 'match 1 == 2 { true => 1, _ => 7 }' "7"
 expect_eval "s23_wildcards_repeat" "$S23 match Cons(1, Nil) { Cons(_, _) => 7, _ => 0 }" "7"
 expect_error "s23_bool_on_number" 'match 1 { true => 1, _ => 2 }' "invalid operand in 'match': bool"
-expect_error "s23_ctor_inside" "$S23 match Some(Some(1)) { Some(None) => 1, _ => 2 }" \
-  "1:80: error: 'None' can't be used inside a pattern: name the part, and match it in the arm"
-expect_error "s23_bool_inside" "$S23 match Some(true) { Some(false) => 1, _ => 2 }" "'false' can't be used inside a pattern"
-expect_error "s23_ctor_in_list" 'match [1, 2] { [Nil | t] => 1, _ => 0 }' "1:16: error: 'Nil' can't be used inside a pattern"
-expect_error "s23_ctor_in_record" 'match {a: 1} { {a: Nil} => 1 }' "'Nil' can't be used inside a pattern"
 expect_error "s23_named_twice" "$S23 match Cons(1, Nil) { Cons(a, a) => a, _ => 0 }" "1:82: error: 'a' is named twice in one pattern"
 expect_error "s23_named_twice_list" 'match [1, 2] { [h | h] => 1, _ => 0 }' "'h' is named twice in one pattern"
 expect_error "s23_named_twice_record" 'match {a: 1, b: 2} { {a, b: a} => a }' "'a' is named twice in one pattern"
@@ -7015,13 +7010,55 @@ while IFS='|' read -r name want prog; do
     echo "FAIL [s23_$name]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done <<'LANGS'
 mlite_false|0|case false of true => 1 @ false => 0 end
-mlite_bool_inside|2:58: error: 'true' can't be used inside a pattern|type o = None @ Some(v); case Some(true) of _ => 0 @ Some(true) => 1 end
-mlite_named_twice|2:36: error: 'x' is named twice in one pattern|type P = P(a, b); case P(1, 2) of P(x, x) => 1 end
+mlite_named_twice|2:39: error: 'x' is named twice in one pattern|type P = P(a, b); case P(1, 2) of P(x, x) => 1 end
 own_bools|0 1 0|fn f(b) { match b { true => 1, false => 0 } } fn main() { println(f(false)); println(f(true)); 0 }
 own_bool_inside|2:48: error: 'true' can't be used inside a pattern|type P = P(a, b); fn main() { match P(1, 2) { P(true, x) => println(x) }; 0 }
-own_named_twice|2:48: error: 'x' is named twice in one pattern|type P = P(a, b); fn main() { match P(1, 2) { P(x, x) => println(x) }; 0 }
-own_drop_named_twice|2:25: error: 'x' is named twice in one pattern|type P = P(a, b); drop P(x, x) { println(x); } fn main() { let p = P(1, 2); 0 }
+own_named_twice|2:51: error: 'x' is named twice in one pattern|type P = P(a, b); fn main() { match P(1, 2) { P(x, x) => println(x) }; 0 }
+own_drop_named_twice|2:28: error: 'x' is named twice in one pattern|type P = P(a, b); drop P(x, x) { println(x); } fn main() { let p = P(1, 2); 0 }
 LANGS
+
+# M2: patterns inside patterns, negative numbers and strings, one table for
+# minilang and MLite: `name|output or error|matched value|arms`, the arms
+# separated by `;`. `L`, `O` and `E` are the types below.
+S23T='type L = Cons(h, t) | Nil; type O = Some(v) | None; type E = Num(n) | Add(a, b) | Neg(e);'
+while IFS='|' read -r name want value arms; do
+  printf '%s\nlet f = fn(v) => match v { %s } in f(%s)\n' "$S23T" "${arms//;/,}" "$value" > "$STG/s23/both_$name.ml"
+  printf '#lang mlite\n%s fun f(v) = case v of %s end;\nf(%s)\n' "$S23T" "${arms//;/ |}" "$value" > "$STG/s23/both_$name.mlite"
+  for ext in ml mlite; do
+    got="$("$LANGWB" "$STG/s23/both_$name.$ext" 2>&1 | tr '\n' ' ')" || true
+    if [[ "$got" == "$want " || ( "$want" == *error* && "$got" == *"${want#error}"* && "$got" == *error* ) ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s23_both_$name.$ext]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+done <<'BOTH'
+nullary_inside|2|Some(Some(1))|Some(None) => 1; _ => 2
+second_arm|1|Some(Some(1))|Some(None) => 7; Some(Some(x)) => x; _ => 2
+later_field|0|Cons(1, Cons(2, Nil))|Cons(h, Nil) => h; _ => 0
+two_fields|7|Add(Num(3), Num(4))|Add(Num(x), Num(y)) => x + y; Add(Neg(Num(x)), _) => x; _ => 2
+three_deep|1|Add(Neg(Num(1)), Num(5))|Add(Num(x), Num(y)) => x + y; Add(Neg(Num(x)), _) => x; _ => 2
+wrong_ctor|2|Num(9)|Add(Num(x), Num(y)) => x + y; Add(Neg(Num(x)), _) => x; _ => 2
+number_inside|40|Add(Num(4), Num(0))|Add(Num(0), a) => 1; Add(Num(x), Num(0)) => x * 10; _ => 2
+negative|3|0 - 5|-4 => 1; 5 => 2; -5 => 3; _ => 4
+negative_inside|9|Some(0 - 1)|Some(1) => 1; Some(-1) => 9; _ => 0
+string|2|"b"|"a" => 1; "b" => 2; _ => 3
+string_escape|5|"a\"b"|"a\"b" => 5; _ => 3
+string_inside|2|Some("b")|Some("a") => 1; Some("b") => 2; _ => 3
+bool_inside|6|Some(true)|Some(false) => 1; Some(true) => 6
+none_left|error: the program exited with status 1|Some(None)|Some(Some(x)) => x
+unknown_inside|error: unknown constructor 'Zed' in pattern|Some(None)|Some(Zed) => 1; _ => 0
+named_twice_deep|error: 'a' is named twice in one pattern|Add(Num(1), Num(2))|Add(Num(a), Num(a)) => a; _ => 0
+fields_inside|error: pattern 'Some("q", Num(x))' has 2 field(s); constructor 'Some' has 1|Some(Some(1))|Some(Some("q", Num(x))) => 1; _ => 0
+number_for_string|error: invalid operand|"a"|1 => 5; _ => 6
+number_for_ctor|error: value matched by|Some(5)|Some(None) => 1; _ => 0
+BOTH
+# minilang's lists and records.
+expect_eval "s23_list_two_heads" 'let f = fn(l) => match l { [a, b | t] => a + b, [a] => a, _ => 0 } in f([1, 2, 9]) * 100 + f([2]) * 10 + f([])' "320"
+expect_eval "s23_list_exact" 'let f = fn(l) => match l { [a, b] => 2, _ => 0 } in f([1]) * 100 + f([1, 2]) * 10 + f([1, 2, 3])' "20"
+expect_eval "s23_list_elem_types" 'let f = fn(l) => match l { ["x" | _] => 3, [1 | _] => 1, [true] => 2, _ => 0 } in f(["x"]) * 1000 + f([1, 2]) * 100 + f([true]) * 10 + f([false])' "3120"
+expect_eval "s23_list_of_lists" 'match [[1, 2], [3]] { [[a, b], [c]] => a + b + c, _ => 0 }' "6"
+expect_eval "s23_record_inside" 'match {x: {y: 5}, z: "q"} { {x: {y: b}, z: "p"} => 0, {x: {y: b}, z: "q"} => b }' "5"
+expect_error "s23_list_ctor" "$S23 match [1] { [Some(x) | t] => 1, _ => 0 }" "a list's element can't be taken apart by 'Some(x)'"
+expect_error "s23_float" 'match 2.5 { 2.5 => 1, _ => 0 }' "1:12: error: a float can't be a pattern"
+expect_stdout "s23_simplify" "$(cat examples/minilang/simplify.ml)" $'Var("x")\nMul(Num(5), Var("y"))\nNum(0)'
 
 wait_for_tests
 

@@ -1,0 +1,12 @@
+begin
+module 0 examples/minilang/simplify.ml lang=- scope=1 source_bytes=858
+  form 0 decl 4:0 "type Expr = Num(n) | Var(name) | Add(a, ..."
+  form 0 stmt 6:0 cst=stmt/268 syntax_stage=stmt/1183 "def rule = fn(e) => match e { ..."
+  form 0 stmt 17:0 cst=stmt/348 syntax_stage=stmt/438 "rec simp = fn(e) => match e { ..."
+syntax_stage module/1622
+run 0 syntax_stage ok passes=103 pass-cap
+clone contour-def rule declined call_sites=2 groups=1 redirected=0 run=0 reason=its contours expand alike
+final module/1607
+run 1 final ok passes=103 pass-cap
+end module 0 ok forms=3
+end ok modules=1

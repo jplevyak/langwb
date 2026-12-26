@@ -1,0 +1,1938 @@
+=== IFA AnalysisAttrs ===
+module "" [id=2039 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+    [a-zA-Z_][a-zA-Z0-9_]* "rule" [id=3 type=__wb_deffn_rule_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "e" [id=10 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+      expr "match e {
+  Add(Num(x), Num(y)) => Num(x + y),
+  Add(Num(0), a) => a,
+  Add(a, Num(0)) => a,
+  Mul(Num(x), Num(y)) => Num(x * y),
+  Mul(Num(0), _) => Num(0),
+  Mul(_, Num(0)) => Num(0),
+  Mul(Num(1), a) => a,
+  Mul(a, Num(1)) => a,
+  _ => e
+}" [id=14 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+        expr "let __m__ = __s__ in __body__" [id=1510 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=1512 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+          expr "e" [id=17 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+          expr "if __t__ then __b__ else __n__" [id=1500 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+            expr "if __a__ then __b__ else false" [id=1412 type=bool ctr=2]
+              expr "if __a__ then __b__ else false" [id=1366 type=bool ctr=2]
+                expr "__wb_is_variant(__m__, "Add", 2, "Add(Num(x), Num(y))")" [id=1309 type=bool ctr=2]
+                    expr "__m__" [id=1314 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(x)")" [id=1330 type=bool]
+                    expr "__wb_variant_field(__m__, "Add", 0)" [id=1335 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                        expr "__m__" [id=1340 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                expr "false" [id=1374 type=int64 const=0]
+              expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(y)")" [id=1376 type=bool]
+                  expr "__wb_variant_field(__m__, "Add", 1)" [id=1381 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "__m__" [id=1386 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+              expr "false" [id=1420 type=int64 const=0]
+            expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0) in __b__" [id=1461 type=Expr::Num fields={n}]
+              [a-zA-Z_][a-zA-Z0-9_]* "x" [id=31 type=int64]
+              expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0)" [id=1465 type=int64]
+                  expr "__wb_variant_field(__m__, "Add", 0)" [id=1470 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "__m__" [id=1475 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+              expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0) in __b__" [id=1422 type=Expr::Num fields={n}]
+                [a-zA-Z_][a-zA-Z0-9_]* "y" [id=42 type=int64]
+                expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0)" [id=1426 type=int64]
+                    expr "__wb_variant_field(__m__, "Add", 1)" [id=1431 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                        expr "__m__" [id=1436 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                expr "Num(x + y)" [id=47 type=Expr::Num fields={n}]
+                    expr "x + y" [id=52 type=int64]
+                      expr "x" [id=53 type=int64]
+                      expr "y" [id=56 type=int64]
+            expr "if __t__ then __b__ else __n__" [id=1299 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+              expr "if __a__ then __b__ else false" [id=1265 type=bool ctr=2]
+                expr "if __a__ then __b__ else false" [id=1219 type=bool ctr=2]
+                  expr "__wb_is_variant(__m__, "Add", 2, "Add(Num(0), a)")" [id=1162 type=bool ctr=2]
+                      expr "__m__" [id=1167 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                  expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(0)")" [id=1183 type=bool]
+                      expr "__wb_variant_field(__m__, "Add", 0)" [id=1188 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                          expr "__m__" [id=1193 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                  expr "false" [id=1227 type=int64 const=0]
+                expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0) == 0" [id=1229 type=bool]
+                  expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0)" [id=1230 type=int64]
+                      expr "__wb_variant_field(__m__, "Add", 0)" [id=1235 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                          expr "__m__" [id=1240 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                  expr "0" [id=1263 type=int64 const=0]
+                expr "false" [id=1273 type=int64 const=0]
+              expr "let __v__ = __wb_variant_field(__m__, "Add", 1) in __b__" [id=1275 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                [a-zA-Z_][a-zA-Z0-9_]* "a" [id=80 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "__wb_variant_field(__m__, "Add", 1)" [id=1279 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    expr "__m__" [id=1284 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                expr "a" [id=83 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "if __t__ then __b__ else __n__" [id=1152 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                expr "if __a__ then __b__ else false" [id=1118 type=bool ctr=2]
+                  expr "if __a__ then __b__ else false" [id=1072 type=bool ctr=2]
+                    expr "__wb_is_variant(__m__, "Add", 2, "Add(a, Num(0))")" [id=1015 type=bool ctr=2]
+                        expr "__m__" [id=1020 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                    expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(0)")" [id=1036 type=bool]
+                        expr "__wb_variant_field(__m__, "Add", 1)" [id=1041 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "__m__" [id=1046 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                    expr "false" [id=1080 type=int64 const=0]
+                  expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0) == 0" [id=1082 type=bool]
+                    expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0)" [id=1083 type=int64]
+                        expr "__wb_variant_field(__m__, "Add", 1)" [id=1088 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "__m__" [id=1093 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                    expr "0" [id=1116 type=int64 const=0]
+                  expr "false" [id=1126 type=int64 const=0]
+                expr "let __v__ = __wb_variant_field(__m__, "Add", 0) in __b__" [id=1128 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  [a-zA-Z_][a-zA-Z0-9_]* "a" [id=93 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  expr "__wb_variant_field(__m__, "Add", 0)" [id=1132 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "__m__" [id=1137 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                  expr "a" [id=107 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "if __t__ then __b__ else __n__" [id=1005 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                  expr "if __a__ then __b__ else false" [id=917 type=bool ctr=2]
+                    expr "if __a__ then __b__ else false" [id=871 type=bool ctr=2]
+                      expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(x), Num(y))")" [id=814 type=bool ctr=2]
+                          expr "__m__" [id=819 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                      expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(x)")" [id=835 type=bool]
+                          expr "__wb_variant_field(__m__, "Mul", 0)" [id=840 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                              expr "__m__" [id=845 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                      expr "false" [id=879 type=int64 const=0]
+                    expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(y)")" [id=881 type=bool]
+                        expr "__wb_variant_field(__m__, "Mul", 1)" [id=886 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "__m__" [id=891 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                    expr "false" [id=925 type=int64 const=0]
+                  expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) in __b__" [id=966 type=Expr::Num fields={n}]
+                    [a-zA-Z_][a-zA-Z0-9_]* "x" [id=121 type=int64]
+                    expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" [id=970 type=int64]
+                        expr "__wb_variant_field(__m__, "Mul", 0)" [id=975 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "__m__" [id=980 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                    expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) in __b__" [id=927 type=Expr::Num fields={n}]
+                      [a-zA-Z_][a-zA-Z0-9_]* "y" [id=132 type=int64]
+                      expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" [id=931 type=int64]
+                          expr "__wb_variant_field(__m__, "Mul", 1)" [id=936 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                              expr "__m__" [id=941 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                      expr "Num(x * y)" [id=137 type=Expr::Num fields={n}]
+                          expr "x * y" [id=142 type=int64]
+                            expr "x" [id=143 type=int64]
+                            expr "y" [id=146 type=int64]
+                  expr "if __t__ then __b__ else __n__" [id=804 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                    expr "if __a__ then __b__ else false" [id=794 type=bool ctr=2]
+                      expr "if __a__ then __b__ else false" [id=748 type=bool ctr=2]
+                        expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(0), _)")" [id=691 type=bool ctr=2]
+                            expr "__m__" [id=696 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                        expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(0)")" [id=712 type=bool]
+                            expr "__wb_variant_field(__m__, "Mul", 0)" [id=717 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                expr "__m__" [id=722 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                        expr "false" [id=756 type=int64 const=0]
+                      expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) == 0" [id=758 type=bool]
+                        expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" [id=759 type=int64]
+                            expr "__wb_variant_field(__m__, "Mul", 0)" [id=764 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                expr "__m__" [id=769 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                        expr "0" [id=792 type=int64 const=0]
+                      expr "false" [id=802 type=int64 const=0]
+                    expr "Num(0)" [id=172 type=Expr::Num fields={n}]
+                        expr "0" [id=177 type=int64 const=0]
+                    expr "if __t__ then __b__ else __n__" [id=681 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                      expr "if __a__ then __b__ else false" [id=671 type=bool ctr=2]
+                        expr "if __a__ then __b__ else false" [id=625 type=bool ctr=2]
+                          expr "__wb_is_variant(__m__, "Mul", 2, "Mul(_, Num(0))")" [id=568 type=bool ctr=2]
+                              expr "__m__" [id=573 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                          expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(0)")" [id=589 type=bool]
+                              expr "__wb_variant_field(__m__, "Mul", 1)" [id=594 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                  expr "__m__" [id=599 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                          expr "false" [id=633 type=int64 const=0]
+                        expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) == 0" [id=635 type=bool]
+                          expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" [id=636 type=int64]
+                              expr "__wb_variant_field(__m__, "Mul", 1)" [id=641 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                  expr "__m__" [id=646 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                          expr "0" [id=669 type=int64 const=0]
+                        expr "false" [id=679 type=int64 const=0]
+                      expr "Num(0)" [id=203 type=Expr::Num fields={n}]
+                          expr "0" [id=208 type=int64 const=0]
+                      expr "if __t__ then __b__ else __n__" [id=558 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                        expr "if __a__ then __b__ else false" [id=524 type=bool ctr=2]
+                          expr "if __a__ then __b__ else false" [id=478 type=bool ctr=2]
+                            expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(1), a)")" [id=421 type=bool ctr=2]
+                                expr "__m__" [id=426 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                            expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(1)")" [id=442 type=bool]
+                                expr "__wb_variant_field(__m__, "Mul", 0)" [id=447 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                    expr "__m__" [id=452 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                            expr "false" [id=486 type=int64 const=0]
+                          expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) == 1" [id=488 type=bool]
+                            expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" [id=489 type=int64]
+                                expr "__wb_variant_field(__m__, "Mul", 0)" [id=494 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                    expr "__m__" [id=499 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                            expr "1" [id=522 type=int64 const=1]
+                          expr "false" [id=532 type=int64 const=0]
+                        expr "let __v__ = __wb_variant_field(__m__, "Mul", 1) in __b__" [id=534 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                          [a-zA-Z_][a-zA-Z0-9_]* "a" [id=231 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                          expr "__wb_variant_field(__m__, "Mul", 1)" [id=538 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                              expr "__m__" [id=543 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                          expr "a" [id=234 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                        expr "if __t__ then __b__ else __n__" [id=411 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name} ctr=2]
+                          expr "if __a__ then __b__ else false" [id=377 type=bool ctr=2]
+                            expr "if __a__ then __b__ else false" [id=331 type=bool ctr=2]
+                              expr "__wb_is_variant(__m__, "Mul", 2, "Mul(a, Num(1))")" [id=274 type=bool ctr=2]
+                                  expr "__m__" [id=279 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                              expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(1)")" [id=295 type=bool]
+                                  expr "__wb_variant_field(__m__, "Mul", 1)" [id=300 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                      expr "__m__" [id=305 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                              expr "false" [id=339 type=int64 const=0]
+                            expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) == 1" [id=341 type=bool]
+                              expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" [id=342 type=int64]
+                                  expr "__wb_variant_field(__m__, "Mul", 1)" [id=347 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                      expr "__m__" [id=352 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                              expr "1" [id=375 type=int64 const=1]
+                            expr "false" [id=385 type=int64 const=0]
+                          expr "let __v__ = __wb_variant_field(__m__, "Mul", 0) in __b__" [id=387 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            [a-zA-Z_][a-zA-Z0-9_]* "a" [id=244 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "__wb_variant_field(__m__, "Mul", 0)" [id=391 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                expr "__m__" [id=396 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+                            expr "a" [id=258 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                          expr "e" [id=266 type=Expr::Add|Expr::Mul fields={a,b} ctr=2]
+    expr "rec simp = fn(e) => match e {
+  Add(a, b) => rule(Add(simp(a), simp(b))),
+  Mul(a, b) => rule(Mul(simp(a), simp(b))),
+  _ => e
+} in {
+  println(simp(Add(Mul(Num(1), Var("x")), Num(0))));                     
+  println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))); 
+  simp(Mul(Var("a"), Add(Num(0), Num(0))))                             
+}" [id=1520 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+      [a-zA-Z_][a-zA-Z0-9_]* "simp" [id=1522 type=__wb_recfn_simp_2]
+            [a-zA-Z_][a-zA-Z0-9_]* "e" [id=1529 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+        expr "match e {
+  Add(a, b) => rule(Add(simp(a), simp(b))),
+  Mul(a, b) => rule(Mul(simp(a), simp(b))),
+  _ => e
+}" [id=1533 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+          expr "let __m__ = __s__ in __body__" [id=2030 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+            [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=2032 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+            expr "e" [id=1536 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+            expr "if __t__ then __b__ else __n__" [id=2020 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "__wb_is_variant(__m__, "Add", 2, "Add(a, b)")" [id=1951 type=bool]
+                  expr "__m__" [id=1956 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "let __v__ = __wb_variant_field(__m__, "Add", 0) in __b__" [id=1996 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                [a-zA-Z_][a-zA-Z0-9_]* "a" [id=1546 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "__wb_variant_field(__m__, "Add", 0)" [id=2000 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    expr "__m__" [id=2005 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "let __v__ = __wb_variant_field(__m__, "Add", 1) in __b__" [id=1972 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  [a-zA-Z_][a-zA-Z0-9_]* "b" [id=1551 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  expr "__wb_variant_field(__m__, "Add", 1)" [id=1976 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "__m__" [id=1981 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  expr "rule(Add(simp(a), simp(b)))" [id=1554 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    expr "rule" [id=1555 type=__wb_deffn_rule_1]
+                      expr "Add(simp(a), simp(b))" [id=1559 type=Expr::Add fields={a,b}]
+                          expr "simp(a)" [id=1564 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                            expr "simp" [id=1565 type=__wb_recfn_simp_2]
+                              expr "a" [id=1569 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                              expr "simp(b)" [id=1576 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                expr "simp" [id=1577 type=__wb_recfn_simp_2]
+                                  expr "b" [id=1581 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "if __t__ then __b__ else __n__" [id=1941 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "__wb_is_variant(__m__, "Mul", 2, "Mul(a, b)")" [id=1872 type=bool]
+                    expr "__m__" [id=1877 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "let __v__ = __wb_variant_field(__m__, "Mul", 0) in __b__" [id=1917 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  [a-zA-Z_][a-zA-Z0-9_]* "a" [id=1597 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  expr "__wb_variant_field(__m__, "Mul", 0)" [id=1921 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "__m__" [id=1926 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                  expr "let __v__ = __wb_variant_field(__m__, "Mul", 1) in __b__" [id=1893 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    [a-zA-Z_][a-zA-Z0-9_]* "b" [id=1602 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    expr "__wb_variant_field(__m__, "Mul", 1)" [id=1897 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                        expr "__m__" [id=1902 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                    expr "rule(Mul(simp(a), simp(b)))" [id=1605 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                      expr "rule" [id=1606 type=__wb_deffn_rule_1]
+                        expr "Mul(simp(a), simp(b))" [id=1610 type=Expr::Mul fields={a,b}]
+                            expr "simp(a)" [id=1615 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                              expr "simp" [id=1616 type=__wb_recfn_simp_2]
+                                expr "a" [id=1620 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                expr "simp(b)" [id=1627 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                                  expr "simp" [id=1628 type=__wb_recfn_simp_2]
+                                    expr "b" [id=1632 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+                expr "e" [id=1645 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+      expr "{
+  println(simp(Add(Mul(Num(1), Var("x")), Num(0))));                     
+  println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))); 
+  simp(Mul(Var("a"), Add(Num(0), Num(0))))                             
+}" [id=1649 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+        expr "println(simp(Add(Mul(Num(1), Var("x")), Num(0))))" [id=1653 type=int64]
+            expr "simp(Add(Mul(Num(1), Var("x")), Num(0)))" [id=1658 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "simp" [id=1659 type=__wb_recfn_simp_2]
+                expr "Add(Mul(Num(1), Var("x")), Num(0))" [id=1663 type=Expr::Add fields={a,b}]
+                    expr "Mul(Num(1), Var("x"))" [id=1668 type=Expr::Mul fields={a,b}]
+                        expr "Num(1)" [id=1673 type=Expr::Num fields={n}]
+                            expr "1" [id=1678 type=int64 const=1]
+                            expr "Var("x")" [id=1685 type=Expr::Var fields={name}]
+                                expr ""x"" [id=1690 type=string]
+                        expr "Num(0)" [id=1698 type=Expr::Num fields={n}]
+                            expr "0" [id=1703 type=int64 const=0]
+        expr "println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z"))))))" [id=1716 type=int64]
+            expr "simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))" [id=1721 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+              expr "simp" [id=1722 type=__wb_recfn_simp_2]
+                expr "Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z"))))" [id=1726 type=Expr::Mul fields={a,b}]
+                    expr "Add(Num(2), Num(3))" [id=1731 type=Expr::Add fields={a,b}]
+                        expr "Num(2)" [id=1736 type=Expr::Num fields={n}]
+                            expr "2" [id=1741 type=int64 const=2]
+                            expr "Num(3)" [id=1748 type=Expr::Num fields={n}]
+                                expr "3" [id=1753 type=int64 const=3]
+                        expr "Add(Var("y"), Mul(Num(0), Var("z")))" [id=1761 type=Expr::Add fields={a,b}]
+                            expr "Var("y")" [id=1766 type=Expr::Var fields={name}]
+                                expr ""y"" [id=1771 type=string]
+                                expr "Mul(Num(0), Var("z"))" [id=1778 type=Expr::Mul fields={a,b}]
+                                    expr "Num(0)" [id=1783 type=Expr::Num fields={n}]
+                                        expr "0" [id=1788 type=int64 const=0]
+                                        expr "Var("z")" [id=1795 type=Expr::Var fields={name}]
+                                            expr ""z"" [id=1800 type=string]
+        expr "simp(Mul(Var("a"), Add(Num(0), Num(0))))" [id=1814 type=Expr::Add|Expr::Mul|Expr::Num|Expr::Var fields={a,b,n,name}]
+          expr "simp" [id=1815 type=__wb_recfn_simp_2]
+            expr "Mul(Var("a"), Add(Num(0), Num(0)))" [id=1819 type=Expr::Mul fields={a,b}]
+                expr "Var("a")" [id=1824 type=Expr::Var fields={name}]
+                    expr ""a"" [id=1829 type=string]
+                    expr "Add(Num(0), Num(0))" [id=1836 type=Expr::Add fields={a,b}]
+                        expr "Num(0)" [id=1841 type=Expr::Num fields={n}]
+                            expr "0" [id=1846 type=int64 const=0]
+                            expr "Num(0)" [id=1853 type=Expr::Num fields={n}]
+                                expr "0" [id=1858 type=int64 const=0]
+=== Expanded SyntaxObj ===
+module "" {}
+  stmt "def rule = fn(e) => match e {
+  Add(Num(x), Num(y)) => Num(x + y),
+  Add(Num(0), a) => a,
+  Add(a, Num(0)) => a,
+  Mul(Num(x), Num(y)) => Num(x * y),
+  Mul(Num(0), _) => Num(0),
+  Mul(_, Num(0)) => Num(0),
+  Mul(Num(1), a) => a,
+  Mul(a, Num(1)) => a,
+  _ => e
+}" {1}
+    def "def" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "rule" {1}
+    = "=" {1}
+    expr "fn(e) => match e {
+  Add(Num(x), Num(y)) => Num(x + y),
+  Add(Num(0), a) => a,
+  Add(a, Num(0)) => a,
+  Mul(Num(x), Num(y)) => Num(x * y),
+  Mul(Num(0), _) => Num(0),
+  Mul(_, Num(0)) => Num(0),
+  Mul(Num(1), a) => a,
+  Mul(a, Num(1)) => a,
+  _ => e
+}" {1}
+      fn "fn" {1}
+      ( "(" {1}
+      params "e" {1,3}
+        [a-zA-Z_][a-zA-Z0-9_]* "e" {1,3}
+        params__16 "" {1,3}
+      ) ")" {1}
+      => "=>" {1}
+      expr "let __m__ = __s__ in __body__" {4}
+        let "let" {4}
+        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+        = "=" {4}
+        expr "e" {1,3}
+          [a-zA-Z_][a-zA-Z0-9_]* "e" {1,3}
+        in "in" {4}
+        expr "if __t__ then __b__ else __n__" {4,5}
+          if "if" {4,5}
+          expr "if __a__ then __b__ else false" {4,5}
+            if "if" {4,5}
+            expr "if __a__ then __b__ else false" {4,5}
+              if "if" {4,5}
+              expr "__wb_is_variant(__m__, "Add", 2, "Add(Num(x), Num(y))")" {1,3,5}
+                expr "__wb_is_variant" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                ( "(" {4,5}
+                args "__m__, "Add", 2, "Add(Num(x), Num(y))"" {4,5}
+                  expr "__m__" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                  args__13 ", "Add", 2, "Add(Num(x), Num(y))"" {4,5}
+                    args__12 ", "Add"" {4,5}
+                      , "," {4,5}
+                      expr ""Add"" {4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                    args__12 ", 2" {4,5}
+                      , "," {4,5}
+                      expr "2" {4,5}
+                        [0-9]+ "2" {4,5}
+                    args__12 ", "Add(Num(x), Num(y))"" {4,5}
+                      , "," {4,5}
+                      expr ""Add(Num(x), Num(y))"" {4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Add(Num(x), Num(y))"" {4,5}
+                ) ")" {4,5}
+              then "then" {4,5}
+              expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(x)")" {1,3,5}
+                expr "__wb_is_variant" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                ( "(" {4,5}
+                args "__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(x)"" {4,5}
+                  expr "__wb_variant_field(__m__, "Add", 0)" {4,5}
+                    expr "__wb_variant_field" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__m__, "Add", 0" {4,5}
+                      expr "__m__" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                      args__13 ", "Add", 0" {4,5}
+                        args__12 ", "Add"" {4,5}
+                          , "," {4,5}
+                          expr ""Add"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                        args__12 ", 0" {4,5}
+                          , "," {4,5}
+                          expr "0" {4,5}
+                            [0-9]+ "0" {4,5}
+                    ) ")" {4,5}
+                  args__13 ", "Num", 1, "Num(x)"" {4,5}
+                    args__12 ", "Num"" {4,5}
+                      , "," {4,5}
+                      expr ""Num"" {4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                    args__12 ", 1" {4,5}
+                      , "," {4,5}
+                      expr "1" {4,5}
+                        [0-9]+ "1" {4,5}
+                    args__12 ", "Num(x)"" {4,5}
+                      , "," {4,5}
+                      expr ""Num(x)"" {4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Num(x)"" {4,5}
+                ) ")" {4,5}
+              else "else" {4,5}
+              expr "false" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+            then "then" {4,5}
+            expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(y)")" {1,3,5}
+              expr "__wb_is_variant" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+              ( "(" {4,5}
+              args "__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(y)"" {4,5}
+                expr "__wb_variant_field(__m__, "Add", 1)" {4,5}
+                  expr "__wb_variant_field" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__m__, "Add", 1" {4,5}
+                    expr "__m__" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                    args__13 ", "Add", 1" {4,5}
+                      args__12 ", "Add"" {4,5}
+                        , "," {4,5}
+                        expr ""Add"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                      args__12 ", 1" {4,5}
+                        , "," {4,5}
+                        expr "1" {4,5}
+                          [0-9]+ "1" {4,5}
+                  ) ")" {4,5}
+                args__13 ", "Num", 1, "Num(y)"" {4,5}
+                  args__12 ", "Num"" {4,5}
+                    , "," {4,5}
+                    expr ""Num"" {4,5}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                  args__12 ", 1" {4,5}
+                    , "," {4,5}
+                    expr "1" {4,5}
+                      [0-9]+ "1" {4,5}
+                  args__12 ", "Num(y)"" {4,5}
+                    , "," {4,5}
+                    expr ""Num(y)"" {4,5}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Num(y)"" {4,5}
+              ) ")" {4,5}
+            else "else" {4,5}
+            expr "false" {4,5}
+              [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+          then "then" {4,5}
+          expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0) in __b__" {4,5}
+            let "let" {4,5}
+            [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3,5,6}
+            = "=" {4,5}
+            expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0)" {4,5}
+              expr "__wb_variant_field" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+              ( "(" {4,5}
+              args "__wb_variant_field(__m__, "Add", 0), "Num", 0" {4,5}
+                expr "__wb_variant_field(__m__, "Add", 0)" {4,5}
+                  expr "__wb_variant_field" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__m__, "Add", 0" {4,5}
+                    expr "__m__" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                    args__13 ", "Add", 0" {4,5}
+                      args__12 ", "Add"" {4,5}
+                        , "," {4,5}
+                        expr ""Add"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                      args__12 ", 0" {4,5}
+                        , "," {4,5}
+                        expr "0" {4,5}
+                          [0-9]+ "0" {4,5}
+                  ) ")" {4,5}
+                args__13 ", "Num", 0" {4,5}
+                  args__12 ", "Num"" {4,5}
+                    , "," {4,5}
+                    expr ""Num"" {4,5}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                  args__12 ", 0" {4,5}
+                    , "," {4,5}
+                    expr "0" {4,5}
+                      [0-9]+ "0" {4,5}
+              ) ")" {4,5}
+            in "in" {4,5}
+            expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0) in __b__" {4,5,6}
+              let "let" {4,5,6}
+              [a-zA-Z_][a-zA-Z0-9_]* "y" {1,3,5,6,7}
+              = "=" {4,5,6}
+              expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0)" {4,5,6}
+                expr "__wb_variant_field" {4,5,6}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,6,internal}
+                ( "(" {4,5,6}
+                args "__wb_variant_field(__m__, "Add", 1), "Num", 0" {4,5,6}
+                  expr "__wb_variant_field(__m__, "Add", 1)" {4,5,6}
+                    expr "__wb_variant_field" {4,5,6}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,6,internal}
+                    ( "(" {4,5,6}
+                    args "__m__, "Add", 1" {4,5,6}
+                      expr "__m__" {4,5,6}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5,6}
+                      args__13 ", "Add", 1" {4,5,6}
+                        args__12 ", "Add"" {4,5,6}
+                          , "," {4,5,6}
+                          expr ""Add"" {4,5,6}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5,6}
+                        args__12 ", 1" {4,5,6}
+                          , "," {4,5,6}
+                          expr "1" {4,5,6}
+                            [0-9]+ "1" {4,5,6}
+                    ) ")" {4,5,6}
+                  args__13 ", "Num", 0" {4,5,6}
+                    args__12 ", "Num"" {4,5,6}
+                      , "," {4,5,6}
+                      expr ""Num"" {4,5,6}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5,6}
+                    args__12 ", 0" {4,5,6}
+                      , "," {4,5,6}
+                      expr "0" {4,5,6}
+                        [0-9]+ "0" {4,5,6}
+                ) ")" {4,5,6}
+              in "in" {4,5,6}
+              expr "Num(x + y)" {1,3,5,6,7}
+                expr "Num" {1,3,5,6,7}
+                  [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,3,5,6,7}
+                ( "(" {1,3,5,6,7}
+                args "x + y" {1,3,5,6,7}
+                  expr "x + y" {1,3,5,6,7}
+                    expr "x" {1,3,5,6,7}
+                      [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3,5,6,7}
+                    + "+" {1,3,5,6,7}
+                    expr "y" {1,3,5,6,7}
+                      [a-zA-Z_][a-zA-Z0-9_]* "y" {1,3,5,6,7}
+                  args__13 "" {1,3,5,6,7}
+                ) ")" {1,3,5,6,7}
+          else "else" {4,5}
+          expr "if __t__ then __b__ else __n__" {4,5}
+            if "if" {4,5}
+            expr "if __a__ then __b__ else false" {4,5}
+              if "if" {4,5}
+              expr "if __a__ then __b__ else false" {4,5}
+                if "if" {4,5}
+                expr "__wb_is_variant(__m__, "Add", 2, "Add(Num(0), a)")" {1,3,5}
+                  expr "__wb_is_variant" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__m__, "Add", 2, "Add(Num(0), a)"" {4,5}
+                    expr "__m__" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                    args__13 ", "Add", 2, "Add(Num(0), a)"" {4,5}
+                      args__12 ", "Add"" {4,5}
+                        , "," {4,5}
+                        expr ""Add"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                      args__12 ", 2" {4,5}
+                        , "," {4,5}
+                        expr "2" {4,5}
+                          [0-9]+ "2" {4,5}
+                      args__12 ", "Add(Num(0), a)"" {4,5}
+                        , "," {4,5}
+                        expr ""Add(Num(0), a)"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Add(Num(0), a)"" {4,5}
+                  ) ")" {4,5}
+                then "then" {4,5}
+                expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(0)")" {1,3,5}
+                  expr "__wb_is_variant" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__wb_variant_field(__m__, "Add", 0), "Num", 1, "Num(0)"" {4,5}
+                    expr "__wb_variant_field(__m__, "Add", 0)" {4,5}
+                      expr "__wb_variant_field" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                      ( "(" {4,5}
+                      args "__m__, "Add", 0" {4,5}
+                        expr "__m__" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                        args__13 ", "Add", 0" {4,5}
+                          args__12 ", "Add"" {4,5}
+                            , "," {4,5}
+                            expr ""Add"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                          args__12 ", 0" {4,5}
+                            , "," {4,5}
+                            expr "0" {4,5}
+                              [0-9]+ "0" {4,5}
+                      ) ")" {4,5}
+                    args__13 ", "Num", 1, "Num(0)"" {4,5}
+                      args__12 ", "Num"" {4,5}
+                        , "," {4,5}
+                        expr ""Num"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                      args__12 ", 1" {4,5}
+                        , "," {4,5}
+                        expr "1" {4,5}
+                          [0-9]+ "1" {4,5}
+                      args__12 ", "Num(0)"" {4,5}
+                        , "," {4,5}
+                        expr ""Num(0)"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Num(0)"" {4,5}
+                  ) ")" {4,5}
+                else "else" {4,5}
+                expr "false" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+              then "then" {4,5}
+              expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0) == 0" {1,3,5}
+                expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 0), "Num", 0)" {4,5}
+                  expr "__wb_variant_field" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__wb_variant_field(__m__, "Add", 0), "Num", 0" {4,5}
+                    expr "__wb_variant_field(__m__, "Add", 0)" {4,5}
+                      expr "__wb_variant_field" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                      ( "(" {4,5}
+                      args "__m__, "Add", 0" {4,5}
+                        expr "__m__" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                        args__13 ", "Add", 0" {4,5}
+                          args__12 ", "Add"" {4,5}
+                            , "," {4,5}
+                            expr ""Add"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                          args__12 ", 0" {4,5}
+                            , "," {4,5}
+                            expr "0" {4,5}
+                              [0-9]+ "0" {4,5}
+                      ) ")" {4,5}
+                    args__13 ", "Num", 0" {4,5}
+                      args__12 ", "Num"" {4,5}
+                        , "," {4,5}
+                        expr ""Num"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                      args__12 ", 0" {4,5}
+                        , "," {4,5}
+                        expr "0" {4,5}
+                          [0-9]+ "0" {4,5}
+                  ) ")" {4,5}
+                == "==" {4,5}
+                expr "0" {4,5}
+                  [0-9]+ "0" {4,5}
+              else "else" {4,5}
+              expr "false" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+            then "then" {4,5}
+            expr "let __v__ = __wb_variant_field(__m__, "Add", 1) in __b__" {4,5}
+              let "let" {4,5}
+              [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,8}
+              = "=" {4,5}
+              expr "__wb_variant_field(__m__, "Add", 1)" {4,5}
+                expr "__wb_variant_field" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                ( "(" {4,5}
+                args "__m__, "Add", 1" {4,5}
+                  expr "__m__" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                  args__13 ", "Add", 1" {4,5}
+                    args__12 ", "Add"" {4,5}
+                      , "," {4,5}
+                      expr ""Add"" {4,5}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                    args__12 ", 1" {4,5}
+                      , "," {4,5}
+                      expr "1" {4,5}
+                        [0-9]+ "1" {4,5}
+                ) ")" {4,5}
+              in "in" {4,5}
+              expr "a" {1,3,5,8}
+                [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,8}
+            else "else" {4,5}
+            expr "if __t__ then __b__ else __n__" {4,5}
+              if "if" {4,5}
+              expr "if __a__ then __b__ else false" {4,5}
+                if "if" {4,5}
+                expr "if __a__ then __b__ else false" {4,5}
+                  if "if" {4,5}
+                  expr "__wb_is_variant(__m__, "Add", 2, "Add(a, Num(0))")" {1,3,5}
+                    expr "__wb_is_variant" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__m__, "Add", 2, "Add(a, Num(0))"" {4,5}
+                      expr "__m__" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                      args__13 ", "Add", 2, "Add(a, Num(0))"" {4,5}
+                        args__12 ", "Add"" {4,5}
+                          , "," {4,5}
+                          expr ""Add"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                        args__12 ", 2" {4,5}
+                          , "," {4,5}
+                          expr "2" {4,5}
+                            [0-9]+ "2" {4,5}
+                        args__12 ", "Add(a, Num(0))"" {4,5}
+                          , "," {4,5}
+                          expr ""Add(a, Num(0))"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Add(a, Num(0))"" {4,5}
+                    ) ")" {4,5}
+                  then "then" {4,5}
+                  expr "__wb_is_variant(__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(0)")" {1,3,5}
+                    expr "__wb_is_variant" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__wb_variant_field(__m__, "Add", 1), "Num", 1, "Num(0)"" {4,5}
+                      expr "__wb_variant_field(__m__, "Add", 1)" {4,5}
+                        expr "__wb_variant_field" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__m__, "Add", 1" {4,5}
+                          expr "__m__" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                          args__13 ", "Add", 1" {4,5}
+                            args__12 ", "Add"" {4,5}
+                              , "," {4,5}
+                              expr ""Add"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                            args__12 ", 1" {4,5}
+                              , "," {4,5}
+                              expr "1" {4,5}
+                                [0-9]+ "1" {4,5}
+                        ) ")" {4,5}
+                      args__13 ", "Num", 1, "Num(0)"" {4,5}
+                        args__12 ", "Num"" {4,5}
+                          , "," {4,5}
+                          expr ""Num"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                        args__12 ", 1" {4,5}
+                          , "," {4,5}
+                          expr "1" {4,5}
+                            [0-9]+ "1" {4,5}
+                        args__12 ", "Num(0)"" {4,5}
+                          , "," {4,5}
+                          expr ""Num(0)"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num(0)"" {4,5}
+                    ) ")" {4,5}
+                  else "else" {4,5}
+                  expr "false" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                then "then" {4,5}
+                expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0) == 0" {1,3,5}
+                  expr "__wb_variant_field(__wb_variant_field(__m__, "Add", 1), "Num", 0)" {4,5}
+                    expr "__wb_variant_field" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__wb_variant_field(__m__, "Add", 1), "Num", 0" {4,5}
+                      expr "__wb_variant_field(__m__, "Add", 1)" {4,5}
+                        expr "__wb_variant_field" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__m__, "Add", 1" {4,5}
+                          expr "__m__" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                          args__13 ", "Add", 1" {4,5}
+                            args__12 ", "Add"" {4,5}
+                              , "," {4,5}
+                              expr ""Add"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                            args__12 ", 1" {4,5}
+                              , "," {4,5}
+                              expr "1" {4,5}
+                                [0-9]+ "1" {4,5}
+                        ) ")" {4,5}
+                      args__13 ", "Num", 0" {4,5}
+                        args__12 ", "Num"" {4,5}
+                          , "," {4,5}
+                          expr ""Num"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                        args__12 ", 0" {4,5}
+                          , "," {4,5}
+                          expr "0" {4,5}
+                            [0-9]+ "0" {4,5}
+                    ) ")" {4,5}
+                  == "==" {4,5}
+                  expr "0" {4,5}
+                    [0-9]+ "0" {4,5}
+                else "else" {4,5}
+                expr "false" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+              then "then" {4,5}
+              expr "let __v__ = __wb_variant_field(__m__, "Add", 0) in __b__" {4,5}
+                let "let" {4,5}
+                [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,9}
+                = "=" {4,5}
+                expr "__wb_variant_field(__m__, "Add", 0)" {4,5}
+                  expr "__wb_variant_field" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                  ( "(" {4,5}
+                  args "__m__, "Add", 0" {4,5}
+                    expr "__m__" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                    args__13 ", "Add", 0" {4,5}
+                      args__12 ", "Add"" {4,5}
+                        , "," {4,5}
+                        expr ""Add"" {4,5}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Add"" {4,5}
+                      args__12 ", 0" {4,5}
+                        , "," {4,5}
+                        expr "0" {4,5}
+                          [0-9]+ "0" {4,5}
+                  ) ")" {4,5}
+                in "in" {4,5}
+                expr "a" {1,3,5,9}
+                  [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,9}
+              else "else" {4,5}
+              expr "if __t__ then __b__ else __n__" {4,5}
+                if "if" {4,5}
+                expr "if __a__ then __b__ else false" {4,5}
+                  if "if" {4,5}
+                  expr "if __a__ then __b__ else false" {4,5}
+                    if "if" {4,5}
+                    expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(x), Num(y))")" {1,3,5}
+                      expr "__wb_is_variant" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                      ( "(" {4,5}
+                      args "__m__, "Mul", 2, "Mul(Num(x), Num(y))"" {4,5}
+                        expr "__m__" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                        args__13 ", "Mul", 2, "Mul(Num(x), Num(y))"" {4,5}
+                          args__12 ", "Mul"" {4,5}
+                            , "," {4,5}
+                            expr ""Mul"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                          args__12 ", 2" {4,5}
+                            , "," {4,5}
+                            expr "2" {4,5}
+                              [0-9]+ "2" {4,5}
+                          args__12 ", "Mul(Num(x), Num(y))"" {4,5}
+                            , "," {4,5}
+                            expr ""Mul(Num(x), Num(y))"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Mul(Num(x), Num(y))"" {4,5}
+                      ) ")" {4,5}
+                    then "then" {4,5}
+                    expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(x)")" {1,3,5}
+                      expr "__wb_is_variant" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                      ( "(" {4,5}
+                      args "__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(x)"" {4,5}
+                        expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                          expr "__wb_variant_field" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                          ( "(" {4,5}
+                          args "__m__, "Mul", 0" {4,5}
+                            expr "__m__" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                            args__13 ", "Mul", 0" {4,5}
+                              args__12 ", "Mul"" {4,5}
+                                , "," {4,5}
+                                expr ""Mul"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                              args__12 ", 0" {4,5}
+                                , "," {4,5}
+                                expr "0" {4,5}
+                                  [0-9]+ "0" {4,5}
+                          ) ")" {4,5}
+                        args__13 ", "Num", 1, "Num(x)"" {4,5}
+                          args__12 ", "Num"" {4,5}
+                            , "," {4,5}
+                            expr ""Num"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                          args__12 ", 1" {4,5}
+                            , "," {4,5}
+                            expr "1" {4,5}
+                              [0-9]+ "1" {4,5}
+                          args__12 ", "Num(x)"" {4,5}
+                            , "," {4,5}
+                            expr ""Num(x)"" {4,5}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Num(x)"" {4,5}
+                      ) ")" {4,5}
+                    else "else" {4,5}
+                    expr "false" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                  then "then" {4,5}
+                  expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(y)")" {1,3,5}
+                    expr "__wb_is_variant" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(y)"" {4,5}
+                      expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                        expr "__wb_variant_field" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__m__, "Mul", 1" {4,5}
+                          expr "__m__" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                          args__13 ", "Mul", 1" {4,5}
+                            args__12 ", "Mul"" {4,5}
+                              , "," {4,5}
+                              expr ""Mul"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                            args__12 ", 1" {4,5}
+                              , "," {4,5}
+                              expr "1" {4,5}
+                                [0-9]+ "1" {4,5}
+                        ) ")" {4,5}
+                      args__13 ", "Num", 1, "Num(y)"" {4,5}
+                        args__12 ", "Num"" {4,5}
+                          , "," {4,5}
+                          expr ""Num"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                        args__12 ", 1" {4,5}
+                          , "," {4,5}
+                          expr "1" {4,5}
+                            [0-9]+ "1" {4,5}
+                        args__12 ", "Num(y)"" {4,5}
+                          , "," {4,5}
+                          expr ""Num(y)"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num(y)"" {4,5}
+                    ) ")" {4,5}
+                  else "else" {4,5}
+                  expr "false" {4,5}
+                    [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                then "then" {4,5}
+                expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) in __b__" {4,5}
+                  let "let" {4,5}
+                  [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3,5,10}
+                  = "=" {4,5}
+                  expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" {4,5}
+                    expr "__wb_variant_field" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                    ( "(" {4,5}
+                    args "__wb_variant_field(__m__, "Mul", 0), "Num", 0" {4,5}
+                      expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                        expr "__wb_variant_field" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__m__, "Mul", 0" {4,5}
+                          expr "__m__" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                          args__13 ", "Mul", 0" {4,5}
+                            args__12 ", "Mul"" {4,5}
+                              , "," {4,5}
+                              expr ""Mul"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                            args__12 ", 0" {4,5}
+                              , "," {4,5}
+                              expr "0" {4,5}
+                                [0-9]+ "0" {4,5}
+                        ) ")" {4,5}
+                      args__13 ", "Num", 0" {4,5}
+                        args__12 ", "Num"" {4,5}
+                          , "," {4,5}
+                          expr ""Num"" {4,5}
+                            \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                        args__12 ", 0" {4,5}
+                          , "," {4,5}
+                          expr "0" {4,5}
+                            [0-9]+ "0" {4,5}
+                    ) ")" {4,5}
+                  in "in" {4,5}
+                  expr "let __v__ = __wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) in __b__" {4,5,10}
+                    let "let" {4,5,10}
+                    [a-zA-Z_][a-zA-Z0-9_]* "y" {1,3,5,10,11}
+                    = "=" {4,5,10}
+                    expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" {4,5,10}
+                      expr "__wb_variant_field" {4,5,10}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,10,internal}
+                      ( "(" {4,5,10}
+                      args "__wb_variant_field(__m__, "Mul", 1), "Num", 0" {4,5,10}
+                        expr "__wb_variant_field(__m__, "Mul", 1)" {4,5,10}
+                          expr "__wb_variant_field" {4,5,10}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,10,internal}
+                          ( "(" {4,5,10}
+                          args "__m__, "Mul", 1" {4,5,10}
+                            expr "__m__" {4,5,10}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5,10}
+                            args__13 ", "Mul", 1" {4,5,10}
+                              args__12 ", "Mul"" {4,5,10}
+                                , "," {4,5,10}
+                                expr ""Mul"" {4,5,10}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5,10}
+                              args__12 ", 1" {4,5,10}
+                                , "," {4,5,10}
+                                expr "1" {4,5,10}
+                                  [0-9]+ "1" {4,5,10}
+                          ) ")" {4,5,10}
+                        args__13 ", "Num", 0" {4,5,10}
+                          args__12 ", "Num"" {4,5,10}
+                            , "," {4,5,10}
+                            expr ""Num"" {4,5,10}
+                              \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5,10}
+                          args__12 ", 0" {4,5,10}
+                            , "," {4,5,10}
+                            expr "0" {4,5,10}
+                              [0-9]+ "0" {4,5,10}
+                      ) ")" {4,5,10}
+                    in "in" {4,5,10}
+                    expr "Num(x * y)" {1,3,5,10,11}
+                      expr "Num" {1,3,5,10,11}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,3,5,10,11}
+                      ( "(" {1,3,5,10,11}
+                      args "x * y" {1,3,5,10,11}
+                        expr "x * y" {1,3,5,10,11}
+                          expr "x" {1,3,5,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3,5,10,11}
+                          * "*" {1,3,5,10,11}
+                          expr "y" {1,3,5,10,11}
+                            [a-zA-Z_][a-zA-Z0-9_]* "y" {1,3,5,10,11}
+                        args__13 "" {1,3,5,10,11}
+                      ) ")" {1,3,5,10,11}
+                else "else" {4,5}
+                expr "if __t__ then __b__ else __n__" {4,5}
+                  if "if" {4,5}
+                  expr "if __a__ then __b__ else false" {4,5}
+                    if "if" {4,5}
+                    expr "if __a__ then __b__ else false" {4,5}
+                      if "if" {4,5}
+                      expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(0), _)")" {1,3,5}
+                        expr "__wb_is_variant" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__m__, "Mul", 2, "Mul(Num(0), _)"" {4,5}
+                          expr "__m__" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                          args__13 ", "Mul", 2, "Mul(Num(0), _)"" {4,5}
+                            args__12 ", "Mul"" {4,5}
+                              , "," {4,5}
+                              expr ""Mul"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                            args__12 ", 2" {4,5}
+                              , "," {4,5}
+                              expr "2" {4,5}
+                                [0-9]+ "2" {4,5}
+                            args__12 ", "Mul(Num(0), _)"" {4,5}
+                              , "," {4,5}
+                              expr ""Mul(Num(0), _)"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Mul(Num(0), _)"" {4,5}
+                        ) ")" {4,5}
+                      then "then" {4,5}
+                      expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(0)")" {1,3,5}
+                        expr "__wb_is_variant" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(0)"" {4,5}
+                          expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                            expr "__wb_variant_field" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__m__, "Mul", 0" {4,5}
+                              expr "__m__" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                              args__13 ", "Mul", 0" {4,5}
+                                args__12 ", "Mul"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Mul"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                args__12 ", 0" {4,5}
+                                  , "," {4,5}
+                                  expr "0" {4,5}
+                                    [0-9]+ "0" {4,5}
+                            ) ")" {4,5}
+                          args__13 ", "Num", 1, "Num(0)"" {4,5}
+                            args__12 ", "Num"" {4,5}
+                              , "," {4,5}
+                              expr ""Num"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                            args__12 ", 1" {4,5}
+                              , "," {4,5}
+                              expr "1" {4,5}
+                                [0-9]+ "1" {4,5}
+                            args__12 ", "Num(0)"" {4,5}
+                              , "," {4,5}
+                              expr ""Num(0)"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Num(0)"" {4,5}
+                        ) ")" {4,5}
+                      else "else" {4,5}
+                      expr "false" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                    then "then" {4,5}
+                    expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) == 0" {1,3,5}
+                      expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" {4,5}
+                        expr "__wb_variant_field" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                        ( "(" {4,5}
+                        args "__wb_variant_field(__m__, "Mul", 0), "Num", 0" {4,5}
+                          expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                            expr "__wb_variant_field" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__m__, "Mul", 0" {4,5}
+                              expr "__m__" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                              args__13 ", "Mul", 0" {4,5}
+                                args__12 ", "Mul"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Mul"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                args__12 ", 0" {4,5}
+                                  , "," {4,5}
+                                  expr "0" {4,5}
+                                    [0-9]+ "0" {4,5}
+                            ) ")" {4,5}
+                          args__13 ", "Num", 0" {4,5}
+                            args__12 ", "Num"" {4,5}
+                              , "," {4,5}
+                              expr ""Num"" {4,5}
+                                \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                            args__12 ", 0" {4,5}
+                              , "," {4,5}
+                              expr "0" {4,5}
+                                [0-9]+ "0" {4,5}
+                        ) ")" {4,5}
+                      == "==" {4,5}
+                      expr "0" {4,5}
+                        [0-9]+ "0" {4,5}
+                    else "else" {4,5}
+                    expr "false" {4,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                  then "then" {4,5}
+                  expr "Num(0)" {1,3,5}
+                    expr "Num" {1,3,5}
+                      [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,3,5}
+                    ( "(" {1,3,5}
+                    args "0" {1,3,5}
+                      expr "0" {1,3,5}
+                        [0-9]+ "0" {1,3,5}
+                      args__13 "" {1,3,5}
+                    ) ")" {1,3,5}
+                  else "else" {4,5}
+                  expr "if __t__ then __b__ else __n__" {4,5}
+                    if "if" {4,5}
+                    expr "if __a__ then __b__ else false" {4,5}
+                      if "if" {4,5}
+                      expr "if __a__ then __b__ else false" {4,5}
+                        if "if" {4,5}
+                        expr "__wb_is_variant(__m__, "Mul", 2, "Mul(_, Num(0))")" {1,3,5}
+                          expr "__wb_is_variant" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                          ( "(" {4,5}
+                          args "__m__, "Mul", 2, "Mul(_, Num(0))"" {4,5}
+                            expr "__m__" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                            args__13 ", "Mul", 2, "Mul(_, Num(0))"" {4,5}
+                              args__12 ", "Mul"" {4,5}
+                                , "," {4,5}
+                                expr ""Mul"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                              args__12 ", 2" {4,5}
+                                , "," {4,5}
+                                expr "2" {4,5}
+                                  [0-9]+ "2" {4,5}
+                              args__12 ", "Mul(_, Num(0))"" {4,5}
+                                , "," {4,5}
+                                expr ""Mul(_, Num(0))"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Mul(_, Num(0))"" {4,5}
+                          ) ")" {4,5}
+                        then "then" {4,5}
+                        expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(0)")" {1,3,5}
+                          expr "__wb_is_variant" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                          ( "(" {4,5}
+                          args "__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(0)"" {4,5}
+                            expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                              expr "__wb_variant_field" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                              ( "(" {4,5}
+                              args "__m__, "Mul", 1" {4,5}
+                                expr "__m__" {4,5}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                args__13 ", "Mul", 1" {4,5}
+                                  args__12 ", "Mul"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Mul"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                  args__12 ", 1" {4,5}
+                                    , "," {4,5}
+                                    expr "1" {4,5}
+                                      [0-9]+ "1" {4,5}
+                              ) ")" {4,5}
+                            args__13 ", "Num", 1, "Num(0)"" {4,5}
+                              args__12 ", "Num"" {4,5}
+                                , "," {4,5}
+                                expr ""Num"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                              args__12 ", 1" {4,5}
+                                , "," {4,5}
+                                expr "1" {4,5}
+                                  [0-9]+ "1" {4,5}
+                              args__12 ", "Num(0)"" {4,5}
+                                , "," {4,5}
+                                expr ""Num(0)"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Num(0)"" {4,5}
+                          ) ")" {4,5}
+                        else "else" {4,5}
+                        expr "false" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                      then "then" {4,5}
+                      expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) == 0" {1,3,5}
+                        expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" {4,5}
+                          expr "__wb_variant_field" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                          ( "(" {4,5}
+                          args "__wb_variant_field(__m__, "Mul", 1), "Num", 0" {4,5}
+                            expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                              expr "__wb_variant_field" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                              ( "(" {4,5}
+                              args "__m__, "Mul", 1" {4,5}
+                                expr "__m__" {4,5}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                args__13 ", "Mul", 1" {4,5}
+                                  args__12 ", "Mul"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Mul"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                  args__12 ", 1" {4,5}
+                                    , "," {4,5}
+                                    expr "1" {4,5}
+                                      [0-9]+ "1" {4,5}
+                              ) ")" {4,5}
+                            args__13 ", "Num", 0" {4,5}
+                              args__12 ", "Num"" {4,5}
+                                , "," {4,5}
+                                expr ""Num"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                              args__12 ", 0" {4,5}
+                                , "," {4,5}
+                                expr "0" {4,5}
+                                  [0-9]+ "0" {4,5}
+                          ) ")" {4,5}
+                        == "==" {4,5}
+                        expr "0" {4,5}
+                          [0-9]+ "0" {4,5}
+                      else "else" {4,5}
+                      expr "false" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                    then "then" {4,5}
+                    expr "Num(0)" {1,3,5}
+                      expr "Num" {1,3,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,3,5}
+                      ( "(" {1,3,5}
+                      args "0" {1,3,5}
+                        expr "0" {1,3,5}
+                          [0-9]+ "0" {1,3,5}
+                        args__13 "" {1,3,5}
+                      ) ")" {1,3,5}
+                    else "else" {4,5}
+                    expr "if __t__ then __b__ else __n__" {4,5}
+                      if "if" {4,5}
+                      expr "if __a__ then __b__ else false" {4,5}
+                        if "if" {4,5}
+                        expr "if __a__ then __b__ else false" {4,5}
+                          if "if" {4,5}
+                          expr "__wb_is_variant(__m__, "Mul", 2, "Mul(Num(1), a)")" {1,3,5}
+                            expr "__wb_is_variant" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__m__, "Mul", 2, "Mul(Num(1), a)"" {4,5}
+                              expr "__m__" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                              args__13 ", "Mul", 2, "Mul(Num(1), a)"" {4,5}
+                                args__12 ", "Mul"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Mul"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                args__12 ", 2" {4,5}
+                                  , "," {4,5}
+                                  expr "2" {4,5}
+                                    [0-9]+ "2" {4,5}
+                                args__12 ", "Mul(Num(1), a)"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Mul(Num(1), a)"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Mul(Num(1), a)"" {4,5}
+                            ) ")" {4,5}
+                          then "then" {4,5}
+                          expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(1)")" {1,3,5}
+                            expr "__wb_is_variant" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__wb_variant_field(__m__, "Mul", 0), "Num", 1, "Num(1)"" {4,5}
+                              expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                                expr "__wb_variant_field" {4,5}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                                ( "(" {4,5}
+                                args "__m__, "Mul", 0" {4,5}
+                                  expr "__m__" {4,5}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                  args__13 ", "Mul", 0" {4,5}
+                                    args__12 ", "Mul"" {4,5}
+                                      , "," {4,5}
+                                      expr ""Mul"" {4,5}
+                                        \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                    args__12 ", 0" {4,5}
+                                      , "," {4,5}
+                                      expr "0" {4,5}
+                                        [0-9]+ "0" {4,5}
+                                ) ")" {4,5}
+                              args__13 ", "Num", 1, "Num(1)"" {4,5}
+                                args__12 ", "Num"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Num"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                                args__12 ", 1" {4,5}
+                                  , "," {4,5}
+                                  expr "1" {4,5}
+                                    [0-9]+ "1" {4,5}
+                                args__12 ", "Num(1)"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Num(1)"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Num(1)"" {4,5}
+                            ) ")" {4,5}
+                          else "else" {4,5}
+                          expr "false" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                        then "then" {4,5}
+                        expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0) == 1" {1,3,5}
+                          expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 0), "Num", 0)" {4,5}
+                            expr "__wb_variant_field" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__wb_variant_field(__m__, "Mul", 0), "Num", 0" {4,5}
+                              expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                                expr "__wb_variant_field" {4,5}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                                ( "(" {4,5}
+                                args "__m__, "Mul", 0" {4,5}
+                                  expr "__m__" {4,5}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                  args__13 ", "Mul", 0" {4,5}
+                                    args__12 ", "Mul"" {4,5}
+                                      , "," {4,5}
+                                      expr ""Mul"" {4,5}
+                                        \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                    args__12 ", 0" {4,5}
+                                      , "," {4,5}
+                                      expr "0" {4,5}
+                                        [0-9]+ "0" {4,5}
+                                ) ")" {4,5}
+                              args__13 ", "Num", 0" {4,5}
+                                args__12 ", "Num"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Num"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                                args__12 ", 0" {4,5}
+                                  , "," {4,5}
+                                  expr "0" {4,5}
+                                    [0-9]+ "0" {4,5}
+                            ) ")" {4,5}
+                          == "==" {4,5}
+                          expr "1" {4,5}
+                            [0-9]+ "1" {4,5}
+                        else "else" {4,5}
+                        expr "false" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                      then "then" {4,5}
+                      expr "let __v__ = __wb_variant_field(__m__, "Mul", 1) in __b__" {4,5}
+                        let "let" {4,5}
+                        [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,12}
+                        = "=" {4,5}
+                        expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                          expr "__wb_variant_field" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                          ( "(" {4,5}
+                          args "__m__, "Mul", 1" {4,5}
+                            expr "__m__" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                            args__13 ", "Mul", 1" {4,5}
+                              args__12 ", "Mul"" {4,5}
+                                , "," {4,5}
+                                expr ""Mul"" {4,5}
+                                  \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                              args__12 ", 1" {4,5}
+                                , "," {4,5}
+                                expr "1" {4,5}
+                                  [0-9]+ "1" {4,5}
+                          ) ")" {4,5}
+                        in "in" {4,5}
+                        expr "a" {1,3,5,12}
+                          [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,12}
+                      else "else" {4,5}
+                      expr "if __t__ then __b__ else __n__" {4,5}
+                        if "if" {4,5}
+                        expr "if __a__ then __b__ else false" {4,5}
+                          if "if" {4,5}
+                          expr "if __a__ then __b__ else false" {4,5}
+                            if "if" {4,5}
+                            expr "__wb_is_variant(__m__, "Mul", 2, "Mul(a, Num(1))")" {1,3,5}
+                              expr "__wb_is_variant" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                              ( "(" {4,5}
+                              args "__m__, "Mul", 2, "Mul(a, Num(1))"" {4,5}
+                                expr "__m__" {4,5}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                args__13 ", "Mul", 2, "Mul(a, Num(1))"" {4,5}
+                                  args__12 ", "Mul"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Mul"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                  args__12 ", 2" {4,5}
+                                    , "," {4,5}
+                                    expr "2" {4,5}
+                                      [0-9]+ "2" {4,5}
+                                  args__12 ", "Mul(a, Num(1))"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Mul(a, Num(1))"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Mul(a, Num(1))"" {4,5}
+                              ) ")" {4,5}
+                            then "then" {4,5}
+                            expr "__wb_is_variant(__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(1)")" {1,3,5}
+                              expr "__wb_is_variant" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {4,5,internal}
+                              ( "(" {4,5}
+                              args "__wb_variant_field(__m__, "Mul", 1), "Num", 1, "Num(1)"" {4,5}
+                                expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                                  expr "__wb_variant_field" {4,5}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                                  ( "(" {4,5}
+                                  args "__m__, "Mul", 1" {4,5}
+                                    expr "__m__" {4,5}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                    args__13 ", "Mul", 1" {4,5}
+                                      args__12 ", "Mul"" {4,5}
+                                        , "," {4,5}
+                                        expr ""Mul"" {4,5}
+                                          \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                      args__12 ", 1" {4,5}
+                                        , "," {4,5}
+                                        expr "1" {4,5}
+                                          [0-9]+ "1" {4,5}
+                                  ) ")" {4,5}
+                                args__13 ", "Num", 1, "Num(1)"" {4,5}
+                                  args__12 ", "Num"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Num"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                                  args__12 ", 1" {4,5}
+                                    , "," {4,5}
+                                    expr "1" {4,5}
+                                      [0-9]+ "1" {4,5}
+                                  args__12 ", "Num(1)"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Num(1)"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Num(1)"" {4,5}
+                              ) ")" {4,5}
+                            else "else" {4,5}
+                            expr "false" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                          then "then" {4,5}
+                          expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0) == 1" {1,3,5}
+                            expr "__wb_variant_field(__wb_variant_field(__m__, "Mul", 1), "Num", 0)" {4,5}
+                              expr "__wb_variant_field" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                              ( "(" {4,5}
+                              args "__wb_variant_field(__m__, "Mul", 1), "Num", 0" {4,5}
+                                expr "__wb_variant_field(__m__, "Mul", 1)" {4,5}
+                                  expr "__wb_variant_field" {4,5}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                                  ( "(" {4,5}
+                                  args "__m__, "Mul", 1" {4,5}
+                                    expr "__m__" {4,5}
+                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                                    args__13 ", "Mul", 1" {4,5}
+                                      args__12 ", "Mul"" {4,5}
+                                        , "," {4,5}
+                                        expr ""Mul"" {4,5}
+                                          \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                      args__12 ", 1" {4,5}
+                                        , "," {4,5}
+                                        expr "1" {4,5}
+                                          [0-9]+ "1" {4,5}
+                                  ) ")" {4,5}
+                                args__13 ", "Num", 0" {4,5}
+                                  args__12 ", "Num"" {4,5}
+                                    , "," {4,5}
+                                    expr ""Num"" {4,5}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""Num"" {4,5}
+                                  args__12 ", 0" {4,5}
+                                    , "," {4,5}
+                                    expr "0" {4,5}
+                                      [0-9]+ "0" {4,5}
+                              ) ")" {4,5}
+                            == "==" {4,5}
+                            expr "1" {4,5}
+                              [0-9]+ "1" {4,5}
+                          else "else" {4,5}
+                          expr "false" {4,5}
+                            [a-zA-Z_][a-zA-Z0-9_]* "false" {4,5}
+                        then "then" {4,5}
+                        expr "let __v__ = __wb_variant_field(__m__, "Mul", 0) in __b__" {4,5}
+                          let "let" {4,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,13}
+                          = "=" {4,5}
+                          expr "__wb_variant_field(__m__, "Mul", 0)" {4,5}
+                            expr "__wb_variant_field" {4,5}
+                              [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {4,5,internal}
+                            ( "(" {4,5}
+                            args "__m__, "Mul", 0" {4,5}
+                              expr "__m__" {4,5}
+                                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,5}
+                              args__13 ", "Mul", 0" {4,5}
+                                args__12 ", "Mul"" {4,5}
+                                  , "," {4,5}
+                                  expr ""Mul"" {4,5}
+                                    \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {4,5}
+                                args__12 ", 0" {4,5}
+                                  , "," {4,5}
+                                  expr "0" {4,5}
+                                    [0-9]+ "0" {4,5}
+                            ) ")" {4,5}
+                          in "in" {4,5}
+                          expr "a" {1,3,5,13}
+                            [a-zA-Z_][a-zA-Z0-9_]* "a" {1,3,5,13}
+                        else "else" {4,5}
+                        expr "e" {1,3,5}
+                          [a-zA-Z_][a-zA-Z0-9_]* "e" {1,3,5}
+  expr "rec simp = fn(e) => match e {
+  Add(a, b) => rule(Add(simp(a), simp(b))),
+  Mul(a, b) => rule(Mul(simp(a), simp(b))),
+  _ => e
+} in {
+  println(simp(Add(Mul(Num(1), Var("x")), Num(0))));                     
+  println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))); 
+  simp(Mul(Var("a"), Add(Num(0), Num(0))))                             
+}" {1}
+    rec "rec" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14}
+    = "=" {1}
+    expr "fn(e) => match e {
+  Add(a, b) => rule(Add(simp(a), simp(b))),
+  Mul(a, b) => rule(Mul(simp(a), simp(b))),
+  _ => e
+}" {1,14}
+      fn "fn" {1,14}
+      ( "(" {1,14}
+      params "e" {1,14,15}
+        [a-zA-Z_][a-zA-Z0-9_]* "e" {1,14,15}
+        params__16 "" {1,14,15}
+      ) ")" {1,14}
+      => "=>" {1,14}
+      expr "let __m__ = __s__ in __body__" {16}
+        let "let" {16}
+        [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17}
+        = "=" {16}
+        expr "e" {1,14,15}
+          [a-zA-Z_][a-zA-Z0-9_]* "e" {1,14,15}
+        in "in" {16}
+        expr "if __t__ then __b__ else __n__" {16,17}
+          if "if" {16,17}
+          expr "__wb_is_variant(__m__, "Add", 2, "Add(a, b)")" {1,14,15,17}
+            expr "__wb_is_variant" {16,17}
+              [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {16,17,internal}
+            ( "(" {16,17}
+            args "__m__, "Add", 2, "Add(a, b)"" {16,17}
+              expr "__m__" {16,17}
+                [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17}
+              args__13 ", "Add", 2, "Add(a, b)"" {16,17}
+                args__12 ", "Add"" {16,17}
+                  , "," {16,17}
+                  expr ""Add"" {16,17}
+                    \"([^\"\\\\]|\\\\[^])*\" ""Add"" {16,17}
+                args__12 ", 2" {16,17}
+                  , "," {16,17}
+                  expr "2" {16,17}
+                    [0-9]+ "2" {16,17}
+                args__12 ", "Add(a, b)"" {16,17}
+                  , "," {16,17}
+                  expr ""Add(a, b)"" {16,17}
+                    \"([^\"\\\\]|\\\\[^])*\" ""Add(a, b)"" {16,17}
+            ) ")" {16,17}
+          then "then" {16,17}
+          expr "let __v__ = __wb_variant_field(__m__, "Add", 0) in __b__" {16,17}
+            let "let" {16,17}
+            [a-zA-Z_][a-zA-Z0-9_]* "a" {1,14,15,17,18}
+            = "=" {16,17}
+            expr "__wb_variant_field(__m__, "Add", 0)" {16,17}
+              expr "__wb_variant_field" {16,17}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {16,17,internal}
+              ( "(" {16,17}
+              args "__m__, "Add", 0" {16,17}
+                expr "__m__" {16,17}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17}
+                args__13 ", "Add", 0" {16,17}
+                  args__12 ", "Add"" {16,17}
+                    , "," {16,17}
+                    expr ""Add"" {16,17}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Add"" {16,17}
+                  args__12 ", 0" {16,17}
+                    , "," {16,17}
+                    expr "0" {16,17}
+                      [0-9]+ "0" {16,17}
+              ) ")" {16,17}
+            in "in" {16,17}
+            expr "let __v__ = __wb_variant_field(__m__, "Add", 1) in __b__" {16,17,18}
+              let "let" {16,17,18}
+              [a-zA-Z_][a-zA-Z0-9_]* "b" {1,14,15,17,18,19}
+              = "=" {16,17,18}
+              expr "__wb_variant_field(__m__, "Add", 1)" {16,17,18}
+                expr "__wb_variant_field" {16,17,18}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {16,17,18,internal}
+                ( "(" {16,17,18}
+                args "__m__, "Add", 1" {16,17,18}
+                  expr "__m__" {16,17,18}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17,18}
+                  args__13 ", "Add", 1" {16,17,18}
+                    args__12 ", "Add"" {16,17,18}
+                      , "," {16,17,18}
+                      expr ""Add"" {16,17,18}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Add"" {16,17,18}
+                    args__12 ", 1" {16,17,18}
+                      , "," {16,17,18}
+                      expr "1" {16,17,18}
+                        [0-9]+ "1" {16,17,18}
+                ) ")" {16,17,18}
+              in "in" {16,17,18}
+              expr "rule(Add(simp(a), simp(b)))" {1,14,15,17,18,19}
+                expr "rule" {1,14,15,17,18,19}
+                  [a-zA-Z_][a-zA-Z0-9_]* "rule" {1,14,15,17,18,19}
+                ( "(" {1,14,15,17,18,19}
+                args "Add(simp(a), simp(b))" {1,14,15,17,18,19}
+                  expr "Add(simp(a), simp(b))" {1,14,15,17,18,19}
+                    expr "Add" {1,14,15,17,18,19}
+                      [a-zA-Z_][a-zA-Z0-9_]* "Add" {1,14,15,17,18,19}
+                    ( "(" {1,14,15,17,18,19}
+                    args "simp(a), simp(b)" {1,14,15,17,18,19}
+                      expr "simp(a)" {1,14,15,17,18,19}
+                        expr "simp" {1,14,15,17,18,19}
+                          [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,15,17,18,19}
+                        ( "(" {1,14,15,17,18,19}
+                        args "a" {1,14,15,17,18,19}
+                          expr "a" {1,14,15,17,18,19}
+                            [a-zA-Z_][a-zA-Z0-9_]* "a" {1,14,15,17,18,19}
+                          args__13 "" {1,14,15,17,18,19}
+                        ) ")" {1,14,15,17,18,19}
+                      args__12 ", simp(b)" {1,14,15,17,18,19}
+                        , "," {1,14,15,17,18,19}
+                        expr "simp(b)" {1,14,15,17,18,19}
+                          expr "simp" {1,14,15,17,18,19}
+                            [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,15,17,18,19}
+                          ( "(" {1,14,15,17,18,19}
+                          args "b" {1,14,15,17,18,19}
+                            expr "b" {1,14,15,17,18,19}
+                              [a-zA-Z_][a-zA-Z0-9_]* "b" {1,14,15,17,18,19}
+                            args__13 "" {1,14,15,17,18,19}
+                          ) ")" {1,14,15,17,18,19}
+                    ) ")" {1,14,15,17,18,19}
+                  args__13 "" {1,14,15,17,18,19}
+                ) ")" {1,14,15,17,18,19}
+          else "else" {16,17}
+          expr "if __t__ then __b__ else __n__" {16,17}
+            if "if" {16,17}
+            expr "__wb_is_variant(__m__, "Mul", 2, "Mul(a, b)")" {1,14,15,17}
+              expr "__wb_is_variant" {16,17}
+                [a-zA-Z_][a-zA-Z0-9_]* "__wb_is_variant" {16,17,internal}
+              ( "(" {16,17}
+              args "__m__, "Mul", 2, "Mul(a, b)"" {16,17}
+                expr "__m__" {16,17}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17}
+                args__13 ", "Mul", 2, "Mul(a, b)"" {16,17}
+                  args__12 ", "Mul"" {16,17}
+                    , "," {16,17}
+                    expr ""Mul"" {16,17}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {16,17}
+                  args__12 ", 2" {16,17}
+                    , "," {16,17}
+                    expr "2" {16,17}
+                      [0-9]+ "2" {16,17}
+                  args__12 ", "Mul(a, b)"" {16,17}
+                    , "," {16,17}
+                    expr ""Mul(a, b)"" {16,17}
+                      \"([^\"\\\\]|\\\\[^])*\" ""Mul(a, b)"" {16,17}
+              ) ")" {16,17}
+            then "then" {16,17}
+            expr "let __v__ = __wb_variant_field(__m__, "Mul", 0) in __b__" {16,17}
+              let "let" {16,17}
+              [a-zA-Z_][a-zA-Z0-9_]* "a" {1,14,15,17,20}
+              = "=" {16,17}
+              expr "__wb_variant_field(__m__, "Mul", 0)" {16,17}
+                expr "__wb_variant_field" {16,17}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {16,17,internal}
+                ( "(" {16,17}
+                args "__m__, "Mul", 0" {16,17}
+                  expr "__m__" {16,17}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17}
+                  args__13 ", "Mul", 0" {16,17}
+                    args__12 ", "Mul"" {16,17}
+                      , "," {16,17}
+                      expr ""Mul"" {16,17}
+                        \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {16,17}
+                    args__12 ", 0" {16,17}
+                      , "," {16,17}
+                      expr "0" {16,17}
+                        [0-9]+ "0" {16,17}
+                ) ")" {16,17}
+              in "in" {16,17}
+              expr "let __v__ = __wb_variant_field(__m__, "Mul", 1) in __b__" {16,17,20}
+                let "let" {16,17,20}
+                [a-zA-Z_][a-zA-Z0-9_]* "b" {1,14,15,17,20,21}
+                = "=" {16,17,20}
+                expr "__wb_variant_field(__m__, "Mul", 1)" {16,17,20}
+                  expr "__wb_variant_field" {16,17,20}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__wb_variant_field" {16,17,20,internal}
+                  ( "(" {16,17,20}
+                  args "__m__, "Mul", 1" {16,17,20}
+                    expr "__m__" {16,17,20}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" {16,17,20}
+                    args__13 ", "Mul", 1" {16,17,20}
+                      args__12 ", "Mul"" {16,17,20}
+                        , "," {16,17,20}
+                        expr ""Mul"" {16,17,20}
+                          \"([^\"\\\\]|\\\\[^])*\" ""Mul"" {16,17,20}
+                      args__12 ", 1" {16,17,20}
+                        , "," {16,17,20}
+                        expr "1" {16,17,20}
+                          [0-9]+ "1" {16,17,20}
+                  ) ")" {16,17,20}
+                in "in" {16,17,20}
+                expr "rule(Mul(simp(a), simp(b)))" {1,14,15,17,20,21}
+                  expr "rule" {1,14,15,17,20,21}
+                    [a-zA-Z_][a-zA-Z0-9_]* "rule" {1,14,15,17,20,21}
+                  ( "(" {1,14,15,17,20,21}
+                  args "Mul(simp(a), simp(b))" {1,14,15,17,20,21}
+                    expr "Mul(simp(a), simp(b))" {1,14,15,17,20,21}
+                      expr "Mul" {1,14,15,17,20,21}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Mul" {1,14,15,17,20,21}
+                      ( "(" {1,14,15,17,20,21}
+                      args "simp(a), simp(b)" {1,14,15,17,20,21}
+                        expr "simp(a)" {1,14,15,17,20,21}
+                          expr "simp" {1,14,15,17,20,21}
+                            [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,15,17,20,21}
+                          ( "(" {1,14,15,17,20,21}
+                          args "a" {1,14,15,17,20,21}
+                            expr "a" {1,14,15,17,20,21}
+                              [a-zA-Z_][a-zA-Z0-9_]* "a" {1,14,15,17,20,21}
+                            args__13 "" {1,14,15,17,20,21}
+                          ) ")" {1,14,15,17,20,21}
+                        args__12 ", simp(b)" {1,14,15,17,20,21}
+                          , "," {1,14,15,17,20,21}
+                          expr "simp(b)" {1,14,15,17,20,21}
+                            expr "simp" {1,14,15,17,20,21}
+                              [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,15,17,20,21}
+                            ( "(" {1,14,15,17,20,21}
+                            args "b" {1,14,15,17,20,21}
+                              expr "b" {1,14,15,17,20,21}
+                                [a-zA-Z_][a-zA-Z0-9_]* "b" {1,14,15,17,20,21}
+                              args__13 "" {1,14,15,17,20,21}
+                            ) ")" {1,14,15,17,20,21}
+                      ) ")" {1,14,15,17,20,21}
+                    args__13 "" {1,14,15,17,20,21}
+                  ) ")" {1,14,15,17,20,21}
+            else "else" {16,17}
+            expr "e" {1,14,15,17}
+              [a-zA-Z_][a-zA-Z0-9_]* "e" {1,14,15,17}
+    in "in" {1}
+    expr "{
+  println(simp(Add(Mul(Num(1), Var("x")), Num(0))));                     
+  println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))); 
+  simp(Mul(Var("a"), Add(Num(0), Num(0))))                             
+}" {1,14}
+      expr "println(simp(Add(Mul(Num(1), Var("x")), Num(0))))" {1,14,22}
+        expr "println" {1,14,22}
+          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,14,22}
+        ( "(" {1,14,22}
+        args "simp(Add(Mul(Num(1), Var("x")), Num(0)))" {1,14,22}
+          expr "simp(Add(Mul(Num(1), Var("x")), Num(0)))" {1,14,22}
+            expr "simp" {1,14,22}
+              [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,22}
+            ( "(" {1,14,22}
+            args "Add(Mul(Num(1), Var("x")), Num(0))" {1,14,22}
+              expr "Add(Mul(Num(1), Var("x")), Num(0))" {1,14,22}
+                expr "Add" {1,14,22}
+                  [a-zA-Z_][a-zA-Z0-9_]* "Add" {1,14,22}
+                ( "(" {1,14,22}
+                args "Mul(Num(1), Var("x")), Num(0)" {1,14,22}
+                  expr "Mul(Num(1), Var("x"))" {1,14,22}
+                    expr "Mul" {1,14,22}
+                      [a-zA-Z_][a-zA-Z0-9_]* "Mul" {1,14,22}
+                    ( "(" {1,14,22}
+                    args "Num(1), Var("x")" {1,14,22}
+                      expr "Num(1)" {1,14,22}
+                        expr "Num" {1,14,22}
+                          [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                        ( "(" {1,14,22}
+                        args "1" {1,14,22}
+                          expr "1" {1,14,22}
+                            [0-9]+ "1" {1,14,22}
+                          args__13 "" {1,14,22}
+                        ) ")" {1,14,22}
+                      args__12 ", Var("x")" {1,14,22}
+                        , "," {1,14,22}
+                        expr "Var("x")" {1,14,22}
+                          expr "Var" {1,14,22}
+                            [a-zA-Z_][a-zA-Z0-9_]* "Var" {1,14,22}
+                          ( "(" {1,14,22}
+                          args ""x"" {1,14,22}
+                            expr ""x"" {1,14,22}
+                              \"([^\"\\\\]|\\\\[^])*\" ""x"" {1,14,22}
+                            args__13 "" {1,14,22}
+                          ) ")" {1,14,22}
+                    ) ")" {1,14,22}
+                  args__12 ", Num(0)" {1,14,22}
+                    , "," {1,14,22}
+                    expr "Num(0)" {1,14,22}
+                      expr "Num" {1,14,22}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                      ( "(" {1,14,22}
+                      args "0" {1,14,22}
+                        expr "0" {1,14,22}
+                          [0-9]+ "0" {1,14,22}
+                        args__13 "" {1,14,22}
+                      ) ")" {1,14,22}
+                ) ")" {1,14,22}
+              args__13 "" {1,14,22}
+            ) ")" {1,14,22}
+          args__13 "" {1,14,22}
+        ) ")" {1,14,22}
+      expr "println(simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z"))))))" {1,14,22}
+        expr "println" {1,14,22}
+          [a-zA-Z_][a-zA-Z0-9_]* "println" {1,14,22}
+        ( "(" {1,14,22}
+        args "simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))" {1,14,22}
+          expr "simp(Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))))" {1,14,22}
+            expr "simp" {1,14,22}
+              [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,22}
+            ( "(" {1,14,22}
+            args "Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z"))))" {1,14,22}
+              expr "Mul(Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z"))))" {1,14,22}
+                expr "Mul" {1,14,22}
+                  [a-zA-Z_][a-zA-Z0-9_]* "Mul" {1,14,22}
+                ( "(" {1,14,22}
+                args "Add(Num(2), Num(3)), Add(Var("y"), Mul(Num(0), Var("z")))" {1,14,22}
+                  expr "Add(Num(2), Num(3))" {1,14,22}
+                    expr "Add" {1,14,22}
+                      [a-zA-Z_][a-zA-Z0-9_]* "Add" {1,14,22}
+                    ( "(" {1,14,22}
+                    args "Num(2), Num(3)" {1,14,22}
+                      expr "Num(2)" {1,14,22}
+                        expr "Num" {1,14,22}
+                          [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                        ( "(" {1,14,22}
+                        args "2" {1,14,22}
+                          expr "2" {1,14,22}
+                            [0-9]+ "2" {1,14,22}
+                          args__13 "" {1,14,22}
+                        ) ")" {1,14,22}
+                      args__12 ", Num(3)" {1,14,22}
+                        , "," {1,14,22}
+                        expr "Num(3)" {1,14,22}
+                          expr "Num" {1,14,22}
+                            [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                          ( "(" {1,14,22}
+                          args "3" {1,14,22}
+                            expr "3" {1,14,22}
+                              [0-9]+ "3" {1,14,22}
+                            args__13 "" {1,14,22}
+                          ) ")" {1,14,22}
+                    ) ")" {1,14,22}
+                  args__12 ", Add(Var("y"), Mul(Num(0), Var("z")))" {1,14,22}
+                    , "," {1,14,22}
+                    expr "Add(Var("y"), Mul(Num(0), Var("z")))" {1,14,22}
+                      expr "Add" {1,14,22}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Add" {1,14,22}
+                      ( "(" {1,14,22}
+                      args "Var("y"), Mul(Num(0), Var("z"))" {1,14,22}
+                        expr "Var("y")" {1,14,22}
+                          expr "Var" {1,14,22}
+                            [a-zA-Z_][a-zA-Z0-9_]* "Var" {1,14,22}
+                          ( "(" {1,14,22}
+                          args ""y"" {1,14,22}
+                            expr ""y"" {1,14,22}
+                              \"([^\"\\\\]|\\\\[^])*\" ""y"" {1,14,22}
+                            args__13 "" {1,14,22}
+                          ) ")" {1,14,22}
+                        args__12 ", Mul(Num(0), Var("z"))" {1,14,22}
+                          , "," {1,14,22}
+                          expr "Mul(Num(0), Var("z"))" {1,14,22}
+                            expr "Mul" {1,14,22}
+                              [a-zA-Z_][a-zA-Z0-9_]* "Mul" {1,14,22}
+                            ( "(" {1,14,22}
+                            args "Num(0), Var("z")" {1,14,22}
+                              expr "Num(0)" {1,14,22}
+                                expr "Num" {1,14,22}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                                ( "(" {1,14,22}
+                                args "0" {1,14,22}
+                                  expr "0" {1,14,22}
+                                    [0-9]+ "0" {1,14,22}
+                                  args__13 "" {1,14,22}
+                                ) ")" {1,14,22}
+                              args__12 ", Var("z")" {1,14,22}
+                                , "," {1,14,22}
+                                expr "Var("z")" {1,14,22}
+                                  expr "Var" {1,14,22}
+                                    [a-zA-Z_][a-zA-Z0-9_]* "Var" {1,14,22}
+                                  ( "(" {1,14,22}
+                                  args ""z"" {1,14,22}
+                                    expr ""z"" {1,14,22}
+                                      \"([^\"\\\\]|\\\\[^])*\" ""z"" {1,14,22}
+                                    args__13 "" {1,14,22}
+                                  ) ")" {1,14,22}
+                            ) ")" {1,14,22}
+                      ) ")" {1,14,22}
+                ) ")" {1,14,22}
+              args__13 "" {1,14,22}
+            ) ")" {1,14,22}
+          args__13 "" {1,14,22}
+        ) ")" {1,14,22}
+      expr "simp(Mul(Var("a"), Add(Num(0), Num(0))))" {1,14,22}
+        expr "simp" {1,14,22}
+          [a-zA-Z_][a-zA-Z0-9_]* "simp" {1,14,22}
+        ( "(" {1,14,22}
+        args "Mul(Var("a"), Add(Num(0), Num(0)))" {1,14,22}
+          expr "Mul(Var("a"), Add(Num(0), Num(0)))" {1,14,22}
+            expr "Mul" {1,14,22}
+              [a-zA-Z_][a-zA-Z0-9_]* "Mul" {1,14,22}
+            ( "(" {1,14,22}
+            args "Var("a"), Add(Num(0), Num(0))" {1,14,22}
+              expr "Var("a")" {1,14,22}
+                expr "Var" {1,14,22}
+                  [a-zA-Z_][a-zA-Z0-9_]* "Var" {1,14,22}
+                ( "(" {1,14,22}
+                args ""a"" {1,14,22}
+                  expr ""a"" {1,14,22}
+                    \"([^\"\\\\]|\\\\[^])*\" ""a"" {1,14,22}
+                  args__13 "" {1,14,22}
+                ) ")" {1,14,22}
+              args__12 ", Add(Num(0), Num(0))" {1,14,22}
+                , "," {1,14,22}
+                expr "Add(Num(0), Num(0))" {1,14,22}
+                  expr "Add" {1,14,22}
+                    [a-zA-Z_][a-zA-Z0-9_]* "Add" {1,14,22}
+                  ( "(" {1,14,22}
+                  args "Num(0), Num(0)" {1,14,22}
+                    expr "Num(0)" {1,14,22}
+                      expr "Num" {1,14,22}
+                        [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                      ( "(" {1,14,22}
+                      args "0" {1,14,22}
+                        expr "0" {1,14,22}
+                          [0-9]+ "0" {1,14,22}
+                        args__13 "" {1,14,22}
+                      ) ")" {1,14,22}
+                    args__12 ", Num(0)" {1,14,22}
+                      , "," {1,14,22}
+                      expr "Num(0)" {1,14,22}
+                        expr "Num" {1,14,22}
+                          [a-zA-Z_][a-zA-Z0-9_]* "Num" {1,14,22}
+                        ( "(" {1,14,22}
+                        args "0" {1,14,22}
+                          expr "0" {1,14,22}
+                            [0-9]+ "0" {1,14,22}
+                          args__13 "" {1,14,22}
+                        ) ")" {1,14,22}
+                  ) ")" {1,14,22}
+            ) ")" {1,14,22}
+          args__13 "" {1,14,22}
+        ) ")" {1,14,22}
+Var("x")
+Mul(Num(5), Var("y"))
+Num(0)
+exit 0

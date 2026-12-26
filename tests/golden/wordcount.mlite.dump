@@ -1,185 +1,185 @@
 === IFA AnalysisAttrs ===
-program "" [id=5341 type=string]
-    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" [id=3038 type=__wb_deffn_fold_l_1]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3043 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3047 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3050 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
+program "" [id=6257 type=string]
+    [a-zA-Z_][a-zA-Z0-9_]* "fold_l" [id=3695 type=__wb_deffn_fold_l_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3700 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3704 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3707 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
       expr "case xs of
     MNil        => acc
   | MCons(h, t) => fold_l(t, f(acc, h), f)
-  end" [id=3053 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=3340 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=3343 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-          expr "xs" [id=3056 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-          expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=3451 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-            expr "variant_matches(__m__, __wb_t1__, 0)" [id=3453 type=bool ctr=12]
-                expr "__m__" [id=3458 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-            expr "acc" [id=3065 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=3356 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=3358 type=bool const=1 ctr=12]
-                  expr "__m__" [id=3363 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3421 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-                [a-z_][a-zA-Z0-9_]* "t" [id=3082 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3426 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-                    expr "__m__" [id=3431 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=3391 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-                  [a-z_][a-zA-Z0-9_]* "h" [id=3077 type=record { word, count }|string fields={word,count} ctr=12]
-                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=3396 type=record { word, count }|string fields={word,count} ctr=12]
-                      expr "__m__" [id=3401 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-                  expr "fold_l(t, f(acc, h), f)" [id=3085 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-                    expr "fold_l" [id=3086 type=__wb_deffn_fold_l_1]
-                      expr "t" [id=3090 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
-                          expr "f(acc, h)" [id=3095 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-                            expr "f" [id=3096 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
-                              expr "acc" [id=3100 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
-                                  expr "h" [id=3105 type=record { word, count }|string fields={word,count} ctr=12]
-                          expr "f" [id=3110 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
-              expr "match_failure()" [id=3351]
-    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" [id=3480 type=__wb_deffn_rev_l_2]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3485 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
-      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" [id=3489 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
-        expr "__f__(__x__, __a__)" [id=3531 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
-          expr "fold_l" [id=3496 type=__wb_deffn_fold_l_1]
-            expr "xs" [id=3491 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
-                  expr "MNil" [id=3500 type=MList::MNil fields={_tag} ctr=3]
-                      expr "fn (acc, x) => MCons(x, acc)" [id=3505 type=__wb_fn_8]
-                            [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3510 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=8]
-                                [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3514 type=record { word, count }|string fields={word,count} ctr=8]
-                        expr "MCons(x, acc)" [id=3517 type=MList::MCons fields={head,tail} ctr=8]
-                            expr "x" [id=3522 type=record { word, count }|string fields={word,count} ctr=8]
-                                expr "acc" [id=3527 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=8]
-    [a-zA-Z_][a-zA-Z0-9_]* "len_l" [id=3546 type=__wb_deffn_len_l_3]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3551 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
-      expr "xs |> fold_l(0, fn (n, _x) => n + 1)" [id=3555 type=int64 ctr=2]
-        expr "__f__(__x__, __a__)" [id=3591 type=int64 ctr=2]
-          expr "fold_l" [id=3562 type=__wb_deffn_fold_l_1]
-            expr "xs" [id=3557 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
-                  expr "0" [id=3566 type=int64 const=0]
-                      expr "fn (n, _x) => n + 1" [id=3571 type=__wb_fn_9]
-                            [a-zA-Z_][a-zA-Z0-9_]* "n" [id=3576 type=int64]
-                                [a-zA-Z_][a-zA-Z0-9_]* "_x" [id=3580]
-                        expr "n + 1" [id=3583 type=int64]
-                          expr "n" [id=3584 type=int64]
-                          expr "1" [id=3588 type=int64 const=1]
-    [a-zA-Z_][a-zA-Z0-9_]* "map_l" [id=3606 type=__wb_deffn_map_l_4]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3611]
-              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=3615]
-      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" [id=3618]
-        expr "__f__(__x__)" [id=3673]
-          expr "rev_l" [id=3671 type=__wb_deffn_rev_l_2]
-            expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc))" [id=3620]
-              expr "__f__(__x__, __a__)" [id=3682]
-                expr "fold_l" [id=3627 type=__wb_deffn_fold_l_1]
-                  expr "xs" [id=3622]
-                        expr "MNil" [id=3631]
-                            expr "fn (acc, x) => MCons(f(x), acc)" [id=3636]
-                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3641]
-                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3645]
-                              expr "MCons(f(x), acc)" [id=3648]
-                                  expr "f(x)" [id=3653]
-                                    expr "f" [id=3654]
-                                      expr "x" [id=3658]
-                                      expr "acc" [id=3665]
-    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" [id=3697 type=__wb_deffn_filter_l_5]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=3702 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              [a-zA-Z_][a-zA-Z0-9_]* "p" [id=3706 type=__wb_fn_17]
-      expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" [id=3709 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        expr "__f__(__x__)" [id=3772 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-          expr "rev_l" [id=3770 type=__wb_deffn_rev_l_2]
-            expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc)" [id=3711 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "__f__(__x__, __a__)" [id=3781 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                expr "fold_l" [id=3718 type=__wb_deffn_fold_l_1]
-                  expr "xs" [id=3713 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                        expr "MNil" [id=3722 type=MList::MNil fields={_tag}]
-                            expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" [id=3727 type=closure]
-                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3732 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=3736 type=string]
-                              expr "if p(x) then MCons(x, acc) else acc" [id=3739 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
-                                expr "p(x)" [id=3741 type=bool]
-                                  expr "p" [id=3742 type=__wb_fn_17]
-                                    expr "x" [id=3746 type=string]
-                                expr "MCons(x, acc)" [id=3751 type=MList::MCons fields={head,tail}]
-                                    expr "x" [id=3756 type=string]
-                                        expr "acc" [id=3761 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                expr "acc" [id=3765 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" [id=3796]
-          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=3801]
-              [a-zA-Z_][a-zA-Z0-9_]* "i" [id=3805]
-              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=3808]
-      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" [id=3811]
-        expr "i < lo" [id=3813]
-          expr "i" [id=3814]
-          expr "lo" [id=3818]
-        expr "acc" [id=3821]
-        expr "range_acc(lo, i - 1, MCons(i, acc))" [id=3824]
-          expr "range_acc" [id=3825]
-            expr "lo" [id=3829]
-                expr "i - 1" [id=3834]
-                  expr "i" [id=3835]
-                  expr "1" [id=3839 type=int64 const=1]
-                expr "MCons(i, acc)" [id=3843]
-                    expr "i" [id=3848]
-                        expr "acc" [id=3853]
-    [a-zA-Z_][a-zA-Z0-9_]* "range_l" [id=3859 type=__wb_deffn_range_l_7]
-          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=3864]
-              [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=3868]
-      expr "range_acc(lo, hi - 1, MNil)" [id=3871]
-        expr "range_acc" [id=3872]
-          expr "lo" [id=3876]
-              expr "hi - 1" [id=3881]
-                expr "hi" [id=3882]
-                expr "1" [id=3886 type=int64 const=1]
-              expr "MNil" [id=3890]
-    ident "filter_l" [id=3893 type=__wb_deffn_filter_l_5]
-    ident "filter_l" [id=3894 type=__wb_deffn_filter_l_5]
-    ident "fold_l" [id=3896 type=__wb_deffn_fold_l_1]
-    ident "fold_l" [id=3897 type=__wb_deffn_fold_l_1]
-    ident "len_l" [id=3899 type=__wb_deffn_len_l_3]
-    ident "len_l" [id=3900 type=__wb_deffn_len_l_3]
-    ident "map_l" [id=3902 type=__wb_deffn_map_l_4]
-    ident "map_l" [id=3903 type=__wb_deffn_map_l_4]
-    ident "range_l" [id=3905 type=__wb_deffn_range_l_7]
-    ident "range_l" [id=3906 type=__wb_deffn_range_l_7]
-    ident "rev_l" [id=3908 type=__wb_deffn_rev_l_2]
-    ident "rev_l" [id=3909 type=__wb_deffn_rev_l_2]
-  expr "let val __id__ = 4 in __body__ end" [id=5329 type=string]
-    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=5340 type=int64 const=4]
-    expr "4" [id=5334 type=int64 const=4]
-    module "" [id=5328 type=string]
-        [a-zA-Z_][a-zA-Z0-9_]* "is_sep" [id=3913 type=__wb_deffn_is_sep_12]
-              [a-zA-Z_][a-zA-Z0-9_]* "c" [id=3918 type=string]
-          expr "c == " " or c == "," or c == "." or c == "\n"" [id=3922 type=bool]
-            expr "if __a__ then true else __b__" [id=3977 type=bool]
-              expr "c == " " or c == "," or c == "."" [id=3924 type=bool]
-                expr "if __a__ then true else __b__" [id=3997 type=bool]
-                  expr "c == " " or c == ","" [id=3926 type=bool]
-                    expr "if __a__ then true else __b__" [id=4017 type=bool]
-                      expr "c == " "" [id=3928 type=bool]
-                        expr "c" [id=3929 type=string]
-                        expr "" "" [id=3933 type=string]
-                      expr "true" [id=4022 type=int64 const=1]
-                      expr "if __a__ then true else false" [id=4007 type=bool]
-                        expr "c == ","" [id=3937 type=bool]
-                          expr "c" [id=3938 type=string]
-                          expr "","" [id=3942 type=string]
-                        expr "true" [id=4012 type=int64 const=1]
-                        expr "false" [id=4015 type=int64 const=0]
-                  expr "true" [id=4002 type=int64 const=1]
-                  expr "if __a__ then true else false" [id=3987 type=bool]
-                    expr "c == "."" [id=3946 type=bool]
-                      expr "c" [id=3947 type=string]
-                      expr ""."" [id=3951 type=string]
-                    expr "true" [id=3992 type=int64 const=1]
-                    expr "false" [id=3995 type=int64 const=0]
-              expr "true" [id=3982 type=int64 const=1]
-              expr "if __a__ then true else false" [id=3967 type=bool]
-                expr "c == "\n"" [id=3955 type=bool]
-                  expr "c" [id=3956 type=string]
-                  expr ""\n"" [id=3960 type=string]
-                expr "true" [id=3972 type=int64 const=1]
-                expr "false" [id=3975 type=int64 const=0]
-        [a-zA-Z_][a-zA-Z0-9_]* "words" [id=4029 type=closure]
-              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=4034 type=string]
+  end" [id=3710 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+        expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4015 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+          [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4018 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+          expr "xs" [id=3713 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4197 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+            expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=4178 type=bool ctr=12]
+                expr "__m__" [id=4176 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+            expr "acc" [id=3722 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=4166 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=4033 type=bool const=1 ctr=12]
+                  expr "__m__" [id=4031 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4155 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+                [a-z_][a-zA-Z0-9_]* "t" [id=3741 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4134 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+                    expr "__m__" [id=6258 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=4123 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+                  [a-z_][a-zA-Z0-9_]* "h" [id=3735 type=record { word, count }|string fields={word,count} ctr=12]
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=4102 type=record { word, count }|string fields={word,count} ctr=12]
+                      expr "__m__" [id=6260 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+                  expr "fold_l(t, f(acc, h), f)" [id=3744 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+                    expr "fold_l" [id=3745 type=__wb_deffn_fold_l_1]
+                      expr "t" [id=3749 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=12]
+                          expr "f(acc, h)" [id=3754 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+                            expr "f" [id=3755 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
+                              expr "acc" [id=3759 type=MList::MCons|MList::MNil|int64 fields={head,tail,_tag} ctr=12]
+                                  expr "h" [id=3764 type=record { word, count }|string fields={word,count} ctr=12]
+                          expr "f" [id=3769 type=__wb_fn_18|__wb_fn_8|__wb_fn_9|closure ctr=12]
+              expr "match_failure()" [id=4026]
+    [a-zA-Z_][a-zA-Z0-9_]* "rev_l" [id=4209 type=__wb_deffn_rev_l_2]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=4214 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
+      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(x, acc))" [id=4218 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
+        expr "__f__(__x__, __a__)" [id=4260 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
+          expr "fold_l" [id=4225 type=__wb_deffn_fold_l_1]
+            expr "xs" [id=4220 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=3]
+                  expr "MNil" [id=4229 type=MList::MNil fields={_tag} ctr=3]
+                      expr "fn (acc, x) => MCons(x, acc)" [id=4234 type=__wb_fn_8]
+                            [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4239 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=8]
+                                [a-zA-Z_][a-zA-Z0-9_]* "x" [id=4243 type=record { word, count }|string fields={word,count} ctr=8]
+                        expr "MCons(x, acc)" [id=4246 type=MList::MCons fields={head,tail} ctr=8]
+                            expr "x" [id=4251 type=record { word, count }|string fields={word,count} ctr=8]
+                                expr "acc" [id=4256 type=MList::MCons|MList::MNil fields={head,tail,_tag} ctr=8]
+    [a-zA-Z_][a-zA-Z0-9_]* "len_l" [id=4275 type=__wb_deffn_len_l_3]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=4280 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+      expr "xs |> fold_l(0, fn (n, _x) => n + 1)" [id=4284 type=int64 ctr=2]
+        expr "__f__(__x__, __a__)" [id=4320 type=int64 ctr=2]
+          expr "fold_l" [id=4291 type=__wb_deffn_fold_l_1]
+            expr "xs" [id=4286 type=MList::MCons|MList::MNil fields={_tag,head,tail} ctr=2]
+                  expr "0" [id=4295 type=int64 const=0]
+                      expr "fn (n, _x) => n + 1" [id=4300 type=__wb_fn_9]
+                            [a-zA-Z_][a-zA-Z0-9_]* "n" [id=4305 type=int64]
+                                [a-zA-Z_][a-zA-Z0-9_]* "_x" [id=4309]
+                        expr "n + 1" [id=4312 type=int64]
+                          expr "n" [id=4313 type=int64]
+                          expr "1" [id=4317 type=int64 const=1]
+    [a-zA-Z_][a-zA-Z0-9_]* "map_l" [id=4335 type=__wb_deffn_map_l_4]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=4340]
+              [a-zA-Z_][a-zA-Z0-9_]* "f" [id=4344]
+      expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc)) |> rev_l" [id=4347]
+        expr "__f__(__x__)" [id=4402]
+          expr "rev_l" [id=4400 type=__wb_deffn_rev_l_2]
+            expr "xs |> fold_l(MNil, fn (acc, x) => MCons(f(x), acc))" [id=4349]
+              expr "__f__(__x__, __a__)" [id=4411]
+                expr "fold_l" [id=4356 type=__wb_deffn_fold_l_1]
+                  expr "xs" [id=4351]
+                        expr "MNil" [id=4360]
+                            expr "fn (acc, x) => MCons(f(x), acc)" [id=4365]
+                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4370]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=4374]
+                              expr "MCons(f(x), acc)" [id=4377]
+                                  expr "f(x)" [id=4382]
+                                    expr "f" [id=4383]
+                                      expr "x" [id=4387]
+                                      expr "acc" [id=4394]
+    [a-zA-Z_][a-zA-Z0-9_]* "filter_l" [id=4426 type=__wb_deffn_filter_l_5]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=4431 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              [a-zA-Z_][a-zA-Z0-9_]* "p" [id=4435 type=__wb_fn_17]
+      expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc) |> rev_l" [id=4438 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        expr "__f__(__x__)" [id=4501 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+          expr "rev_l" [id=4499 type=__wb_deffn_rev_l_2]
+            expr "xs |> fold_l(MNil, fn (acc, x) => if p(x) then MCons(x, acc) else acc)" [id=4440 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "__f__(__x__, __a__)" [id=4510 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                expr "fold_l" [id=4447 type=__wb_deffn_fold_l_1]
+                  expr "xs" [id=4442 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                        expr "MNil" [id=4451 type=MList::MNil fields={_tag}]
+                            expr "fn (acc, x) => if p(x) then MCons(x, acc) else acc" [id=4456 type=closure]
+                                  [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4461 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "x" [id=4465 type=string]
+                              expr "if p(x) then MCons(x, acc) else acc" [id=4468 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
+                                expr "p(x)" [id=4470 type=bool]
+                                  expr "p" [id=4471 type=__wb_fn_17]
+                                    expr "x" [id=4475 type=string]
+                                expr "MCons(x, acc)" [id=4480 type=MList::MCons fields={head,tail}]
+                                    expr "x" [id=4485 type=string]
+                                        expr "acc" [id=4490 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                expr "acc" [id=4494 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+    [a-zA-Z_][a-zA-Z0-9_]* "range_acc" [id=4525]
+          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=4530]
+              [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4534]
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4537]
+      expr "if i < lo then acc else range_acc(lo, i - 1, MCons(i, acc))" [id=4540]
+        expr "i < lo" [id=4542]
+          expr "i" [id=4543]
+          expr "lo" [id=4547]
+        expr "acc" [id=4550]
+        expr "range_acc(lo, i - 1, MCons(i, acc))" [id=4553]
+          expr "range_acc" [id=4554]
+            expr "lo" [id=4558]
+                expr "i - 1" [id=4563]
+                  expr "i" [id=4564]
+                  expr "1" [id=4568 type=int64 const=1]
+                expr "MCons(i, acc)" [id=4572]
+                    expr "i" [id=4577]
+                        expr "acc" [id=4582]
+    [a-zA-Z_][a-zA-Z0-9_]* "range_l" [id=4588 type=__wb_deffn_range_l_7]
+          [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=4593]
+              [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=4597]
+      expr "range_acc(lo, hi - 1, MNil)" [id=4600]
+        expr "range_acc" [id=4601]
+          expr "lo" [id=4605]
+              expr "hi - 1" [id=4610]
+                expr "hi" [id=4611]
+                expr "1" [id=4615 type=int64 const=1]
+              expr "MNil" [id=4619]
+    ident "filter_l" [id=4622 type=__wb_deffn_filter_l_5]
+    ident "filter_l" [id=4623 type=__wb_deffn_filter_l_5]
+    ident "fold_l" [id=4625 type=__wb_deffn_fold_l_1]
+    ident "fold_l" [id=4626 type=__wb_deffn_fold_l_1]
+    ident "len_l" [id=4628 type=__wb_deffn_len_l_3]
+    ident "len_l" [id=4629 type=__wb_deffn_len_l_3]
+    ident "map_l" [id=4631 type=__wb_deffn_map_l_4]
+    ident "map_l" [id=4632 type=__wb_deffn_map_l_4]
+    ident "range_l" [id=4634 type=__wb_deffn_range_l_7]
+    ident "range_l" [id=4635 type=__wb_deffn_range_l_7]
+    ident "rev_l" [id=4637 type=__wb_deffn_rev_l_2]
+    ident "rev_l" [id=4638 type=__wb_deffn_rev_l_2]
+  expr "let val __id__ = 4 in __body__ end" [id=6245 type=string]
+    [a-zA-Z_][a-zA-Z0-9_]* "mlite_version" [id=6256 type=int64 const=4]
+    expr "4" [id=6250 type=int64 const=4]
+    module "" [id=6244 type=string]
+        [a-zA-Z_][a-zA-Z0-9_]* "is_sep" [id=4642 type=__wb_deffn_is_sep_12]
+              [a-zA-Z_][a-zA-Z0-9_]* "c" [id=4647 type=string]
+          expr "c == " " or c == "," or c == "." or c == "\n"" [id=4651 type=bool]
+            expr "if __a__ then true else __b__" [id=4706 type=bool]
+              expr "c == " " or c == "," or c == "."" [id=4653 type=bool]
+                expr "if __a__ then true else __b__" [id=4726 type=bool]
+                  expr "c == " " or c == ","" [id=4655 type=bool]
+                    expr "if __a__ then true else __b__" [id=4746 type=bool]
+                      expr "c == " "" [id=4657 type=bool]
+                        expr "c" [id=4658 type=string]
+                        expr "" "" [id=4662 type=string]
+                      expr "true" [id=4751 type=int64 const=1]
+                      expr "if __a__ then true else false" [id=4736 type=bool]
+                        expr "c == ","" [id=4666 type=bool]
+                          expr "c" [id=4667 type=string]
+                          expr "","" [id=4671 type=string]
+                        expr "true" [id=4741 type=int64 const=1]
+                        expr "false" [id=4744 type=int64 const=0]
+                  expr "true" [id=4731 type=int64 const=1]
+                  expr "if __a__ then true else false" [id=4716 type=bool]
+                    expr "c == "."" [id=4675 type=bool]
+                      expr "c" [id=4676 type=string]
+                      expr ""."" [id=4680 type=string]
+                    expr "true" [id=4721 type=int64 const=1]
+                    expr "false" [id=4724 type=int64 const=0]
+              expr "true" [id=4711 type=int64 const=1]
+              expr "if __a__ then true else false" [id=4696 type=bool]
+                expr "c == "\n"" [id=4684 type=bool]
+                  expr "c" [id=4685 type=string]
+                  expr ""\n"" [id=4689 type=string]
+                expr "true" [id=4701 type=int64 const=1]
+                expr "false" [id=4704 type=int64 const=0]
+        [a-zA-Z_][a-zA-Z0-9_]* "words" [id=4758 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=4763 type=string]
           expr "do
   var acc = MNil;
   var start = 0;
@@ -191,295 +191,295 @@ program "" [id=5341 type=string]
     end
   end;
   rev_l(acc)
-end" [id=4038 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4043 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "MNil" [id=4045 type=MList::MNil fields={_tag}]
-              [a-zA-Z_][a-zA-Z0-9_]* "start" [id=4052 type=int64]
-              expr "0" [id=4054 type=int64 const=0]
-              [a-zA-Z_][a-zA-Z0-9_]* "n" [id=4060 type=int64]
-              expr "str_len(s)" [id=4062 type=int64]
-                  expr "s" [id=4067 type=string]
+end" [id=4767 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              [a-zA-Z_][a-zA-Z0-9_]* "acc" [id=4772 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "MNil" [id=4774 type=MList::MNil fields={_tag}]
+              [a-zA-Z_][a-zA-Z0-9_]* "start" [id=4781 type=int64]
+              expr "0" [id=4783 type=int64 const=0]
+              [a-zA-Z_][a-zA-Z0-9_]* "n" [id=4789 type=int64]
+              expr "str_len(s)" [id=4791 type=int64]
+                  expr "s" [id=4796 type=string]
             expr "let val lo = __wb_h_lo__ in let val hi = __wb_h_hi__ in
     do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
-  end end" [id=4216 type=int64 const=0]
-              [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=4219 type=int64 const=0]
-              expr "0" [id=4079 type=int64 const=0]
+  end end" [id=4945 type=int64 const=0]
+              [a-zA-Z_][a-zA-Z0-9_]* "lo" [id=4948 type=int64 const=0]
+              expr "0" [id=4808 type=int64 const=0]
               expr "let val hi = __wb_h_hi__ in
     do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end
-  end" [id=4224 type=int64 const=0]
-                [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=4227 type=int64]
-                expr "n" [id=4082 type=int64]
-                expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" [id=4232 type=int64 const=0]
-                    [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4077 type=int64]
-                    expr "lo" [id=4239 type=int64 const=0]
-                  expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" [id=4245 type=int64 const=0]
-                    expr "__wb_h_i__ <= hi" [id=4247 type=bool]
-                      [a-zA-Z_][a-zA-Z0-9_]* "i" [id=5342 type=int64]
-                      expr "hi" [id=4252 type=int64]
-                    block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" [id=4255 type=int64]
+  end" [id=4953 type=int64 const=0]
+                [a-zA-Z_][a-zA-Z0-9_]* "hi" [id=4956 type=int64]
+                expr "n" [id=4811 type=int64]
+                expr "do var __wb_h_i__ = lo; while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end end" [id=4961 type=int64 const=0]
+                    [a-zA-Z_][a-zA-Z0-9_]* "i" [id=4806 type=int64]
+                    expr "lo" [id=4968 type=int64 const=0]
+                  expr "while __wb_h_i__ <= hi do __wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1 end" [id=4974 type=int64 const=0]
+                    expr "__wb_h_i__ <= hi" [id=4976 type=bool]
+                      [a-zA-Z_][a-zA-Z0-9_]* "i" [id=6262 type=int64]
+                      expr "hi" [id=4981 type=int64]
+                    block "__wb_h_body__; __wb_h_i__ := __wb_h_i__ + 1" [id=4984 type=int64]
                       block "unless i < n and not is_sep(str_slice(s, i, i + 1)) do
       unless i <= start do acc := MCons(str_slice(s, start, i), acc) end;
       start := i + 1
     end
-  " [id=4085 type=int64 const=0]
-                        expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" [id=4278 type=int64 const=0]
-                          expr "i < n and not is_sep(str_slice(s, i, i + 1))" [id=4091 type=bool]
-                            expr "if __a__ then __b__ else false" [id=4314 type=bool]
-                              expr "i < n" [id=4093 type=bool]
-                                expr "i" [id=4094 type=int64]
-                                expr "n" [id=4098 type=int64]
-                              expr "if __a__ then true else false" [id=4304 type=bool]
-                                expr "not is_sep(str_slice(s, i, i + 1))" [id=4102 type=bool]
-                                  expr "if __a__ then false else true" [id=4327 type=bool]
-                                    expr "is_sep(str_slice(s, i, i + 1))" [id=4106 type=bool]
-                                      expr "is_sep" [id=4107 type=__wb_deffn_is_sep_12]
-                                        expr "str_slice(s, i, i + 1)" [id=4111 type=string]
-                                            expr "s" [id=4116 type=string]
-                                                expr "i" [id=4121 type=int64]
-                                                expr "i + 1" [id=4125 type=int64]
-                                                  expr "i" [id=4126 type=int64]
-                                                  expr "1" [id=4130 type=int64 const=1]
-                                    expr "false" [id=4332 type=int64 const=0]
-                                    expr "true" [id=4335 type=int64 const=1]
-                                expr "true" [id=4309 type=int64 const=1]
-                                expr "false" [id=4312 type=int64 const=0]
-                              expr "false" [id=4322 type=int64 const=0]
-                          expr "0" [id=4283 type=int64 const=0]
-                          expr "do __wb_h_body__; 0 end" [id=4286 type=int64 const=0]
+  " [id=4814 type=int64 const=0]
+                        expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" [id=5007 type=int64 const=0]
+                          expr "i < n and not is_sep(str_slice(s, i, i + 1))" [id=4820 type=bool]
+                            expr "if __a__ then __b__ else false" [id=5043 type=bool]
+                              expr "i < n" [id=4822 type=bool]
+                                expr "i" [id=4823 type=int64]
+                                expr "n" [id=4827 type=int64]
+                              expr "if __a__ then true else false" [id=5033 type=bool]
+                                expr "not is_sep(str_slice(s, i, i + 1))" [id=4831 type=bool]
+                                  expr "if __a__ then false else true" [id=5056 type=bool]
+                                    expr "is_sep(str_slice(s, i, i + 1))" [id=4835 type=bool]
+                                      expr "is_sep" [id=4836 type=__wb_deffn_is_sep_12]
+                                        expr "str_slice(s, i, i + 1)" [id=4840 type=string]
+                                            expr "s" [id=4845 type=string]
+                                                expr "i" [id=4850 type=int64]
+                                                expr "i + 1" [id=4854 type=int64]
+                                                  expr "i" [id=4855 type=int64]
+                                                  expr "1" [id=4859 type=int64 const=1]
+                                    expr "false" [id=5061 type=int64 const=0]
+                                    expr "true" [id=5064 type=int64 const=1]
+                                expr "true" [id=5038 type=int64 const=1]
+                                expr "false" [id=5041 type=int64 const=0]
+                              expr "false" [id=5051 type=int64 const=0]
+                          expr "0" [id=5012 type=int64 const=0]
+                          expr "do __wb_h_body__; 0 end" [id=5015 type=int64 const=0]
                             block "unless i <= start do acc := MCons(str_slice(s, start, i), acc) end;
-      start := i + 1" [id=4136 type=int64]
-                              expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" [id=4337 type=int64 const=0]
-                                expr "i <= start" [id=4142 type=bool]
-                                  expr "i" [id=4143 type=int64]
-                                  expr "start" [id=4147 type=int64]
-                                expr "0" [id=4342 type=int64 const=0]
-                                expr "do __wb_h_body__; 0 end" [id=4345 type=int64 const=0]
-                                  block "acc := MCons(str_slice(s, start, i), acc) " [id=4150 type=MList::MCons fields={head,tail}]
-                                    expr "acc := MCons(str_slice(s, start, i), acc)" [id=4153 type=MList::MCons fields={head,tail}]
-                                      expr "MCons(str_slice(s, start, i), acc)" [id=4156 type=MList::MCons fields={head,tail}]
-                                          expr "str_slice(s, start, i)" [id=4161 type=string]
-                                              expr "s" [id=4166 type=string]
-                                                  expr "start" [id=4171 type=int64]
-                                                  expr "i" [id=4175 type=int64]
-                                              expr "acc" [id=4181 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                  expr "0" [id=4355 type=int64 const=0]
-                              expr "start := i + 1" [id=4190 type=int64]
-                                expr "i + 1" [id=4193 type=int64]
-                                  expr "i" [id=4194 type=int64]
-                                  expr "1" [id=4198 type=int64 const=1]
-                            expr "0" [id=4296 type=int64 const=0]
-                      expr "__wb_h_i__ := __wb_h_i__ + 1" [id=4264 type=int64]
-                        expr "__wb_h_i__ + 1" [id=4267 type=int64]
-                          [a-zA-Z_][a-zA-Z0-9_]* "i" [id=5344 type=int64]
-                          expr "1" [id=4272 type=int64 const=1]
-            expr "rev_l(acc)" [id=4206 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "rev_l" [id=4207 type=__wb_deffn_rev_l_2]
-                expr "acc" [id=4211 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        [a-zA-Z_][a-zA-Z0-9_]* "find_entry" [id=4360 type=__wb_deffn_find_entry_14]
-              [a-zA-Z_][a-zA-Z0-9_]* "entries" [id=4365 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  [a-zA-Z_][a-zA-Z0-9_]* "w" [id=4369 type=string]
+      start := i + 1" [id=4865 type=int64]
+                              expr "if __wb_h_c__ then 0 else do __wb_h_body__; 0 end" [id=5066 type=int64 const=0]
+                                expr "i <= start" [id=4871 type=bool]
+                                  expr "i" [id=4872 type=int64]
+                                  expr "start" [id=4876 type=int64]
+                                expr "0" [id=5071 type=int64 const=0]
+                                expr "do __wb_h_body__; 0 end" [id=5074 type=int64 const=0]
+                                  block "acc := MCons(str_slice(s, start, i), acc) " [id=4879 type=MList::MCons fields={head,tail}]
+                                    expr "acc := MCons(str_slice(s, start, i), acc)" [id=4882 type=MList::MCons fields={head,tail}]
+                                      expr "MCons(str_slice(s, start, i), acc)" [id=4885 type=MList::MCons fields={head,tail}]
+                                          expr "str_slice(s, start, i)" [id=4890 type=string]
+                                              expr "s" [id=4895 type=string]
+                                                  expr "start" [id=4900 type=int64]
+                                                  expr "i" [id=4904 type=int64]
+                                              expr "acc" [id=4910 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                  expr "0" [id=5084 type=int64 const=0]
+                              expr "start := i + 1" [id=4919 type=int64]
+                                expr "i + 1" [id=4922 type=int64]
+                                  expr "i" [id=4923 type=int64]
+                                  expr "1" [id=4927 type=int64 const=1]
+                            expr "0" [id=5025 type=int64 const=0]
+                      expr "__wb_h_i__ := __wb_h_i__ + 1" [id=4993 type=int64]
+                        expr "__wb_h_i__ + 1" [id=4996 type=int64]
+                          [a-zA-Z_][a-zA-Z0-9_]* "i" [id=6264 type=int64]
+                          expr "1" [id=5001 type=int64 const=1]
+            expr "rev_l(acc)" [id=4935 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "rev_l" [id=4936 type=__wb_deffn_rev_l_2]
+                expr "acc" [id=4940 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        [a-zA-Z_][a-zA-Z0-9_]* "find_entry" [id=5089 type=__wb_deffn_find_entry_14]
+              [a-zA-Z_][a-zA-Z0-9_]* "entries" [id=5094 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  [a-zA-Z_][a-zA-Z0-9_]* "w" [id=5098 type=string]
           expr "case entries of
     MNil => MNil
   | MCons(e, rest) => if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)
-  end" [id=4372 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4451 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4454 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "entries" [id=4375 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=4562 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                expr "variant_matches(__m__, __wb_t1__, 0)" [id=4564 type=bool]
-                    expr "__m__" [id=4569 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                expr "MNil" [id=4384 type=MList::MNil fields={_tag}]
-                expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4467 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4469 type=bool const=1]
-                      expr "__m__" [id=4474 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4532 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
-                    [a-z_][a-zA-Z0-9_]* "rest" [id=4401 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4537 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                        expr "__m__" [id=4542 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4502 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
-                      [a-z_][a-zA-Z0-9_]* "e" [id=4396 type=record { word, count } fields={word,count}]
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4507 type=record { word, count } fields={word,count}]
-                          expr "__m__" [id=4512 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                      expr "if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)" [id=4404 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
-                        expr "str_eq(e.word, w)" [id=4406 type=bool]
-                            expr "e.word" [id=4411 type=string]
-                              expr "e" [id=4412 type=record { word, count } fields={word,count}]
-                                expr "w" [id=4419 type=string]
-                        expr "MCons(e, MNil)" [id=4423 type=MList::MCons fields={head,tail}]
-                            expr "e" [id=4428 type=record { word, count } fields={word,count}]
-                                expr "MNil" [id=4433 type=MList::MNil fields={_tag}]
-                        expr "find_entry(rest, w)" [id=4437 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                          expr "find_entry" [id=4438 type=__wb_deffn_find_entry_14]
-                            expr "rest" [id=4442 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                expr "w" [id=4447 type=string]
-                  expr "match_failure()" [id=4462]
-        [a-zA-Z_][a-zA-Z0-9_]* "count_words" [id=4591 type=closure]
-              [a-zA-Z_][a-zA-Z0-9_]* "ws" [id=4596 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+  end" [id=5101 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5182 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5185 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "entries" [id=5104 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5364 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=5345 type=bool]
+                    expr "__m__" [id=5343 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                expr "MNil" [id=5113 type=MList::MNil fields={_tag}]
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5333 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5200 type=bool const=1]
+                      expr "__m__" [id=5198 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5322 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
+                    [a-z_][a-zA-Z0-9_]* "rest" [id=5132 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5301 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                        expr "__m__" [id=6265 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5290 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
+                      [a-z_][a-zA-Z0-9_]* "e" [id=5126 type=record { word, count } fields={word,count}]
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5269 type=record { word, count } fields={word,count}]
+                          expr "__m__" [id=6267 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                      expr "if str_eq(e.word, w) then MCons(e, MNil) else find_entry(rest, w)" [id=5135 type=MList::MCons|MList::MNil fields={head,tail,_tag}]
+                        expr "str_eq(e.word, w)" [id=5137 type=bool]
+                            expr "e.word" [id=5142 type=string]
+                              expr "e" [id=5143 type=record { word, count } fields={word,count}]
+                                expr "w" [id=5150 type=string]
+                        expr "MCons(e, MNil)" [id=5154 type=MList::MCons fields={head,tail}]
+                            expr "e" [id=5159 type=record { word, count } fields={word,count}]
+                                expr "MNil" [id=5164 type=MList::MNil fields={_tag}]
+                        expr "find_entry(rest, w)" [id=5168 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                          expr "find_entry" [id=5169 type=__wb_deffn_find_entry_14]
+                            expr "rest" [id=5173 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                expr "w" [id=5178 type=string]
+                  expr "match_failure()" [id=5193]
+        [a-zA-Z_][a-zA-Z0-9_]* "count_words" [id=5376 type=closure]
+              [a-zA-Z_][a-zA-Z0-9_]* "ws" [id=5381 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
           expr "ws
   |> fold_l(MNil, fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
        end)
-  |> rev_l" [id=4600 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-            expr "__f__(__x__)" [id=4732 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "rev_l" [id=4730 type=__wb_deffn_rev_l_2]
+  |> rev_l" [id=5385 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+            expr "__f__(__x__)" [id=5519 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "rev_l" [id=5517 type=__wb_deffn_rev_l_2]
                 expr "ws
   |> fold_l(MNil, fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end)" [id=4602 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  expr "__f__(__x__, __a__)" [id=4741 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "fold_l" [id=4609 type=__wb_deffn_fold_l_1]
-                      expr "ws" [id=4604 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                            expr "MNil" [id=4613 type=MList::MNil fields={_tag}]
+       end)" [id=5387 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  expr "__f__(__x__, __a__)" [id=5528 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "fold_l" [id=5394 type=__wb_deffn_fold_l_1]
+                      expr "ws" [id=5389 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                            expr "MNil" [id=5398 type=MList::MNil fields={_tag}]
                                 expr "fn (entries, w) =>
        case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end" [id=4618 type=__wb_fn_18]
-                                      [a-zA-Z_][a-zA-Z0-9_]* "entries" [id=4623 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                          [a-zA-Z_][a-zA-Z0-9_]* "w" [id=4627 type=string]
+       end" [id=5403 type=__wb_fn_18]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "entries" [id=5408 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                          [a-zA-Z_][a-zA-Z0-9_]* "w" [id=5412 type=string]
                                   expr "case find_entry(entries, w) of
          MCons(e, _) => do e.count := e.count + 1; entries end
        | MNil => MCons({ word: w, count: 1 }, entries)
-       end" [id=4630 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                    expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4754 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4757 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                      expr "find_entry(entries, w)" [id=4633 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                        expr "find_entry" [id=4634 type=__wb_deffn_find_entry_14]
-                                          expr "entries" [id=4638 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                              expr "w" [id=4643 type=string]
-                                      expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4797 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                        expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4799 type=bool]
-                                            expr "__m__" [id=4804 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                        expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=4832 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                          [a-z_][a-zA-Z0-9_]* "e" [id=4655 type=record { word, count } fields={word,count}]
-                                          expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=4837 type=record { word, count } fields={word,count}]
-                                              expr "__m__" [id=4842 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                          expr "do e.count := e.count + 1; entries end" [id=4663 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                            expr "e.count := e.count + 1" [id=4667 type=int64]
-                                              field_lhs "e" [id=4668 type=record { word, count } fields={word,count}]
-                                              [a-zA-Z_][a-zA-Z0-9_]* "count" [id=4671 type=int64]
-                                              expr "e.count + 1" [id=4673 type=int64]
-                                                expr "e.count" [id=4674 type=int64]
-                                                  expr "e" [id=4675 type=record { word, count } fields={word,count}]
-                                                expr "1" [id=4681 type=int64 const=1]
-                                            expr "entries" [id=4687 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                        expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=4770 type=MList::MCons fields={head,tail}]
-                                          expr "variant_matches(__m__, __wb_t1__, 0)" [id=4772 type=bool const=1]
-                                              expr "__m__" [id=4777 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                          expr "MCons({ word: w, count: 1 }, entries)" [id=4698 type=MList::MCons fields={head,tail}]
-                                              expr "{ word: w, count: 1 }" [id=4703 type=record { word, count } fields={word,count}]
-                                                    expr "w" [id=4709 type=string]
-                                                        expr "1" [id=4717 type=int64 const=1]
-                                                  expr "entries" [id=4723 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                                          expr "match_failure()" [id=4765]
-        [a-zA-Z_][a-zA-Z0-9_]* "print_entries" [id=4864 type=__wb_deffn_print_entries_16]
-              [a-zA-Z_][a-zA-Z0-9_]* "es" [id=4869 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+       end" [id=5415 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                    expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5541 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                      [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5544 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                      expr "find_entry(entries, w)" [id=5418 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                        expr "find_entry" [id=5419 type=__wb_deffn_find_entry_14]
+                                          expr "entries" [id=5423 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                              expr "w" [id=5428 type=string]
+                                      expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5712 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                        expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5590 type=bool]
+                                            expr "__m__" [id=5588 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                        expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5680 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                          [a-z_][a-zA-Z0-9_]* "e" [id=5441 type=record { word, count } fields={word,count}]
+                                          expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5659 type=record { word, count } fields={word,count}]
+                                              expr "__m__" [id=6269 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                          expr "do e.count := e.count + 1; entries end" [id=5450 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                            expr "e.count := e.count + 1" [id=5454 type=int64]
+                                              field_lhs "e" [id=5455 type=record { word, count } fields={word,count}]
+                                              [a-zA-Z_][a-zA-Z0-9_]* "count" [id=5458 type=int64]
+                                              expr "e.count + 1" [id=5460 type=int64]
+                                                expr "e.count" [id=5461 type=int64]
+                                                  expr "e" [id=5462 type=record { word, count } fields={word,count}]
+                                                expr "1" [id=5468 type=int64 const=1]
+                                            expr "entries" [id=5474 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5578 type=MList::MCons fields={head,tail}]
+                                          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=5559 type=bool const=1]
+                                              expr "__m__" [id=5557 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                          expr "MCons({ word: w, count: 1 }, entries)" [id=5485 type=MList::MCons fields={head,tail}]
+                                              expr "{ word: w, count: 1 }" [id=5490 type=record { word, count } fields={word,count}]
+                                                    expr "w" [id=5496 type=string]
+                                                        expr "1" [id=5504 type=int64 const=1]
+                                                  expr "entries" [id=5510 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                                          expr "match_failure()" [id=5552]
+        [a-zA-Z_][a-zA-Z0-9_]* "print_entries" [id=5724 type=__wb_deffn_print_entries_16]
+              [a-zA-Z_][a-zA-Z0-9_]* "es" [id=5729 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
           expr "case es of
     MNil => 0
   | MCons(e, rest) => do
       println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)));
       print_entries(rest)
     end
-  end" [id=4873 type=int64 const=0]
-            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=4968 type=int64 const=0]
-              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=4971 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "es" [id=4876 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" [id=5079 type=int64 const=0]
-                expr "variant_matches(__m__, __wb_t1__, 0)" [id=5081 type=bool]
-                    expr "__m__" [id=5086 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                expr "0" [id=4885 type=int64 const=0]
-                expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" [id=4984 type=int64 const=0]
-                  expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" [id=4986 type=bool const=1]
-                      expr "__m__" [id=4991 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5049 type=int64 const=0]
-                    [a-z_][a-zA-Z0-9_]* "rest" [id=4902 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5054 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                        expr "__m__" [id=5059 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" [id=5019 type=int64 const=0]
-                      [a-z_][a-zA-Z0-9_]* "e" [id=4897 type=record { word, count } fields={word,count}]
-                      expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=5024 type=record { word, count } fields={word,count}]
-                          expr "__m__" [id=5029 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+  end" [id=5733 type=int64 const=0]
+            expr "let val __m__ = __wb_t1__ in __wb_t2__ end" [id=5830 type=int64 const=0]
+              [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=5833 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "es" [id=5736 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=6012 type=int64 const=0]
+                expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=5993 type=bool]
+                    expr "__m__" [id=5991 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                expr "0" [id=5745 type=int64 const=0]
+                expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" [id=5981 type=int64 const=0]
+                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=5848 type=bool const=1]
+                      expr "__m__" [id=5846 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5970 type=int64 const=0]
+                    [a-z_][a-zA-Z0-9_]* "rest" [id=5764 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5949 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                        expr "__m__" [id=6271 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" [id=5938 type=int64 const=0]
+                      [a-z_][a-zA-Z0-9_]* "e" [id=5758 type=record { word, count } fields={word,count}]
+                      expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" [id=5917 type=record { word, count } fields={word,count}]
+                          expr "__m__" [id=6273 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
                       expr "do
       println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)));
       print_entries(rest)
-    end" [id=4905 type=int64 const=0]
-                        expr "println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)))" [id=4909 type=int64]
-                            expr "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" [id=4914 type=string]
-                                expr "str_concat(e.word, " -> ")" [id=4919 type=string]
-                                    expr "e.word" [id=4924 type=string]
-                                      expr "e" [id=4925 type=record { word, count } fields={word,count}]
-                                        expr "" -> "" [id=4932 type=string]
-                                    expr "int_to_str(e.count)" [id=4938 type=string]
-                                        expr "e.count" [id=4943 type=int64]
-                                          expr "e" [id=4944 type=record { word, count } fields={word,count}]
-                        expr "print_entries(rest)" [id=4957 type=int64 const=0]
-                          expr "print_entries" [id=4958 type=__wb_deffn_print_entries_16]
-                            expr "rest" [id=4962 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                  expr "match_failure()" [id=4979]
-        [a-zA-Z_][a-zA-Z0-9_]* "text" [id=5108 type=string]
-        expr ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" [id=5110 type=string]
-        [a-zA-Z_][a-zA-Z0-9_]* "ws" [id=5114 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        expr "words(text)" [id=5116 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-          expr "words" [id=5117 type=__wb_deffn_words_13]
-            expr "text" [id=5121 type=string]
-        [a-zA-Z_][a-zA-Z0-9_]* "counts" [id=5127 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        expr "count_words(ws)" [id=5129 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-          expr "count_words" [id=5130 type=__wb_deffn_count_words_15]
-            expr "ws" [id=5134 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-      expr "print_entries(counts)" [id=5139 type=int64 const=0]
-        expr "print_entries" [id=5140 type=__wb_deffn_print_entries_16]
-          expr "counts" [id=5144 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        [a-zA-Z_][a-zA-Z0-9_]* "long_words" [id=5150 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-        expr "ws |> filter_l(fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps"))" [id=5152 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-          expr "__f__(__x__, __a__)" [id=5209 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-            expr "filter_l" [id=5159 type=__wb_deffn_filter_l_5]
-              expr "ws" [id=5154 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-                    expr "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" [id=5163 type=__wb_fn_17]
-                          [a-zA-Z_][a-zA-Z0-9_]* "w" [id=5168 type=string]
-                      expr "str_len(w) > 4 and not str_eq(w, "sleeps")" [id=5172 type=bool]
-                        expr "if __a__ then __b__ else false" [id=5232 type=bool]
-                          expr "str_len(w) > 4" [id=5174 type=bool]
-                            expr "str_len(w)" [id=5175 type=int64]
-                                expr "w" [id=5180 type=string]
-                            expr "4" [id=5186 type=int64 const=4]
-                          expr "if __a__ then true else false" [id=5222 type=bool]
-                            expr "not str_eq(w, "sleeps")" [id=5190 type=bool]
-                              expr "if __a__ then false else true" [id=5242 type=bool]
-                                expr "str_eq(w, "sleeps")" [id=5194 type=bool]
-                                    expr "w" [id=5199 type=string]
-                                        expr ""sleeps"" [id=5204 type=string]
-                                expr "false" [id=5247 type=int64 const=0]
-                                expr "true" [id=5250 type=int64 const=1]
-                            expr "true" [id=5227 type=int64 const=1]
-                            expr "false" [id=5230 type=int64 const=0]
-                          expr "false" [id=5240 type=int64 const=0]
+    end" [id=5767 type=int64 const=0]
+                        expr "println(str_concat(str_concat(e.word, " -> "), int_to_str(e.count)))" [id=5771 type=int64]
+                            expr "str_concat(str_concat(e.word, " -> "), int_to_str(e.count))" [id=5776 type=string]
+                                expr "str_concat(e.word, " -> ")" [id=5781 type=string]
+                                    expr "e.word" [id=5786 type=string]
+                                      expr "e" [id=5787 type=record { word, count } fields={word,count}]
+                                        expr "" -> "" [id=5794 type=string]
+                                    expr "int_to_str(e.count)" [id=5800 type=string]
+                                        expr "e.count" [id=5805 type=int64]
+                                          expr "e" [id=5806 type=record { word, count } fields={word,count}]
+                        expr "print_entries(rest)" [id=5819 type=int64 const=0]
+                          expr "print_entries" [id=5820 type=__wb_deffn_print_entries_16]
+                            expr "rest" [id=5824 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                  expr "match_failure()" [id=5841]
+        [a-zA-Z_][a-zA-Z0-9_]* "text" [id=6024 type=string]
+        expr ""the quick brown fox jumps over the lazy dog. the dog sleeps, the fox runs."" [id=6026 type=string]
+        [a-zA-Z_][a-zA-Z0-9_]* "ws" [id=6030 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        expr "words(text)" [id=6032 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+          expr "words" [id=6033 type=__wb_deffn_words_13]
+            expr "text" [id=6037 type=string]
+        [a-zA-Z_][a-zA-Z0-9_]* "counts" [id=6043 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        expr "count_words(ws)" [id=6045 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+          expr "count_words" [id=6046 type=__wb_deffn_count_words_15]
+            expr "ws" [id=6050 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+      expr "print_entries(counts)" [id=6055 type=int64 const=0]
+        expr "print_entries" [id=6056 type=__wb_deffn_print_entries_16]
+          expr "counts" [id=6060 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        [a-zA-Z_][a-zA-Z0-9_]* "long_words" [id=6066 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+        expr "ws |> filter_l(fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps"))" [id=6068 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+          expr "__f__(__x__, __a__)" [id=6125 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+            expr "filter_l" [id=6075 type=__wb_deffn_filter_l_5]
+              expr "ws" [id=6070 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+                    expr "fn (w) => str_len(w) > 4 and not str_eq(w, "sleeps")" [id=6079 type=__wb_fn_17]
+                          [a-zA-Z_][a-zA-Z0-9_]* "w" [id=6084 type=string]
+                      expr "str_len(w) > 4 and not str_eq(w, "sleeps")" [id=6088 type=bool]
+                        expr "if __a__ then __b__ else false" [id=6148 type=bool]
+                          expr "str_len(w) > 4" [id=6090 type=bool]
+                            expr "str_len(w)" [id=6091 type=int64]
+                                expr "w" [id=6096 type=string]
+                            expr "4" [id=6102 type=int64 const=4]
+                          expr "if __a__ then true else false" [id=6138 type=bool]
+                            expr "not str_eq(w, "sleeps")" [id=6106 type=bool]
+                              expr "if __a__ then false else true" [id=6158 type=bool]
+                                expr "str_eq(w, "sleeps")" [id=6110 type=bool]
+                                    expr "w" [id=6115 type=string]
+                                        expr ""sleeps"" [id=6120 type=string]
+                                expr "false" [id=6163 type=int64 const=0]
+                                expr "true" [id=6166 type=int64 const=1]
+                            expr "true" [id=6143 type=int64 const=1]
+                            expr "false" [id=6146 type=int64 const=0]
+                          expr "false" [id=6156 type=int64 const=0]
       expr "println(
   let val label = "long words: ";
       val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end)" [id=5253 type=int64]
+  in str_concat(label, int_to_str(n)) end)" [id=6169 type=int64]
           expr "let val label = "long words: ";
       val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end" [id=5258 type=string]
-            [a-zA-Z_][a-zA-Z0-9_]* "label" [id=5261 type=string]
-            expr ""long words: "" [id=5263 type=string]
+  in str_concat(label, int_to_str(n)) end" [id=6174 type=string]
+            [a-zA-Z_][a-zA-Z0-9_]* "label" [id=6177 type=string]
+            expr ""long words: "" [id=6179 type=string]
             let_tail "val n = len_l(long_words)
-  in str_concat(label, int_to_str(n)) end" [id=5266 type=string]
-              [a-zA-Z_][a-zA-Z0-9_]* "n" [id=5268 type=int64]
-              expr "len_l(long_words)" [id=5270 type=int64]
-                expr "len_l" [id=5271 type=__wb_deffn_len_l_3]
-                  expr "long_words" [id=5275 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
-              expr "str_concat(label, int_to_str(n))" [id=5280 type=string]
-                  expr "label" [id=5285 type=string]
-                      expr "int_to_str(n)" [id=5290 type=string]
-                          expr "n" [id=5295 type=int64]
-      expr "__f__(__x__)" [id=5319 type=string]
-          expr "len_l(ws)" [id=5306 type=int64]
-            expr "len_l" [id=5307 type=__wb_deffn_len_l_3]
-              expr "ws" [id=5311 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+  in str_concat(label, int_to_str(n)) end" [id=6182 type=string]
+              [a-zA-Z_][a-zA-Z0-9_]* "n" [id=6184 type=int64]
+              expr "len_l(long_words)" [id=6186 type=int64]
+                expr "len_l" [id=6187 type=__wb_deffn_len_l_3]
+                  expr "long_words" [id=6191 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
+              expr "str_concat(label, int_to_str(n))" [id=6196 type=string]
+                  expr "label" [id=6201 type=string]
+                      expr "int_to_str(n)" [id=6206 type=string]
+                          expr "n" [id=6211 type=int64]
+      expr "__f__(__x__)" [id=6235 type=string]
+          expr "len_l(ws)" [id=6222 type=int64]
+            expr "len_l" [id=6223 type=__wb_deffn_len_l_3]
+              expr "ws" [id=6227 type=MList::MCons|MList::MNil fields={_tag,head,tail}]
 === Expanded SyntaxObj ===
 program "" {}
   stmt "fun fold_l(xs, acc, f) =
@@ -514,17 +514,17 @@ program "" {}
         expr "xs" {3,5}
           [a-zA-Z_][a-zA-Z0-9_]* "xs" {3,5}
         in "in" {4,6}
-        expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {4,6,7}
+        expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,6,7}
           if "if" {4,6,7}
-          expr "variant_matches(__m__, __wb_t1__, 0)" {4,6,7}
+          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {4,6,7}
             expr "variant_matches" {4,6,7}
               [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,6,7}
             ( "(" {4,6,7}
-            args "__m__, __wb_t1__, 0" {4,6,7}
+            args "__wb_t1__, __wb_t2__, 0" {4,6,7}
               expr "__m__" {4,6,7}
                 [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
-              args__13 ", __wb_t1__, 0" {4,6,7}
-                args__12 ", __wb_t1__" {4,6,7}
+              args__13 ", __wb_t2__, 0" {4,6,7}
+                args__12 ", __wb_t2__" {4,6,7}
                   , "," {4,6,7}
                   expr ""MNil"" {4,6,7}
                     \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {4,6,7}
@@ -537,40 +537,40 @@ program "" {}
           expr "acc" {3,5,7}
             [a-zA-Z_][a-zA-Z0-9_]* "acc" {3,5,7}
           else "else" {4,6,7}
-          expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {4,6,7}
+          expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {4,6,7}
             if "if" {4,6,7}
-            expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {4,6,7}
+            expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {4,6,7}
               expr "variant_matches" {4,6,7}
                 [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {4,6,7}
               ( "(" {4,6,7}
-              args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {4,6,7}
+              args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {4,6,7}
                 expr "__m__" {4,6,7}
                   [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
-                args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {4,6,7}
-                  args__12 ", __wb_t1__" {4,6,7}
+                args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {4,6,7}
+                  args__12 ", __wb_t2__" {4,6,7}
                     , "," {4,6,7}
                     expr ""MCons"" {4,6,7}
                       \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {4,6,7}
-                  args__12 ", __wb_t2__" {4,6,7}
+                  args__12 ", __wb_t3__" {4,6,7}
                     , "," {4,6,7}
                     expr "2" {4,6,7}
                       [0-9]+ "2" {4,6,7}
-                  args__12 ", __wb_t3__" {4,6,7}
+                  args__12 ", __wb_t4__" {4,6,7}
                     , "," {4,6,7}
                     expr ""MCons(h, t)"" {4,6,7}
                       \"([^\"\\\\]|\\\\[^])*\" ""MCons(h, t)"" {4,6,7}
               ) ")" {4,6,7}
             then "then" {4,6,7}
-            expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,6,7}
+            expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,6,7}
               let "let" {4,6,7}
               val "val" {4,6,7}
               [a-z_][a-zA-Z0-9_]* "t" {3,5,7,8}
               = "=" {4,6,7}
-              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,6,7}
+              expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,6,7}
                 expr "variant_field" {4,6,7}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,6,7}
                 ( "(" {4,6,7}
-                args "__m__, __wb_t2__, __wb_t3__" {4,6,7}
+                args "__wb_t1__, __wb_t2__, __wb_t3__" {4,6,7}
                   expr "__m__" {4,6,7}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7}
                   args__13 ", __wb_t2__, __wb_t3__" {4,6,7}
@@ -584,16 +584,16 @@ program "" {}
                         [0-9]+ "1" {4,6,7}
                 ) ")" {4,6,7}
               in "in" {4,6,7}
-              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {4,6,7,8}
+              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {4,6,7,8}
                 let "let" {4,6,7,8}
                 val "val" {4,6,7,8}
                 [a-z_][a-zA-Z0-9_]* "h" {3,5,7,8,9}
                 = "=" {4,6,7,8}
-                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {4,6,7,8}
+                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {4,6,7,8}
                   expr "variant_field" {4,6,7,8}
                     [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {4,6,7,8}
                   ( "(" {4,6,7,8}
-                  args "__m__, __wb_t2__, __wb_t3__" {4,6,7,8}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__" {4,6,7,8}
                     expr "__m__" {4,6,7,8}
                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {4,6,7,8}
                     args__13 ", __wb_t2__, __wb_t3__" {4,6,7,8}
@@ -1356,17 +1356,17 @@ end" {1,30,73,74,76}
             expr "entries" {1,46,73,74,87}
               [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,46,73,74,87}
             in "in" {2,47,73,74,87}
-            expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {2,47,48,73,74,87,88}
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,47,48,73,74,87,88}
               if "if" {2,47,48,73,74,87,88}
-              expr "variant_matches(__m__, __wb_t1__, 0)" {2,47,48,73,74,87,88}
+              expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {2,47,48,73,74,87,88}
                 expr "variant_matches" {2,47,48,73,74,87,88}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,47,48,73,74,87,88}
                 ( "(" {2,47,48,73,74,87,88}
-                args "__m__, __wb_t1__, 0" {2,47,48,73,74,87,88}
+                args "__wb_t1__, __wb_t2__, 0" {2,47,48,73,74,87,88}
                   expr "__m__" {2,47,48,73,74,87,88}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
-                  args__13 ", __wb_t1__, 0" {2,47,48,73,74,87,88}
-                    args__12 ", __wb_t1__" {2,47,48,73,74,87,88}
+                  args__13 ", __wb_t2__, 0" {2,47,48,73,74,87,88}
+                    args__12 ", __wb_t2__" {2,47,48,73,74,87,88}
                       , "," {2,47,48,73,74,87,88}
                       expr ""MNil"" {2,47,48,73,74,87,88}
                         \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,47,48,73,74,87,88}
@@ -1379,40 +1379,40 @@ end" {1,30,73,74,76}
               expr "MNil" {1,46,48,73,74,87,88}
                 [a-zA-Z_][a-zA-Z0-9_]* "MNil" {1,46,48,73,74,87,88}
               else "else" {2,47,48,73,74,87,88}
-              expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,47,48,73,74,87,88}
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,47,48,73,74,87,88}
                 if "if" {2,47,48,73,74,87,88}
-                expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,47,48,73,74,87,88}
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,47,48,73,74,87,88}
                   expr "variant_matches" {2,47,48,73,74,87,88}
                     [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,47,48,73,74,87,88}
                   ( "(" {2,47,48,73,74,87,88}
-                  args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,47,48,73,74,87,88}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,47,48,73,74,87,88}
                     expr "__m__" {2,47,48,73,74,87,88}
                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
-                    args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,47,48,73,74,87,88}
-                      args__12 ", __wb_t1__" {2,47,48,73,74,87,88}
+                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,47,48,73,74,87,88}
+                      args__12 ", __wb_t2__" {2,47,48,73,74,87,88}
                         , "," {2,47,48,73,74,87,88}
                         expr ""MCons"" {2,47,48,73,74,87,88}
                           \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,47,48,73,74,87,88}
-                      args__12 ", __wb_t2__" {2,47,48,73,74,87,88}
+                      args__12 ", __wb_t3__" {2,47,48,73,74,87,88}
                         , "," {2,47,48,73,74,87,88}
                         expr "2" {2,47,48,73,74,87,88}
                           [0-9]+ "2" {2,47,48,73,74,87,88}
-                      args__12 ", __wb_t3__" {2,47,48,73,74,87,88}
+                      args__12 ", __wb_t4__" {2,47,48,73,74,87,88}
                         , "," {2,47,48,73,74,87,88}
                         expr ""MCons(e, rest)"" {2,47,48,73,74,87,88}
                           \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {2,47,48,73,74,87,88}
                   ) ")" {2,47,48,73,74,87,88}
                 then "then" {2,47,48,73,74,87,88}
-                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,47,48,73,74,87,88}
+                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,47,48,73,74,87,88}
                   let "let" {2,47,48,73,74,87,88}
                   val "val" {2,47,48,73,74,87,88}
                   [a-z_][a-zA-Z0-9_]* "rest" {1,46,48,49,73,74,87,88,89}
                   = "=" {2,47,48,73,74,87,88}
-                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,47,48,73,74,87,88}
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,47,48,73,74,87,88}
                     expr "variant_field" {2,47,48,73,74,87,88}
                       [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,47,48,73,74,87,88}
                     ( "(" {2,47,48,73,74,87,88}
-                    args "__m__, __wb_t2__, __wb_t3__" {2,47,48,73,74,87,88}
+                    args "__wb_t1__, __wb_t2__, __wb_t3__" {2,47,48,73,74,87,88}
                       expr "__m__" {2,47,48,73,74,87,88}
                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,73,74,87,88}
                       args__13 ", __wb_t2__, __wb_t3__" {2,47,48,73,74,87,88}
@@ -1426,16 +1426,16 @@ end" {1,30,73,74,76}
                             [0-9]+ "1" {2,47,48,73,74,87,88}
                     ) ")" {2,47,48,73,74,87,88}
                   in "in" {2,47,48,73,74,87,88}
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,47,48,49,73,74,87,88,89}
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,47,48,49,73,74,87,88,89}
                     let "let" {2,47,48,49,73,74,87,88,89}
                     val "val" {2,47,48,49,73,74,87,88,89}
                     [a-z_][a-zA-Z0-9_]* "e" {1,46,48,49,50,73,74,87,88,89,90}
                     = "=" {2,47,48,49,73,74,87,88,89}
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,47,48,49,73,74,87,88,89}
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,47,48,49,73,74,87,88,89}
                       expr "variant_field" {2,47,48,49,73,74,87,88,89}
                         [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,47,48,49,73,74,87,88,89}
                       ( "(" {2,47,48,49,73,74,87,88,89}
-                      args "__m__, __wb_t2__, __wb_t3__" {2,47,48,49,73,74,87,88,89}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__" {2,47,48,49,73,74,87,88,89}
                         expr "__m__" {2,47,48,49,73,74,87,88,89}
                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,47,48,49,73,74,87,88,89}
                         args__13 ", __wb_t2__, __wb_t3__" {2,47,48,49,73,74,87,88,89}
@@ -1584,40 +1584,40 @@ end" {1,30,73,74,76}
                                     [a-zA-Z_][a-zA-Z0-9_]* "w" {1,51,54,73,74,91,92}
                               ) ")" {1,51,54,73,74,91,92}
                             in "in" {2,55,73,74,91,92}
-                            expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,55,56,73,74,91,92,93}
+                            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,55,56,73,74,91,92,93}
                               if "if" {2,55,56,73,74,91,92,93}
-                              expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,55,56,73,74,91,92,93}
+                              expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,55,56,73,74,91,92,93}
                                 expr "variant_matches" {2,55,56,73,74,91,92,93}
                                   [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,55,56,73,74,91,92,93}
                                 ( "(" {2,55,56,73,74,91,92,93}
-                                args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,55,56,73,74,91,92,93}
+                                args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,55,56,73,74,91,92,93}
                                   expr "__m__" {2,55,56,73,74,91,92,93}
                                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
-                                  args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,55,56,73,74,91,92,93}
-                                    args__12 ", __wb_t1__" {2,55,56,73,74,91,92,93}
+                                  args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,55,56,73,74,91,92,93}
+                                    args__12 ", __wb_t2__" {2,55,56,73,74,91,92,93}
                                       , "," {2,55,56,73,74,91,92,93}
                                       expr ""MCons"" {2,55,56,73,74,91,92,93}
                                         \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,55,56,73,74,91,92,93}
-                                    args__12 ", __wb_t2__" {2,55,56,73,74,91,92,93}
+                                    args__12 ", __wb_t3__" {2,55,56,73,74,91,92,93}
                                       , "," {2,55,56,73,74,91,92,93}
                                       expr "2" {2,55,56,73,74,91,92,93}
                                         [0-9]+ "2" {2,55,56,73,74,91,92,93}
-                                    args__12 ", __wb_t3__" {2,55,56,73,74,91,92,93}
+                                    args__12 ", __wb_t4__" {2,55,56,73,74,91,92,93}
                                       , "," {2,55,56,73,74,91,92,93}
                                       expr ""MCons(e, _)"" {2,55,56,73,74,91,92,93}
                                         \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, _)"" {2,55,56,73,74,91,92,93}
                                 ) ")" {2,55,56,73,74,91,92,93}
                               then "then" {2,55,56,73,74,91,92,93}
-                              expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,55,56,73,74,91,92,93}
+                              expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,55,56,73,74,91,92,93}
                                 let "let" {2,55,56,73,74,91,92,93}
                                 val "val" {2,55,56,73,74,91,92,93}
                                 [a-z_][a-zA-Z0-9_]* "e" {1,51,54,56,57,73,74,91,92,93,94}
                                 = "=" {2,55,56,73,74,91,92,93}
-                                expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,55,56,73,74,91,92,93}
+                                expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,55,56,73,74,91,92,93}
                                   expr "variant_field" {2,55,56,73,74,91,92,93}
                                     [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,55,56,73,74,91,92,93}
                                   ( "(" {2,55,56,73,74,91,92,93}
-                                  args "__m__, __wb_t2__, __wb_t3__" {2,55,56,73,74,91,92,93}
+                                  args "__wb_t1__, __wb_t2__, __wb_t3__" {2,55,56,73,74,91,92,93}
                                     expr "__m__" {2,55,56,73,74,91,92,93}
                                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
                                     args__13 ", __wb_t2__, __wb_t3__" {2,55,56,73,74,91,92,93}
@@ -1652,17 +1652,17 @@ end" {1,30,73,74,76}
                                     [a-zA-Z_][a-zA-Z0-9_]* "entries" {1,51,54,56,57,58,73,74,91,92,93,94,95}
                                 end "end" {2,55,56,73,74,91,92,93}
                               else "else" {2,55,56,73,74,91,92,93}
-                              expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {2,55,56,73,74,91,92,93}
+                              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,55,56,73,74,91,92,93}
                                 if "if" {2,55,56,73,74,91,92,93}
-                                expr "variant_matches(__m__, __wb_t1__, 0)" {2,55,56,73,74,91,92,93}
+                                expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {2,55,56,73,74,91,92,93}
                                   expr "variant_matches" {2,55,56,73,74,91,92,93}
                                     [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,55,56,73,74,91,92,93}
                                   ( "(" {2,55,56,73,74,91,92,93}
-                                  args "__m__, __wb_t1__, 0" {2,55,56,73,74,91,92,93}
+                                  args "__wb_t1__, __wb_t2__, 0" {2,55,56,73,74,91,92,93}
                                     expr "__m__" {2,55,56,73,74,91,92,93}
                                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,55,56,73,74,91,92,93}
-                                    args__13 ", __wb_t1__, 0" {2,55,56,73,74,91,92,93}
-                                      args__12 ", __wb_t1__" {2,55,56,73,74,91,92,93}
+                                    args__13 ", __wb_t2__, 0" {2,55,56,73,74,91,92,93}
+                                      args__12 ", __wb_t2__" {2,55,56,73,74,91,92,93}
                                         , "," {2,55,56,73,74,91,92,93}
                                         expr ""MNil"" {2,55,56,73,74,91,92,93}
                                           \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,55,56,73,74,91,92,93}
@@ -1740,17 +1740,17 @@ end" {1,30,73,74,76}
             expr "es" {1,59,73,74,96}
               [a-zA-Z_][a-zA-Z0-9_]* "es" {1,59,73,74,96}
             in "in" {2,60,73,74,96}
-            expr "if variant_matches(__m__, __wb_t1__, 0) then __wb_t2__ else __wb_t3__" {2,60,61,73,74,96,97}
+            expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,60,61,73,74,96,97}
               if "if" {2,60,61,73,74,96,97}
-              expr "variant_matches(__m__, __wb_t1__, 0)" {2,60,61,73,74,96,97}
+              expr "variant_matches(__wb_t1__, __wb_t2__, 0)" {2,60,61,73,74,96,97}
                 expr "variant_matches" {2,60,61,73,74,96,97}
                   [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,60,61,73,74,96,97}
                 ( "(" {2,60,61,73,74,96,97}
-                args "__m__, __wb_t1__, 0" {2,60,61,73,74,96,97}
+                args "__wb_t1__, __wb_t2__, 0" {2,60,61,73,74,96,97}
                   expr "__m__" {2,60,61,73,74,96,97}
                     [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
-                  args__13 ", __wb_t1__, 0" {2,60,61,73,74,96,97}
-                    args__12 ", __wb_t1__" {2,60,61,73,74,96,97}
+                  args__13 ", __wb_t2__, 0" {2,60,61,73,74,96,97}
+                    args__12 ", __wb_t2__" {2,60,61,73,74,96,97}
                       , "," {2,60,61,73,74,96,97}
                       expr ""MNil"" {2,60,61,73,74,96,97}
                         \"([^\"\\\\]|\\\\[^])*\" ""MNil"" {2,60,61,73,74,96,97}
@@ -1763,40 +1763,40 @@ end" {1,30,73,74,76}
               expr "0" {1,59,61,73,74,96,97}
                 [0-9]+ "0" {1,59,61,73,74,96,97}
               else "else" {2,60,61,73,74,96,97}
-              expr "if variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__) then __wb_t4__ else __wb_t5__" {2,60,61,73,74,96,97}
+              expr "if __wb_t1__ then __wb_t2__ else __wb_t3__" {2,60,61,73,74,96,97}
                 if "if" {2,60,61,73,74,96,97}
-                expr "variant_matches(__m__, __wb_t1__, __wb_t2__, __wb_t3__)" {2,60,61,73,74,96,97}
+                expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" {2,60,61,73,74,96,97}
                   expr "variant_matches" {2,60,61,73,74,96,97}
                     [a-zA-Z_][a-zA-Z0-9_]* "variant_matches" {2,60,61,73,74,96,97}
                   ( "(" {2,60,61,73,74,96,97}
-                  args "__m__, __wb_t1__, __wb_t2__, __wb_t3__" {2,60,61,73,74,96,97}
+                  args "__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__" {2,60,61,73,74,96,97}
                     expr "__m__" {2,60,61,73,74,96,97}
                       [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
-                    args__13 ", __wb_t1__, __wb_t2__, __wb_t3__" {2,60,61,73,74,96,97}
-                      args__12 ", __wb_t1__" {2,60,61,73,74,96,97}
+                    args__13 ", __wb_t2__, __wb_t3__, __wb_t4__" {2,60,61,73,74,96,97}
+                      args__12 ", __wb_t2__" {2,60,61,73,74,96,97}
                         , "," {2,60,61,73,74,96,97}
                         expr ""MCons"" {2,60,61,73,74,96,97}
                           \"([^\"\\\\]|\\\\[^])*\" ""MCons"" {2,60,61,73,74,96,97}
-                      args__12 ", __wb_t2__" {2,60,61,73,74,96,97}
+                      args__12 ", __wb_t3__" {2,60,61,73,74,96,97}
                         , "," {2,60,61,73,74,96,97}
                         expr "2" {2,60,61,73,74,96,97}
                           [0-9]+ "2" {2,60,61,73,74,96,97}
-                      args__12 ", __wb_t3__" {2,60,61,73,74,96,97}
+                      args__12 ", __wb_t4__" {2,60,61,73,74,96,97}
                         , "," {2,60,61,73,74,96,97}
                         expr ""MCons(e, rest)"" {2,60,61,73,74,96,97}
                           \"([^\"\\\\]|\\\\[^])*\" ""MCons(e, rest)"" {2,60,61,73,74,96,97}
                   ) ")" {2,60,61,73,74,96,97}
                 then "then" {2,60,61,73,74,96,97}
-                expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,60,61,73,74,96,97}
+                expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,60,61,73,74,96,97}
                   let "let" {2,60,61,73,74,96,97}
                   val "val" {2,60,61,73,74,96,97}
                   [a-z_][a-zA-Z0-9_]* "rest" {1,59,61,62,73,74,96,97,98}
                   = "=" {2,60,61,73,74,96,97}
-                  expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,60,61,73,74,96,97}
+                  expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,60,61,73,74,96,97}
                     expr "variant_field" {2,60,61,73,74,96,97}
                       [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,60,61,73,74,96,97}
                     ( "(" {2,60,61,73,74,96,97}
-                    args "__m__, __wb_t2__, __wb_t3__" {2,60,61,73,74,96,97}
+                    args "__wb_t1__, __wb_t2__, __wb_t3__" {2,60,61,73,74,96,97}
                       expr "__m__" {2,60,61,73,74,96,97}
                         [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,73,74,96,97}
                       args__13 ", __wb_t2__, __wb_t3__" {2,60,61,73,74,96,97}
@@ -1810,16 +1810,16 @@ end" {1,30,73,74,76}
                             [0-9]+ "1" {2,60,61,73,74,96,97}
                     ) ")" {2,60,61,73,74,96,97}
                   in "in" {2,60,61,73,74,96,97}
-                  expr "let val __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__) in __wb_t4__ end" {2,60,61,62,73,74,96,97,98}
+                  expr "let val __wb_t1__ = __wb_t2__ in __wb_t3__ end" {2,60,61,62,73,74,96,97,98}
                     let "let" {2,60,61,62,73,74,96,97,98}
                     val "val" {2,60,61,62,73,74,96,97,98}
                     [a-z_][a-zA-Z0-9_]* "e" {1,59,61,62,63,73,74,96,97,98,99}
                     = "=" {2,60,61,62,73,74,96,97,98}
-                    expr "variant_field(__m__, __wb_t2__, __wb_t3__)" {2,60,61,62,73,74,96,97,98}
+                    expr "variant_field(__wb_t1__, __wb_t2__, __wb_t3__)" {2,60,61,62,73,74,96,97,98}
                       expr "variant_field" {2,60,61,62,73,74,96,97,98}
                         [a-zA-Z_][a-zA-Z0-9_]* "variant_field" {2,60,61,62,73,74,96,97,98}
                       ( "(" {2,60,61,62,73,74,96,97,98}
-                      args "__m__, __wb_t2__, __wb_t3__" {2,60,61,62,73,74,96,97,98}
+                      args "__wb_t1__, __wb_t2__, __wb_t3__" {2,60,61,62,73,74,96,97,98}
                         expr "__m__" {2,60,61,62,73,74,96,97,98}
                           [a-zA-Z_][a-zA-Z0-9_]* "__m__" {2,60,61,62,73,74,96,97,98}
                         args__13 ", __wb_t2__, __wb_t3__" {2,60,61,62,73,74,96,97,98}

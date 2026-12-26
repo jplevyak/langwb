@@ -1,6 +1,6 @@
 #lang mlite
 # tokens.mlite — strings and negative numbers in patterns
-# (docs/STEP23_PATTERNS.md §6). Needs Step 23's M2.
+# (docs/STEP23_PATTERNS.md §6).
 
 type Tok = Word(s) | Sign(n) | End;
 

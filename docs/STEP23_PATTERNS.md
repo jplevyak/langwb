@@ -3,8 +3,9 @@
 > **Goal:** a pattern means what it says, at any depth, in minilang, MLite
 > and Own; and taking the head of an empty list is an error, not a 0.
 >
-> **Status: M0 and M1 done (2026-12-26).** No pattern silently means
-> something else any more, and `head([])` fails. Nested patterns are next.
+> **Status: M0 to M2 done (2026-12-26).** No pattern silently means
+> something else any more, `head([])` fails, and minilang's and MLite's
+> patterns nest. Own's are next.
 
 From the ROADMAP's *Deferred* list: nested patterns, negative and string
 literals, and `head([])`. Looking into them turned up patterns that are
@@ -30,7 +31,7 @@ Before M1 these ran, and gave the wrong answer without a word:
   though the README says a capitalized name never is. MLite and Own reject
   it as a syntax error.
 
-And these are syntax errors: `Some(Some(v))`, `-1`, `"a"`, `2.5`,
+And these were syntax errors: `Some(Some(v))`, `-1`, `"a"`, `2.5`,
 `{x: {y: b}}`, `[a, b | t]`.
 
 ## 1. What Exists
@@ -55,7 +56,7 @@ others: this is three pieces of work, and Own's is the hard one.
 pat : integer | -integer | "string" | true | false
     | name | _
     | C | C(pat, …)
-    | [] | [pat | pat] | { x, y: pat }        (minilang only)
+    | [] | [pat, …] | [pat, … | pat] | { x, y: pat }     (minilang only)
 ```
 
 - **A capitalized name is a constructor at any depth.** An unknown one is an
@@ -150,7 +151,7 @@ use, naming the helper.
 
 ## 6. Target Programs (Written First)
 
-They are in `tests/step23/` until their milestone, as the golden tests run
+They wait in `tests/step23/` until their milestone, as the golden tests run
 every file in `examples/`. Then they move to the folders below.
 
 | Program | Shows |
@@ -169,7 +170,7 @@ order, a repeated name, an unknown constructor.
 |---|---|---|
 | **M0** (done) | Answer §5's questions by spikes; the target programs | Own's lowering is chosen, on a program that moves and one that borrows |
 | **M1** (done) | The silent ones: `true`/`false`, a constructor taken for a variable, a repeated name, `head` and `tail`; the compile-time message | every row of §0 is right or an error, in all three languages |
-| **M2** | Nested patterns and literals in minilang and MLite, by (c) | the first two target programs run, under the JIT and as binaries |
+| **M2** (done) | Nested patterns and literals in minilang and MLite, by (c) | the first two target programs run, under the JIT and as binaries |
 | **M3** | The same in Own | `rebalance.own` leaks nothing and passes the oracle, and its bad twin is rejected |
 | **M4** | Random patterns against an interpreter, in all three; README, manual, tutorial, ROADMAP | no wrong answers; planted bugs are caught |
 
@@ -226,3 +227,23 @@ wrong. The examples and the suite will show.
 - **PM-4 (fixed).** A form macro that reported an error of its own was
   followed by `form macro 'match_expr' failed`; that line is now only for
   one that gave no reason.
+
+### M2: minilang and MLite (2026-12-26)
+
+- **By (c), as planned.** Minilang's is one recursive walk (`MatchPattern`,
+  `src/workbench/workbench.cc`), MLite's is written in MLite. A one-level
+  pattern compiles to what it did: the LLVM code of `aot_cli.mlite` is byte
+  for byte the same, and compile times are unchanged. One table of patterns
+  is tested in both.
+- **Lists.** `[a, b]` (exactly two) came with `[a, b | t]`. A list's elements
+  carry their type at run time, so in a list `"x"` or `1` tests the type
+  first, and an element of another type just doesn't match. A *name* still
+  reads a number (`head`), so `[h | t]` on a list of strings stops the
+  program, as before.
+- **PM-5 (open). A constructor can't be matched inside a list:** nothing
+  reads an ADT value back out of one. It is an error that says so.
+- **PM-6 (open, for M4). The tutorial's language** (`examples/tutorial/`)
+  has its own copy of MLite's first pattern code: one level deep, and
+  `true` is a variable there still.
+- MLite has no floats, so a float pattern is a syntax error there, as a
+  float is anywhere.

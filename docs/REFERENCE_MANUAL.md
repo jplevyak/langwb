@@ -157,8 +157,9 @@ to (§6.2).
 
 Minilang's own syntax extensions add `unless c then a else b`, the
 anaphoric `aif c then a else b` (binds `it`), lists `[1, 2]`, `match e {
-pat => e, … }` (patterns: integers, `true`, `false`, `[]`, `[h | t]`, records `{ x, y: z }`,
-constructors `C(a, b)`, names), and grammar-checked quasiquote ``
+pat => e, … }` (patterns, one inside another: integers, strings, `true`,
+`false`, `[]`, `[p, q]`, `[p, q | t]`, records `{ x, y: p }`, constructors
+`C(p, q)`, names), and grammar-checked quasiquote ``
 `[expr| … ,(x) … ] ``.
 
 ### 4.2 Values and types
@@ -390,8 +391,8 @@ Each variant is a constructor; one with fields is called like a function
 records with a hidden tag: their fields can be read and assigned. Matching
 is done by the language (minilang's `match`, MLite's `case`), with the
 lowering primitives `variant_matches`, `variant_field` and
-`match_failure`. A constructor pattern lists every field; patterns are one
-level deep, so inside one there are only names (each once) and `_`. Comparing with `==` works when one side can only be a nullary
+`match_failure`. A constructor pattern lists every field, and names each
+part once. minilang's and MLite's patterns nest; Own's are one level deep. Comparing with `==` works when one side can only be a nullary
 constructor.
 
 ### 5.10 `provide`: what programs see (`.lang` only)
@@ -790,5 +791,5 @@ else a language binds itself, with `prim … c_call`.
 ## 10. Limits
 
 The README's *Status & Limitations* lists what the guest language does not
-do yet (nested patterns, floats in lists, …) and the rules to know.
+do yet (floats in lists, …) and the rules to know.
 [ROADMAP.md](ROADMAP.md) lists what is planned and what is deferred.
