@@ -247,14 +247,20 @@ soon as it was made.
   a primitive that keeps a part now counts as a call that does.
 - **MU-18 (fixed). A debug check of the analysis stopped the compiler:** it took an
   empty slot of a large type set for a lost type.
-- **MU-19 (open). A recursive function copied for one caller** sometimes isn't
-  found (`unbound identifier 'all'`), in about 1 random program in 150.
+- **MU-19 (fixed after M3). A recursive function copied by type** sometimes
+  wasn't found (`unbound identifier 'all'`), in about 1 random program in
+  130. When the compiler replaces a function by its clones it leaves the
+  original out if no other statement names it, but a clone itself could: its
+  recursive call may reach several clones, or be a new node its expansion
+  made. The original is now put back if the finished code names it
+  (`contour_clone.cc`). The 10 random programs that failed now run, and 340 new programs had
+  none.
 
 **M3's result.** `tests/own_must_random.py` writes random functions that make,
 move, hold and finish values, and doesn't judge them itself: each value
 prints when made and when finished, and the program is run without its `must`
 line for every combination of its conditions. That is compared with the
-rule's errors. It found MU-11 to MU-19; all but MU-19 were in Own's drops or
+rule's errors. It found MU-11 to MU-19; all but MU-19 (in the cloning) were in Own's drops or
 the analysis, and most would lose or free twice an ordinary value with a
 `drop`. After the last fix, 510 programs: none accepted that forgets a value
 or that the oracle stops; 203 rightly rejected; 266 rightly accepted; 19

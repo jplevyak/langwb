@@ -902,6 +902,14 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
     std::vector<syntax::SyntaxObj *> new_stmts;
     std::unordered_map<uint64_t, CloneTarget> all_redirects;
     bool seq_cloned = false;
+    // The originals left out, each with its place in `new_stmts`.
+    struct Dropped {
+      size_t at;
+      syntax::SyntaxObj *stmt;
+      std::string name;
+      syntax::ScopeSet scopes;
+    };
+    std::vector<Dropped> dropped;
 
     for (syntax::SyntaxObj *s : stmts) {
       syntax::SyntaxObj *u = s;
@@ -997,7 +1005,10 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
                   break;
                 }
               }
-              if (!need_default) continue;
+              if (!need_default) {
+                dropped.push_back(Dropped{new_stmts.size(), s, orig_name, u->children[bi]->scopes});
+                continue;
+              }
             }
           }
         }
@@ -1020,6 +1031,29 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
         rw = expand_analysis_stage_contour_aware(rw, gram, scopes, attrs, false, nullptr);
         if (!rw) return nullptr;
         flat->children.push_back(rw);
+      }
+      // An original left out may still be named: by one of its own clones (a
+      // recursive call that reaches several groups), or by a call whose
+      // expansion is a new node, which no redirect knows. Put it back.
+      std::vector<syntax::SyntaxObj *> restored(dropped.size(), nullptr);
+      for (bool again = true; again;) {
+        again = false;
+        for (size_t d = 0; d < dropped.size(); ++d) {
+          if (restored[d]) continue;
+          auto names_it = [&](const syntax::SyntaxObj *n) {
+            return n && has_residual_ref(n, dropped[d].name, dropped[d].scopes);
+          };
+          if (!std::any_of(flat->children.begin(), flat->children.end(), names_it) &&
+              !std::any_of(restored.begin(), restored.end(), names_it))
+            continue;
+          syntax::SyntaxObj *rw = rewrite_redirected_calls(dropped[d].stmt, all_redirects);
+          restored[d] = expand_analysis_stage_contour_aware(rw, gram, scopes, attrs, false, nullptr);
+          if (!restored[d]) return nullptr;
+          again = true;
+        }
+      }
+      for (size_t d = dropped.size(); d-- > 0;) {
+        if (restored[d]) flat->children.insert(flat->children.begin() + static_cast<std::ptrdiff_t>(dropped[d].at), restored[d]);
       }
       return flat;
     }

@@ -6882,6 +6882,7 @@ assign_nullary_back|701 0|fn main() { let v = None; v = Some(Tx(601)); v = None;
 assign_nullary_captured|701 0|fn main() { let v = Some(Tx(601)); let g = || { v = None; 0 }; g(); 0 }
 assign_nullary_loop|701 701 0|fn main() { let v = None; let i = 0; while i < 4 { v = if i == 1 { None } else { if i == 3 { None } else { Some(Tx(601)) } }; i = i + 1; }; 0 }
 assign_nullary_one_path|701 701 0|fn f(c) { let v = Some(Tx(601)); if c > 0 { drop(v); 0 } else { 0 }; v = None; 0 } fn main() { f(0); f(1); 0 }
+clone_names_original|101 0|fn all(l) { match l { Nil => 0, Cons(a, s) => { drop(a); all(s) } } } fn h(p) { match p { Some(a) => { all(a); 0 }, None => 0 }; 0 } fn id(t) { t } fn one(p) { drop(p); 0 } fn f(b) { let v = Some(Some(Cons(3, Cons(Tx(b + 1), Nil)))); let w = Box(4, 3); let u = id(v); match w { Box(_, a) => { one(a); 0 } }; match u { Some(a) => { h(a); 0 }, None => 0 }; 0 } fn main() { f(0); 0 }
 copied_task|101 101 0|fn one(l) { match l { Nil => 0, Cons(h, t) => { drop(h); 0 } } } fn f(b, c) { let v = Cons(Tx(b), Nil); if c > 0 { scope { spawn { one(v); } }; 0 } else { 0 }; 0 } fn main() { f(1, 0); f(1, 1); 0 }
 OWN
 while IFS='|' read -r name want prog; do expect_error "s22_must_${name}_bad" "$(must22 "$prog")" "$want"; done <<'OWN'
