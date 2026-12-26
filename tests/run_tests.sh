@@ -6873,6 +6873,13 @@ let f = fn(x) => let y = x in kind(y) in
 expect_eval "copy_types_def" "$COPY_TYPES
 def f = fn(x) => let y = x in kind(y);
 { println(f(1)); println(f(\"ab\")); 0 }" "$(printf '101\n320\n0')"
+# Local functions that name later ones, a chain of them (MU-22): the last got
+# the depth of the function that reached it first, and the analysis stopped on
+# an assertion when their owner named it too.
+expect_eval "local_fn_chain" 'def f = fn(n) => { def a = fn(k) => b(k) + 1; def b = fn(k) => c(k) + 1; def c = fn(k) => d(k) + 1; def d = fn(k) => k * 2; a(n) + d(n) };
+{ println(f(3)); println(f(4)); 0 }' "$(printf '15\n19\n0')"
+expect_eval "local_fn_chain_recursive" 'def f = fn(n) => { def a = fn(k) => b(k) + 1; def b = fn(k) => c(k) + 1; def c = fn(k) => d(k) + n; def d = fn(k) => if k > 0 then a(k - 1) else 0; a(n) + d(n) };
+{ println(f(3)); 0 }' "$(printf '35\n0')"
 # Step 22 M3: random programs (tests/own_must_random.py) found these. Drops:
 # a part a match doesn't name, a variant with no fields freed, a value two
 # contours of a function disagree on, a flag's mark left on a copy of a

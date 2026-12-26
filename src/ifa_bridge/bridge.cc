@@ -6230,16 +6230,21 @@ std::vector<std::string> split_lines(const char *buf, size_t n) {
 // reporting its size and the time to write it (and then the run is not
 // captured for an observer: dump_html consumed the recording). Neither
 // changes a result.
-// `__main__`'s locals are at depth 1. IFA's fixup gives a still
-// LOCALLY_NESTED Sym the depth of the first closure that uses it, owners
-// first by depth (issues/169), but closures are themselves LOCALLY_NESTED
-// when sorted, so a top-level helper that a nested closure reached first (a
-// forward reference in a block of `def`s, Step 17 FO-21) got that closure's
-// depth, and its contour's display was indexed out of bounds. (langwb
-// closure-converts, so a function's own locals are always at the depth IFA
-// gives them; only `__main__`'s, read directly by other functions, are at
-// risk.)
+// `__main__`'s locals are at depth 1, and the functions local to another one
+// are global (depth 0). IFA's fixup gives a still LOCALLY_NESTED Sym the depth
+// of the first closure that uses it, owners first by depth (issues/169), but
+// langwb's closures are themselves LOCALLY_NESTED when sorted, so a function
+// that a nested closure reached first got a depth too deep for its owner, whose
+// contour's display was then indexed out of bounds: a top-level helper in Step
+// 17 FO-21, a local function in Step 22 MU-22. langwb closure-converts, so a
+// function reads only its own locals (always at the depth IFA gives them),
+// `__main__`'s, and other functions' names, which are constants: no contour of
+// the owner is needed to find one, and giving a local function its real depth
+// would only make a copy of it for each copy of its owner.
 void assign_nesting_depths() {
+  for (Sym *f : if1->allclosures) {
+    if (f && f->nesting_depth == LOCALLY_NESTED && f->in != sym___main__) f->nesting_depth = 0;
+  }
   for (Sym *s : if1->allsyms) {
     if (s && s->nesting_depth == LOCALLY_NESTED && s->in == sym___main__) s->nesting_depth = 1;
   }

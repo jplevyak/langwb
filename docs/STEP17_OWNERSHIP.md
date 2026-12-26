@@ -684,6 +684,7 @@ the callee's store, return or call that made the mode (W1's site).
   *Fixed* (general, `run_ifa_analyze`): `__main__`'s locals are given
   depth 1 before the analysis. *Fix (later, `ifa/`):* order the fixup by
   each Sym's owner (`in`), not by the closures' unset depths.
+  Local functions had the same fault, fixed as Step 22's MU-22.
 - **FO-22. A `.lang` primitive named like one of IFA's.** `prim copy …`
   bound to IFA's own `copy`, silently: its transfer never ran. *Workaround:*
   `copy(e)` is a macro for `own_copy(e)`. *Fix (later):* warn when a

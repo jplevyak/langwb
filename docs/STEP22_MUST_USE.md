@@ -276,10 +276,18 @@ soon as it was made.
   the objects that may hold a `Tx` only. A program with no `must` pays
   nothing. (Objects apart by place worked too, but one program took seven
   times as long to compile.)
-- **MU-22 (open). The analysis stops on an assertion** (`unique_AVar(...): es`,
-  `fa.cc`) in 1 random program of the last 850 (seed 72, program 32): a
-  variable of an enclosing function is looked up in a contour that has no
-  entry for that function. Older than MU-19 to MU-21, and loud.
+- **MU-22 (fixed after M3). The analysis stopped on an assertion**
+  (`unique_AVar(...): es`, `fa.cc`) in 1 random program of 850 (seed 72,
+  program 32). Not Own's: four local functions `a`→`b`→`c`→`d` in one that
+  also calls `d` were enough, in any language. It is FO-21 one level down. IFA
+  gives a function's name the depth of the first closure that uses it, and
+  langwb's closures have no depth yet when IFA sorts owners first, so each
+  link of the chain went one deeper and the owner looked `d` up past the end
+  of its display. *Fixed* (general, `assign_nesting_depths` in `bridge.cc`): a
+  local function's name is global, which nearly all were already by accident;
+  langwb closure-converts, so the owner's contour is never needed to find one.
+  (Real depths also worked, but made 1 or 2 needless copies of a function in 4
+  of 50 example programs.)
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
