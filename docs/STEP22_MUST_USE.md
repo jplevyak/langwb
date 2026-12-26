@@ -1,0 +1,167 @@
+# Step 22 — Must-Use Values in Own: **Finished, Never Forgotten**
+
+> **Goal:** a type can say that its values must be finished by certain
+> functions (a transaction: committed or rolled back). Own rejects a
+> program that may let one go any other way.
+>
+> **Status: a plan (2026-12-25).** Nothing is implemented. §4 has the
+> questions to answer first, one of them a choice of syntax.
+
+The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
+types can be linear. Own's types stay as they are, dropped where their
+owner lets go; only a type that asks is must-use.
+
+---
+
+## 0. Why
+
+A `drop` covers a value with one sensible ending: a file closes. Some have
+several, and which one is the program's decision. Today the wrong ending
+is silent:
+
+```text
+type Tx = Tx(id);
+fn commit(t) { println(t.id); drop(t); }
+
+fn main() {
+  let t = Tx(1);
+  if ready() { commit(t); } else { println("later"); };
+}                             # not ready: t is freed here, and nobody is told
+```
+
+## 1. The Rule
+
+```text
+must Tx by commit, rollback;
+```
+
+**Rule 13.** A value made by a must-use constructor is let go only by
+`drop(x)`, written in one of the functions named. Wherever else Own would
+drop it, the program is an error:
+
+```text
+tx.own:5:7: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)
+tx.own:6:16: note: it is finished on this path only
+```
+
+- **Why `drop(x)`, and not "used up by a call":** a function that takes a
+  value apart by `match` and keeps no part only *reads* it. Today `commit`
+  written as `match t { Tx(id) => println(id) }` can be called twice with
+  one `t`, and `t` is still dropped at the end of `main`. An explicit
+  `drop` makes the parameter's mode *keep*, so a call moves the value and
+  the checker's existing rules do the rest.
+- **Why name the functions:** otherwise `drop(t)` anywhere silences the
+  error, and the message can't say what to do instead.
+- **By constructor, as `drop` is,** so a type's states can differ: with
+  `type Conn = Open(fd) | Closed(why)`, `must Open by close;` asks nothing
+  of a `Closed`.
+- **With a `drop` too:** `drop Tx(id) { … }` still runs, at that `drop(x)`.
+
+It's the first thing Own asks a program to declare besides `drop`. It is
+opt-in, and only where the type is declared: functions that pass, hold or
+return a `Tx` say nothing.
+
+## 2. Where Own Drops a Value Today
+
+From small programs run on 2026-12-25 with a `drop Tx` that prints. Each
+row is an ending rule 13 must see:
+
+| The value | Today |
+|---|---|
+| a local at its scope's end, also in a loop | dropped |
+| moved on one path of an `if` or `match` | dropped by a flag |
+| moved on every path | not dropped: fine |
+| overwritten: `t = Tx(2)`, `b.v = Tx(2)` | the old one is dropped |
+| overwritten after it moved | not dropped: fine |
+| lent as a temporary: `peek(Tx(1))` | dropped after the call |
+| a result thrown away: `id(Tx(1));` | dropped at once |
+| passed to a function that ignores it | dropped after the call |
+| inside a record, list or `Some` that is dropped, also by `drop(b)` | dropped with it |
+| a part a `match` doesn't use, or names `_` | dropped |
+| captured by a closure that is never called, or on one path only | dropped with the closure |
+| `copy(t)` | two values, each dropped |
+| in a cell | dropped with the last handle |
+| in a mutex | **doesn't compile** (§3) |
+| returned from `main` | never dropped |
+| in a field that holds a number elsewhere | **never dropped** (§3) |
+
+Taking one out of its holder (`match b { Box(v, w) => commit(v) }`,
+`commit(replace(b.v, Tx(2)))`, a recursive function over a list) already
+works, and moves the duty with the value.
+
+**Errors in the first version, though a program could mean them:** a
+must-use value in a cell or a mutex (its end is the last handle's, which
+no one path decides), `copy` of one, and one returned from `main`.
+
+**Not covered:** a program that stops (a division by zero, `exit`) or
+never ends. Rule 13 says that no value is *forgotten*, not that `commit`
+is reached.
+
+## 3. Bugs Found While Planning
+
+Both are older than this step, and both break `drop` itself:
+
+- **MU-1. A value is silently never dropped** when its field holds a number
+  in another value of the type: with `Box(1, 2)` and `Box(Tx(3), 2)` in one
+  program, `Tx(3)` isn't dropped, so a file there is never closed. The
+  glue is written only for a set of types that are all records
+  (`own_drop_set_ok`). Rule 13 would inherit the hole.
+- **MU-2. A mutex can't hold a type with a `drop`**, nor can `set` replace
+  one in a cell: `unbound identifier '__drop_Tx'`. The glue names the
+  program's `drop` as the code around it would, and there that code is
+  Own's own.
+
+## 4. Open Questions (for M0)
+
+1. **The syntax.** `must Tx by commit, rollback;` is proposed. Without
+   `by`, any `drop(x)` would do: less to write, and weaker (§1).
+2. **One check or many?** Own marks drops in about 15 places in the
+   checker. (a) Test at each mark: the best message, but a place that is
+   missed is a hole. (b) Look at the final program (`check output`, as
+   Step 20's M4) for glue that drops a must-use value: nothing is missed,
+   but the place is where Own wrote it. *Proposed:* (a) for messages, and
+   (b) behind it, reporting whatever (a) let through.
+3. **Flags that are always set.** (b) may see a drop behind a flag that
+   can never run. If so it needs the checker's answer for that value.
+4. **Generic functions.** `fn discard(x) { drop(x) }` is wrong only for a
+   `Tx`. The error should name the call that passes one, as rules 10 and 12
+   do for calls.
+5. **Which function is it in?** A `drop(x)` in a closure written inside
+   `commit` counts as `commit`'s; one in a helper that `commit` calls
+   doesn't.
+
+## 5. Target Programs
+
+In `examples/own/`, each with a `_bad` twin:
+
+| Program | Shows | The twin |
+|---|---|---|
+| `tx.own` | commit or roll back on every path | one path forgets |
+| `tx_list.own` | a list of them, finished by a recursive function | the list is dropped with one inside |
+| `tx_state.own` | `Open` must be closed, `Closed` needn't | an `Open` is overwritten |
+| `tx_closure.own` | a closure that commits, called once | called on one path only |
+
+## 6. Milestones
+
+| | Work | Done when |
+|---|---|---|
+| **M0** | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
+| **M1** | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
+| **M2** | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
+| **M3** | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
+
+M3 is what makes the rule worth trusting. The oracle (`OWN_ORACLE=1`)
+already follows each value to its drop: under it, a must-use value that is
+dropped outside its functions, or never, stops the program. As in Step 21,
+the errors are tested the other way too: a rejected program should have an
+input for which a value is really forgotten, and those that don't are
+counted.
+
+Stop after M0 if neither (a) nor (b) sees every row of §2 without
+rejecting the "fine" ones.
+
+---
+
+## 7. Friction Log
+
+(Empty: findings go here as `MU-n`, from MU-3.)

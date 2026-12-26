@@ -147,12 +147,15 @@ Plan: [STEP20_LOCK_ORDER.md](STEP20_LOCK_ORDER.md). Rule 12: a program whose mut
 ### Step 21 — Integer Ranges
 Plan: [STEP21_INT_RANGES.md](STEP21_INT_RANGES.md). A pass after IFA gives each integer a range, narrowed by branches, and a language can reject a division whose divisor is always zero; where it can't tell, the run-time check stays. Indexing waits for a language with arrays. **M0 (the spike) done:** branches, `and`/`or`/`not`, `match` and loops narrow as hoped, in under 4 ms; ranges are printed only. **M1 done:** calls, results and record fields, about 5 ms on the largest examples; `LANGWB_CHECK_RANGES=1` tests every range as the program runs. **M2 done:** the queries (`analysis_int_zero` and others), hover, and Own and MLite reject a divisor that is always zero, in every call or in one. **M3 done (Step 21 done):** overflow is not reported: of the 145 `+ - *` in the examples that are not constant, 12% can be shown to fit, and none always wraps. More would need contracts, not better ranges.
 
+### Step 22 — Must-Use Values in Own (planned)
+Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: a value that may be let go any other way is an error (rule 13), opt-in per constructor. Own already knows where it drops values; planning found two bugs there, to fix first (a `drop` silently skipped when a field holds a number elsewhere, and a mutex that can't hold a type with a `drop`). **Next (M0):** those, and a spike that decides where to check.
+
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.
-- **Candidates, not scheduled:**
+- **Candidates** (not scheduled, but for the last):
   - *Inferred `total` and `never_panics`:* "may trap", "may block" and "does I/O" as facts per function, next to purity, with the reason and its place on hover. Step 21 supplies the divisions that can't trap. Termination starts as "no loops or recursion".
   - *Lightweight contracts:* `requires` and `ensures` in a `.lang`, decided at compile time where constants or ranges allow and checked at run time otherwise. Needs Step 21.
-  - *Must-consume types:* an opt-in for a type that must be used up, never dropped silently (a transaction, committed or rolled back). Own's checker already knows where it writes drops, so it is mostly an error there. Independent of the others, and probably the smallest.
+  - *Must-consume types:* now Step 22.
 - **Recommended against:**
   - *A proof assistant and handwritten proofs:* they work against inferring everything, and would be another project.
   - *A verified backend:* a very large effort, and langwb relies on LLVM.
