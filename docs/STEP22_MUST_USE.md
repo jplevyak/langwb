@@ -4,7 +4,7 @@
 > functions (a transaction: committed or rolled back). Own rejects a
 > program that may let one go any other way.
 >
-> **Status: M0 and M1 done (2026-12-25).** The bugs of §3, and more like
+> **Status: M0, M1 and M2 done (2026-12-25).** The bugs of §3, and more like
 > them, are fixed; the spike answered §4; rule 13 is in Own.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
@@ -166,7 +166,7 @@ In `examples/own/`, each with a `_bad` twin:
 |---|---|---|
 | **M0** (done) | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
 | **M1** (done) | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
-| **M2** | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
+| **M2** (done) | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
 | **M3** | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
 
 M3 is what makes the rule worth trusting. The oracle (`OWN_ORACLE=1`)
@@ -221,9 +221,18 @@ soon as it was made.
   calls, none of which has a value. A dead branch with no call in it still
   counts as reached, so `if 1 > 2 { 0 } else { commit(t) }` is wrongly
   rejected.
-- **MU-10 (open, for M2). Some errors repeat:** a closure's `t` is reported
-  at its function's start and at the closure, and a mutex at its `lock` and
-  its variable.
+- **MU-10 (fixed in M2). Some errors repeated:** a closure's `t` was
+  reported at its function's start and at the closure, and a mutex at its
+  `lock` and its variable. Each is now one error, at the closure and at the
+  variable.
+
+**M2's result.** An error says how the value would be lost: at its scope's
+end, overwritten, thrown away, dropped after a call that only read it, in a
+value that holds it, in a part a `match` doesn't take, in a closure that may
+not be called, in a cell or a mutex, by a `drop` elsewhere. Notes give each
+move of a value that only some paths move, and a call that passes a function
+the value it doesn't finish. The path that forgets is not itself pointed at,
+only the moves on the others. The editor shows the same errors and notes.
 
 **M1's result.** 82 small programs, 47 of them wrong: each is accepted or
 rejected as §2 lists, and the 35 accepted run alike under the oracle, which

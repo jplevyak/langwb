@@ -276,7 +276,13 @@ Anywhere else a drop would let one go, the program is an error:
 
 ```text
 tx_bad.own:10:6: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)
+tx_bad.own:11:58: note: it moves here, but not on every path
 ```
+
+The message says how the value would be lost: `'t' is overwritten while it
+may hold a Tx`, `'b' may be dropped with a Tx in it`, `the closure that keeps
+'t' may be dropped without a call`. When it is a function's parameter, a note
+gives a call that passes it one.
 
 - That covers every drop above: at a scope's end, on one path only, of an
   overwritten value, after a call that only read it, of a value that holds
