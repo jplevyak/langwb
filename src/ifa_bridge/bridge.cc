@@ -101,7 +101,7 @@ struct ResolutionInfo {
   std::unordered_map<uint64_t, std::string> prim_calls;
   std::unordered_map<const syntax::SyntaxObj *, int> binder_depth;
   std::unordered_set<const syntax::SyntaxObj *> assigned_binders;
-  std::unordered_set<const syntax::SyntaxObj *> captured_binders;
+  std::unordered_set<const syntax::SyntaxObj *> shared_binders;  // boxed (below)
   std::unordered_set<const syntax::SyntaxObj *> def_fn_binders;
   // Binders of `const` binding forms (FL-10): assigning to them is an error.
   std::unordered_set<const syntax::SyntaxObj *> const_binders;
@@ -110,8 +110,69 @@ struct ResolutionInfo {
   // first such call's name. The transfer body may not call them.
   std::unordered_map<const syntax::SyntaxObj *, std::string> helper_api;
 
+  // A closure copies the variables it captures when it is made. A variable is
+  // boxed only when a copy could differ from it: a closure assigns it, or it
+  // may be assigned after a closure captured it (MU-23). One assigned only
+  // before that stays a plain variable, whose value the analysis knows at each
+  // use, where a box's is all it ever holds. `resolve_node` walks the program
+  // in the order it is evaluated, and notes both as it goes.
   bool is_boxed(const syntax::SyntaxObj *binder) const {
-    return binder && assigned_binders.count(binder) && captured_binders.count(binder);
+    return binder && shared_binders.count(binder);
+  }
+  size_t clock = 0;
+  std::unordered_map<const syntax::SyntaxObj *, size_t> bound_at, assigned_at;
+  std::unordered_set<const syntax::SyntaxObj *> captured;  // on the way here
+  std::vector<const syntax::SyntaxObj *> captures;         // each, in order
+  std::vector<bool> captured_first;                        // not captured before it
+
+  void note_bound(const syntax::SyntaxObj *binder) { bound_at[binder] = ++clock; }
+  void note_capture(const syntax::SyntaxObj *binder) {
+    captured_first.push_back(captured.insert(binder).second);
+    captures.push_back(binder);
+  }
+  void note_assign(const syntax::SyntaxObj *binder, bool in_closure) {
+    assigned_binders.insert(binder);
+    assigned_at[binder] = last_assign = ++clock;
+    if (in_closure || captured.count(binder)) shared_binders.insert(binder);
+  }
+  // Operands (of an operator, a call, a record, a field's store) are used
+  // together, once the last is evaluated. A variable one of them reads and a
+  // later one assigns is copied when it is read (`x + { x = 3; x }`, MU-24).
+  struct Read {
+    uint64_t node_id;
+    const syntax::SyntaxObj *binder;
+    size_t clock;
+  };
+  std::vector<Read> reads;
+  std::unordered_set<uint64_t> copied_reads;
+  size_t last_assign = 0;
+  void note_read(const syntax::SyntaxObj *node, const syntax::SyntaxObj *binder) {
+    reads.push_back({node->node_id, binder, ++clock});
+  }
+  struct Operands {
+    ResolutionInfo &r;
+    size_t reads = r.reads.size(), clock = r.clock;
+    explicit Operands(ResolutionInfo &info) : r(info) {}
+    ~Operands() {
+      if (r.last_assign <= clock) return;
+      for (size_t i = reads; i < r.reads.size(); ++i) {
+        auto a = r.assigned_at.find(r.reads[i].binder);
+        if (a != r.assigned_at.end() && a->second > r.reads[i].clock) r.copied_reads.insert(r.reads[i].node_id);
+      }
+    }
+  };
+  // Where evaluation doesn't follow the walk: a loop's next turn follows this
+  // one, and a block's definitions are made before its statements. What was
+  // captured there (`captures` from `first` to `last`), is bound before
+  // `start` and is assigned after it is boxed.
+  void share_captured(size_t start, size_t first, size_t last) {
+    for (size_t i = first; i < last; ++i) {
+      const syntax::SyntaxObj *b = captures[i];
+      auto a = assigned_at.find(b);
+      if (a == assigned_at.end() || a->second < start) continue;
+      auto at = bound_at.find(b);
+      if (at == bound_at.end() || at->second < start) shared_binders.insert(b);
+    }
   }
 };
 
@@ -717,7 +778,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
   auto note_ref = [&](const syntax::SyntaxObj *binder, const syntax::SyntaxObj *at) -> bool {
     auto it = out.binder_depth.find(binder);
     if (it != out.binder_depth.end() && it->second < lambda_depth) {
-      out.captured_binders.insert(binder);
+      out.note_capture(binder);
     }
     auto h = out.helper_api.find(binder);
     if (h == out.helper_api.end() || g_lower_phase != LowerPhase::Transfer) return true;
@@ -789,6 +850,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (auto bound = env.resolve(id->text, id->scopes)) {
         out.ref_to_binder[node->node_id] = *bound;
         out.ref_to_binder[id->node_id] = *bound;
+        out.note_read(node, *bound);
         return note_ref(*bound, id);
       }
       const std::string name = fallback_name(prims, id);
@@ -816,6 +878,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (!valid_idx(node->core.lhs) || !valid_idx(node->core.op) || !valid_idx(node->core.rhs)) {
         return bad_core_role("missing or out-of-range 'lhs', 'op', or 'rhs' role");
       }
+      ResolutionInfo::Operands operands(out);
       return resolve_node(node->children[static_cast<size_t>(node->core.lhs)], env, prims, out,
                           lambda_depth) &&
              resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
@@ -827,12 +890,28 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           !valid_idx(node->core.else_b)) {
         return bad_core_role("missing or out-of-range 'test', 'then', or 'else' role");
       }
-      return resolve_node(node->children[static_cast<size_t>(node->core.test)], env, prims, out,
-                          lambda_depth) &&
-             resolve_node(node->children[static_cast<size_t>(node->core.then_b)], env, prims, out,
-                          lambda_depth) &&
-             resolve_node(node->children[static_cast<size_t>(node->core.else_b)], env, prims, out,
-                          lambda_depth);
+      if (!resolve_node(node->children[static_cast<size_t>(node->core.test)], env, prims, out,
+                        lambda_depth)) {
+        return false;
+      }
+      // The `else` part doesn't follow the `then` part: what only that one
+      // captured is not captured in it.
+      const size_t first = out.captures.size();
+      if (!resolve_node(node->children[static_cast<size_t>(node->core.then_b)], env, prims, out,
+                        lambda_depth)) {
+        return false;
+      }
+      const size_t last = out.captures.size();
+      std::vector<const syntax::SyntaxObj *> hidden;
+      for (size_t i = first; i < last; ++i) {
+        if (out.captured_first[i] && out.captured.erase(out.captures[i])) hidden.push_back(out.captures[i]);
+      }
+      if (!resolve_node(node->children[static_cast<size_t>(node->core.else_b)], env, prims, out,
+                        lambda_depth)) {
+        return false;
+      }
+      out.captured.insert(hidden.begin(), hidden.end());
+      return true;
     }
 
     case CoreFormKind::Record: {
@@ -841,6 +920,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       std::vector<std::pair<std::string, const syntax::SyntaxObj *>> fields;
       collect_fields(node->children[static_cast<size_t>(node->core.fields)], fields);
+      ResolutionInfo::Operands operands(out);
       for (const auto &[fname, fexpr] : fields) {
         if (fname == "_tag") {
           const syntax::SyntaxObj *at = fexpr ? fexpr : node;
@@ -887,6 +967,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (!binder) return bad_core_role("'bind' role must be an identifier");
       if (!api.empty()) out.helper_api[binder] = api;
       out.binder_depth[binder] = lambda_depth;
+      out.note_bound(binder);
       if (node->core.is_const) out.const_binders.insert(binder);
       ResolveEnv inner = env;
       inner.bind(binder->text, binder->scopes, binder);
@@ -903,6 +984,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           unwrap_ident_node(node->children[static_cast<size_t>(node->core.bind)]);
       if (!binder) return bad_core_role("'bind' role must be an identifier");
       out.binder_depth[binder] = lambda_depth;
+      out.note_bound(binder);
       if (node->core.is_const) out.const_binders.insert(binder);
       if (unwrap_lambda_node(node->children[static_cast<size_t>(node->core.rhs)])) {
         out.def_fn_binders.insert(binder);
@@ -924,6 +1006,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       ResolveEnv inner = env;
       for (const syntax::SyntaxObj *p : params) {
         out.binder_depth[p] = lambda_depth + 1;
+        out.note_bound(p);
         inner.bind(p->text, p->scopes, p);
       }
       return resolve_node(node->children[static_cast<size_t>(node->core.body)], inner, prims, out,
@@ -937,11 +1020,13 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (node->core.args >= 0 && !valid_idx(node->core.args)) {
         return bad_core_role("out-of-range 'args' role");
       }
+      ResolutionInfo::Operands operands(out);
       const syntax::SyntaxObj *fn_node = node->children[static_cast<size_t>(node->core.fn)];
       if (const syntax::SyntaxObj *id = unwrap_ident_node(fn_node)) {
         if (auto bound = env.resolve(id->text, id->scopes)) {
           out.ref_to_binder[fn_node->node_id] = *bound;
           out.ref_to_binder[id->node_id] = *bound;
+          out.note_read(id, *bound);
           if (!note_ref(*bound, id)) return false;
         } else if (std::string cname = callee_name(prims, id);
                    cname == "__wb_is_variant" || cname == "__wb_variant_field" ||
@@ -1085,6 +1170,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
               unwrap_ident_node(u->children[static_cast<size_t>(u->core.bind)]);
           if (!binder) return false;
           out.binder_depth[binder] = lambda_depth;
+          out.note_bound(binder);
           if (u->core.is_const) out.const_binders.insert(binder);
           if (u->core.rhs >= 0 && static_cast<size_t>(u->core.rhs) < u->children.size() &&
               unwrap_lambda_node(u->children[static_cast<size_t>(u->core.rhs)])) {
@@ -1094,6 +1180,8 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         }
       }
       // Pass 2: resolve all `Define` RHSs and expression statements.
+      const size_t start = ++out.clock;
+      std::vector<std::pair<size_t, size_t>> def_captures;
       for (const syntax::SyntaxObj *s : stmts) {
         const syntax::SyntaxObj *u = s;
         while (u && u->core.kind == CoreFormKind::PassThrough && u->children.size() == 1) {
@@ -1102,10 +1190,12 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         if (u && u->core.kind == CoreFormKind::Define && u->core.rhs >= 0 &&
             static_cast<size_t>(u->core.rhs) < u->children.size()) {
           ForSyntaxHelper helper(u);
+          const size_t first = out.captures.size();
           if (!resolve_node(u->children[static_cast<size_t>(u->core.rhs)], inner, prims, out,
                             lambda_depth)) {
             return false;
           }
+          if (out.captures.size() > first) def_captures.emplace_back(first, out.captures.size());
           if (std::string api = helper.api_use(); !api.empty() && u->core.bind >= 0) {
             if (const syntax::SyntaxObj *binder =
                     unwrap_ident_node(u->children[static_cast<size_t>(u->core.bind)])) {
@@ -1129,6 +1219,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           }
         }
       }
+      for (const auto &[first, last] : def_captures) out.share_captured(start, first, last);
       return true;
     }
 
@@ -1174,10 +1265,15 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       out.ref_to_binder[node->children[static_cast<size_t>(node->core.lhs)]->node_id] = *bound;
       out.ref_to_binder[id->node_id] = *bound;
-      out.assigned_binders.insert(*bound);
       if (!note_ref(*bound, id)) return false;
-      return resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
-                          lambda_depth);
+      if (!resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
+                        lambda_depth)) {
+        return false;
+      }
+      // (Assigned once `rhs` is evaluated: a closure in it captured it before.)
+      auto depth = out.binder_depth.find(*bound);
+      out.note_assign(*bound, depth != out.binder_depth.end() && depth->second < lambda_depth);
+      return true;
     }
 
     case CoreFormKind::SetField: {
@@ -1198,6 +1294,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         }
         return false;
       }
+      ResolutionInfo::Operands operands(out);
       return resolve_node(node->children[static_cast<size_t>(node->core.obj)], env, prims, out,
                           lambda_depth) &&
              resolve_node(node->children[static_cast<size_t>(node->core.rhs)], env, prims, out,
@@ -1208,10 +1305,15 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (!valid_idx(node->core.test) || !valid_idx(node->core.body)) {
         return bad_core_role("missing or out-of-range 'test' or 'body' role");
       }
-      return resolve_node(node->children[static_cast<size_t>(node->core.test)], env, prims, out,
-                          lambda_depth) &&
-             resolve_node(node->children[static_cast<size_t>(node->core.body)], env, prims, out,
-                          lambda_depth);
+      const size_t start = ++out.clock, first = out.captures.size();
+      if (!resolve_node(node->children[static_cast<size_t>(node->core.test)], env, prims, out,
+                        lambda_depth) ||
+          !resolve_node(node->children[static_cast<size_t>(node->core.body)], env, prims, out,
+                        lambda_depth)) {
+        return false;
+      }
+      out.share_captured(start, first, out.captures.size());
+      return true;
     }
 
     case CoreFormKind::UsingSyntax:
@@ -1647,6 +1749,16 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (auto bound = env.resolve(id->text, id->scopes)) {
         if (lctx.boxed_syms.count(*bound)) {
           return record(unbox_read(*bound, node, code, lctx));
+        }
+        if (lctx.resolved && (lctx.resolved->copied_reads.count(node->node_id) ||
+                              lctx.resolved->copied_reads.count(id->node_id))) {
+          Sym *now = new_local(lctx, (*bound)->name);
+          attach_loc(now, node);
+          attach_loc(if1_move(if1, code, *bound, now), node, now);
+          if (auto ait = lctx.fn_arity.find(*bound); ait != lctx.fn_arity.end()) {
+            lctx.fn_arity[now] = ait->second;
+          }
+          return record(now);
         }
         return record(*bound);
       }

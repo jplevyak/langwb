@@ -292,8 +292,9 @@ expr += "[a-zA-Z_][a-zA-Z0-9_]*" ':=' expr                right(0) core(assign, 
 ```
 
 `var` is `define` without `const`, so it can be assigned. A `var` that a
-closure captures is boxed, so the closure and the function that declared it
-share one variable, as `make_counter` in the program shows.
+closure captures and that may be assigned afterwards (or by the closure) is
+boxed, so the closure and the function that declared it share one variable,
+as `make_counter` in the program shows.
 
 A `let` with several bindings, `let val a = 2; val b = a * 10; fun f(x) =
 x + b in f(a) end`, needs no macro. The right-recursive non-terminal

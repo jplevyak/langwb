@@ -444,6 +444,15 @@ static Vec<PNode *> *match_prim_chain(Fun *f) {
     chain.add(n);
   }
   if (chain.n < 2) return nullptr;  // single SEND is handled by the existing matcher
+  // fa_all_PNodes is collected backwards from the exit: put the chain in the
+  // order it runs. (Read as it came, sends that depend on each other failed the
+  // checks below, and ones that don't, two prints, were spliced in reverse.)
+  Vec<PNode *> ordered;
+  int steps = f->fa_all_PNodes.n;
+  for (PNode *n = f->entry; n && steps-- >= 0; n = n->cfg_succ.n == 1 ? n->cfg_succ[0] : nullptr)
+    if (chain.in(n)) ordered.add(n);
+  if (ordered.n != chain.n) return nullptr;  // not a straight line
+  chain.move(ordered);
 
   // Each chain SEND's rvals must reach: a formal of fn, a constant, or
   // an earlier chain element's lval. No reads from later sends or globals.

@@ -6880,6 +6880,25 @@ expect_eval "local_fn_chain" 'def f = fn(n) => { def a = fn(k) => b(k) + 1; def 
 { println(f(3)); println(f(4)); 0 }' "$(printf '15\n19\n0')"
 expect_eval "local_fn_chain_recursive" 'def f = fn(n) => { def a = fn(k) => b(k) + 1; def b = fn(k) => c(k) + 1; def c = fn(k) => d(k) + n; def d = fn(k) => if k > 0 then a(k - 1) else 0; a(n) + d(n) };
 { println(f(3)); 0 }' "$(printf '35\n0')"
+# A variable is boxed only if it may be assigned after a closure captured it,
+# or by one (MU-23): each way it may, and ones where it can't.
+_BOX() { expect_eval "closure_var_$1" "$2" "$3"; }
+_BOX assigned_after 'let x = 1 in let g = fn(u) => x in { x = 2; g(0) }' 2
+_BOX assigned_before 'let x = 1 in { x = 2; let g = fn(u) => x in g(0) }' 2
+_BOX assigned_inside 'let x = 1 in let g = fn(u) => { x = x + 1; x } in { g(0); g(0); x }' 3
+_BOX next_turn 'let x = 1 in let i = 0 in let s = 0 in { while i < 3 do { x = x + 1; let g = fn(u) => x in s = s + g(0); i = i + 1 }; s }' 9
+_BOX kept_over_a_turn 'let x = 1 in let i = 0 in let g = fn(u) => 0 in let r = 0 in { while i < 2 do { x = x + 10; r = r + g(0); let h = fn(u) => x in g = h; i = i + 1 }; r + g(0) }' 42
+_BOX branches 'let x = 1 in { if x > 5 then let g = fn(u) => x in g(0) else { x = 7; x }; x }' 7
+_BOX after_a_branch 'let x = 1 in let r = 0 in let g = fn(u) => 0 in { if x < 5 then g = fn(u) => x else 0; x = 7; g(0) }' 7
+_BOX definitions_first '{ let x = 1 in { x = 2; def g = fn(u) => x; g(0) } }' 2
+_BOX in_its_own_value 'let g = fn(u) => 5 in { g = let h = g in fn(u) => h(0) + 1; g(0) }' 6
+# An operand is what it was when it was evaluated (MU-24).
+_BOX operand 'let x = 1 in x + { x = 3; x }' 4
+_BOX argument 'let f = fn(a, b) => a * 10 + b in let x = 1 in f(x, { x = 3; x })' 13
+_BOX operand_captured 'let x = 1 in let r = x + { x = 3; x } in let g = fn(u) => x in r * 10 + g(0)' 43
+# Statements of an inlined function run in order (MU-25: IFA's inliner read
+# the function's nodes backwards).
+expect_eval "inlined_in_order" 'let v = 9 in let g = fn(a) => { println(77); println(v + 0); println(44); 6 } in { g(v); v = 3; v }' "$(printf '77\n9\n44\n3')"
 # Step 22 M3: random programs (tests/own_must_random.py) found these. Drops:
 # a part a match doesn't name, a variant with no fields freed, a value two
 # contours of a function disagree on, a flag's mark left on a copy of a
@@ -6894,6 +6913,7 @@ own22_run() {  # name, program, expected output: plainly, by the oracle, without
   done
 }
 while IFS='|' read -r name want prog; do own22_run "$name" "${prog//@/|}" "$want"; done <<'OWN'
+empty_then_captured|1 101 0|fn f(c) { let v = None; if c > 0 { v = Some(Tx(1)); 0 } else { 0 }; let g = || { match v { Some(x) => { commit(x); 0 }, None => 0 }; 0 }; g(); 0 } fn main() { f(0); f(1); 0 }
 unnamed_part|1 101 102 0|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, _) => { commit(v); 0 } }; 0 }
 other_arm|1 101 102 0|fn f(e) { match e { A(v) => { commit(v); 0 }, B(_, k) => k, C => 0 } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }
 catch_all|1 101 102 0|fn f(e) { match e { A(v) => { commit(v); 0 }, _ => 0 } } fn main() { f(A(Tx(1))); f(B(Tx(2), 3)); f(C); 0 }

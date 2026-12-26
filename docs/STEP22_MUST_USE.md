@@ -289,6 +289,29 @@ soon as it was made.
   (Real depths also worked, but made 1 or 2 needless copies of a function in 4
   of 50 example programs.)
 
+- **MU-23 (fixed after M3). A captured variable forgot when it was empty.**
+  `let v = None; if c { v = Some(Tx(1)); }` was rejected ("overwritten while it
+  may hold a Tx") when a closure used `v` later, and so was a `match` of it on
+  one path. A variable both assigned and captured was kept in a box, and the
+  analysis knows of a box only all it ever holds. *Fixed* (general,
+  `ResolutionInfo` in `bridge.cc`): a closure copies what it captures, so a box
+  is needed only if a closure assigns the variable, or it may be assigned after
+  one captured it (a loop's next turn, and a block's definitions being made
+  before its statements, count). `tests/closure_random.py` checks it, with
+  random programs against an interpreter in which every variable is shared.
+  Still rejected: a variable the closure itself assigns.
+- **MU-24 (fixed after M3). An operand was read too late.** `x + { x = 3; x }`
+  with `x` 1 gave 6, not 4, in any language: an operand that is a variable was
+  read with the last one. A box hid it, so MU-23 would have shown it more
+  often. *Fixed:* an operand a later one assigns is copied when it is read.
+- **MU-25 (fixed after M3, `ifa/`). An inlined function ran backwards.** IFA's
+  inliner for a function of several primitive calls read its nodes from the
+  exit back, so `{ println(1); println(2); 6 }`, called once with its result
+  unused, printed 2 first; calls that need each other's results failed its
+  checks and were never inlined. *Fixed* (`match_prim_chain`,
+  `ifa/optimize/inline.cc`): the order is the control flow's. pyc's copy of
+  `ifa/` has the same bug.
+
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
 move, hold and finish values, and doesn't judge them itself: each value
@@ -309,6 +332,12 @@ rejected, and 1 rejected with no run that forgets: its `drop` is in a branch
 no run reaches (the `else` of an `if c > 0` inside another `if c > 0`).
 pyc, which shares `ifa/`, passes the same 685 end-to-end tests with MU-20's
 change; it moved the C emitted for 2 of its programs, both still right.
+
+With MU-23 fixed too, 2 of the 7 false errors kept from seeds 71 to 83 are
+gone. The other 5 are right by the rule's lights: four have code that would
+forget a value on a path that can't happen (`if c { .. } else { if c { drop(v) } }`,
+which the rule doesn't try to see), and one copies a `Tx`, which the runs
+don't count as making one.
 
 **M2's result.** An error says how the value would be lost: at its scope's
 end, overwritten, thrown away, dropped after a call that only read it, in a
