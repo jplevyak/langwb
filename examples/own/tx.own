@@ -1,0 +1,22 @@
+#lang own
+# Rule 13: a transaction must be committed or rolled back. A `Tx` is let go
+# only by a `drop(t)` written in `commit` or `rollback`; anywhere else Own
+# would drop one, the program is an error.
+type Tx = Tx(id, amount);
+must Tx by commit, rollback;
+
+fn commit(t) { println(t.id); drop(t); }
+fn rollback(t) { println(0 - t.id); drop(t); }
+
+# Every path finishes `t`.
+fn transfer(id, amount, limit) {
+  let t = Tx(id, amount);
+  if t.amount > limit { rollback(t); } else { commit(t); };
+  0
+}
+
+fn main() {
+  transfer(1, 50, 100);      # 1
+  transfer(2, 500, 100);     # -2
+  0
+}

@@ -1,0 +1,20 @@
+#lang own
+# Rule 13 and what holds a must-use value: a list of transactions is
+# finished by taking it apart.
+type Tx = Tx(id);
+type List = Nil | Cons(head, tail);
+must Tx by commit;
+
+fn commit(t) { println(t.id); drop(t); }
+fn begin(n) { if n == 0 { Nil } else { Cons(Tx(n), begin(n - 1)) } }
+fn commit_all(l) {
+  match l {
+    Nil => 0,
+    Cons(t, rest) => { commit(t); commit_all(rest) }
+  }
+}
+
+fn main() {
+  commit_all(begin(3));      # 3 2 1
+  0
+}

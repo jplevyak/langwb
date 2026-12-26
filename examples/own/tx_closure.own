@@ -1,0 +1,14 @@
+#lang own
+# Rule 13 through a closure: it keeps the transaction, so calling it is
+# what finishes one.
+type Tx = Tx(id);
+must Tx by commit;
+
+fn commit(t) { println(t.id); drop(t); }
+
+fn main() {
+  let t = Tx(7);
+  let done = || { commit(t); 0 };
+  done();                    # 7
+  0
+}

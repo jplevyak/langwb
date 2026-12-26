@@ -249,8 +249,9 @@ for_syntax own_copy_args => fn(t, k, n) =>
 for_syntax own_ctor_hole => fn(t) => cat3("__ctor_", own_ctor_of(t), "__");
 for_syntax own_copy_ctor => fn(t) =>
   let n = analysis_record_field_count(t) in
-  if n == 0 then own_ctor_hole(t)
-  else cat3(own_ctor_hole(t), "(", cat3(own_copy_args(t, 0, n), ")", ""));
+  let c = if n == 0 then own_ctor_hole(t)
+          else cat3(own_ctor_hole(t), "(", cat3(own_copy_args(t, 0, n), ")", "")) in
+  if own_must_n(t) == 0 then c else cat3(cat3("{ ", own_must_text(t, 0), ""), c, " }");
 for_syntax own_dispatch => fn(set) =>
   let t = own_first(set, " ") in
   if string_length(own_rest(set, " ")) == 0 then own_copy_ctor(t)
@@ -337,6 +338,7 @@ for_syntax own_all_handles => fn(set) =>
 analysis_macro own_copy =>
   let e = syntax_argument(syntax_form(), 0) in
   let set = own_node_set(e, 0, "") in
+  let site = own_must_site(e, 1) in
   if string_length(set) == 0 then syntax_form()
   else if own_copy_set_ok(set) then
     own_bind_ctors(
@@ -439,6 +441,7 @@ for_syntax own_types_need_drop => fn(ts, seen) =>
     let t = own_first(ts, " ") in
     if own_is_handle_type(t) then own_types_need_drop(own_rest(ts, " "), seen)
     else if own_has_user_drop(t) then true
+    else if own_must_n(t) != 0 then true
     else if own_fields_need_drop(t, 0, seen) then true
     else own_types_need_drop(own_rest(ts, " "), seen);
 for_syntax own_fields_need_drop => fn(t, k, seen) =>
@@ -683,6 +686,7 @@ for_syntax own_dcall => fn(set, arg) =>
 for_syntax own_dplain => fn(set) =>
   if string_length(own_rest(set, " ")) != 0 then false
   else if own_has_user_drop(set) then false
+  else if own_must_n(set) != 0 then false
   # (One rule 8 shares has other holders: its glue releases first, FN-39.)
   else if own_type_counted(set) then false
   else if analysis_record_field_count(set) <= 0 then false
@@ -700,17 +704,20 @@ for_syntax own_dctor => fn(t) =>
   else own_dctor_body(t);
 for_syntax own_dctor_body => fn(t) =>
   let n = own_part_count(t) in
-  cat3(cat3("{ ", if own_has_user_drop(t) then own_duser(t) else "", ""),
+  cat3(cat3("{ ", own_must_text(t, if compile_time_get("own_must_top") == 0 then 0 else compile_time_get_syntax("own_must_call")),
+            if own_has_user_drop(t) then own_duser(t) else if own_must_n(t) == 0 then "" else own_dstate(t, "")),
        own_dfields(t, 0, if n < 0 then 0 else n),
        # (A plain function, a closure type with no captures, is no memory.)
        if (if own_frees(0) then n != 0 else false) then "own_rt_free(__v__); 0 }" else "0 }");
 for_syntax own_duser => fn(t) =>
   # A variant with no fields is one object (Step 19 W3): the oracle's state
   # by address can't tell its drops apart, and it holds nothing to check.
+  own_dstate(t, cat3(own_dhole(t), "(__v__); ", ""));
+for_syntax own_dstate => fn(t, call) =>
   if (if own_oracle(0) then analysis_record_field_count(t) != 0 else false) then
     cat3(cat3("if own_rt_state(__v__) == 2 ", own_trap(cat3("a ", own_ctor_of(t), " dropped twice"), "its drop"), " else { 0 }; "),
-         cat3(own_dhole(t), "(__v__); ", ""), "own_rt_set_state(__v__, 2); ")
-  else cat3(own_dhole(t), "(__v__); ", "");
+         call, "own_rt_set_state(__v__, 2); ")
+  else call;
 # Closures of several functions that agree: dropped alike.
 for_syntax own_dclosures => fn(set, k, n) =>
   if k >= n then ""
@@ -752,7 +759,10 @@ for_syntax own_dgen => fn(set, outer) =>
   let inner = own_add_word(outer, own_dkey(set), " ") in
   cat3(cat3("fn ", own_dkey(set), "(__v__) { "),
        own_dgen_children(own_dchildren(own_dset_children(set, "")), inner),
-       cat3(own_ddispatch(set), " }", ""));
+       # (Only the value itself is finished by a `drop(x)`, not what it holds.)
+       (let top = compile_time_set("own_must_top", if string_length(outer) == 0 then compile_time_get("own_must_by_call") else 0) in
+        let d = own_ddispatch(set) in
+        let end = compile_time_set("own_must_top", 0) in cat3(d, " }", "")));
 for_syntax own_dgen_children => fn(sets, outer) =>
   if string_length(sets) == 0 then ""
   else
@@ -761,8 +771,13 @@ for_syntax own_dgen_children => fn(sets, outer) =>
     else cat3(own_dgen(set, outer), " ", own_dgen_children(own_rest(sets, "|"), own_add_word(outer, own_dkey(set), " ")));
 # The glue's text for a value of node `e`'s set, applied to the variable
 # named `arg` ("" when nothing needs dropping).
-for_syntax own_drop_text => fn(e, arg) =>
+for_syntax own_drop_text => fn(e, arg) => own_drop_text_by(e, arg, 0);
+# (`call`: the program's `drop(x)`, or 0.)
+for_syntax own_drop_text_by => fn(e, arg, call) =>
   let set = own_node_set(e, 0, "") in
+  let site = own_must_site(e, 0) in
+  let by = if call == 0 then compile_time_set("own_must_by_call", 0)
+           else { compile_time_set_syntax("own_must_call", call); compile_time_set("own_must_by_call", 1) } in
   if (if own_drop_set_ok(set) then own_set_needs_glue(set, "") else false) then
     (if string_equal(set, "string") then cat3("{ own_rt_unref(", arg, "); 0 }")
      else if own_dplain(set) then cat3("{ own_rt_free(", arg, "); 0 }")
@@ -796,6 +811,145 @@ form_macro drop_item =>
   compile_time_set("own_drops", 1);
   syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),
                  "__dropname__", syntax_unhygienic_identifier(cat3("__drop_", ctor, "")))
+  };
+
+# ---------------------------------------------------------------------------
+# Rule 13 (Step 22): `must Tx by commit, rollback;`. A `Tx` is let go only by
+# a `drop(x)` written in `commit` or `rollback`. All drops are written by the
+# glue, so the glue is where one is missed: where it lets go of a must-use
+# value it leaves `own_must_lost(v, k)`, `k` the number of the drop it was
+# written for, and `check output` reports each a must-use value reaches. (By
+# call: a field's types are kept per type, so a check on the marks would
+# blame a `Box(1, 2)` for another `Box`'s `Tx`.)
+#   own_must:Tx            how many functions finish a `Tx` (0: it isn't one)
+#   own_must_by:Tx:<i>     their names (nodes)
+#   own_musts, own_must_type:<i>   the declarations
+#   own_must_at:<k>, own_must_how:<k>   a drop's node, and 1 for a copy
+prim own_must_lost transfer => { transfer_keeps(0); transfer_result_int64() };
+for_syntax own_must_n => fn(t) => compile_time_get(cat3("own_must:", own_ctor_of(t), ""));
+for_syntax own_must_key => fn(ctor, i) => cat3(cat3("own_must_by:", ctor, ":"), int64_to_string(i), "");
+form_macro must_item =>
+  let c = syntax_form() in
+  let ctor = syntax_text(syntax_child(c, 1)) in
+  let k = compile_time_get("own_musts") in {
+    compile_time_set("own_musts", k + 1);
+    compile_time_set_syntax(cat3("own_must_type:", int64_to_string(k), ""), syntax_child(c, 1));
+    own_must_note(ctor, syntax_children_named(syntax_child(c, 3), "must_name"), compile_time_get(cat3("own_must:", ctor, "")));
+    syntax_template("stmt", "0")
+  };
+for_syntax own_must_note => fn(ctor, ns, i) =>
+  if is_nil(ns) != 0 then compile_time_set(cat3("own_must:", ctor, ""), i)
+  else {
+    compile_time_set_syntax(own_must_key(ctor, i), head(ns));
+    own_must_note(ctor, tail(ns), i + 1)
+  };
+for_syntax own_must_by => fn(ctor, i) => syntax_text(compile_time_get_syntax(own_must_key(ctor, i)));
+# "commit", "commit or rollback", "a, b or c".
+for_syntax own_must_names => fn(ctor, i) =>
+  let n = compile_time_get(cat3("own_must:", ctor, "")) in
+  if i >= n then ""
+  else cat3(own_must_by(ctor, i), if i + 2 < n then ", " else if i + 2 == n then " or " else "", own_must_names(ctor, i + 1));
+# The `drop`s written in function `f` are marked with its name.
+for_syntax own_must_mark => fn(n, i, key) =>
+  if i >= syntax_child_count(n) then 0
+  else {
+    let c = syntax_child(n, i) in {
+      if own_call_of(c, "own_drop") then syntax_annotate(own_unwrap(c), key, 1) else 0;
+      own_must_mark(c, 0, key)
+    };
+    own_must_mark(n, i + 1, key)
+  };
+# May the `drop(x)` at `call` (0: a drop Own wrote) finish a `t`?
+for_syntax own_must_done => fn(t, call, i) =>
+  if call == 0 then false
+  else if i >= own_must_n(t) then false
+  else if syntax_property(call, cat3("own_in:", own_must_by(own_ctor_of(t), i), "")) != 0 then true
+  else own_must_done(t, call, i + 1);
+# A drop (or a copy, `how` 1) of `e`, whose glue is written next.
+for_syntax own_must_site => fn(e, how) =>
+  if compile_time_get("own_musts") == 0 then 0
+  else
+    let k = compile_time_get("own_must_site") + 1 in
+    let ks = int64_to_string(k) in {
+      compile_time_set("own_must_site", k);
+      compile_time_set_syntax(cat3("own_must_at:", ks, ""), e);
+      compile_time_set(cat3("own_must_how:", ks, ""), how)
+    };
+for_syntax own_must_text => fn(t, call) =>
+  if own_must_n(t) == 0 then ""
+  else if own_must_done(t, call, 0) then ""
+  else cat3("own_must_lost(__v__, ", int64_to_string(compile_time_get("own_must_site")), "); ");
+# The markers a must-use value reaches, in the final program.
+for_syntax own_must_find => fn(n, i) =>
+  if own_call_of(n, "own_must_lost") then
+    (let u = own_unwrap(n) in
+     let t = own_must_among(syntax_argument(u, 0), 0) in
+     if string_length(t) == 0 then 0 else own_must_report(syntax_text(syntax_argument(u, 1)), own_ctor_of(t)))
+  else if i >= syntax_child_count(n) then 0
+  else { own_must_find(syntax_child(n, i), 0); own_must_find(n, i + 1) };
+for_syntax own_must_among => fn(e, i) =>
+  if i >= analysis_type_count(e) then ""
+  else if own_must_n(analysis_type_name(e, i)) != 0 then analysis_type_name(e, i)
+  else own_must_among(e, i + 1);
+# (Once for each place: a copy of a function has its own marker.)
+for_syntax own_must_report => fn(k, ctor) =>
+  let e = compile_time_get_syntax(cat3("own_must_at:", k, "")) in
+  let once = cat3("own_must_said:", syntax_location(e), ctor) in
+  if compile_time_get(once) != 0 then 0
+  else {
+    compile_time_set(once, 1);
+    let x = own_shown(e) in
+    let must = cat3(cat3(own_a(ctor), ctor, " must go to "), own_must_names(ctor, 0), " (rule 13)") in
+    if compile_time_get(cat3("own_must_how:", k, "")) == 1
+    then syntax_error(e, cat3(cat3(x, " can't be copied: ", must), "", ""))
+    else syntax_error(e, cat3(x, " may not be finished: ", must))
+  };
+# `e` for a message: "this value" when it is a name of Own's.
+for_syntax own_shown => fn(e) =>
+  if own_index(syntax_text(e), "__", 0) >= 0 then "this value"
+  else if own_root(e) != 0 then own_q(own_place_text(e))
+  else "this value";
+for_syntax own_a => fn(s) => if own_index("AEIOU", string_slice(s, 0, 1), 0) >= 0 then "an " else "a ";
+# `main`'s result is dropped by nothing.
+for_syntax own_must_main => fn(rhs) =>
+  let b = syntax_core_child(own_unwrap(rhs), "body") in
+  let t = own_must_reach(own_node_set(b, 0, ""), "") in
+  if string_length(t) == 0 then 0
+  else syntax_error(b, cat3(cat3("main's result may hold ", cat3(own_a(own_ctor_of(t)), own_ctor_of(t), ""), ", which nothing finishes: it must go to "),
+                            own_must_names(own_ctor_of(t), 0), " (rule 13)"));
+for_syntax own_must_reach => fn(set, seen) =>
+  if string_length(set) == 0 then ""
+  else
+    let t = own_first(set, " ") in
+    let rest = own_rest(set, " ") in
+    if own_has_word(seen, t, " ") then own_must_reach(rest, seen)
+    else if own_must_n(t) != 0 then t
+    else
+      let f = own_must_reach_parts(t, 0, own_add_word(seen, t, " ")) in
+      if string_length(f) > 0 then f else own_must_reach(rest, own_add_word(seen, t, " "));
+for_syntax own_must_reach_parts => fn(t, k, seen) =>
+  if k >= own_part_count(t) then ""
+  else
+    let f = own_must_reach(own_part_set(t, k), seen) in
+    if string_length(f) > 0 then f else own_must_reach_parts(t, k + 1, seen);
+# Each declaration names a constructor and functions the program has.
+for_syntax own_must_declared => fn(k) =>
+  if k >= compile_time_get("own_musts") then 0
+  else {
+    let c = compile_time_get_syntax(cat3("own_must_type:", int64_to_string(k), "")) in {
+      if string_equal(syntax_identifier_kind(c), "constructor") then 0
+      else syntax_error(c, cat3("must: ", own_q(syntax_text(c)), " is not a constructor"));
+      own_must_declared_by(syntax_text(c), 0)
+    };
+    own_must_declared(k + 1)
+  };
+for_syntax own_must_declared_by => fn(ctor, i) =>
+  if i >= compile_time_get(cat3("own_must:", ctor, "")) then 0
+  else {
+    let f = compile_time_get_syntax(own_must_key(ctor, i)) in
+    if compile_time_get(cat3("own_fn:", syntax_text(f), "")) != 0 then 0
+    else syntax_error(f, cat3("must: ", own_q(syntax_text(f)), " is not a function of the program"));
+    own_must_declared_by(ctor, i + 1)
   };
 
 # A `let` the checker marked: `{ let x = e; let r = { body }; drop(x); r }`.
@@ -1347,7 +1501,7 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     let m = own_walk(syntax_core_child(u, "test"), moved) in
     let a = own_consume(syntax_core_child(u, "then"), into, k, m) in
     let b = own_consume(syntax_core_child(u, "else"), into, k, m) in {
-      own_paths(a, b, m);
+      own_paths_if(u, a, b, m);
       own_append(a, b)
     }
   else if syntax_core_form_is(u, "let") then
@@ -1912,6 +2066,22 @@ for_syntax own_among => fn(ids, id) =>
   if is_nil(ids) != 0 then false
   else if syntax_free_identifiers_equal(head(ids), id) then true
   else own_among(tail(ids), id);
+# (A branch the analysis never reached, its test being a constant, is not a
+# path: a value moved on the other is moved. Step 22.)
+for_syntax own_paths_if => fn(n, a, b, before) => {
+  if own_unreached(syntax_core_child(n, "else")) then 0 else own_one_path(a, b, before);
+  if own_unreached(syntax_core_child(n, "then")) then 0 else own_one_path(b, a, before);
+  0
+};
+# No call in it has a value. (One with no call may be reached. Asking for a
+# constant instead would split the function by caller: MU-9.)
+for_syntax own_unreached => fn(n) => own_calls_reached(n, 0, 0) == 1;
+for_syntax own_calls_reached => fn(n, i, acc) =>  # 0 no call, 1 none reached, 2 some
+  if acc == 2 then 2
+  else if syntax_core_form_is(n, "lambda") then acc
+  else if i >= syntax_child_count(n) then
+    (if syntax_core_form_is(n, "app") then (if analysis_type_count(n) > 0 then 2 else 1) else acc)
+  else own_calls_reached(n, i + 1, own_calls_reached(syntax_child(n, i), 0, acc));
 for_syntax own_paths => fn(a, b, before) => { own_one_path(a, b, before); own_one_path(b, a, before); 0 };
 
 for_syntax own_walk_children => fn(n, i, moved) =>
@@ -2474,7 +2644,7 @@ for_syntax own_walk => fn(n, moved) =>
     let m = own_walk(syntax_core_child(n, "test"), moved) in
     let a = own_walk(syntax_core_child(n, "then"), m) in
     let b = own_walk(syntax_core_child(n, "else"), m) in {
-      own_paths(a, b, m);
+      own_paths_if(n, a, b, m);
       own_append(a, b)
     }
   else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
@@ -2983,9 +3153,14 @@ check program => {
   own_lock_order(syntax_form(), false);
   # A type's `drop` may lock, and is called where Own writes the drops,
   # after the checks: with both, the final program is checked too (M4).
-  if (if compile_time_get("own_drops") != 0 then own_has_lock(syntax_form(), 0) else false) then analysis_check_output() else 0
+  if (if compile_time_get("own_musts") != 0 then true
+      else if compile_time_get("own_drops") != 0 then own_has_lock(syntax_form(), 0) else false) then analysis_check_output() else 0
 };
-check output => own_lock_order(syntax_form(), true);
+check output => {
+  own_lock_order(syntax_form(), true);
+  if compile_time_get("own_musts") == 0 then 0
+  else { own_must_declared(0); own_must_find(syntax_form(), 0) }
+};
 
 # A division whose divisor is always zero, in every call or in one, is an
 # error (Step 21). One that only may be zero is not reported: it stops the
@@ -2996,7 +3171,45 @@ check core binop '/' =>
   else let c = analysis_int_zero_call(d) in
     if c != 0 then syntax_error_note(d, "this divisor is always zero in one call", c, "in this call") else 0;
 
-check core define => own_note_drop(own_unwrap(syntax_core_child(syntax_form(), "bind")));
+check core define =>
+  let n = syntax_form() in
+  let b = own_unwrap(syntax_core_child(n, "bind")) in {
+    own_note_drop(b);
+    if compile_time_get("own_musts") == 0 then 0
+    else {
+      compile_time_set(cat3("own_fn:", syntax_text(b), ""), 1);
+      own_must_mark(n, 0, cat3("own_in:", syntax_text(b), ""))
+    }
+  };
+# (`main` is a function of the expression that calls it: `main_item`.)
+check core letrec =>
+  if compile_time_get("own_musts") == 0 then 0
+  else if syntax_text_is(own_unwrap(syntax_core_child(syntax_form(), "bind")), "main")
+  then own_must_main(syntax_core_child(syntax_form(), "rhs")) else 0;
+# MU-7: a record read out of a value made for the read (`mk().w`): nothing
+# holds the value, and dropping it would drop `w` too, so what else it holds
+# would never be dropped.
+check core field =>
+  let n = syntax_form() in
+  let o = own_unwrap(syntax_core_child(n, "obj")) in
+  if own_owned(n) == false then 0
+  else if own_is_fresh(o) == false then 0
+  else if own_rest_needs_drop(own_node_set(o, 0, ""), syntax_text(syntax_core_child(n, "field"))) == false then 0
+  else syntax_error(n, cat3("this takes ", own_q(syntax_text(syntax_core_child(n, "field"))),
+                            " out of a value nothing holds, and the rest of it would never be dropped: bind it first (let x = ...;)"));
+for_syntax own_rest_needs_drop => fn(set, f) =>
+  if string_length(set) == 0 then false
+  else
+    let t = own_first(set, " ") in
+    if own_is_handle_type(t) then own_rest_needs_drop(own_rest(set, " "), f)
+    else if (if own_has_user_drop(t) then true else own_must_n(t) != 0) then true
+    else if own_other_part_needs_drop(t, f, 0) then true
+    else own_rest_needs_drop(own_rest(set, " "), f);
+for_syntax own_other_part_needs_drop => fn(t, f, k) =>
+  if k >= analysis_record_field_count(t) then false
+  else if string_equal(analysis_record_field_name(t, k), f) then own_other_part_needs_drop(t, f, k + 1)
+  else if own_types_need_drop(own_field_set(t, k, 0, ""), "") then true
+  else own_other_part_needs_drop(t, f, k + 1);
 check core lambda =>
   let lam = syntax_form() in
   let body = syntax_core_child(lam, "body") in
@@ -3044,7 +3257,7 @@ analysis_macro own_drop =>
   if (if own_all_records(own_node_set(e, 0, "")) then false else analysis_function_capture_count(own_unwrap(e)) > 0)
   then own_drop_closure(own_unwrap(e), 0, analysis_function_capture_count(own_unwrap(e)))
   else
-  let text = own_drop_text(e, "__arg__") in
+  let text = own_drop_text_by(e, "__arg__", syntax_form()) in
   if string_length(text) == 0 then syntax_template("expr", "{ $1; 0 }", e)
   else own_bind_drops(syntax_replace(syntax_parse("expr", text), "__arg__", syntax_template("expr", "own_kept($1)", e)),
                       own_reach_of(e));
@@ -3235,7 +3448,7 @@ analysis_form_macro setf_e =>
 for_syntax own_born => fn(c) =>
   if own_oracle(0) == false then c
   else if own_is_constructor_call(c) == false then c
-  else if own_has_user_drop(analysis_type_name(c, 0)) == false then c
+  else if (if own_has_user_drop(analysis_type_name(c, 0)) then true else own_must_n(analysis_type_name(c, 0)) != 0) == false then c
   else {
     let k = own_born_id(0) in {
       syntax_annotate(c, "own_born_src", k);
@@ -3268,6 +3481,7 @@ for_syntax own_droppable_user => fn(e) => own_any_user_drop(own_node_set(e, 0, "
 for_syntax own_any_user_drop => fn(ts) =>
   if string_length(ts) == 0 then false
   else if own_has_user_drop(own_first(ts, " ")) then true
+  else if own_must_n(own_first(ts, " ")) != 0 then true
   else own_any_user_drop(own_rest(ts, " "));
 # ... and none of its fields is read after its drop. A read whose object
 # holds an inner read (already rewritten: `a.b.c`) is named by its field.
@@ -3529,10 +3743,14 @@ grammar {
   stmt := 'fn' "[a-zA-Z_][a-zA-Z0-9_]*" fn_rhs                        core(define, bind=1, rhs=2)
         | main_item                                                    core(passthrough)
         | drop_item                                                    core(passthrough)
+        | must_item                                                    core(passthrough)
         | expr                                                         core(passthrough);
   main_item : 'fn' 'main' '(' ')' block;
   drop_item : 'drop' "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')' block
             | 'drop' "[A-Z][a-zA-Z0-9_]*" block;
+  must_item : 'must' "[A-Z][a-zA-Z0-9_]*" 'by' must_names;
+  must_names : must_name | must_names ',' must_name;
+  must_name : "[a-zA-Z_][a-zA-Z0-9_]*";
   fn_rhs : '(' params? ')' block                                       core(lambda, bind=1, body=3);
   expr := if_e                                                         core(passthrough)
         | if1_e                                                        core(passthrough)

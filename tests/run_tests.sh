@@ -3514,7 +3514,7 @@ printf '#lang calc\nf(x) = 2x + 1;\nexport f;\n' > "$S125/clib.calc"
 printf 'import "ownlib.own";\ndef five = fn(u) => unbox(mk(5));\nexport five;\n' > "$S125/via_minilang.ml"
 expect_error "s125_import_other_lang_own_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/ownlib.own";\nunbox(mk(5))' "$S125")" \
-  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'define', check 'lambda', check 'output', … would not run on it"
+  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'define', check 'field', check 'lambda', … would not run on it"
 expect_error "s125_import_other_lang_calc_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/clib.calc";\nf(3)' "$S125")" \
   "clib.calc:1:0: error: a module in 'calc' can't be imported into a program in 'mlite': calc's analysis macro 'qtimes'"
@@ -6714,6 +6714,126 @@ shared_bump_bad|error: can't lend 't.v' mutably: 't' is a shared borrow (rule 4)
 shared_part_bad|error: can't assign to 'b.v' while 'o' borrows|fn main() { let b = Box(Tx(1), 1); let t = &b; let o = t.v; b.v = Tx(2); println(o.id); 0 }
 path_keep_bad|error: can't move 'b.v.v' out: only a variable's own field can be|fn main() { let b = Box(Box(Tx(1), 2), 1); keep(b.v.v); 0 }
 path_borrow_bad|(rule 4)|fn main() { let b = Box(Box(Tx(1), 2), 1); let r = &b.v.v; b.v.v = Tx(2); println(r.id); 0 }
+OWN
+wait_for_tests
+
+# Step 22 M1: rule 13 (`must Tx by commit, rollback;`), for every way a value
+# can end. An accepted program runs alike under the oracle, which finds a
+# must-use value that is never finished, or finished twice.
+for prog in tx tx_list tx_state tx_closure; do expect_file "s22_$prog" "examples/own/$prog.own"; done
+expect_file_error "s22_tx_bad" examples/own/tx_bad.own "10:6: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)"
+expect_file_error "s22_tx_list_bad" examples/own/tx_list_bad.own "error: 'rest' may not be finished: a Tx must go to commit (rule 13)"
+expect_file_error "s22_tx_state_bad" examples/own/tx_state_bad.own "error: 'c' may not be finished: an Open must go to close (rule 13)"
+expect_file_error "s22_tx_closure_bad" examples/own/tx_closure_bad.own "error: 't' may not be finished: a Tx must go to commit (rule 13)"
+must22() {
+  cat <<'OWN'
+#lang own
+type Tx = Tx(id);
+type Box = Box(v, w);
+type List = Nil | Cons(head, tail);
+type Opt = None | Some(x);
+must Tx by commit, rollback;
+fn commit(t) { println(t.id); drop(t); }
+fn rollback(t) { println(0 - t.id); drop(t); }
+fn peek(t) { t.id }
+fn id(t) { t }
+OWN
+  printf '%s\n' "$1"
+}
+must22_run() {  # name, program, expected output
+  local got mode f="$STG/must22_$1.own"
+  must22 "$2" > "$f"
+  for mode in OWN_ORACLE=0 OWN_ORACLE=1; do
+    got="$(env "$mode" "$LANGWB" "$f" 2>&1 | grep -v "nothing calls it" | tr '\n' ' ')" || true
+    if [[ "$got" == "$3 " ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s22_must_$1 $mode]: expected '$3', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+}
+while IFS='|' read -r name want prog; do run_test_async must22_run "$name" "$prog" "$want"; done <<'OWN'
+assign|1 2 0|fn main() { let t = Tx(1); commit(t); t = Tx(2); commit(t); 0 }
+both|1 2 0|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, w) => { commit(v); commit(w); } }; 0 }
+boxclo|1 0|fn main() { let t = Tx(1); let b = Box(|| { commit(t); 0 }, 2); match b { Box(f, w) => f() }; 0 }
+clo|1 0|fn main() { let t = Tx(1); let f = || commit(t); f(); 0 }
+copybox|3 1 0|fn main() { let b = Box(3, 2); let c = copy(&b); println(c.v); let d = Box(Tx(1), 2); match d { Box(v, w) => commit(v) }; 0 }
+dropmust|1 101 0|drop Tx(id) { println(100 + id) } fn main() { let t = Tx(1); commit(t); 0 }
+flag|1 5 0|fn main() { let t = Tx(1); if t.id > 0 { commit(t); t = Tx(5); } else { 0 }; commit(t); 0 }
+id|1 0|fn main() { commit(id(Tx(1))); 0 }
+list|1 2 0|fn all(l) { match l { Nil => 0, Cons(h, t) => { commit(h); all(t) } } } fn main() { all(Cons(Tx(1), Cons(Tx(2), Nil))); 0 }
+loop|0 1 2 0|fn main() { let i = 0; while i < 3 { let t = Tx(i); commit(t); i = i + 1; }; 0 }
+mainconst|1 0|fn main() { let t = Tx(1); if 1 > 2 { println(5); } else { commit(t); }; 0 }
+mixed|2 3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); println(a.w); match b { Box(v, w) => commit(v) }; 0 }
+mixed2|3 0|fn main() { let a = Box(1, 2); drop(a); let b = Box(Tx(3), 2); match b { Box(v, w) => commit(v) }; 0 }
+one|1 0|fn main() { let t = Tx(1); commit(t); 0 }
+optlocal|3 0|fn main() { let o = Some(Tx(3)); match replace(o, None) { Some(v) => commit(v), None => 0 }; 0 }
+optnone|3 9 0|fn main() { let a = None; let b = Some(Tx(3)); match b { Some(v) => commit(v), None => 0 }; match a { None => println(9), Some(q) => commit(q) }; 0 }
+other|1 0|fn main() { let b = Box(1, 2); drop(b); let t = Tx(1); commit(t); 0 }
+out|1 2 0|fn main() { let b = Box(Tx(1), 2); match b { Box(v, w) => { commit(v); println(w); } }; 0 }
+param|1 -2 0|fn f(t, c) { if c > 0 { commit(t) } else { rollback(t) } } fn main() { f(Tx(1), 1); f(Tx(2), 0 - 1); 0 }
+paths|1 0|fn main() { let t = Tx(1); if t.id > 0 { commit(t); } else { rollback(t); }; 0 }
+paths2|1 0|fn main() { let t = Tx(1); let c = 5; if c > 0 { commit(t); } else { commit(t); }; 0 }
+paths3|1 -1 0|fn f(c) { let t = Tx(1); if c > 0 { commit(t); } else { rollback(t); }; 0 } fn main() { f(1); f(0 - 1); 0 }
+paths4|1 -1 0|fn f(c) { let t = Tx(1); if c > 0 { commit(t) } else { rollback(t) } } fn main() { f(1); f(0 - 1); 0 }
+paths5|1 -1 0|fn f(c) { let t = Tx(1); if c > 0 { commit(t); 0 } else { rollback(t); 0 }; 0 } fn main() { f(1); f(0 - 1); 0 }
+peek|1 1 0|fn main() { let t = Tx(1); println(peek(t)); commit(t); 0 }
+repl|1 2 0|fn main() { let b = Box(Tx(1), 2); commit(replace(b.v, Tx(2))); match b { Box(v, w) => commit(v) }; 0 }
+replace|1 -2 0|fn main() { let b = Box(Tx(1), 2); let r = &mut b; commit(replace(r.v, Tx(2))); match b { Box(v, w) => rollback(v) }; 0 }
+result|4 0|fn mk(i) { Tx(i) } fn main() { let t = mk(4); commit(t); 0 }
+retry|1 0|fn step(t, n) { if n == 0 { commit(t) } else { step(t, n - 1) } } fn main() { step(Tx(1), 3); 0 }
+state|5 0|type Conn = Open(fd) | Closed(why); must Open by close; fn close(c) { println(c.fd); drop(c); Closed(3) } fn main() { let c = Open(5); let d = close(c); 0 }
+state2|5 3 0|type Conn = Open(fd) | Closed(why); must Open by close; fn close(c) { match &c { Open(fd) => println(fd), Closed(w) => println(w) }; drop(c); Closed(3) } fn main() { let c = Open(5); c = close(c); c = close(c); 0 }
+task|1 0|fn main() { let t = Tx(1); scope { spawn { commit(t); } } 0 }
+tmpnum|2 1 0|fn mk() { Box(5, Box(2, 3)) } fn main() { let k = mk().w; println(k.v); commit(Tx(1)); 0 }
+twodecl|7 2 0|must Tx by abort; fn abort(t) { println(7); drop(t) } fn main() { abort(Tx(1)); commit(Tx(2)); 0 }
+unused|3 0|fn main() { println(3); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s22_must_${name}_bad" "$(must22 "$prog")" "$want"; done <<'OWN'
+assign|11:27: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); t = Tx(2); commit(t); 0 }
+box|11:16: error: 'b' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); println(b.w); 0 }
+boxclo|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let b = Box(|| { commit(t); 0 }, 2); println(b.w); 0 }
+cell|11:16: error: 'c' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let c = shared(Tx(1)); println(3); 0 }
+cellget|11:42: error: this value can't be copied: a Tx must go to commit or rollback (rule 13)|fn main() { let c = shared(Tx(1)); commit(get(c)); 0 }
+clo0|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); println(3); 0 }
+clo1|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); if peek(t) > 3 { f(); } else { 0 }; 0 }
+clo2|11:26: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn go(c) { let t = Tx(1); let f = || commit(t); if c > 3 { f(); } else { 0 }; 0 } fn main() { go(1); go(5); 0 }
+closcopy|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let b = Box(|| { commit(t); 0 }, 2); let c = copy(&b); 0 }
+copy|11:40: error: this value can't be copied: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let u = copy(&t); commit(t); commit(u); 0 }
+copybox|11:48: error: this value can't be copied: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); let c = copy(&b); match b { Box(v, w) => commit(v) }; match c { Box(v, w) => commit(v) }; 0 }
+ctor|11:12: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { Tx(1); println(5); 0 }
+deadmove|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); if 1 > 2 { commit(t); } else { println(5); }; 0 }
+drop|11:32: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); drop(t); 0 }
+dropbody|11:56: error: 'r' may not be finished: a Tx must go to commit or rollback (rule 13)|type R = R(q); drop R(q) { println(4) } fn main() { let r = R(Tx(1)); 0 }
+dropbox|11:40: error: 'b' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); drop(b); 0 }
+dropin|11:35: error: 'u' may not be finished: a Tx must go to commit or rollback (rule 13)|type U = U(t); fn finish(u) { drop(u) } must U by finish; fn main() { finish(U(Tx(1))); 0 }
+dropmust|11:50: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|drop Tx(id) { println(100 + id) } fn main() { let t = Tx(1); 0 }
+end|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); println(t.id); 0 }
+generic|11:21: error: 'x' may not be finished: a Tx must go to commit or rollback (rule 13)|fn discard(x) { drop(x) } fn main() { discard(Box(1, 2)); discard(Tx(1)); 0 }
+helper|11:17: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn fin(t) { drop(t) } fn main() { fin(Tx(1)); 0 }
+ignored|11:28: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn z(t) { 0 } fn main() { z(Tx(1)); 0 }
+list|11:16: error: 'l' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let l = Cons(Tx(1), Nil); println(3); 0 }
+loop|11:41: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let i = 0; while i < 3 { let t = Tx(i); i = i + 1; }; 0 }
+loopmove|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let i = 0; while i < 2 { if i == 5 { commit(t); t = Tx(2); } else { 0 }; i = i + 1; }; 0 }
+main|11:0: error: main's result may hold a Tx, which nothing finishes: it must go to commit or rollback (rule 13)|fn main() { Tx(1) }
+match|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); match t.id { 1 => commit(t), _ => println(5) }; 0 }
+mixed|11:35: error: 'b' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); println(a.w + b.w); 0 }
+mixedcalls|11:14: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn f(c) { let t = Tx(1); if c > 0 { commit(t); } else { if c > 5 { println(5); } else { println(6); } }; 0 } fn main() { f(1); f(0 - 1); 0 }
+mutex|11:34: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let m = mutex(Tx(1)); lock m as t { println(t.id); }; 0 }
+noctor|11:5: error: must: 'Foo' is not a constructor|must Foo by commit; fn main() { commit(Tx(2)); 0 }
+nofn|11:49: error: must: 'shut' is not a function of the program|type Conn = Open(fd) | Closed(why); must Open by shut; fn main() { let c = Closed(5); 0 }
+optmain|11:0: error: main's result may hold a Tx, which nothing finishes: it must go to commit or rollback (rule 13)|fn main() { Some(Tx(1)) }
+order|11:70: error: 't' was moved into 'return0' in an earlier iteration of the loop, at 11:70|fn f(c) { let t = Tx(1); while c > 0 { c = c - 1; if c == 2 { return0(t) } else { 0 }; }; 0 } fn return0(t) { commit(t) } fn main() { f(3); 0 }
+param|11:11: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn f(t, c) { if c > 0 { commit(t) } else { 0 } } fn main() { f(Tx(1), 1); f(Tx(2), 0 - 1); 0 }
+part|11:49: error: 'v' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); match b { Box(v, w) => println(w) }; 0 }
+partial|11:56: error: 'w' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, w) => commit(v) }; 0 }
+path|11:14: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn f(c) { let t = Tx(1); if c > 0 { commit(t); } else { println(5); }; 0 } fn main() { f(1); f(0 - 1); 0 }
+some|11:16: error: 'l' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let l = Some(Tx(1)); println(3); 0 }
+state|11:135: error: 'c' may not be finished: an Open must go to close (rule 13)|type Conn = Open(fd) | Closed(why); must Open by close; fn close(c) { println(c.fd); drop(c); Closed(3) } fn main() { let c = Open(5); c = Closed(1); 0 }
+store|11:35: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); b.v = Tx(2); match b { Box(v, w) => commit(v) }; 0 }
+temp|11:25: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { println(peek(Tx(1))); 0 }
+thrown|11:12: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { id(Tx(1)); 0 }
+tmpfield|11:54: error: this takes 'w' out of a value nothing holds, and the rest of it would never be dropped: bind it first (let x = ...;)|fn mk() { Box(Tx(1), Box(2, 3)) } fn main() { let k = mk().w; println(k.v); 0 }
+twice|11:45: error: 't' was moved into 'commit' at 11:34|fn main() { let t = Tx(1); commit(t); commit(t); 0 }
+unused|11:39: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn f(t) { println(3) } fn main() { let t = Tx(1); f(t); 0 }
+wild|11:35: error: this value may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), 2); match b { Box(_, w) => println(w) }; 0 }
 OWN
 wait_for_tests
 

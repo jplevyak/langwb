@@ -4,8 +4,8 @@
 > functions (a transaction: committed or rolled back). Own rejects a
 > program that may let one go any other way.
 >
-> **Status: M0 done (2026-12-25).** The bugs of §3, and three more like
-> them, are fixed; the spike answered §4. Rule 13 itself is M1's.
+> **Status: M0 and M1 done (2026-12-25).** The bugs of §3, and more like
+> them, are fixed; the spike answered §4; rule 13 is in Own.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 types can be linear. Own's types stay as they are, dropped where their
@@ -84,7 +84,7 @@ row is an ending rule 13 must see:
 | in a mutex | dropped with the last handle (didn't compile: §3) |
 | returned from `main` | never dropped |
 | in a field that holds a number elsewhere | dropped (was never: §3) |
-| in a temporary a record field is read from: `mk().w` | **never dropped** (MU-7) |
+| in a temporary a record field is read from: `mk().w` | an error (was never dropped: MU-7) |
 
 Taking one out of its holder (`match b { Box(v, w) => commit(v) }`,
 `commit(replace(b.v, Tx(2)))`, a recursive function over a list) already
@@ -165,7 +165,7 @@ In `examples/own/`, each with a `_bad` twin:
 | | Work | Done when |
 |---|---|---|
 | **M0** (done) | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
-| **M1** | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
+| **M1** (done) | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
 | **M2** | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
 | **M3** | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
 
@@ -207,10 +207,24 @@ soon as it was made.
   was read (`copy(&t).id`).
 - **MU-6 (open, loud). The oracle says `get(s).f` never drops its copy,**
   for a type with a `drop`. The program itself drops it.
-- **MU-7 (open, for M1). `mk().w`, with `w` a record, never drops the rest
-  of the temporary,** silently: the read would need to move `w` out. Rule
-  13 would miss it. Either move it out (free the shell and the other
-  fields) or make it an error, as `let b = mk(); b.w` is.
+- **MU-7 (fixed in M1: an error). `mk().w`, with `w` a record, never drops the rest
+  of the temporary,** silently: the read would need to move `w` out. It is
+  now an error when something else in the value has a `drop` or is
+  must-use, as `let b = mk(); b.w` is.
 - **MU-8 (open, loud).** `Box(|x| { x + n }, 2)` never called, with a
   `Box(Tx(3), 2)` in the program: `cannot resolve the call to '?'` at code
   generation.
+- **MU-9 (M1). Asking whether a value is a constant changed the program's
+  analysis:** `analysis_is_constant_bool` in a check has the analysis copy a
+  function for each caller, and the copies' marks disagreed (a flag set and
+  never declared). A branch the analysis never reached is now told by its
+  calls, none of which has a value. A dead branch with no call in it still
+  counts as reached, so `if 1 > 2 { 0 } else { commit(t) }` is wrongly
+  rejected.
+- **MU-10 (open, for M2). Some errors repeat:** a closure's `t` is reported
+  at its function's start and at the closure, and a mutex at its `lock` and
+  its variable.
+
+**M1's result.** 82 small programs, 47 of them wrong: each is accepted or
+rejected as §2 lists, and the 35 accepted run alike under the oracle, which
+now follows a must-use value even when its type has no `drop`.

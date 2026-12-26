@@ -1,0 +1,16 @@
+#lang own
+# tx_state.own's twin: an Open is overwritten.
+type Conn = Open(fd) | Closed(why);
+must Open by close;
+
+fn close(c) {
+  match &c { Open(fd) => println(fd), Closed(why) => println(0) };
+  drop(c);
+  Closed(1)
+}
+
+fn main() {
+  let c = Open(5);
+  c = Closed(2);
+  0
+}

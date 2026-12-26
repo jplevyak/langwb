@@ -223,6 +223,8 @@ fn main() {
   nothing that `b.f` owns.
 - A closure that keeps a value with a drop owns it: the value is dropped
   with the closure (at its scope's end) unless a call used the closure up.
+- A record read out of a value nothing holds (`mk().w`) is an error when
+  something else in that value has a `drop`: bind it first.
 - A value's fields are dropped after it (a `Log` closes its `File`), and a
   list of files closes each one.
 - `drop(x)` drops `x` now: it moves `x`.
@@ -254,6 +256,40 @@ fn main() {
   (Step 19 M3): a copy into a variable, a field or a result is one more
   holder, a holder's drop one less, and the last frees it (a cell's or a
   mutex's value with it). A call lends them.
+
+### Must-use values (rule 13)
+
+A `drop` suits a value with one sensible ending. A transaction has two,
+and which one is the program's decision, so forgetting it should be an
+error. `examples/own/tx.own`:
+
+```text
+type Tx = Tx(id, amount);
+must Tx by commit, rollback;
+
+fn commit(t) { println(t.id); drop(t); }
+fn rollback(t) { println(0 - t.id); drop(t); }
+```
+
+A `Tx` is let go only by a `drop(t)` written in `commit` or `rollback`.
+Anywhere else a drop would let one go, the program is an error:
+
+```text
+tx_bad.own:10:6: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)
+```
+
+- That covers every drop above: at a scope's end, on one path only, of an
+  overwritten value, after a call that only read it, of a value that holds
+  one (a list, a closure never called), and a `drop(t)` in another function.
+- It is by constructor: with `type Conn = Open(fd) | Closed(why)`,
+  `must Open by close;` asks nothing of a `Closed`.
+- Functions that pass, hold or return a `Tx` declare nothing. A value moves
+  out of what holds it with `match` or `replace`, as any other.
+- A `drop Tx(id) { ... }` still runs, at that `drop(t)`.
+- A must-use value can't be copied (so not read by `get`), kept in a cell or
+  a mutex to its end, or returned from `main`.
+- It says that no value is *forgotten*, not that `commit` is reached: a
+  program that stops (a division by zero) or never ends finishes nothing.
 
 ### Sharing (rule 8)
 
@@ -507,6 +543,15 @@ declarations, named as each declaration's own binder is (a check leaves it
 in the compile-time store, `compile_time_set_syntax`).
 A `drop` declaration registers its type in the compilation's compile-time
 store (`compile_time_set`), which the checker and the glue read.
+
+**Must-use values** (Step 22). All drops are written by the glue, so rule 13
+is checked there: where the glue lets go of a must-use value, it leaves a
+call to a primitive, `own_must_lost`, with the number of the drop it is for.
+`check output` reports each one a must-use value reaches in the final
+program. A `drop(x)` in a function that `must` names (`check core define`
+marks them) leaves none. A marker is analyzed per call, so a `Box(1, 2)`
+isn't blamed for another `Box`'s `Tx`. One that isn't reported has no code
+to run, so it can't go unnoticed.
 
 **Sharing and tasks** (Step 18). Rule 8 asks the analysis whether a value
 is written (`analysis_is_unwritten`, with the write and the call that

@@ -1,0 +1,19 @@
+#lang own
+# tx_list.own's twin: the rest of the list is dropped with one inside.
+type Tx = Tx(id);
+type List = Nil | Cons(head, tail);
+must Tx by commit;
+
+fn commit(t) { println(t.id); drop(t); }
+fn begin(n) { if n == 0 { Nil } else { Cons(Tx(n), begin(n - 1)) } }
+fn commit_all(l) {
+  match l {
+    Nil => 0,
+    Cons(t, rest) => { commit(t); 0 }
+  }
+}
+
+fn main() {
+  commit_all(begin(3));      # 3 2 1
+  0
+}

@@ -1,0 +1,17 @@
+#lang own
+# Rule 13 is by constructor: an `Open` connection must be closed, and a
+# `Closed` one may be dropped anywhere.
+type Conn = Open(fd) | Closed(why);
+must Open by close;
+
+fn close(c) {
+  match &c { Open(fd) => println(fd), Closed(why) => println(0) };
+  drop(c);
+  Closed(1)
+}
+
+fn main() {
+  let c = Open(5);
+  c = close(c);              # 5: `c` is moved, then holds a Closed
+  0
+}

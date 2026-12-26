@@ -1,0 +1,19 @@
+#lang own
+# tx.own's twin: one path forgets the transaction.
+type Tx = Tx(id, amount);
+must Tx by commit, rollback;
+
+fn commit(t) { println(t.id); drop(t); }
+fn rollback(t) { println(0 - t.id); drop(t); }
+
+fn transfer(id, amount, limit) {
+  let t = Tx(id, amount);
+  if t.amount > limit { println("later"); } else { commit(t); };
+  0
+}
+
+fn main() {
+  transfer(1, 50, 100);
+  transfer(2, 500, 100);
+  0
+}

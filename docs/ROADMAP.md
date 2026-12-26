@@ -150,7 +150,8 @@ Plan: [STEP21_INT_RANGES.md](STEP21_INT_RANGES.md). A pass after IFA gives each 
 ### Step 22 — Must-Use Values in Own (in progress)
 Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: a value that may be let go any other way is an error (rule 13), opt-in per constructor.
 - **M0 (done):** bugs in Own's drops: a `drop` skipped when a field holds a number elsewhere, cells and mutexes that couldn't hold a type with a `drop`, and a field moved out through a local borrow, a `lock` or a longer path, which was dropped twice. A spike chose where to check: the glue marks each place, and `check output` reports those a must-use value reaches.
-- **Next (M1):** the rule, for every way a value can end.
+- **M1 (done):** the rule, for every way a value can end; examples `tx`, `tx_list`, `tx_state`, `tx_closure`.
+- **Next (M2, M3):** messages (the path that forgets, the call that passes the value), then random programs against run time.
 
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.

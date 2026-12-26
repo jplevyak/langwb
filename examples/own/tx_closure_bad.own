@@ -1,0 +1,19 @@
+#lang own
+# tx_closure.own's twin: the closure is called on one path only.
+type Tx = Tx(id);
+must Tx by commit;
+
+fn commit(t) { println(t.id); drop(t); }
+
+fn finish(ready) {
+  let t = Tx(7);
+  let done = || { commit(t); 0 };
+  if ready > 0 { done(); } else { println("later"); };
+  0
+}
+
+fn main() {
+  finish(1);
+  finish(0);
+  0
+}
