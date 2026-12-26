@@ -458,6 +458,8 @@ objects of their own (Own's cells). Languages built on one inherit its
 declarations. IFA splits only where the program makes the distinction;
 it is IFA's `ifa_demand_store_separation`, `ifa_demand_site_separation`
 and `ifa_demand_root_separation` ([ifa/IFA.md](../ifa/IFA.md) §6).
+A macro can also ask by the program's own types:
+`analysis_separate_contents` (§7.1).
 
 ### 5.13 `assume loops terminate` (`.lang` only)
 
@@ -607,6 +609,7 @@ function*).
 | `syntax_annotate(n, k, v)` | sets property `k` on `n` itself, so a later stage sees it: a check (which runs on the analysis stage's first tree, before its macros rewrite it) can leave what it found for an analysis macro or hook, which reads it with `syntax_property` (Step 17 M4) |
 | `compile_time_set(key, v)`, `compile_time_get(key)` | the compilation's compile-time store: integers by name that one compile-time function leaves for another (a declaration's macro for a check); `0` when unset. Each compilation has its own (Step 17 M4) |
 | `compile_time_set_syntax(key, n)`, `compile_time_get_syntax(key)` | the same store for a node; `0` when unset. A handle is good for one call only, so an integer can't carry it (Step 22) |
+| `analysis_separate_contents(type)` | asks the analysis to keep apart, by what they hold, the objects that may hold a `type` (a constructor's name) at any depth, so `Some(Tx(1))` isn't merged with `Some(3)`. For a declaration's macro, which runs before the analysis; for the whole compilation. A language that asks nothing is unaffected (Step 22, Own's `must`) |
 | `compile_time_environment(name)` | the environment variable `name`, or `""`, as the program is compiled: a language's switch (Own's `OWN_ORACLE`) |
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
 | `syntax_same_scopes(a, b)` | the two have the same scope set |

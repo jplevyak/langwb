@@ -863,6 +863,9 @@ form_macro must_item =>
   let ctor = syntax_text(syntax_child(c, 1)) in
   let k = compile_time_get("own_musts") in {
     compile_time_set("own_musts", k + 1);
+    # What holds one is told apart from what holds something else, so the
+    # rule doesn't see a `Tx` in a `Some` that never had one (MU-21).
+    analysis_separate_contents(ctor);
     compile_time_set_syntax(cat3("own_must_type:", int64_to_string(k), ""), syntax_child(c, 1));
     own_must_note(ctor, syntax_children_named(syntax_child(c, 3), "must_name"), compile_time_get(cat3("own_must:", ctor, "")));
     syntax_template("stmt", "0")

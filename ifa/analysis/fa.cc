@@ -122,8 +122,17 @@ void ifa_demand_site_separation(Sym *type) {
   if (type) site_demanded_syms.set_add(type);
 }
 
+// Content-separation demand, named by a front end (ifa.h): the objects that
+// may hold an object of a demanded type, at any depth, are kept apart by
+// what they hold. See holds_content_demanded.
+static Vec<Sym *> content_demanded_syms;
+void ifa_demand_content_separation(Sym *held) {
+  if (held) content_demanded_syms.set_add(held);
+}
+
 void fa_reset() {
   analysis_pass = 0;
+  content_demanded_syms.clear();
   site_demanded_syms.clear();
   store_demanded_syms.clear();
   root_demanded_syms.clear();
@@ -7809,7 +7818,7 @@ static CallCtx *callctx_step(AVar *a, AVar *x, CallCtx *c, bool &ok, int walk) {
 typedef std::vector<std::pair<AVar *, CreationSet *>> AmbiguousReads;
 static bool is_load_result(AVar *a);
 static CSFlowGraph *build_cs_flow_graph_over(CreationSet *cs, Vec<AVar *> &content, int walk,
-                                             AmbiguousReads *reads = nullptr);
+                                             AmbiguousReads *reads = nullptr, bool by_channel = false);
 CSFlowGraph *build_cs_flow_graph(CreationSet *cs) {
   if (!cs || !cs->sym) return nullptr;
   Vec<AVar *> content;
@@ -7821,18 +7830,21 @@ CSFlowGraph *build_cs_flow_graph(CreationSet *cs) {
 // just the channels a demand names (ifa/156's numeric mix), so a write the
 // demand is not about -- an int into `group` beside an int/float `x` --
 // does not put both callers on the same key.
+// `by_channel`: an assign set is a type written to ONE channel. Without it
+// `{v: A, w: B}` and `{v: B, w: A}` are on the same assign sets.
 static CSFlowGraph *build_cs_flow_graph_over(CreationSet *cs, Vec<AVar *> &content, int walk,
-                                             AmbiguousReads *reads) {
+                                             AmbiguousReads *reads, bool by_channel) {
   if (!cs || !cs->sym || !content.n) return nullptr;
   CSFlowGraph *g = new CSFlowGraph;
   g->cs = cs;
   // --- assign sets: incoming edges of the content, grouped by assigned type
   for (AVar *cv : content) {
     if (!cv || !cv->out) continue;
+    const int first_key = by_channel ? g->keys.n : 0;
     for (AVar *b : cv->backward) {
       if (!b || !b->container || !b->out || !b->out->type) continue;
       int gi = -1;
-      for (int i = 0; i < g->keys.n; i++)
+      for (int i = first_key; i < g->keys.n; i++)
         if (g->keys.v[i] == b->out->type) { gi = i; break; }
       if (gi < 0) {
         g->keys.add(b->out->type);
@@ -9361,6 +9373,31 @@ static const int kStoreWalkStates = 200000;
   return acted;
 }
 
+// A front end's demand (ifa_demand_content_separation): does an object of
+// `cs` reach one of a demanded type through what it holds? Then a type
+// confluence on its content is a demand: the front end tells programs apart
+// by what such an object holds (langwb Own's rule 13: a value that must be
+// finished, in one `Some` and not in another).
+static bool holds_content_demanded(CreationSet *cs) {
+  if (!content_demanded_syms.n || !cs) return false;
+  Vec<CreationSet *> seen, work;
+  seen.set_add(cs);
+  work.add(cs);
+  for (int i = 0; i < work.n; i++) {
+    Vec<AVar *> content;
+    cs_content_avars_both(work.v[i], content);
+    for (AVar *c : content) {
+      if (!c->out) continue;
+      for (CreationSet *h : c->out->sorted) {
+        if (!h || !h->sym) continue;
+        if (content_demanded_syms.set_in(h->sym)) return true;
+        if (seen.set_add(h)) work.add(h);
+      }
+    }
+  }
+  return false;
+}
+
 [[nodiscard]] static int split_css_by_defs(int higher_stages_idle) {
   if (!csdefsplit_enabled()) return 0;
   const bool dbg = getenv("IFA_DBG_CSDEFSPLIT") != nullptr;
@@ -10175,7 +10212,8 @@ static const int kStoreWalkStates = 200000;
     // So the fact-driven partition was not earning its keep. ifa/170 step 3
     // also needs it gone: it re-split every merged pair (`confluence=28
     // demand=0`).
-    if (!demanded.set_in(cs)) {
+    // A front end can make the fact a demand (holds_content_demanded).
+    if (!demanded.set_in(cs) && !holds_content_demanded(cs)) {
       if (dbg)
         fprintf(stderr, "[csdefsplit] p=%d cs=%d sym=%s defs=%d DECLINED (confluence only, no demand)\n",
                 analysis_pass, cs->id, cs->sym->name ? cs->sym->name : "?", defs.n);
@@ -10430,6 +10468,33 @@ static const int kStoreWalkStates = 200000;
                       cs->id, cs->sym->name ? cs->sym->name : "?", defs.n, ngroups);
           } else {
             sig.swap(dsig);
+            regroup();
+          }
+        }
+      }
+      // The key by member: which type goes to WHICH channel. The content key
+      // merges the channels, so records that hold the same types in different
+      // fields (`Box(tx, 5)` and `Box(4, tx)`) score alike. Only when no key
+      // above separates anything, so no partition they name moves.
+      if (ngroups < 2 && higher_stages_idle) {
+        Vec<AVar *> all_c;
+        cs_content_avars(cs, all_c);
+        CSFlowGraph *gc =
+            all_c.n >= 2 ? build_cs_flow_graph_over(cs, all_c, kCallMatchFlowGraph, nullptr, true) : nullptr;
+        if (gc && gc->keys.n >= 2) {
+          std::vector<std::string> csig((size_t)defs.n);
+          for (int i = 0; i < defs.n; i++)
+            for (int k = 0; k < gc->keys.n; k++) csig[(size_t)i] += gc->paths.v[k]->set_in(defs.v[i]) ? '1' : '0';
+          sig.swap(csig);
+          regroup();
+          if (ngroups >= 2) {
+            g = gc;
+            informative = 1;
+            if (dbg)
+              fprintf(stderr, "[csdefsplit] p=%d cs=%d sym=%s defs=%d CHANNEL-KEY -> %d groups\n", analysis_pass,
+                      cs->id, cs->sym->name ? cs->sym->name : "?", defs.n, ngroups);
+          } else {
+            sig.swap(csig);
             regroup();
           }
         }

@@ -2515,6 +2515,7 @@ constexpr Rename kRenames[] = {
     {"stx_ident_like", "syntax_identifier_like", RenameKind::Meta},
     {"ct_set", "compile_time_set", RenameKind::Meta},
     {"ct_get", "compile_time_get", RenameKind::Meta},
+    {"ct_separate_contents", "analysis_separate_contents", RenameKind::Meta},
     {"ct_set_syntax", "compile_time_set_syntax", RenameKind::Meta},
     {"ct_get_syntax", "compile_time_get_syntax", RenameKind::Meta},
     {"ct_getenv", "compile_time_environment", RenameKind::Meta},

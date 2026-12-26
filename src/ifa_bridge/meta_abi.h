@@ -55,6 +55,10 @@ struct ScopedCompileTimeStore {
   ScopedCompileTimeStore &operator=(const ScopedCompileTimeStore &) = delete;
 };
 
+// Whether this compilation asked `analysis_separate_contents(type)`: the
+// objects that may hold a `type` are kept apart by what they hold.
+bool separate_contents(const std::string &type);
+
 class ScopedMetaSession {
  public:
   explicit ScopedMetaSession(MetaSession *session);

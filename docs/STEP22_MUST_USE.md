@@ -255,8 +255,23 @@ soon as it was made.
   made. The original is now put back if the finished code names it
   (`contour_clone.cc`). The 10 random programs that failed now run, and 340 new programs had
   none.
+- **MU-20 (fixed after M3, in `ifa/`). The same types in different fields.**
+  `Box(Tx(1), 5)` beside `Box(4, Tx(2))` was "holds both a number and an
+  object". The analysis splits a type's objects by which types their creation
+  points store, but not into which field, so the two looked alike. When that
+  names no partition it now asks per field (`by_channel` in `fa.cc`). It was
+  nearly every random program that didn't compile.
+- **MU-21 (fixed after M3). A must-use value beside something else.**
+  `Some(Box(3, 4))` beside a finished `Some(Tx(2))` was an error of rule 13:
+  the analysis keeps objects that hold different things together unless
+  something can't proceed. `must Tx` now asks for them apart
+  (`analysis_separate_contents`, IFA's `ifa_demand_content_separation`), for
+  the objects that may hold a `Tx` only. A program with no `must` pays
+  nothing. (Objects apart by place worked too, but one program took seven
+  times as long to compile.)
 
-**M3's result.** `tests/own_must_random.py` writes random functions that make,
+**M3's result** (before MU-19 to MU-21 were fixed; after them, below).
+`tests/own_must_random.py` writes random functions that make,
 move, hold and finish values, and doesn't judge them itself: each value
 prints when made and when finished, and the program is run without its `must`
 line for every combination of its conditions. That is compared with the
@@ -268,6 +283,13 @@ rejected with no run that forgets (7% of the good ones: mostly one `Box` type
 nested several ways, whose contents the analysis merges); 22 not compiled for
 other reasons, mostly a number and a record in one place. Each kind of loss
 silenced in the rule on purpose is caught. The suite runs 16 programs.
+
+With MU-19 to MU-21 fixed, 510 programs (seeds 52, 61, 62): all compiled,
+none accepted that forgets a value, 279 rightly accepted, 230 rightly
+rejected, and 1 rejected with no run that forgets: its `drop` is in a branch
+no run reaches (the `else` of an `if c > 0` inside another `if c > 0`).
+pyc, which shares `ifa/`, passes the same 685 end-to-end tests with MU-20's
+change; it moved the C emitted for 2 of its programs, both still right.
 
 **M2's result.** An error says how the value would be lost: at its scope's
 end, overwritten, thrown away, dropped after a call that only read it, in a

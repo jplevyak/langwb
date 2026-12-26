@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ifa_bridge/attrs.h"
@@ -324,14 +325,21 @@ namespace {
 std::vector<std::unordered_map<std::string, int64_t>> g_compile_time_stores;
 // Syntax by name (Step 22): each node in a cell the collector sees.
 std::vector<std::unordered_map<std::string, langwb::syntax::SyntaxObj **>> g_compile_time_syntax;
+// The types named by `analysis_separate_contents`, per compilation.
+std::vector<std::unordered_set<std::string>> g_separate_contents;
+}
+bool separate_contents(const std::string &type) {
+  return !g_separate_contents.empty() && g_separate_contents.back().count(type) != 0;
 }
 ScopedCompileTimeStore::ScopedCompileTimeStore() {
   g_compile_time_stores.emplace_back();
   g_compile_time_syntax.emplace_back();
+  g_separate_contents.emplace_back();
 }
 ScopedCompileTimeStore::~ScopedCompileTimeStore() {
   for (auto &kv : g_compile_time_syntax.back()) GC_FREE(kv.second);
   g_compile_time_syntax.pop_back();
+  g_separate_contents.pop_back();
   g_compile_time_stores.pop_back();
 }
 }  // namespace langwb::ifa_bridge
@@ -370,6 +378,15 @@ extern "C" const char *_CG_ct_getenv(const char *name) {
   char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(n + 1));
   std::memcpy(buf, v, n + 1);
   return buf;
+}
+
+// `analysis_separate_contents(type)`: asks the analyses after this one to
+// keep the objects that may hold a `type` apart by what they hold.
+extern "C" int64_t _CG_ct_separate_contents(const char *type) {
+  using langwb::ifa_bridge::g_separate_contents;
+  if (!type || g_separate_contents.empty()) return 0;
+  g_separate_contents.back().insert(type);
+  return 1;
 }
 
 extern "C" int64_t _CG_ct_get(const char *key) {
@@ -2004,6 +2021,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_annotate", false);
   reg_i64("ct_set", false);
   reg_i64("ct_get", false);
+  reg_i64("ct_separate_contents", false);
   reg_i64("ct_set_syntax", false);
   reg_i64("ct_get_syntax", false);
   reg_i64("stx_get_prop", true);

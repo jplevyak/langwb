@@ -1,4 +1,5 @@
 #include "ifa_bridge/bridge.h"
+#include "ifa_bridge/meta_abi.h"
 #include "parse/disk_cache.h"
 
 #include <algorithm>
@@ -242,6 +243,8 @@ void init_adt_types(LowerCtx &lctx, const PrimRegistry *prims) {
       // Step 18 W2: a language that declares `separate written objects;`
       // has IFA keep each variant's written and unwritten objects apart.
       if (prims->separate_written()) ifa_demand_store_separation(v_type);
+      // Step 22: `analysis_separate_contents("T")` (Own's `must T`).
+      if (separate_contents(v.name)) ifa_demand_content_separation(v_type);
       // Step 18 M3: `separate objects of T by site;` (T a type or a variant).
       if (prims->separate_sites(v.name) || prims->separate_sites(adt.name)) {
         ifa_demand_site_separation(v_type);

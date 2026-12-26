@@ -156,7 +156,11 @@ Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: 
 - **M3 (done, Step 22 done):** random programs against run time
   (`tests/own_must_random.py`). They found nine bugs, now fixed, mostly in
   Own's ordinary drops (values lost or dropped twice); the last (MU-19) was in
-  how the compiler clones recursive functions. On the final code, 510 programs: none accepted that forgets a value.
+  how the compiler clones recursive functions.
+- **After M3 (done):** two ways the analysis merged objects of one type
+  (MU-20, MU-21): the same types in different fields, and a must-use value
+  beside something else. 510 random programs then all compiled, none accepted
+  that forgets a value, 1 rejected that doesn't.
 
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.

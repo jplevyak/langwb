@@ -6891,6 +6891,28 @@ assign_nullary|11:33: error: 'v' is overwritten while it may hold a Tx, which mu
 lost_type|11:66: error: 'q' may not be finished: a Tx must go to commit or rollback (rule 13)|fn all8(l) { match l { Nil => 0, Cons(a, s) => { match a { Box(p, q) => { commit(p); 0 } }; all8(s) } } } fn all15(l) { match l { Nil => 0, Cons(a, s) => { all15(s) } } } fn f(b, c2, c3) { let e = Nil; let v = if c2 > 0 { e } else { Cons(Box(Tx(b + 3), Tx(b + 4)), Cons(Box(Tx(b + 1), Tx(b + 2)), Nil)) }; if c3 > 0 { let g = || { all8(v); 0 }; g(); let w = Tx(b + 5); rollback(w); 0 } else { all15(v); 0 }; 0 } fn main() { f(5000, 0, 1); f(7000, 1, 1); 0 }
 drop_head|11:53: error: this drop doesn't finish 'a': a Tx must go to commit or rollback (rule 13)|fn all(l) { match l { Nil => 0, Cons(a, s) => { drop(a); all(s) } } } fn main() { all(Cons(Tx(1), Nil)); 0 }
 OWN
+# Objects of one type that hold different things (MU-20, MU-21). The same
+# types in different fields: the analysis told creation points apart by the
+# types stored, not by the field, and one `Box` held a number and an object.
+while IFS='|' read -r name want prog; do own22_run "$name" "${prog//@/|}" "$want"; done <<'OWN'
+swapped_fields|101 102 0|fn main() { let a = Box(Tx(1), 5); let c = Box(4, Tx(2)); drop(a); drop(c); 0 }
+swapped_read|5 4 102 101 0|fn main() { let a = Box(Tx(1), 5); let c = Box(4, Tx(2)); println(a.w); println(c.v); 0 }
+swapped_nested|101 102 0|fn main() { let a = Box(Box(Tx(1), 2), Box(3, Tx(2))); drop(a); 0 }
+swapped_helpers|4 102 101 0|fn p(x) { Box(x, 5) } fn q(y) { Box(4, y) } fn main() { let a = p(Tx(1)); let c = q(Tx(2)); println(c.v); 0 }
+OWN
+# And rule 13 on what holds a must-use value beside what doesn't (`must T`
+# asks `analysis_separate_contents`): accepted, with the output.
+while IFS='|' read -r name want prog; do
+  must22 "$prog" > "$STG/own22_ok_$name.own"
+  got="$("$LANGWB" "$STG/own22_ok_$name.own" 2>&1 | grep -v "nothing calls it" | tr '\n' ' ')" || true
+  if [[ "$got" == "$want " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s22_must_apart_$name]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'OWN'
+beside_plain|2 0|fn main() { let a = Some(Box(3, 4)); let b = Some(Tx(2)); match b { Some(p) => { commit(p); 0 }, None => 0 }; 0 }
+two_depths|1 2 0|fn main() { let a = Some(Box(3, Tx(1))); let b = Some(Some(Tx(2))); match a { Some(x) => { match x { Box(p, q) => { commit(q); 0 } }; 0 }, None => 0 }; match b { Some(x) => { match x { Some(p) => { commit(p); 0 }, None => 0 }; 0 }, None => 0 }; 0 }
+OWN
+expect_error s22_must_apart_bad "$(must22 'fn main() { let a = Some(Box(3, 4)); let b = Some(Tx(2)); 0 }')" \
+  "must go to commit or rollback (rule 13)"
 # A few random programs (with more: `tests/own_must_random.py --programs 400
 # --seed N`), and that the tester sees a rule 13 that misses values.
 got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
