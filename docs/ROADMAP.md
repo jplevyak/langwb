@@ -162,6 +162,9 @@ Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: 
   beside something else. 510 random programs then all compiled, none accepted
   that forgets a value, 1 rejected that doesn't.
 
+### Step 23 — Complete `match`, and `head` of Nothing (planned)
+Plan: [STEP23_PATTERNS.md](STEP23_PATTERNS.md). Some patterns are accepted and mean something else: `true` and `false` are taken as variables in all three languages, and so is a constructor inside a pattern in minilang. Those come first, with `head([])`, which gives 0. Then nested patterns, negative numbers and strings, in minilang and MLite, and in Own if its checker can stay simple.
+
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.
 - **Candidates** (not scheduled, but for the last):
@@ -196,7 +199,7 @@ Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose co
 - **No phase tower (Racket's phases ≥ 2).** Compile-time code is phase 1 only: `macro`, `for_syntax`, `check`, `hook` and `transfer` bodies. The syntax and analysis stages are both phase 1; they differ in when they run relative to IFA, not in binding phase. A level of the tower costs a whole-program IFA analysis plus LLJIT (with `ifa_reset()` between, since `IFAContext` isn't re-entrant), not a module instantiation as in Racket, and MLite has needed none. Entry criterion: a `.lang` authored in a meta-language defined by another `.lang` (SKETCH.md §8's zero-C++ goal), or macros needed inside compile-time helpers. First consider collapsing all levels above 1 into the one phase-1 environment (as Common Lisp / Rust proc-macros do) before a full per-phase tower.
 - **Step 15 leftovers** (see [STEP15_LANGUAGE_INTERFACE.md](STEP15_LANGUAGE_INTERFACE.md) §9.5): LSP hover on workbench names in `.lang` files; trusted stdlib modules (until then a `.lang` `prim` that a stdlib module calls, such as `std/assert.mlite`'s `exit_with`, must be in the language's interface, where every program can call it: a known leak); custom declaration syntax (`datatype` lowered to `type`).
 - **Step 12 leftover** (see [STEP12_DIAGNOSTICS.md](STEP12_DIAGNOSTICS.md) §2.3): a `diagnostic <form> => ...` declaration that receives a structured error and returns a custom message, if descriptions stop covering a language's needs.
-- **`match` patterns** (README *Known limits*): nested patterns (`Some(Some(v))`), negative and string literal patterns, dynamic record-shape testing; and `head([])` returns `0` instead of failing.
+- **`match` patterns:** testing a record's shape at run time, and what Step 23 leaves out ([STEP23_PATTERNS.md](STEP23_PATTERNS.md) §8). The rest is Step 23.
 
 ### Non-Goals
 - **Re-entrant `IFAContext`:** IFA's process-global state stays as is; persistent LLJIT modules already handle nested syntax-stage/analysis macro execution, and no use case requires running IFA inside an active IFA pass.
