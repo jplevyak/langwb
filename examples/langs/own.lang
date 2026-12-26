@@ -919,7 +919,7 @@ for_syntax own_drop_of => fn(x, at, how, with) =>
   else own_drop_site(syntax_template("expr", "own_drop($1)", x), own_must_site(at, how, with));
 # The place is a property (`own_site`) of the call: a new argument would
 # have no type yet, and the call would wait for the next analysis, where a
-# copy of a function can have lost its types (MU-15).
+# copy of a function could lose its types (MU-15, since fixed).
 for_syntax own_drop_site => fn(call, k) => syntax_annotate(syntax_set_property(call, "own_site", k), "own_site", k);
 # A move that sets `id`'s drop flag, for a note.
 for_syntax own_must_moved => fn(id, site) =>

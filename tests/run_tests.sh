@@ -6851,6 +6851,28 @@ twice|7:30: note: commit drops it|fn main() { let t = Tx(1); commit(t); commit(t
 OWN
 lsp_expect "s22_must_lsp" "$PWD/examples/own/tx_bad.own" '[]' "DIAG 6:11 Own can't fully check this: nothing calls it, so the analysis never reached it | 9:6 't' may not be finished: a Tx must go to commit or rollback (rule 13)"
 
+# Copies of a function split by its arguments' types keep types of their own
+# (MU-15): their nodes had the same ids, so `size`, which waits a round, read
+# the number's type in the string's copy (120).
+COPY_TYPES="$(cat <<'ML'
+prim kind transfer => { transfer_result_int64() };
+prim size transfer => { transfer_result_int64() };
+analysis_macro kind =>
+  let y = syntax_argument(syntax_form(), 0) in
+  syntax_template("expr", "size($1, $2)",
+                  syntax_int64(if string_equal(analysis_type_name(y, 0), "int64") then 1 else 20), y);
+analysis_macro size =>
+  let y = syntax_argument(syntax_form(), 1) in
+  syntax_template("expr", "$1 + $2", syntax_argument(syntax_form(), 0),
+                  syntax_int64(if string_equal(analysis_type_name(y, 0), "int64") then 100 else 300));
+ML
+)"
+expect_eval "copy_types_let" "$COPY_TYPES
+let f = fn(x) => let y = x in kind(y) in
+{ println(f(1)); println(f(\"ab\")); 0 }" "$(printf '101\n320\n0')"
+expect_eval "copy_types_def" "$COPY_TYPES
+def f = fn(x) => let y = x in kind(y);
+{ println(f(1)); println(f(\"ab\")); 0 }" "$(printf '101\n320\n0')"
 # Step 22 M3: random programs (tests/own_must_random.py) found these. Drops:
 # a part a match doesn't name, a variant with no fields freed, a value two
 # contours of a function disagree on, a flag's mark left on a copy of a

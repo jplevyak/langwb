@@ -1941,6 +1941,34 @@ void collect_checked(const syntax::SyntaxObj *n, Workbench::CheckedNodes &out) {
 }
 }  // namespace
 
+// Gives each node of the tree an id of its own. An analysis records what it
+// finds by node id, and the last node with an id wins, so one piece of
+// syntax in two places (the copies a split by contour makes, a macro's
+// argument used twice) would lose the types of all but one (MU-15). The
+// first place keeps the id, and its node; the others are copied.
+// `renamed(from, to)` is called for each new node.
+template <typename Renamed>
+void make_node_ids_unique(syntax::SyntaxObj *root, Renamed &&renamed) {
+  std::unordered_set<uint64_t> seen;
+  auto walk = [&](auto &self, syntax::SyntaxObj *n) -> void {
+    for (syntax::SyntaxObj *&c : n->children) {
+      if (!c) continue;
+      if (c->node_id != 0 && !seen.insert(c->node_id).second) {
+        syntax::SyntaxObj *copy = c->clone_shallow();
+        copy->children = c->children;
+        copy->node_id = syntax::SyntaxObj::next_node_id();
+        seen.insert(copy->node_id);
+        renamed(c, copy);
+        c = copy;
+      }
+      self(self, c);
+    }
+  };
+  if (!root) return;
+  seen.insert(root->node_id);
+  walk(walk, root);
+}
+
 // Is `name`, as provenance gives it, one of the language's macros (a `#lang`
 // module's, or the workbench's own)?
 bool Workbench::is_language_macro_name(const std::string &name) const {
@@ -2103,9 +2131,16 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     clone_call_sites_.clear();
     bool recheck = false;
     CheckedNodes checked_ids;  // the nodes checks saw
+    // Before each analysis. A copy of a node the checks saw counts as seen.
+    auto unique_ids = [&](syntax::SyntaxObj *tree) {
+      make_node_ids_unique(tree, [&](const syntax::SyntaxObj *from, const syntax::SyntaxObj *to) {
+        if (checked_ids.ids.count(from->node_id)) checked_ids.ids.insert(to->node_id);
+      });
+    };
     int check_split_rounds = 0;
     static constexpr int kMaxCheckSplitRounds = 2;
     for (int round = 0; round < kMaxFixpointRounds; ++round) {
+      unique_ids(cur);
       ifa_bridge::AnalysisAttrs attrs;
       {
         // Round 0 analyzes the syntax stage's output; later rounds the program with
@@ -2285,6 +2320,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
 
     // What analysis macros wrote is checked too, once they have all decided
     // (the analysis hooks' analysis, when there are hooks, serves both).
+    if (final_stx) unique_ids(final_stx);
     bool checks_after = final_stx && !static_checks_.empty() && !checked_ids.empty() &&
                         has_new_check_target(final_stx, checked_ids);
     if (checks_after && !analysis_stage_.has_node_hooks()) {
@@ -2315,6 +2351,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       r1.final = true;
       final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
       if (!final_stx) return false;
+      unique_ids(final_stx);
     }
     if (final_stx && r1.check_output && static_checks_.count("output")) {
       r1.final = true;

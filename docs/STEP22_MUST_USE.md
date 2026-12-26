@@ -239,8 +239,15 @@ soon as it was made.
   path only, and a match on a value with a counted field.
 - **MU-15 (fixed). A type lost:** in a copy analyzed a second time a value may have
   no type, so its drop was written as nothing. Drops no longer wait for that,
-  and one with no type leaves `own_must_check` for the final check. Why the
-  type is lost isn't known.
+  and one with no type leaves `own_must_check` for the final check.
+  **The cause (fixed after M3):** the copies the compiler makes of a function
+  by its arguments' types kept the original's node ids, and an analysis
+  records types by node id, the last node winning. So one copy lost its types,
+  or got the other's: in any language, an analysis macro that waited a round
+  could take a string for a number. Every node now has an id of its own
+  before each analysis (`make_node_ids_unique`, `contour_clone.cc`). Before,
+  the fallback caught 3 of 220 random programs; now none needs it, and it
+  stays as a safety net.
 - **MU-16 (fixed). `v = None` didn't drop what `v` held:** whether an assignment
   drops was asked of the new value.
 - **MU-17 (fixed). `drop(a)` of a parameter's part** was "not a borrow"'s error:
@@ -269,6 +276,10 @@ soon as it was made.
   the objects that may hold a `Tx` only. A program with no `must` pays
   nothing. (Objects apart by place worked too, but one program took seven
   times as long to compile.)
+- **MU-22 (open). The analysis stops on an assertion** (`unique_AVar(...): es`,
+  `fa.cc`) in 1 random program of the last 850 (seed 72, program 32): a
+  variable of an enclosing function is looked up in a contour that has no
+  entry for that function. Older than MU-19 to MU-21, and loud.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
