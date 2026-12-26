@@ -322,15 +322,44 @@ extern "C" int64_t _CG_stx_annotate(int64_t h, const char *key, int64_t val) {
 namespace langwb::ifa_bridge {
 namespace {
 std::vector<std::unordered_map<std::string, int64_t>> g_compile_time_stores;
+// Syntax by name (Step 22): each node in a cell the collector sees.
+std::vector<std::unordered_map<std::string, langwb::syntax::SyntaxObj **>> g_compile_time_syntax;
 }
-ScopedCompileTimeStore::ScopedCompileTimeStore() { g_compile_time_stores.emplace_back(); }
-ScopedCompileTimeStore::~ScopedCompileTimeStore() { g_compile_time_stores.pop_back(); }
+ScopedCompileTimeStore::ScopedCompileTimeStore() {
+  g_compile_time_stores.emplace_back();
+  g_compile_time_syntax.emplace_back();
+}
+ScopedCompileTimeStore::~ScopedCompileTimeStore() {
+  for (auto &kv : g_compile_time_syntax.back()) GC_FREE(kv.second);
+  g_compile_time_syntax.pop_back();
+  g_compile_time_stores.pop_back();
+}
 }  // namespace langwb::ifa_bridge
 extern "C" int64_t _CG_ct_set(const char *key, int64_t val) {
   using langwb::ifa_bridge::g_compile_time_stores;
   if (!key || g_compile_time_stores.empty()) return 0;
   g_compile_time_stores.back()[key] = val;
   return val;
+}
+// `compile_time_set_syntax(key, n)`, `compile_time_get_syntax(key)`: the same
+// for a node (a handle is one call's, so an integer can't carry it): 0 when
+// unset. Step 22: Own's glue names a `drop` declaration as its binder does.
+extern "C" int64_t _CG_ct_set_syntax(const char *key, int64_t h) {
+  using langwb::ifa_bridge::g_compile_time_syntax;
+  if (!key || !g_meta_session || g_compile_time_syntax.empty()) return 0;
+  langwb::syntax::SyntaxObj *n = g_meta_session->lookup(h);
+  if (!n) return 0;
+  auto *&cell = g_compile_time_syntax.back()[key];
+  if (!cell) cell = static_cast<langwb::syntax::SyntaxObj **>(GC_MALLOC_UNCOLLECTABLE(sizeof(*cell)));
+  *cell = n;
+  return h;
+}
+extern "C" int64_t _CG_ct_get_syntax(const char *key) {
+  using langwb::ifa_bridge::g_compile_time_syntax;
+  if (!key || !g_meta_session || g_compile_time_syntax.empty()) return 0;
+  auto &m = g_compile_time_syntax.back();
+  auto it = m.find(key);
+  return it != m.end() ? g_meta_session->intern(*it->second) : 0;
 }
 // `compile_time_environment(name)`: the environment variable, or "" (Step
 // 17 M4: a language's switch, as Own's `OWN_ORACLE`).
@@ -1975,6 +2004,8 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("stx_annotate", false);
   reg_i64("ct_set", false);
   reg_i64("ct_get", false);
+  reg_i64("ct_set_syntax", false);
+  reg_i64("ct_get_syntax", false);
   reg_i64("stx_get_prop", true);
   reg_i64("stx_has_prop", true);
   reg_i64("stx_local_expand", false);

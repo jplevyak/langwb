@@ -75,7 +75,9 @@ fn main() {
 - **`replace(place, v)`** puts `v` in `place` and gives back the old value.
 - **A field can move out to be put back**: `s.items = Cons(x, s.items)` is
   fine (Own has no unwinding), but a field moved out and not put back
-  before its owner is used is an error.
+  before its owner is used is an error. So it is through a `&mut` borrow or
+  a `lock`'s variable; through a `&` borrow a field can't move. Only a
+  variable's own field can: for one deeper in (`b.v.w`) use `replace`.
 
 ### What a function does with a parameter
 
@@ -501,7 +503,8 @@ analysis stage then rewrites them: an `analysis_form_macro` on the `let`
 and assignment productions inserts `drop(x)`, and `hook analysis_app` wraps
 a call whose arguments are dropped after it. `drop(x)` expands to glue
 written per value set, as `copy` is, calling the program's `drop`
-declarations, named with the program's scopes (`syntax_identifier_like`).
+declarations, named as each declaration's own binder is (a check leaves it
+in the compile-time store, `compile_time_set_syntax`).
 A `drop` declaration registers its type in the compilation's compile-time
 store (`compile_time_set`), which the checker and the glue read.
 

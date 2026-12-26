@@ -606,6 +606,7 @@ function*).
 | `syntax_set_property(n, k, v)`, `syntax_property(n, k)`, `syntax_has_property(n, k)` | properties on a node, for cooperating macros (`syntax_set_property` returns a copy with the property) |
 | `syntax_annotate(n, k, v)` | sets property `k` on `n` itself, so a later stage sees it: a check (which runs on the analysis stage's first tree, before its macros rewrite it) can leave what it found for an analysis macro or hook, which reads it with `syntax_property` (Step 17 M4) |
 | `compile_time_set(key, v)`, `compile_time_get(key)` | the compilation's compile-time store: integers by name that one compile-time function leaves for another (a declaration's macro for a check); `0` when unset. Each compilation has its own (Step 17 M4) |
+| `compile_time_set_syntax(key, n)`, `compile_time_get_syntax(key)` | the same store for a node; `0` when unset. A handle is good for one call only, so an integer can't carry it (Step 22) |
 | `compile_time_environment(name)` | the environment variable `name`, or `""`, as the program is compiled: a language's switch (Own's `OWN_ORACLE`) |
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
 | `syntax_same_scopes(a, b)` | the two have the same scope set |
@@ -703,7 +704,7 @@ all of them).
 | `int64_to_string(n)`, `string_to_int64(s)` | conversions (`string_to_int64` reads a leading integer, else `0`) |
 | `same_constant(a, b, v)` | `v`, and a type error unless the analysis finds `a` and `b` the same `int64` constant |
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
-| `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9) |
+| `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9). `variant_matches(v, "C")`, with no arity, asks it of a value of any type: a number is no `C`, and not an error (Step 22) |
 | `closure_is(v, id)` | whether `v` is a function, or a closure of one, written at node `id` (`analysis_function_id`); the analysis narrows `v` on it, so a branch can read that closure's captures (`closure_capture(v, k)`). Known at compile time when every value `v` may be agrees |
 
 The runtime library also has an **object side table** for a language's

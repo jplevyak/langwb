@@ -3514,7 +3514,7 @@ printf '#lang calc\nf(x) = 2x + 1;\nexport f;\n' > "$S125/clib.calc"
 printf 'import "ownlib.own";\ndef five = fn(u) => unbox(mk(5));\nexport five;\n' > "$S125/via_minilang.ml"
 expect_error "s125_import_other_lang_own_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/ownlib.own";\nunbox(mk(5))' "$S125")" \
-  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'lambda', check 'output', check 'program', … would not run on it"
+  "ownlib.own:1:0: error: a module in 'own' can't be imported into a program in 'mlite': own's check 'define', check 'lambda', check 'output', … would not run on it"
 expect_error "s125_import_other_lang_calc_into_mlite" \
   "$(printf '#lang mlite\nimport "%s/clib.calc";\nf(3)' "$S125")" \
   "clib.calc:1:0: error: a module in 'calc' can't be imported into a program in 'mlite': calc's analysis macro 'qtimes'"
@@ -6662,6 +6662,60 @@ expect_eval "s19_lent_let_drops_once" "$(lent19 'fn eat(b) { let x = b; 0 }')" "
 expect_eval "s19_lent_capture_drops_once" "$(lent19 'fn eat(b) { let f = |z| { let x = b; x.n + z }; println(f(1)); 0 }')" "$(printf '2\n101\n1\n0')"
 expect_error "s19_lent_move_in_branch" "$(lent19 'fn eat(b) { let x = if b.n > 0 { b } else { B(2) }; 0 }')" "4:33: error: can't move 'b' into 'x': it is lent to this function, and its owner drops it"
 expect_error "s19_lent_move_by_assignment" "$(lent19 'fn eat(b) { let x = B(7); x = b; 0 }')" "4:30: error: can't move 'b' into 'x': it is lent to this function, and its owner drops it"
+
+# Step 22 M0: every value with a drop is dropped once (MU-1 to MU-5), run
+# plainly and under the oracle: a field that holds a number, a string or a
+# record of another type elsewhere; a cell or a mutex of such values; one
+# moved out through a borrow, a lock's variable or a path.
+mu22() {
+  printf '#lang own\ntype Tx = Tx(id);\ntype P = P(q);\ntype Box = Box(v, w);\ndrop Tx(id) { println(0 - id); }\nfn keep(t) { Box(t, 9) }\nfn peek(t) { println(t.id); 0 }\nfn bump(t) { t.id = t.id + 1; 0 }\n%s\n' "$1"
+}
+mu22_run() {  # name, program, expected output
+  local got mode f="$STG/mu22_$1.own"
+  mu22 "$2" > "$f"
+  for mode in OWN_ORACLE=0 OWN_ORACLE=1; do
+    got="$(env "$mode" "$LANGWB" "$f" 2>&1 | grep -v "nothing calls it" | tr '\n' ' ')" || true
+    if [[ "$got" == "$3 " ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s22_$1 $mode]: expected '$3', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+}
+while IFS='|' read -r name want prog; do
+  run_test_async mu22_run "$name" "$prog" "$want"
+done <<'OWN'
+mixed_number|4 -3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); println(a.w + b.w); 0 }
+mixed_all|8 -3 0|fn main() { let a = Box("s", 2); let b = Box(Tx(3), 2); let c = Box(7, 2); let d = Box(P(4), 2); println(a.w + b.w + c.w + d.w); 0 }
+mixed_copy|3 -3 -3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); let c = copy(&a); let d = copy(&b); println(c.v + d.w); 0 }
+mixed_store|-3 7 -6 0|fn s(b, v) { b.v = v; 0 } fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); s(&mut a, 5); s(&mut b, Tx(6)); println(7); 0 }
+two_types|4 -3 -3 0|fn main() { let a = Box(P(4), 2); let b = Box(Tx(3), 2); let c = copy(&a); let d = copy(&b); println(c.w + d.w); 0 }
+cell_set|-1 5 -2 0|fn main() { let s = shared(Tx(1)); set(s, Tx(2)); println(5); 0 }
+mutex_lock|1 1 9 -1 0|fn f(m) { lock m as t { println(t.id); }; 0 } fn main() { let m = mutex(Tx(1)); f(m); f(m); println(9); 0 }
+mutex_nested|3 1 -2 -1 0|fn main() { let m = mutex(Tx(1)); let n = mutex(Tx(2)); lock m as t { lock n as u { println(t.id + u.id); }; println(t.id); }; 0 }
+mutex_store|-1 9 -2 0|fn main() { let m = mutex(Box(Tx(1), 1)); lock m as t { t.v = Tx(2); }; println(9); 0 }
+handle_temporary|-1 1 -2 1 9 0|fn z(m) { 1 } fn main() { println(z(mutex(Tx(1)))); println(z(shared(Tx(2)))); println(9); 0 }
+handle_thrown|-1 9 0|fn main() { mutex(Tx(1)); println(9); 0 }
+borrow_replace|1 -1 -2 0|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let o = replace(t.v, Tx(2)); println(o.id); 0 }
+borrow_put_back|1 -1 -2 0|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let o = t.v; t.v = Tx(2); println(o.id); 0 }
+borrow_lends|1 2 7 -2 0|fn main() { let b = Box(Tx(1), 1); let t = &mut b; peek(t.v); bump(t.v); peek(t.v); println(7); 0 }
+borrow_shared_lends|1 1 7 -1 0|fn main() { let b = Box(Tx(1), 1); let t = &b; peek(t.v); let o = t.v; println(o.id); println(7); 0 }
+borrow_loop|-1 -4 -5 0|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let i = 0; while i < 2 { drop(t.v); t.v = Tx(4 + i); i = i + 1; }; 0 }
+lock_replace|1 -1 -2 0|fn main() { let m = mutex(Box(Tx(1), 1)); let o = lock m as t { replace(t.v, Tx(2)) }; println(o.id); 0 }
+match_replace|1 -1 7 -5 0|fn main() { let b = Box(Box(Tx(1), 3), 1); match &mut b { Box(v, w) => { let o = replace(v.v, Tx(5)); println(o.id); } }; println(7); 0 }
+path_replace|1 5 -1 -5 0|fn main() { let b = Box(Box(Tx(1), 2), 1); let o = replace(b.v.v, Tx(5)); println(o.id); println(b.v.v.id); 0 }
+path_lends|1 1 -1 0|fn main() { let b = Box(Box(Tx(1), 2), 1); peek(b.v.v); peek(b.v.v); 0 }
+name_body|3 -3 0|fn id(t) { t } fn main() { let y = id(Tx(3)); println(y.id); 0 }
+temporary_field|-1 1 -1 0|fn main() { let t = Tx(1); println(copy(&t).id); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s22_$name" "$(mu22 "$prog")" "$want"; done <<'OWN'
+borrow_keep_bad|9:64: error: 't.v' is moved out and never put back|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let k = keep(t.v); println(k.w); 0 }
+borrow_use_bad|error: 't.v' was moved out at|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let k = keep(t.v); peek(t.v); t.v = Tx(2); println(k.w); 0 }
+borrow_loop_bad|error: 't.v' was dropped in an earlier iteration of the loop|fn main() { let b = Box(Tx(1), 1); let t = &mut b; let i = 0; while i < 2 { drop(t.v); i = i + 1; }; t.v = Tx(4); 0 }
+shared_keep_bad|error: can't move 't.v' out of a shared borrow|fn main() { let b = Box(Tx(1), 1); let t = &b; keep(t.v); 0 }
+shared_bump_bad|error: can't lend 't.v' mutably: 't' is a shared borrow (rule 4)|fn main() { let b = Box(Tx(1), 1); let t = &b; bump(t.v); 0 }
+shared_part_bad|error: can't assign to 'b.v' while 'o' borrows|fn main() { let b = Box(Tx(1), 1); let t = &b; let o = t.v; b.v = Tx(2); println(o.id); 0 }
+path_keep_bad|error: can't move 'b.v.v' out: only a variable's own field can be|fn main() { let b = Box(Box(Tx(1), 2), 1); keep(b.v.v); 0 }
+path_borrow_bad|(rule 4)|fn main() { let b = Box(Box(Tx(1), 2), 1); let r = &b.v.v; b.v.v = Tx(2); println(r.id); 0 }
+OWN
+wait_for_tests
 
 rm -rf "$STG"
 if [[ "$FAIL" -ne 0 ]]; then

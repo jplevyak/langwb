@@ -4,8 +4,8 @@
 > functions (a transaction: committed or rolled back). Own rejects a
 > program that may let one go any other way.
 >
-> **Status: a plan (2026-12-25).** Nothing is implemented. §4 has the
-> questions to answer first, one of them a choice of syntax.
+> **Status: M0 done (2026-12-25).** The bugs of §3, and three more like
+> them, are fixed; the spike answered §4. Rule 13 itself is M1's.
 
 The idea comes from Rattle (<https://github.com/anthropics/rattle>), where
 types can be linear. Own's types stay as they are, dropped where their
@@ -81,9 +81,10 @@ row is an ending rule 13 must see:
 | captured by a closure that is never called, or on one path only | dropped with the closure |
 | `copy(t)` | two values, each dropped |
 | in a cell | dropped with the last handle |
-| in a mutex | **doesn't compile** (§3) |
+| in a mutex | dropped with the last handle (didn't compile: §3) |
 | returned from `main` | never dropped |
-| in a field that holds a number elsewhere | **never dropped** (§3) |
+| in a field that holds a number elsewhere | dropped (was never: §3) |
+| in a temporary a record field is read from: `mk().w` | **never dropped** (MU-7) |
 
 Taking one out of its holder (`match b { Box(v, w) => commit(v) }`,
 `commit(replace(b.v, Tx(2)))`, a recursive function over a list) already
@@ -97,7 +98,7 @@ no one path decides), `copy` of one, and one returned from `main`.
 never ends. Rule 13 says that no value is *forgotten*, not that `commit`
 is reached.
 
-## 3. Bugs Found While Planning
+## 3. Bugs Found While Planning (fixed in M0)
 
 Both are older than this step, and both break `drop` itself:
 
@@ -111,9 +112,9 @@ Both are older than this step, and both break `drop` itself:
   program's `drop` as the code around it would, and there that code is
   Own's own.
 
-## 4. Open Questions (for M0)
+## 4. Questions, and M0's Answers
 
-1. **The syntax.** `must Tx by commit, rollback;` is proposed. Without
+1. **The syntax.** `must Tx by commit, rollback;` it is (agreed). Without
    `by`, any `drop(x)` would do: less to write, and weaker (§1).
 2. **One check or many?** Own marks drops in about 15 places in the
    checker. (a) Test at each mark: the best message, but a place that is
@@ -121,14 +122,32 @@ Both are older than this step, and both break `drop` itself:
    Step 20's M4) for glue that drops a must-use value: nothing is missed,
    but the place is where Own wrote it. *Proposed:* (a) for messages, and
    (b) behind it, reporting whatever (a) let through.
+   **Answer: (b) alone, with (a)'s places.** All the glue is written by one
+   function (`own_drop_text`), which knows the node it drops. So the glue
+   leaves a marker where it lets go of a must-use value, with that node's
+   number, and `check output` reports the markers a must-use value reaches.
+   On 32 programs that let one go wrongly and 20 that don't, it missed two
+   (below) and wrongly rejected two (question 3). Reporting from
+   `own_drop_text` itself caught one more, but rejected three more correct
+   programs: a field's types are kept per type, so it blames a `Box(1, 2)`
+   for another `Box`'s `Tx`. The marker is analyzed per call, so it
+   doesn't. The time to compile didn't change measurably.
+   - *Missed:* `main`'s result (no drop is written: check it by itself), and
+     MU-7.
 3. **Flags that are always set.** (b) may see a drop behind a flag that
    can never run. If so it needs the checker's answer for that value.
+   **Answer: one case.** When an `if`'s condition is a constant the analysis
+   can work out, it never reaches the other branch, so a `commit(t)` there
+   isn't seen as a move and `t` gets a flag. The branch must count as one
+   that ends in any state. (M1)
 4. **Generic functions.** `fn discard(x) { drop(x) }` is wrong only for a
    `Tx`. The error should name the call that passes one, as rules 10 and 12
-   do for calls.
+   do for calls. **Answer:** it is caught, at the `drop(x)`; naming the call
+   is M2's.
 5. **Which function is it in?** A `drop(x)` in a closure written inside
    `commit` counts as `commit`'s; one in a helper that `commit` calls
-   doesn't.
+   doesn't. **Answer:** `check core define` marks the `drop`s in each
+   function with its name, which is all the glue needs.
 
 ## 5. Target Programs
 
@@ -145,7 +164,7 @@ In `examples/own/`, each with a `_bad` twin:
 
 | | Work | Done when |
 |---|---|---|
-| **M0** | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
+| **M0** (done) | Fix MU-1 and MU-2; a spike of (a) and (b) for locals, to answer §4 | both bugs have tests, and question 2 is decided |
 | **M1** | `must … by …`, and every row of §2 | each row is an error or accepted as listed, and the target programs behave |
 | **M2** | Messages: the path that forgets, the call that passes it, the holder; the LSP; OWN.md | the twins' errors read well with nothing else open |
 | **M3** | The test: random programs compared with what they do at run time | no accepted program forgets a value; planted bugs are caught |
@@ -164,4 +183,34 @@ rejecting the "fine" ones.
 
 ## 7. Friction Log
 
-(Empty: findings go here as `MU-n`, from MU-3.)
+MU-1 and MU-2 (§3) were wider than the plan said. MU-1 also covered a
+string, a closure or a record of another type in the other value, and
+`copy` of such a field (one value, two owners). MU-2 also covered
+`get(s).f`, and a cell or mutex passed to a function or thrown away as
+soon as it was made.
+
+- **MU-3 (fixed). A field moved out through a local borrow was dropped
+  twice,** with or without a `drop`: `let t = &mut b; let o = replace(t.v,
+  Tx(2));` used `o` after it was freed, and so did a `lock`'s variable. The
+  checker recorded the move for a parameter but not for a local. It is now
+  the same for both: through `&mut` or a `lock` the field must be put back,
+  through `&` it can't move, and a function that only reads or writes it is
+  lent it. `let o = t.v`, `t` a shared borrow, borrows. **This rejects
+  programs that were accepted,** all of them wrong; none was in the
+  examples or tests.
+- **MU-4 (fixed). The same for a path of two fields or more,** from an
+  owner too: `keep(b.v.v)` dropped the `Tx` twice, and a borrow `&b.v.v`
+  was not in conflict with a store there. Such a value now can't move out;
+  `replace(b.v.v, e)` works, and lends count for `b.v`.
+- **MU-5 (fixed). The oracle rejected `fn id(t) { t }`** (`unbound
+  identifier '__own_st_t__'`), and never dropped a temporary whose field
+  was read (`copy(&t).id`).
+- **MU-6 (open, loud). The oracle says `get(s).f` never drops its copy,**
+  for a type with a `drop`. The program itself drops it.
+- **MU-7 (open, for M1). `mk().w`, with `w` a record, never drops the rest
+  of the temporary,** silently: the read would need to move `w` out. Rule
+  13 would miss it. Either move it out (free the shell and the other
+  fields) or make it an error, as `let b = mk(); b.w` is.
+- **MU-8 (open, loud).** `Box(|x| { x + n }, 2)` never called, with a
+  `Box(Tx(3), 2)` in the program: `cannot resolve the call to '?'` at code
+  generation.

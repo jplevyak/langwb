@@ -1812,7 +1812,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
               unwrap_ident_node(node->children[static_cast<size_t>(node->core.fn)]);
           fn_id && !env.resolve(fn_id->text, fn_id->scopes)) {
         const std::string fn_name = fallback_name(PrimRegistry::active(), fn_id);
-        if (fn_name == "__wb_is_variant" && (arg_nodes.size() == 3 || arg_nodes.size() == 4)) {
+        if (fn_name == "__wb_is_variant" && arg_nodes.size() >= 2 && arg_nodes.size() <= 4) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);
           if (!scrut) return nullptr;
           std::string vname;
@@ -1826,7 +1826,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
             diag::emitf(diag::Severity::Error, "adt", syntax::range_of(node), "unknown constructor '%s' in pattern\n", vname.c_str());
             return nullptr;
           }
-          if (lctx.prims && lctx.adt_checked_scruts.insert(scrut).second) {
+          // (Step 22: with no arity it asks, of a value of any type: a
+          // number is no variant, and is not an error.)
+          if (arg_nodes.size() > 2 && lctx.prims && lctx.adt_checked_scruts.insert(scrut).second) {
             if (const AdtVariant *v = lctx.prims->find_variant(vname)) {
               // Report a non-ADT scrutinee once, at the matching form itself (the
               // call site of `match` or of any guest macro lowering to
