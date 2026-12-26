@@ -1,0 +1,20 @@
+#lang mlite
+# tokens.mlite — strings and negative numbers in patterns
+# (docs/STEP23_PATTERNS.md §6). Needs Step 23's M2.
+
+type Tok = Word(s) | Sign(n) | End;
+
+fun value(t) =
+  case t of
+    Word("one") => 1
+  | Word("two") => 2
+  | Word(_) => 0
+  | Sign(-1) => 100
+  | Sign(1) => 200
+  | Sign(_) => 300
+  | End => 400
+  end;
+
+println(value(Word("one")) + value(Word("two")) + value(Word("ten")));   # 3
+println(value(Sign(0 - 1)));                                             # 100
+println(value(Sign(1)) + value(Sign(5)) + value(End))                    # 900

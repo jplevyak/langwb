@@ -1,0 +1,19 @@
+#lang own
+# rebalance_bad.own — nested patterns that break the rules
+# (docs/STEP23_PATTERNS.md §6). Needs Step 23's M3.
+
+type Tree = Leaf | Node(left, item, right);
+type Item = Item(key);
+
+drop Item(key) { println(key); }
+
+fn keep(x) { Node(Leaf, x, Leaf) }
+
+fn main() {
+  let t = Node(Node(Leaf, Item(1), Leaf), Item(2), Leaf);
+  match t { Node(Node(_, x, _), _, _) => { let k = keep(x); println(0) }, _ => println(0) };
+  println(match &t { Node(_, y, _) => y.key, Leaf => 0 });       # t is gone
+  let u = Node(Node(Leaf, Item(3), Leaf), Item(4), Leaf);
+  match &u { Node(Node(_, x, _), _, _) => { let k = keep(x); println(0) }, _ => println(0) };   # x is borrowed
+  0
+}

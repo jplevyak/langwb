@@ -1,0 +1,36 @@
+#lang own
+# rebalance.own — nested patterns that move (docs/STEP23_PATTERNS.md §6).
+# `rotate` takes two nodes apart in one pattern, moves all their parts into
+# new nodes, and the two old shells are freed. `left_key` only reads, so its
+# pattern binds borrows. Needs Step 23's M3.
+
+type Tree = Leaf | Node(left, item, right);
+type Item = Item(key);
+
+drop Item(key) { println(key); }
+
+fn rotate(t) {                                   # t keep
+  match t {
+    Node(Node(a, x, b), y, c) => Node(a, x, Node(b, y, c)),
+    Node(l, x, r) => Node(l, x, r),
+    Leaf => Leaf,
+  }
+}
+fn left_item(t) {                                # t keep: the rest is dropped
+  match t { Node(Node(_, x, _), _, _) => x, _ => Item(0) }
+}
+fn left_key(t) {                                 # t read
+  match &t { Node(Node(_, Item(k), _), _, _) => k, _ => 0 }
+}
+fn sum(t) { match &t { Leaf => 0, Node(l, x, r) => sum(&l) + x.key + sum(&r) } }
+
+fn main() {
+  let t = Node(Node(Leaf, Item(1), Leaf), Item(2), Node(Leaf, Item(3), Leaf));
+  println(left_key(&t));                         # 1
+  let u = rotate(t);
+  println(left_key(&u));                         # 0: 1 is at the top now
+  println(sum(&u));                              # 6
+  let x = left_item(Node(Node(Leaf, Item(4), Leaf), Item(5), Leaf));   # drops 5
+  println(x.key * 100);                          # 400
+  0                                              # drops 4, then 1, 2, 3
+}
