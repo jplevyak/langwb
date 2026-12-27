@@ -6796,6 +6796,7 @@ cellget|11:42: error: what a cell or a mutex holds can't be copied: a Tx must go
 cellset|11:35: error: what a cell or a mutex holds is overwritten while it may hold a Tx, which must go to commit or rollback (rule 13)|fn main() { let c = shared(Tx(1)); set(c, Tx(2)); 0 }
 clo0|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); println(3); 0 }
 clo1|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); if peek(t) > 3 { f(); } else { 0 }; 0 }
+clo_passed|11:6: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn go(k, c) { if c > 3 { k(); } else { 0 }; 0 } fn main() { let i = 0; while i < 9 { let t = Tx(1); let f = || commit(t); go(f, i); i = i + 1; }; 0 }
 clo2|11:30: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn go(c) { let t = Tx(1); let f = || commit(t); if c > 3 { f(); } else { 0 }; 0 } fn main() { go(1); go(5); 0 }
 closcopy|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let b = Box(|| { commit(t); 0 }, 2); let c = copy(&b); 0 }
 copy|11:41: error: 't' can't be copied: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let u = copy(&t); commit(t); commit(u); 0 }
@@ -6983,6 +6984,11 @@ swapped_fields|101 102 0|fn main() { let a = Box(Tx(1), 5); let c = Box(4, Tx(2)
 swapped_read|5 4 102 101 0|fn main() { let a = Box(Tx(1), 5); let c = Box(4, Tx(2)); println(a.w); println(c.v); 0 }
 swapped_nested|101 102 0|fn main() { let a = Box(Box(Tx(1), 2), Box(3, Tx(2))); drop(a); 0 }
 swapped_helpers|4 102 101 0|fn p(x) { Box(x, 5) } fn q(y) { Box(4, y) } fn main() { let a = p(Tx(1)); let c = q(Tx(2)); println(c.v); 0 }
+closure_passed_one_path|101 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { 0 }; 0 } fn main() { let i = 0; while i < 2 { let v = Tx(1); let g = || { commit(v); 0 }; ap(g, i); i = i + 1; }; 0 }
+closure_passed_dropped|101 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let v = Tx(1); let g = || { commit(v); 0 }; ap(g, i); i = i + 1; }; 0 }
+closure_returned|101 1 101 0|fn mk() { let v = Tx(1); let g = || { commit(v); 0 }; g } fn main() { let i = 0; while i < 2 { let h = mk(); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_passed_same_name|101 50 150 1 101 50 150 0|fn ap(k, v, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; println(v.id); 0 } fn main() { let i = 0; while i < 2 { let v = Tx(1); let g = || { commit(v); 0 }; let z = Tx(50); ap(g, z, i); i = i + 1; }; 0 }
+closure_returned_same_name|101 70 170 1 101 71 171 0|fn mk() { let v = Tx(1); let g = || { commit(v); 0 }; g } fn main() { let i = 0; while i < 2 { let h = mk(); let v = Tx(70 + i); if i > 0 { h(); 0 } else { drop(h); 0 }; println(v.id); i = i + 1; }; 0 }
 OWN
 # And rule 13 on what holds a must-use value beside what doesn't (`must T`
 # asks `analysis_separate_contents`): accepted, with the output.

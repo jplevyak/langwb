@@ -27,6 +27,7 @@ type Tx = Tx(id);
 type Box = Box(v, w);
 type List = Nil | Cons(head, tail);
 type Opt = None | Some(x);
+type Num = Num(id);
 %s
 fn commit(t) { println(t.id); drop(t); }
 fn rollback(t) { println(0 - t.id); drop(t); }
@@ -167,7 +168,12 @@ class Gen:
             elif x < 0.83:                                     # a closure
                 f = self.name("f"); body = " ".join(self.finish(v, live[v], 1)); gone(v)
                 out.append(f"let {f} = || {{ {body} 0 }};")
-                if self.slip("closure"): out.append(r.choice(["", f"if {self.cond()} {{ {f}(); 0 }} else {{ 0 }};"]))
+                if r.random() < 0.4:                           # passed on (a parameter named as its capture: MU-28)
+                    h, k, c = self.name("h"), self.name("k"), self.name("c")
+                    use = f"if {c} > 0 {{ {k}(); 0 }} else {{ {r.choice(['0', f'drop({k}); 0'])} }};" if self.slip("closure") else f"{k}();"
+                    self.helpers.append(f"fn {h}({k}, {v}, {c}) {{ {use} println({READ + 1} + peek({v})); 0 }}")
+                    out.append(f"{h}({f}, Num(5), {r.choice(['c1', 'c2', 'c3'])});")
+                elif self.slip("closure"): out.append(r.choice(["", f"if {self.cond()} {{ {f}(); 0 }} else {{ 0 }};"]))
                 else: out.append(f"{f}();")
             elif x < 0.86:                                     # a task
                 body = " ".join(self.finish(v, live[v], 1)); gone(v)

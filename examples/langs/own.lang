@@ -987,8 +987,7 @@ for_syntax own_must_done => fn(t, call, i) =>
   else if syntax_property(call, cat3("own_in:", own_must_by(own_ctor_of(t), i), "")) != 0 then true
   else own_must_done(t, call, i + 1);
 # A drop of `e`, whose glue is written next: `how` it comes about ("end" of
-# its scope, "path", "drop", "old", "lent", "thrown", "rest", "closure",
-# "copy"), `with` a node to name, or 0.
+# its scope, "path", "drop", "old", "lent", "thrown", "rest", "copy"), `with` a node to name, or 0.
 for_syntax own_must_site => fn(e, how, with) =>
   if compile_time_get("own_musts") == 0 then 0
   else
@@ -1091,15 +1090,17 @@ for_syntax own_must_report => fn(k, ctor, whole, f, all, late) =>
     let t = cat3(own_a(ctor), ctor, "") in
     let must = cat3(" must go to ", own_must_names(ctor, 0), " (rule 13)") in
     let held = cat3(cat3(" may be dropped with ", t, " in it, which"), must, "") in
-    let colon = cat3(": ", t, must) in {
+    let colon = cat3(": ", t, must) in
+    let kn = if whole then 0 else compile_time_get_syntax(cat3("own_must_kept:", k, "")) in
+    let kept = if kn == 0 then "" else syntax_text(kn) in {
       own_must_notes(e, k, ctor, f, all, how, with);
       syntax_error(e,
         if how("copy") then cat3(x, " can't be copied", colon)
         else if handle then cat3(cat3(x, " holds ", t), ", and no one place finishes what a cell or a mutex holds: it", must)
         else if how("rest") then cat3(cat3("a part this match doesn't take may be ", t, ", which"), must, "")
         else if how("old") then cat3(cat3(x, " is overwritten while it may hold ", t), ", which", must)
-        else if how("closure") then
-          cat3(cat3("the closure that keeps ", own_q(syntax_text(with)), " may be dropped without a call"), colon, "")
+        else if string_length(kept) != 0 then
+          cat3(cat3("the closure that keeps ", own_q(kept), " may be dropped without a call"), colon, "")
         else if whole == false then cat3(x, held, "")
         else if how("drop") then cat3(cat3("this drop doesn't finish ", x, ""), colon, "")
         else if how("thrown") then cat3(cat3(t, " is thrown away here: it", must), "", "")
@@ -1108,6 +1109,26 @@ for_syntax own_must_report => fn(k, ctor, whole, f, all, late) =>
         else cat3(x, " may not be finished", colon))
     }
   };
+# The capture that holds a must-use value in `e`, one closure, by name; "":
+# it is not one. Noted when its drop is written (`own_must_kept:` and the
+# place): the final check no longer knows the closure's captures.
+for_syntax own_must_note_kept => fn(e) =>
+  if compile_time_get("own_musts") == 0 then 0
+  else
+    let c = own_must_kept(e) in
+    if string_length(c) == 0 then 0
+    else { compile_time_set_syntax(cat3("own_must_kept:", int64_to_string(compile_time_get("own_must_now")), ""), syntax_identifier_like(e, c)); 0 };
+for_syntax own_must_kept => fn(e) =>
+  let set = own_node_set(e, 0, "") in
+  if string_length(set) == 0 then ""
+  else if own_one_type(set) == false then ""
+  else if own_is_closure_type(set) == false then ""
+  else own_must_kept_from(own_unwrap(e), set, 0, analysis_closure_capture_count(set));
+for_syntax own_must_kept_from => fn(e, t, i, n) =>
+  if i >= n then ""
+  else if (if analysis_closure_capture_mode(t, i) == 2 then string_length(own_must_reach(own_part_set(t, i), "")) != 0 else false)
+  then analysis_function_param_name(e, i)
+  else own_must_kept_from(e, t, i + 1, n);
 for_syntax own_must_notes => fn(e, k, ctor, f, all, how, with) => {
   if how("path") then own_must_move_notes(syntax_location(e), 0) else 0;
   # A parameter: a call that passes one.
@@ -3655,25 +3676,15 @@ check core lambda =>
 
 # ---------------------------------------------------------------------------
 # Drops after calls, and the oracle's hooks (they use the checker's helpers).
-# A closure's drop is its kept captures' (FO-40): each, named where the
-# closure is, is the variable the closure moved it out of.
-for_syntax own_drop_closure => fn(e, i, n) =>
-  if i >= n then (if own_frees(0) then syntax_template("expr", "{ own_rt_free($1); 0 }", e) else syntax_template("expr", "{ $1; 0 }", e))
-  else if analysis_function_param_mode(e, i) != 2 then own_drop_closure(e, i + 1, n)
-  else
-    let x = syntax_identifier_like(e, analysis_function_param_name(e, i)) in
-    syntax_template("expr", "{ $1; $2 }", own_drop_of(x, e, "closure", x), own_drop_closure(e, i + 1, n));
-
 analysis_macro own_drop =>
   let e = syntax_argument(syntax_form(), 0) in
-  # (A record isn't a closure: asking would split its function by caller.)
-  if (if own_all_records(own_node_set(e, 0, "")) then false else analysis_function_capture_count(own_unwrap(e)) > 0)
-  then own_drop_closure(own_unwrap(e), 0, analysis_function_capture_count(own_unwrap(e)))
-  else
+  # (A closure's glue drops what it keeps, read from the closure: here the
+  # captures' names may be nothing, or other variables, MU-28.)
   # (One Own wrote has its place, `own_drop_of`; the program's is its own.)
   let mine = syntax_property(syntax_form(), "own_site") != 0 in
   let site = if mine then compile_time_set("own_must_now", syntax_property(syntax_form(), "own_site"))
              else own_must_site(e, "drop", 0) in
+  let kept = own_must_note_kept(e) in
   let text = own_drop_text_by(e, "__arg__", if mine then 0 else syntax_form()) in
   # (No type: code nothing reaches, or a type the analysis lost: the final
   # check sees which.)

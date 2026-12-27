@@ -325,9 +325,18 @@ soon as it was made.
   collector scans a built program's globals, but not the JIT's, so a value
   only a global held (a constructor with no fields, `Red`) was collected and
   its memory reused. The JIT now registers its writable data as roots.
-- **MU-28 (open). A valid program is rejected:** "unbound identifier 'v'",
-  for `v` captured by a closure passed on with a second argument
-  (`ap(g, c)`), where `ap` calls it on one path.
+- **MU-28 (fixed 2026-12-26). A closure dropped far from where it is made.**
+  The drop of a closure that wasn't called dropped its captures by name, as
+  if it were in the scope that made them. In a function it is passed to, or
+  returned to, `v` was unbound (an error for a valid program), or another
+  variable: that one was dropped, silently, and read after. It now has the
+  glue closures in fields have, which reads the captures from the closure.
+  Rule 13 missed values forgotten so. `tests/own_must_random.py` now passes
+  closures on, too, and finds all three with the old code.
+- **MU-29 (open). A closure that holds nothing to drop is rejected** ("needs
+  an owned value, not a borrow") by a function that calls it on one path and
+  has `drop(k)` on the other: `ap(g, 0)`, `g`'s `match` meeting only `None`.
+  Without the `drop(k)` it is accepted, and dropped where it needs to be.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
