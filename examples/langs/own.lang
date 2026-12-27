@@ -61,28 +61,96 @@ for_syntax own_threads => fn(u) =>
 # ---------------------------------------------------------------------------
 # `match e { Pat => e, ... }`, lowered as MLite lowers `case`:
 #   { let __m__ = e; if variant_matches(__m__, "C", n, "C(..)") { ... } else ... }
-for_syntax own_pat_vars => fn(p) => syntax_children_named(syntax_child(p, 2), "pat_var");
-# A pattern's names for parts: `true` and `false` are values, not names, and
-# a name is given once. Reports the first that isn't so.
+# A pattern inside a pattern (Step 23, docs/STEP23_PATTERNS.md §3): the whole
+# pattern is tested first, which only reads, and is then taken apart one
+# level at a time, as a match inside a match would. For `C(D(x), y)`:
+#   if <the whole test> {
+#     let __p_0__ = variant_field(__m__, "C", 0); let y = ...;
+#     { let __m__ = __p_0__; if variant_matches(__m__, "D", 1) { let x = ...; ... } } }
 for_syntax own_is_bool => fn(id) =>
   if syntax_text_is(id, "true") then true else syntax_text_is(id, "false");
+# A pattern that is a name or `_`; `C(..)`; and the patterns in `C(..)`.
+for_syntax own_is_name => fn(p) =>
+  if syntax_production_is(p, "pat_var") then own_is_bool(syntax_child(p, 0)) == false else false;
+for_syntax own_is_app => fn(p) => syntax_production_is(p, "pat_ctor_app");
+for_syntax own_parts => fn(p) => own_unwrap_pats(syntax_children_named(syntax_child(p, 2), "own_pat"));
+for_syntax own_unwrap_pats => fn(l) =>
+  if is_nil(l) != 0 then l else cons(syntax_child(head(l), 0), own_unwrap_pats(tail(l)));
+for_syntax own_all_names => fn(ps) =>
+  if is_nil(ps) != 0 then true else if own_is_name(head(ps)) then own_all_names(tail(ps)) else false;
+# Whether pattern `p` names a part of its value.
+for_syntax own_pat_binds => fn(p) =>
+  if own_is_name(p) then syntax_text_is(syntax_child(p, 0), "_") == false
+  else if own_is_app(p) then own_any_binds(own_parts(p)) else false;
+for_syntax own_any_binds => fn(ps) =>
+  if is_nil(ps) != 0 then false else if own_pat_binds(head(ps)) then true else own_any_binds(tail(ps));
+# A name is given once in a pattern; `vs` are its `pat_var`s, `seen` those
+# before.
 for_syntax own_named => fn(vs, id) =>
   if is_nil(vs) != 0 then false
   else if string_equal(syntax_text(syntax_child(head(vs), 0)), syntax_text(id)) then true
   else own_named(tail(vs), id);
-for_syntax own_check_vars => fn(vs, seen) =>
+for_syntax own_check_names => fn(vs, seen) =>
   if is_nil(vs) != 0 then 0
   else
     let v = syntax_child(head(vs), 0) in
-    if syntax_text_is(v, "_") then own_check_vars(tail(vs), seen)
-    else if own_is_bool(v) then
-      syntax_error(v, cat3("'", syntax_text(v), "' can't be used inside a pattern: name the part, and match it in the arm"))
+    if (if syntax_text_is(v, "_") then true else own_is_bool(v)) then own_check_names(tail(vs), seen)
     else if own_named(seen, v) then
       syntax_error(v, cat3("'", syntax_text(v), "' is named twice in one pattern"))
-    else own_check_vars(tail(vs), cons(head(vs), seen));
-for_syntax own_shown_vars => fn(vs) =>
-  if is_nil(tail(vs)) != 0 then syntax_text(head(vs))
-  else cat3(syntax_text(head(vs)), ", ", own_shown_vars(tail(vs)));
+    else own_check_names(tail(vs), cons(head(vs), seen));
+# A pattern as written, for a message about its number of fields.
+for_syntax own_shown => fn(p) =>
+  if own_is_app(p) then cat3(syntax_text(syntax_child(p, 0)), "(", string_concat(own_shown_all(own_parts(p)), ")"))
+  else syntax_text(syntax_child(p, 0));
+for_syntax own_shown_all => fn(ps) =>
+  if is_nil(tail(ps)) != 0 then own_shown(head(ps))
+  else cat3(own_shown(head(ps)), ", ", own_shown_all(tail(ps)));
+# The test of pattern `p`, no name, on `o`.
+for_syntax own_literal => fn(id) =>
+  if string_equal(string_slice(syntax_text(id), 0, 1), "-") then
+    syntax_template("expr", "0 - $1", syntax_parse("expr", string_slice(syntax_text(id), 1, string_length(syntax_text(id)))))
+  else syntax_parse("expr", syntax_text(id));
+for_syntax own_pat_at => fn(test, id) => let t = syntax_copy_location(test, id) in test;
+for_syntax own_pat_test => fn(o, p) =>
+  let id = syntax_child(p, 0) in
+  if syntax_production_is(p, "pat_ctor") then
+    own_pat_at(syntax_template("expr", "variant_matches($1, $2, 0)", o, syntax_parse("expr", quote(syntax_text(id)))), id)
+  else if own_is_app(p) then
+    let ps = own_parts(p) in
+    own_parts_test(o, syntax_text(id), ps, 0,
+      own_pat_at(syntax_template("expr", "variant_matches($1, $2, $3, $4)", o, syntax_parse("expr", quote(syntax_text(id))),
+                                 syntax_int64(list_len(ps)), syntax_parse("expr", quote(own_shown(p)))), id))
+  else syntax_template("expr", "$1 == $2", o, own_literal(id));
+for_syntax own_parts_test => fn(o, ctor, ps, i, t) =>
+  if is_nil(ps) != 0 then t
+  else if own_is_name(head(ps)) then own_parts_test(o, ctor, tail(ps), i + 1, t)
+  else own_parts_test(o, ctor, tail(ps), i + 1,
+    syntax_template("expr", "if $1 { $2 } else { false }", t,
+      own_pat_test(syntax_template("expr", "variant_field($1, $2, $3)", o, syntax_parse("expr", quote(ctor)), syntax_int64(i)),
+                   head(ps))));
+# The names of `C(p, q)`'s parts: a pattern's part is bound to a hidden
+# variable, `at` its path, so no level hides another's, or is `_` if the
+# pattern names nothing in it.
+for_syntax own_part_at => fn(at, i) => cat3(at, "_", int64_to_string(i));
+for_syntax own_part_id => fn(p, like, at, i) =>
+  if own_is_name(p) then syntax_child(p, 0)
+  else syntax_identifier_like(like, if own_pat_binds(p) then cat3("__p", own_part_at(at, i), "__") else "_");
+for_syntax own_part_ids => fn(ps, like, at, i) =>
+  if is_nil(ps) != 0 then nil() else cons(own_part_id(head(ps), like, at, i), own_part_ids(tail(ps), like, at, i + 1));
+for_syntax own_open_parts => fn(ps, like, at, i, body) =>
+  if is_nil(ps) != 0 then body
+  else
+    let rest = own_open_parts(tail(ps), like, at, i + 1, body) in
+    let p = head(ps) in
+    if own_is_name(p) then rest
+    else if own_pat_binds(p) == false then rest
+    else syntax_template("expr", "{ let __m__ = $1; if variant_matches(__m__, $2, $3) { $4 } else { match_failure() } }",
+                         own_part_id(p, like, at, i), syntax_parse("expr", quote(syntax_text(syntax_child(p, 0)))),
+                         syntax_int64(list_len(own_parts(p))), own_take_apart(p, own_part_at(at, i), rest, "__m__"));
+for_syntax own_take_apart => fn(p, at, body, obj) =>
+  let ps = own_parts(p) in
+  let id = syntax_child(p, 0) in
+  own_bind_ids(own_part_ids(ps, id, at, 0), syntax_text(id), 0, own_open_parts(ps, id, at, 0, body), obj);
 # `obj`: the value taken apart, `__m__` (a match's) or `__self__` (a drop's).
 # A part a match's arm doesn't name (`Box(v, _)`) is bound to `__w__`, which
 # is nothing (no move, no use) unless an arm moves another part out: then
@@ -93,19 +161,12 @@ for_syntax own_arms_bind => fn(arms) =>
   if is_nil(arms) != 0 then false
   else
     let p = syntax_child(syntax_child(head(arms), 0), 0) in
-    if (if syntax_production_is(p, "pat_int") then true else if syntax_production_is(p, "pat_var") then true
-        else syntax_production_is(p, "pat_ctor")) then own_arms_bind(tail(arms))
-    else if own_names_part(own_pat_vars(p)) then true
-    else own_arms_bind(tail(arms));
-for_syntax own_names_part => fn(vs) =>
-  if is_nil(vs) != 0 then false
-  else if syntax_text_is(syntax_child(head(vs), 0), "_") then own_names_part(tail(vs))
-  else true;
-for_syntax own_bind_vars => fn(vs, ctor, i, acc, obj) =>
+    if (if own_is_app(p) then own_pat_binds(p) else false) then true else own_arms_bind(tail(arms));
+for_syntax own_bind_ids => fn(vs, ctor, i, acc, obj) =>
   if is_nil(vs) != 0 then acc
   else
-    let v = syntax_child(head(vs), 0) in
-    own_bind_vars(tail(vs), ctor, i + 1,
+    let v = head(vs) in
+    own_bind_ids(tail(vs), ctor, i + 1,
       if (if syntax_text_is(v, "_") then string_equal(obj, "__m__") == false else false) then acc
       else if syntax_text_is(v, "_") then
         syntax_template("expr", "{ let $1 = variant_field(__m__, $2, $3); $4 }",
@@ -116,30 +177,18 @@ for_syntax own_bind_vars => fn(vs, ctor, i, acc, obj) =>
       else syntax_template("expr", "{ let $1 = variant_field(__m__, $2, $3); $4 }",
                            v, syntax_parse("expr", quote(ctor)), syntax_int64(i), acc), obj);
 for_syntax own_arm_lower => fn(arm, acc, binds) =>
+  let checked = own_check_names(syntax_children_named(syntax_child(arm, 0), "pat_var"), nil()) in
   let p = syntax_child(syntax_child(arm, 0), 0) in
   let body = syntax_child(arm, 2) in
-  if syntax_production_is(p, "pat_int") then
-    syntax_template("expr", "if __m__ == $1 { $2 } else { $3 }",
-                    syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
-  else if (if syntax_production_is(p, "pat_var") then own_is_bool(syntax_child(p, 0)) else false) then
-    syntax_template("expr", "if __m__ == $1 { $2 } else { $3 }",
-                    syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
-  else if syntax_production_is(p, "pat_var") then
+  if own_is_name(p) then
     (if syntax_text_is(syntax_child(p, 0), "_") then
        (if binds then syntax_template("expr", "{ let $1 = __m__; $2 }", syntax_identifier_like(syntax_child(p, 0), "__w__"), body)
         else body)
      else syntax_template("expr", "{ let $1 = __m__; $2 }", syntax_child(p, 0), body))
-  else if syntax_production_is(p, "pat_ctor") then
-    syntax_template("expr", "if variant_matches(__m__, $1, 0) { $2 } else { $3 }",
-                    syntax_parse("expr", quote(syntax_text(syntax_child(p, 0)))), body, acc)
   else
-    let ctor = syntax_text(syntax_child(p, 0)) in
-    let vs = own_pat_vars(p) in
-    let checked = own_check_vars(vs, nil()) in
-    syntax_template("expr", "if variant_matches(__m__, $1, $2, $3) { $4 } else { $5 }",
-                    syntax_parse("expr", quote(ctor)), syntax_int64(list_len(vs)),
-                    syntax_parse("expr", quote(cat3(ctor, "(", cat3(own_shown_vars(vs), ")", "")))),
-                    own_bind_vars(vs, ctor, 0, body, if own_names_part(vs) then "__m__" else if binds then "__m__" else ""), acc);
+    syntax_template("expr", "if $1 { $2 } else { $3 }", own_pat_test(syntax_parse("expr", "__m__"), p),
+                    (if own_is_app(p) then own_take_apart(p, "", body, if own_pat_binds(p) then "__m__" else if binds then "__m__" else "")
+                     else body), acc);
 for_syntax own_arms_lower => fn(arms, binds) =>
   if is_nil(arms) != 0 then syntax_parse("expr", "match_failure()")
   else own_arm_lower(head(arms), own_arms_lower(tail(arms), binds), binds);
@@ -503,8 +552,17 @@ for_syntax own_fields_need_drop => fn(t, k, seen) =>
 for_syntax own_set_needs_free => fn(set) =>
   if own_frees(0) == false then false
   else if string_length(set) == 0 then false
-  else if own_all_records(set) == false then false
-  else own_types_freeable(set, false);
+  else if own_all_records(set) then own_types_freeable(set, false)
+  # A record in one value and a number in another (PM-1): the glue asks
+  # which. (Not if rule 8 shares one of them: a mixed set isn't counted.)
+  else if own_mixed(set) == false then false
+  else if own_mixed_known(set) == false then false
+  else if own_any_shared(set) then false
+  else own_types_freeable(own_records_of(set), false);
+for_syntax own_any_shared => fn(ts) =>
+  if string_length(ts) == 0 then false
+  else if own_type_counted(own_first(ts, " ")) then true
+  else own_any_shared(own_rest(ts, " "));
 for_syntax own_types_freeable => fn(ts, any) =>
   if string_length(ts) == 0 then any
   else
@@ -846,16 +904,23 @@ for_syntax own_bind_drops => fn(t, types) =>
                    own_rest(types, " "));
 for_syntax own_reach_of => fn(e) => own_dreach(own_node_set(e, 0, ""), "");
 
+# A drop names its value's fields (`pat_var`s): a value isn't a name.
+for_syntax own_drop_ids => fn(vs) =>
+  if is_nil(vs) != 0 then vs
+  else
+    let v = syntax_child(head(vs), 0) in
+    let checked = (if own_is_bool(v) then syntax_error(v, cat3("'", syntax_text(v), "' can't name a field of the dropped value")) else 0) in
+    cons(v, own_drop_ids(tail(vs)));
 # `drop File(fd) { body }` is `fn __drop_File(__self__) { let fd = ...; body }`.
 form_macro drop_item =>
   let c = syntax_form() in
   let ctor = syntax_text(syntax_child(c, 1)) in
   let body = syntax_child(c, syntax_child_count(c) - 1) in
   let vs = if syntax_child_count(c) > 3 then syntax_children_named(syntax_child(c, 3), "pat_var") else [] in {
-  own_check_vars(vs, nil());
+  own_check_names(vs, nil());
   compile_time_set(cat3("own_drop:", ctor, ""), 1);
   compile_time_set("own_drops", 1);
-  syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_vars(vs, ctor, 0, body, "__self__")),
+  syntax_replace(syntax_template("stmt", "fn __dropname__(__self__) { $1 }", own_bind_ids(own_drop_ids(vs), ctor, 0, body, "__self__")),
                  "__dropname__", syntax_unhygienic_identifier(cat3("__drop_", ctor, "")))
   };
 
@@ -1845,7 +1910,7 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
     # (M2; E0509 rules out a `drop` on it).
     else if own_shell_frees(id, rhs, body, m1, m2) then {
       syntax_annotate(n, "own_drop", 3);
-      syntax_annotate(n, "own_wild_flag", if own_wild_whole(body) then 1 else 0)
+      syntax_annotate(n, "own_wild_flag", if is_nil(own_find(m2, id, 0)) == 0 then 1 else if own_wild_whole(body) then 1 else 0)
     }
     else if own_closure_frees(id, rhs, body) then syntax_annotate(n, "own_drop", 4)
     else if (if da then true else own_dflagged(m2, id)) then
@@ -2009,10 +2074,25 @@ for_syntax own_shell_frees => fn(id, rhs, body, m1, m2) =>
   if syntax_text_is(id, "__m__") == false then false
   else if own_is_borrow_local(m1, id) then false
   else if own_projects_borrow(rhs, m1) then false
-  else if is_nil(own_find(m2, id, 0)) == 0 then false
   else if own_binds_owned_fields(body) == false then false
+  # (An arm that names the whole value moved it, shell and all: PM-1.)
+  else if is_nil(own_find(m2, id, 0)) == 0 then own_whole_mark(body)
   else if own_set_needs_free(own_node_set(rhs, 0, "")) then true
   else own_wild_whole(body);
+# Marks each `let w = __m__` of a match's arms, `n` (`w => ...`): it sets the
+# flag that skips the shell's free. Whether there is one.
+for_syntax own_whole_mark => fn(n) =>
+  if syntax_core_form_is(n, "let") then
+    (let b = own_unwrap(syntax_core_child(n, "bind")) in
+     # (A match inside has its own `__m__`.)
+     if syntax_text_is(b, "__m__") then own_whole_mark(syntax_core_child(n, "rhs"))
+     else if (if own_is_wild(b) then false else syntax_text_is(own_unwrap(syntax_core_child(n, "rhs")), "__m__")) then
+       { syntax_annotate(n, "own_whole", 1); own_whole_mark(syntax_core_child(n, "body")); true }
+     else own_whole_mark_from(n, 0, false))
+  else own_whole_mark_from(n, 0, false);
+for_syntax own_whole_mark_from => fn(n, i, any) =>
+  if i >= syntax_child_count(n) then any
+  else own_whole_mark_from(n, i + 1, if own_whole_mark(syntax_child(n, i)) then true else any);
 # The shell's free, `__v__` the value: only a variant with fields (a
 # nullary one is one object, made once).
 # Step 19 M2: a local closure that lends a capture and keeps none is a
@@ -2050,7 +2130,7 @@ for_syntax own_shell_code => fn(set, b) =>
   let sets = own_shell_sets(set, "") in
   let site = if string_length(sets) == 0 then 0 else own_must_site(b, "rest", 0) in
   let glue = own_dgen_children(own_dchildren(sets), "") in
-  syntax_replace(own_bind_drops(syntax_parse("expr", cat3(cat3("{ ", glue, " "), own_shell_texts(set, false), "; 0 }")), own_dreach(sets, "")),
+  syntax_replace(own_bind_drops(syntax_parse("expr", cat3(cat3("{ ", glue, " "), own_shell_texts(own_records_of(set), own_mixed(set)), "; 0 }")), own_dreach(sets, "")),
                  "__v__", b);
 # The counted fields' sets ("a|b"), whose glue it calls.
 for_syntax own_shell_sets => fn(set, acc) =>
@@ -2094,9 +2174,12 @@ for_syntax own_wild_mark => fn(n, on) =>
 for_syntax own_wild_mark_from => fn(n, i, on) =>
   if i >= syntax_child_count(n) then 0
   else { own_wild_mark(syntax_child(n, i), on); own_wild_mark_from(n, i + 1, on) };
+# Whether an arm of the match whose arms are `n` moves an owned part out.
 for_syntax own_binds_owned_fields => fn(n) =>
   if syntax_core_form_is(n, "let") then
-    (if own_is_wild(own_unwrap(syntax_core_child(n, "bind"))) then own_binds_owned_fields(syntax_core_child(n, "body"))
+    # (A match inside takes its own value apart, not this one: PM-8.)
+    (if syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__m__") then own_binds_owned_fields(syntax_core_child(n, "rhs"))
+     else if own_is_wild(own_unwrap(syntax_core_child(n, "bind"))) then own_binds_owned_fields(syntax_core_child(n, "body"))
      else if (if own_call_of(syntax_core_child(n, "rhs"), "variant_field") then own_owned(syntax_core_child(n, "rhs")) else false)
      then true else own_binds_owned_fields(syntax_core_child(n, "body")))
   else own_binds_owned_fields_from(n, 0);
@@ -3598,6 +3681,11 @@ analysis_form_macro let_items =>
       else false) then
     own_lam_sets(own_unwrap(syntax_core_child(n, "rhs")), syntax_set_property(n, "own_lam_set", 1))
   else
+  # An arm that names the whole value sets the flag for its shell (PM-1).
+  if syntax_property(n, "own_whole") != 0 then
+    syntax_replace(syntax_template("expr", "{ __D__ = 1; $1 }", syntax_set_property(n, "own_whole", 0)),
+                   "__D__", own_dflag_var(own_unwrap(syntax_core_child(n, "rhs")), "__m__"))
+  else
   let b = syntax_core_child(n, "bind") in
   let rhs = syntax_core_child(n, "rhs") in
   let body = syntax_core_child(n, "body") in
@@ -4173,10 +4261,12 @@ grammar {
   match_e   : 'match' expr '{' own_arms '}' | 'match' expr '{' own_arms ',' '}';
   own_arms  : own_arm | own_arm ',' own_arms | own_arm own_arms;
   own_arm   : own_pat '=>' expr;
-  own_pat   : pat_int | pat_ctor | pat_ctor_app | pat_var;
-  pat_int   : "[0-9]+";
+  own_pat   : pat_int | pat_str | pat_ctor | pat_ctor_app | pat_var;
+  own_pats  : own_pat (',' own_pat)*;
+  pat_int   : "\-?[0-9]+";
+  pat_str   : "\"([^\"\\]|\\[^])*\"";
   pat_ctor  : "[A-Z][a-zA-Z0-9_]*";
-  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
+  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' own_pats ')';
   pat_vars  : pat_var (',' pat_var)*;
   pat_var   : "[a-z_][a-zA-Z0-9_]*";
 };

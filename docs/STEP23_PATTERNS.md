@@ -151,8 +151,8 @@ use, naming the helper.
 
 ## 6. Target Programs (Written First)
 
-They wait in `tests/step23/` until their milestone, as the golden tests run
-every file in `examples/`. Then they move to the folders below.
+They waited in `tests/step23/` until their milestone, as the golden tests run
+every file in `examples/`, and are now in the folders below.
 
 | Program | Shows |
 |---|---|
@@ -171,7 +171,7 @@ order, a repeated name, an unknown constructor.
 | **M0** (done) | Answer §5's questions by spikes; the target programs | Own's lowering is chosen, on a program that moves and one that borrows |
 | **M1** (done) | The silent ones: `true`/`false`, a constructor taken for a variable, a repeated name, `head` and `tail`; the compile-time message | every row of §0 is right or an error, in all three languages |
 | **M2** (done) | Nested patterns and literals in minilang and MLite, by (c) | the first two target programs run, under the JIT and as binaries |
-| **M3** | The same in Own | `rebalance.own` leaks nothing and passes the oracle, and its bad twin is rejected |
+| **M3** (done) | The same in Own | `rebalance.own` leaks nothing and passes the oracle, and its bad twin is rejected |
 | **M4** | Random patterns against an interpreter, in all three; README, manual, tutorial, ROADMAP | no wrong answers; planted bugs are caught |
 
 M1 is worth having even if the rest isn't done. In minilang it can reject a
@@ -197,12 +197,12 @@ wrong. The examples and the suite will show.
 
 ### M0: the spike (2026-12-26)
 
-- **PM-1 (open, older than this step). Own leaks two records** in one small
+- **PM-1 (fixed in M3, older than this step). Own leaks two records** in one small
   program: `f(Some(Some(7)))` and `f(Some(Some(5)))`, with `f` a match inside
   a match. Without the collector, the second pair isn't freed; either call
   alone frees everything. It is the same with the prototype and with
-  today's Own. To look at in M3.
-- **PM-2 (for M3). What the prototype skips:** the error for a wrong number
+  today's Own.
+- **PM-2 (done in M3). What the prototype skips:** the error for a wrong number
   of fields doesn't show the pattern as written, or point at the inner one.
   Rule 13 (must-use values) wasn't tried with nested patterns.
 
@@ -247,3 +247,26 @@ wrong. The examples and the suite will show.
   `true` is a variable there still.
 - MLite has no floats, so a float pattern is a syntax error there, as a
   float is anywhere.
+
+### M3: Own (2026-12-26)
+
+- **By (d), as planned.** The table of patterns that minilang and MLite share
+  now runs in Own too. An error points at the inner pattern and shows it as
+  written. The hidden variables are named by their path (`__p_0_1__`).
+- **Rule 13 needed nothing.** A must-use value inside a nested pattern gets
+  the errors it gets in matches nested by hand, compared pair by pair.
+- **PM-1 (fixed). A field that is a number in one value and a record in
+  another was never freed:** `own_set_needs_free` took only sets that are all
+  records. The drop's code already asked which it has. Not where rule 8
+  shares one of the types: such a set isn't counted, so it is left unfreed.
+- **PM-7 (fixed, older than this step). A match leaked its value's shell**
+  when one arm took the value apart and another named it whole
+  (`Add(a, b) => …, w => …`): the second moves the value, so the match was
+  thought to own nothing at its end. Now `w`'s arm sets a flag, as `_`'s
+  did, and the others free the shell. Found by `tests/pattern_random.py`,
+  the M4 tester, written early.
+- **PM-8 (fixed, older than this step). A `drop` that never ran.** In
+  `match p { Item(x) => match q { Hold(_, r) => … } }`, the parts the inner
+  match moves out of `q` were taken for parts of `p`, so `p`'s memory was
+  freed and its `drop` skipped. Neither the checker nor the oracle saw it.
+  `own_binds_owned_fields` now stops at an inner match. Found the same way.

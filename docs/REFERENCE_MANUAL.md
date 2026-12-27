@@ -392,7 +392,7 @@ records with a hidden tag: their fields can be read and assigned. Matching
 is done by the language (minilang's `match`, MLite's `case`), with the
 lowering primitives `variant_matches`, `variant_field` and
 `match_failure`. A constructor pattern lists every field, and names each
-part once. minilang's and MLite's patterns nest; Own's are one level deep. Comparing with `==` works when one side can only be a nullary
+part once. Patterns nest. Comparing with `==` works when one side can only be a nullary
 constructor.
 
 ### 5.10 `provide`: what programs see (`.lang` only)

@@ -121,6 +121,20 @@ can't change (`l = Nil` while `h` from `Cons(h, t)` is used later is a rule
 owned value moves its parts out, unless its constructor has a `drop`: then
 it is taken apart by borrowing it (`match &e`), as in Rust (E0509).
 
+Patterns nest, and may be numbers, strings, `true` and `false`. The whole
+pattern is tested before anything moves, so an arm that doesn't match takes
+nothing; the one that does is checked as matches inside one another would
+be. What it doesn't name is dropped, and every shell it empties is freed:
+
+```text
+fn rotate(t) {
+  match t {
+    Node(Node(a, x, b), y, c) => Node(a, x, Node(b, y, c)),
+    other => other,
+  }
+}
+```
+
 A local bound to a parameter the function only reads or writes (`let x =
 b`) is a borrow too: the caller still owns the value. Moving such a value,
 or any borrow, into a variable another way (`x = b`, `let x = if c { b }
@@ -487,7 +501,9 @@ were found.
 
 `tests/own_must_random.py --programs 200 --seed N` writes random programs and
 compares rule 13's errors with what each program really forgets when it runs,
-and with the oracle.
+and with the oracle. `tests/pattern_random.py --programs 200 --seed N
+--leaks` does so for `match`: which arm runs, what it names, that every item
+is dropped once, and that every record is freed.
 
 ### What Own leaves out
 

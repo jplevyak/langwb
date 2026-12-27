@@ -6339,7 +6339,7 @@ if [[ "$got" == *"'no collector' is a .lang declaration"* ]]; then PASS=$((PASS 
 # lends, one made for a call that doesn't keep it). Without sharing or
 # handles, a program frees every record and closure it makes, and valgrind
 # finds no misuse with freed memory scribbled.
-for prog in tree stack buffer callbacks files match_borrow temporaries drop_flags; do
+for prog in tree stack buffer callbacks files match_borrow temporaries drop_flags rebalance; do
   sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
   rm -f "$AOT_TMP_DIR/s19_m2_$prog"
   LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_m2_$prog" >/dev/null 2>&1 || true
@@ -6398,7 +6398,7 @@ if [[ "$got" == "$(cat examples/own/persist.expected)" ]]; then PASS=$((PASS + 1
 # program but the four that share under rule 8 (M4, below) frees all it
 # makes but its globals, with threads too; valgrind finds no misuse.
 for prog in apply buffer callbacks callbacks_differ cells counter drop_flags files files_gap \
-            higher_order match_borrow nested par_map par_sum stack temporaries tree; do
+            higher_order match_borrow nested par_map par_sum rebalance stack temporaries tree; do
   sed 's/^#lang own$/#lang ownnc/' "examples/own/$prog.own" > "$STG/$prog.own"
   rm -f "$AOT_TMP_DIR/s19_m3_$prog"
   LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$AOT_TMP_DIR/s19_m3_$prog" >/dev/null 2>&1 || true
@@ -6525,7 +6525,7 @@ done
 # bookkeeping too: a variable's counts are cells freed at its end, a
 # borrow's flag a closure freed at its own).
 for prog in apply buffer callbacks callbacks_differ cells counter dag dag_split drop_flags files files_gap \
-            higher_order match_borrow nested par_map par_read par_sum persist stack temporaries tree; do
+            higher_order match_borrow nested par_map par_read par_sum persist rebalance stack temporaries tree; do
   bin="$AOT_TMP_DIR/s19_m5_oracle_$prog"
   rm -f "$bin"
   OWN_ORACLE=1 LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/$prog.own" -o "$bin" >/dev/null 2>&1 || true
@@ -7012,19 +7012,21 @@ done <<'LANGS'
 mlite_false|0|case false of true => 1 @ false => 0 end
 mlite_named_twice|2:39: error: 'x' is named twice in one pattern|type P = P(a, b); case P(1, 2) of P(x, x) => 1 end
 own_bools|0 1 0|fn f(b) { match b { true => 1, false => 0 } } fn main() { println(f(false)); println(f(true)); 0 }
-own_bool_inside|2:48: error: 'true' can't be used inside a pattern|type P = P(a, b); fn main() { match P(1, 2) { P(true, x) => println(x) }; 0 }
+own_bool_inside|7 0|type P = P(a, b); fn main() { match P(true, 7) { P(false, _) => println(1), P(true, x) => println(x) }; 0 }
+own_drop_bool|2:25: error: 'true' can't name a field of the dropped value|type P = P(a, b); drop P(true, x) { println(x); } fn main() { let p = P(1, 2); 0 }
 own_named_twice|2:51: error: 'x' is named twice in one pattern|type P = P(a, b); fn main() { match P(1, 2) { P(x, x) => println(x) }; 0 }
 own_drop_named_twice|2:28: error: 'x' is named twice in one pattern|type P = P(a, b); drop P(x, x) { println(x); } fn main() { let p = P(1, 2); 0 }
 LANGS
 
-# M2: patterns inside patterns, negative numbers and strings, one table for
-# minilang and MLite: `name|output or error|matched value|arms`, the arms
+# M2 and M3: patterns inside patterns, negative numbers and strings, one
+# table for minilang, MLite and Own: `name|output or error|matched value|arms`, the arms
 # separated by `;`. `L`, `O` and `E` are the types below.
 S23T='type L = Cons(h, t) | Nil; type O = Some(v) | None; type E = Num(n) | Add(a, b) | Neg(e);'
 while IFS='|' read -r name want value arms; do
   printf '%s\nlet f = fn(v) => match v { %s } in f(%s)\n' "$S23T" "${arms//;/,}" "$value" > "$STG/s23/both_$name.ml"
   printf '#lang mlite\n%s fun f(v) = case v of %s end;\nf(%s)\n' "$S23T" "${arms//;/ |}" "$value" > "$STG/s23/both_$name.mlite"
-  for ext in ml mlite; do
+  printf '#lang own\n%s fn f(v) { match v { %s } }\nfn main() { f(%s) }\n' "$S23T" "${arms//;/,}" "$value" > "$STG/s23/both_$name.own"
+  for ext in ml mlite own; do
     got="$("$LANGWB" "$STG/s23/both_$name.$ext" 2>&1 | tr '\n' ' ')" || true
     if [[ "$got" == "$want " || ( "$want" == *error* && "$got" == *"${want#error}"* && "$got" == *error* ) ]]; then PASS=$((PASS + 1)); else
       echo "FAIL [s23_both_$name.$ext]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
@@ -7059,6 +7061,51 @@ expect_eval "s23_record_inside" 'match {x: {y: 5}, z: "q"} { {x: {y: b}, z: "p"}
 expect_error "s23_list_ctor" "$S23 match [1] { [Some(x) | t] => 1, _ => 0 }" "a list's element can't be taken apart by 'Some(x)'"
 expect_error "s23_float" 'match 2.5 { 2.5 => 1, _ => 0 }' "1:12: error: a float can't be a pattern"
 expect_stdout "s23_simplify" "$(cat examples/minilang/simplify.ml)" $'Var("x")\nMul(Num(5), Var("y"))\nNum(0)'
+
+# M3: Own. `rebalance.own` moves parts out of two levels (and is in the lists
+# of programs that free everything, above).
+expect_file "s23_rebalance" examples/own/rebalance.own
+expect_file_error "s23_rebalance_bad_gone" examples/own/rebalance_bad.own "15:17: error: 't' was moved into a match at 14:8"
+expect_file_error "s23_rebalance_bad_borrow" examples/own/rebalance_bad.own "17:57: error: needs an owned value, not a borrow"
+# Rule 13 (a must-use value) inside a pattern: `name|output or error|arms`.
+while IFS='|' read -r name want arms; do
+  printf '%s\n' '#lang own' 'type O = None | Some(v); type P = P(a, b); type T = Tx(n); must Tx by commit, rollback;' \
+    'fn commit(t) { println(t.n); drop(t); 0 }' 'fn rollback(t) { println(0 - t.n); drop(t); 0 }' \
+    "fn f(m) { match m { $arms } }" 'fn main() { f(Some(P(Tx(5), 1))); f(Some(P(Tx(6), 2))); f(None); 0 }' > "$STG/s23/must_$name.own"
+  got="$("$LANGWB" "$STG/s23/must_$name.own" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "$want " || ( "$want" == *error* && "$got" == *"$want"* ) ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s23_must_$name]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'MUST'
+finished|5 -6 0|Some(P(t, 1)) => commit(t), Some(P(t, _)) => rollback(t), None => 0
+wildcard|5:10: error: a part this match doesn't take may be a Tx|Some(P(t, 1)) => commit(t), Some(P(_, k)) => k, None => 0
+default|5:10: error: a part this match doesn't take may be a Tx|Some(P(t, 1)) => commit(t), _ => 0
+unused|error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|Some(P(t, 1)) => commit(t), Some(P(t, k)) => k, None => 0
+apart|error: this value may be dropped with a Tx in it|Some(P(Tx(k), n)) => k + n, None => 0
+MUST
+# PM-1, PM-7: a match frees its value's shell when another arm names the
+# whole value, and a field that is a number in one value and a record in
+# another is freed. PM-8: a match inside an arm isn't the outer match's (its
+# `drop` didn't run). `name|output|program`.
+while IFS='|' read -r name want prog; do
+  printf '%s\n' '#lang ownnc' "${prog//@/|}" > "$STG/s23/leak_$name.own"
+  bin="$AOT_TMP_DIR/s23_leak_$name"
+  LANGWB_LANG_PATH="$STG" "$LANGWB" build "$STG/s23/leak_$name.own" -o "$bin" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$bin" 2>&1 | tr '\n' ' ')" || true
+  left="$(LANGWB_ALLOC_STATS=1 "$bin" 2>&1 >/dev/null | grep '^alloc record ')" || true
+  if [[ "$got" == "$want " && "$left" == *"not_freed=0" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s23_leak_$name]: got '$got' '$left'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'LEAK'
+whole_dropped|0|type E = Num(n) @ Add(l, r) @ Leaf; fn f(v) { match v { Add(a, b) => { drop(a); 0 }, w => { drop(w); 0 } } } fn main() { f(Num(1)); f(Leaf); f(Add(Num(1), Leaf)); 0 }
+whole_kept|-4 0|type E = Num(n) @ Add(l, r) @ Item(k); drop Item(k) { println(0 - k); } fn f(v) { match v { Add(a, b) => a, w => w } } fn main() { drop(f(Num(1))); drop(f(Add(Num(1), Item(4)))); 0 }
+inner_match|4 -5 -4 0|type E = Num(n) @ Flag(b) @ Hold(i, x) @ Neg(e); type I = Item(k); drop Item(k) { println(0 - k); } fn f(v) { match v { Hold(p, q) => match p { Item(x) => match q { Hold(_, r) => match r { Flag(y) => { println(x); 0 } } } }, Neg(z) => { drop(z); 0 } } } fn main() { f(Neg(Num(1))); f(Hold(Item(4), Hold(Item(5), Flag(false)))); 0 }
+mixed_field|7 5 0|type O = None @ Some(v); fn f(m) { match m { Some(k) => match k { Some(x) => x, None => 1 }, None => 2 } } fn main() { println(f(Some(Some(7)))); println(f(Some(Some(5)))); 0 }
+mixed_drop|0|type O = None @ Some(v); fn f(m) { drop(m); 0 } fn main() { f(Some(1)); f(Some(Some(2))); f(Some("a")); f(None); 0 }
+mixed_shared|0|type O = None @ Some(v); fn f(m) { match m { Some(x) => { let a = x; let b = x; 0 }, None => 0 } } fn main() { f(Some(4)); f(Some(Some(2))); 0 }
+LEAK
+# Random patterns in the three languages (with more: `tests/pattern_random.py
+# --programs 200 --seed N --leaks`).
+got="$(python3 -I tests/pattern_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs 4 --leaks 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s23_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 
 wait_for_tests
 

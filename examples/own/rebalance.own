@@ -2,7 +2,7 @@
 # rebalance.own — nested patterns that move (docs/STEP23_PATTERNS.md §6).
 # `rotate` takes two nodes apart in one pattern, moves all their parts into
 # new nodes, and the two old shells are freed. `left_key` only reads, so its
-# pattern binds borrows. Needs Step 23's M3.
+# pattern binds borrows.
 
 type Tree = Leaf | Node(left, item, right);
 type Item = Item(key);
