@@ -165,6 +165,9 @@ Plan: [STEP22_MUST_USE.md](STEP22_MUST_USE.md). `must Tx by commit, rollback;`: 
 ### Step 23 — Complete `match`, and `head` of Nothing
 Plan: [STEP23_PATTERNS.md](STEP23_PATTERNS.md). Some patterns are accepted and mean something else: `true` and `false` are taken as variables in all three languages, and so is a constructor inside a pattern in minilang. Those come first, with `head([])`, which gives 0. Then nested patterns, negative numbers and strings, in minilang and MLite, then Own. **M0 (the spike) done:** Own needs no change to its checker, and only one line of it relied on `head([])`. **M1 done:** `true` and `false` are literals, what can't be inside a pattern yet is an error there, `head` and `tail` of an empty list fail, and a failure in a macro is reported where it is used. **M2 done:** patterns nest in minilang and MLite, and may be negative numbers and strings. **M3 done:** the same in Own, with must-use values inside patterns, and three older bugs fixed (two leaks, and a `drop` that never ran). **M4 done:** random patterns checked in the three languages (`tests/pattern_random.py`), which found two ways IFA could stop with a call sent to the wrong copy of a recursive function (a wrong answer, and a crash); fixed.
 
+### Step 24 — Failure and Undo in Own (planned)
+Plan: [STEP24_FAILURE.md](STEP24_FAILURE.md). `try { withdraw(a, k)?; deposit(b, k)?; } then { … } else { … }`: code that may fail part way, whose writes are then undone; what can't be undone (output, a moved value, a lock) is an error (rule 14). Which functions may fail and what must be saved are inferred. From Verse. **Not started:** M0 decides whether the analysis can name what to save closely enough to be worth it.
+
 ### Ideas from Rattle
 Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose contracts a proof assistant checks. Lock order (Step 20) and safety obligations on operators (Step 21) come from it.
 - **Candidates** (not scheduled, but for the last):
@@ -178,6 +181,18 @@ Rattle (<https://github.com/anthropics/rattle>) is a Rust-like language whose co
   - *Types linear by default:* every ordinary type would need marking; must-consume types ask only where it matters.
   - *Polonius-style borrow checking:* Own's borrows are never stored or returned, which avoids most of what it solves.
   - *Named trait implementations, trait laws, closure contracts, pinning:* they serve traits, proofs or async futures, which Own doesn't have.
+
+### Ideas from Verse
+Verse (<https://verselang.github.io/book/>) is Epic Games' language for Fortnite, a functional logic language where expressions fail instead of being false. Failure with undo is Step 24.
+- **Candidates** (not scheduled):
+  - *Effects as facts per function:* Verse's `<computes>`, `<reads>`, `<writes>` and `<decides>`, inferred, shown on hover, and optionally asserted. The same work as Rattle's `total` and `never_panics`; Step 24 needs "may fail" and "does I/O".
+  - *Types as checks:* a type is a function that fails on what isn't of it, so "an integer of at least 0" is a type. A way to write the *lightweight contracts* above, decided by ranges (Step 21) where they can be.
+  - *A small language with choice:* expressions with several results, `one { }` and `all { }`, after the Verse calculus (ICFP 2023), in a `.lang` alone. A test of how different an evaluation order a `.lang` can define, and a hard one for closures.
+- **Recommended against:**
+  - *Logic variables and unification:* a value not known yet has no type for the analysis to work with.
+  - *`race` and `rush` (the first task to finish cancels the rest):* a cancelled task's `drop`s and must-use values have no good answer; `scope` and `spawn` cover the rest.
+  - *Evaluation out of order:* it makes errors and effects hard to explain.
+  - *Persistent data and published-code compatibility rules:* they answer Fortnite's needs.
 
 ### Deferred (needs a concrete use case or data)
 - **Step 12.5 leftovers** (see [STEP12_5_MODULE_SEMANTICS.md](STEP12_5_MODULE_SEMANTICS.md) §5): per-module `module_begin` (needs definitions that escape the hook's wrapper); `prim`, `analysis_macro`, and `check` declarations of imported modules (not forwarded to the entry session); same-named private constructors in two modules (constructors are looked up by name); selective and qualified imports (`import "m" (f, g);`, `m.f`).
