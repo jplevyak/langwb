@@ -369,6 +369,9 @@ class PrimRegistry {
 AVar *prim_arg_avar(PNode *pn, EntrySet *es, int arg_index);
 AVar *prim_result_avar(PNode *pn, EntrySet *es, int res_index = 0);
 void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index = 0);
+// `pn` looks at its arguments (tests one, or hands it to C): a closure among
+// them is used though nothing calls it, so IFA keeps it (MU-37).
+void prim_uses_closures(PNode *pn, EntrySet *es);
 // Step 17 M2: a primitive call whose result is a copy of an argument
 // (`transfer_result_copy`): the same types, but a new value, to the
 // parameter-mode pass. By the call's guest node, so IFA's clones share it.

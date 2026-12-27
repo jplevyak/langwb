@@ -5322,6 +5322,7 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
             .transfer =
                 [](PNode *pn, EntrySet *es) {
                   AType *t = make_abstract_type(sym_bool);
+                  prim_uses_closures(pn, es);
                   if (pn->rvals.n >= 4 && pn->rvals[2] && pn->rvals[3]) {
                     AVar *av = make_AVar(pn->rvals[2], es);
                     int64_t id = const_id(pn->rvals[3]->sym);

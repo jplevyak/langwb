@@ -389,11 +389,35 @@ soon as it was made.
   rather than 0.85; `dag.own` takes 21% less and no more memory.
   What is left (14 s) isn't the collector's: expanding nested macros copies
   the tree under each one (6.5 GB in all).
-- **MU-35 (open). A closure that keeps only plain values isn't freed when it
-  is dropped**, by any name: `let g = || { drop(v); 0 }; if c { g() }` with
-  `v` a `Box(1, 2)` leaves the closure and `v` to the collector on the other
-  path. No wrong result; `LANGWB_ALLOC_STATS=1` shows it. (One that keeps a
-  value with a `drop` frees both.)
+- **MU-35 (fixed 2026-12-27). A closure that keeps only plain values wasn't
+  freed when it was dropped**, by any name: `let g = || { drop(v); 0 }; if c
+  { g() }` with `v` a `Box(1, 2)` left the closure and `v` to the collector
+  on the other path. Only a closure with a `drop` somewhere in it counted as
+  owned (`own_owned`) and as needing glue (`own_set_needs_free`); now one that
+  keeps anything Own frees does. So a field that holds one can't be moved out
+  and left (`let f = c.f; f()`), as a field that holds a record can't: take
+  `c` apart with `match`. (One that keeps only numbers is still the
+  collector's: it isn't owned, so it may have other holders.)
+- **MU-36 (fixed 2026-12-27). A closure that outlived a shared value read
+  freed memory**, and gave wrong results. `fn mk(i) { let v = Bx(i); let g =
+  || { println(v.id); drop(v); 0 }; println(v.id); g }`: `v` is used again
+  after the closure keeps it, so rule 8 shares it, but its count for the
+  closure was taken in the closure's body, when it ran, after `mk` had
+  dropped `v`. The count is now taken where the closure is made (a new `hook
+  analysis_lambda`), and let go of by the call that uses it up or by its
+  drop. `own_must_random.py` couldn't find it (a value with a `drop` is never
+  shared); `tests/own_share_random.py` does: of its first 60 programs, 34
+  gave a wrong result or crashed before with freed memory overwritten, none
+  after. It also found glue for several closures that called a function it
+  hadn't declared (`own_dclosure_each`).
+- **MU-37 (fixed 2026-12-27, general). A program that passed a closure nothing
+  calls could fail to compile**: "cannot resolve the call to '?'". IFA drops
+  such a closure from its variable, which may still be passed around, and code
+  generation took the untyped result for a call with no target. It is now
+  given an empty value (`codegen_makes_unused_closure`, in `ifa/`). And a
+  closure tested by `closure_is`, or handed to a C primitive (`own_rt_free`),
+  now counts as used, as one whose capture is read did: MU-35's glue does
+  both to a closure nothing calls.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

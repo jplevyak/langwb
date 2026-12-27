@@ -174,6 +174,9 @@ class MacroExpander {
   // An identifier that refers (not a binder, an assignment's target or a
   // field's name), after the other hooks (FO-43; analysis stage only).
   void set_ident_hook(MacroFn fn) { ident_hook_ = std::move(fn); }
+  // Each function expression, in the identifier hook's pass, after its body
+  // (MU-36; analysis stage only).
+  void set_lambda_hook(MacroFn fn) { lambda_hook_ = std::move(fn); }
   void set_using_syntax_handler(UsingSyntaxFn fn) { using_syntax_handler_ = std::move(fn); }
   // The phase its steps are recorded in: 0 for the syntax stage, 1 for the analysis stage (R3).
   void set_phase(int phase) { phase_ = phase; }
@@ -204,6 +207,7 @@ class MacroExpander {
     if (other.field_hook_) field_hook_ = other.field_hook_;
     if (other.record_hook_) record_hook_ = other.record_hook_;
     if (other.ident_hook_) ident_hook_ = other.ident_hook_;
+    if (other.lambda_hook_) lambda_hook_ = other.lambda_hook_;
   }
 
   // Wraps `fn` with Flatt's flip_scope hygiene for its definition-site scope
@@ -261,11 +265,11 @@ class MacroExpander {
 
   // Whether a datum, app, field or record hook is set.
   bool has_node_hooks() const {
-    return datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_;
+    return datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_ || lambda_hook_;
   }
   // Runs the datum, app, field and record hooks once over `root`, innermost
   // first, with `attrs` for the hooks to read (the analysis stage's hook
-  // round); then the identifier hook, over what they left.
+  // round); then the identifier and lambda hooks, over what they left.
   syntax::SyntaxObj *apply_node_hooks(syntax::SyntaxObj *root, const parse::DynamicGrammar &grammar,
                                       syntax::ScopeAllocator &scopes,
                                       const ifa_bridge::AnalysisAttrs *attrs,
@@ -273,7 +277,7 @@ class MacroExpander {
     syntax::SyntaxObj *cur = root;
     if (datum_hook_ || app_hook_ || field_hook_ || record_hook_)
       cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef);
-    if (cur && ident_hook_) cur = apply_ident_hook(cur, grammar, scopes, attrs, active_gdef);
+    if (cur && (ident_hook_ || lambda_hook_)) cur = apply_ident_hook(cur, grammar, scopes, attrs, active_gdef);
     return cur;
   }
 
@@ -447,6 +451,7 @@ class MacroExpander {
   MacroFn field_hook_;
   MacroFn record_hook_;
   MacroFn ident_hook_;
+  MacroFn lambda_hook_;
   UsingSyntaxFn using_syntax_handler_;
   int phase_ = 0;
   mutable std::unordered_map<syntax::ScopeId, UnhygienicSite> unhygienic_sites_;

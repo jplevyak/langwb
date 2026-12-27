@@ -150,6 +150,15 @@ AVar *prim_result_avar(PNode *pn, EntrySet *es, int res_index) {
   return make_AVar(pn->lvals[res_index], es);
 }
 
+void prim_uses_closures(PNode *pn, EntrySet *es) {
+  for (int i = 2; pn && i < pn->rvals.n; ++i) {
+    AVar *av = pn->rvals[i] ? make_AVar(pn->rvals[i], es) : nullptr;
+    if (!av || !av->out) continue;
+    for (CreationSet *cs : *av->out)
+      if (cs && cs->sym == sym_closure) cs->closure_used = 1;
+  }
+}
+
 void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index) {
   if (!t) return;
   if (AVar *res = prim_result_avar(pn, es, res_index)) {

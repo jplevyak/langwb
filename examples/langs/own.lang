@@ -553,12 +553,30 @@ for_syntax own_set_needs_free => fn(set) =>
   if own_frees(0) == false then false
   else if string_length(set) == 0 then false
   else if own_all_records(set) then own_types_freeable(set, false)
+  else if own_all_closures(set) then (if own_drop_set_ok(set) then own_closures_need_free(set, "") else false)
   # A record in one value and a number in another (PM-1): the glue asks
   # which. (Not if rule 8 shares one of them: a mixed set isn't counted.)
   else if own_mixed(set) == false then false
   else if own_mixed_known(set) == false then false
   else if own_any_shared(set) then false
   else own_types_freeable(own_records_of(set), false);
+# Closures of which one keeps a value Own frees (MU-35): it is owned, and
+# freed with what it keeps, `drop` or none. (One that keeps nothing, or
+# only numbers or counted values, may have other holders.) `seen`: the
+# closure sets on the way.
+for_syntax own_closures_need_free => fn(ts, seen) =>
+  if string_length(ts) == 0 then false
+  else if own_captures_need_free(own_first(ts, " "), 0, seen) then true
+  else own_closures_need_free(own_rest(ts, " "), seen);
+for_syntax own_captures_need_free => fn(t, k, seen) =>
+  if k >= own_part_count(t) then false
+  else
+    let f = own_part_set(t, k) in
+    if (if own_drop_set_ok(f) == false then false
+        else if own_all_closures(f) == false then own_set_needs_free(f)
+        else if own_has_word(seen, own_dkey(f), " ") then false
+        else own_closures_need_free(f, own_add_word(seen, own_dkey(f), " "))) then true
+    else own_captures_need_free(t, k + 1, seen);
 for_syntax own_any_shared => fn(ts) =>
   if string_length(ts) == 0 then false
   else if own_type_counted(own_first(ts, " ")) then true
@@ -835,11 +853,16 @@ for_syntax own_ddispatch => fn(set) =>
   else if string_length(own_rest(set, " ")) == 0 then own_dctor(t)
   else if own_closures_alike(set) then
     cat3("{ ", own_dclosures(set, 0, own_max_parts(set, 0)), if own_frees(0) then "own_rt_free(__v__); 0 }" else "0 }")
-  else if own_all_closures(set) then
-    cat3(cat3("if closure_is(__v__, ", int64_to_string(analysis_closure_function_id(t)), ") "),
-         own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"))
+  else if own_all_closures(set) then own_dclosure_each(set)
   else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), ") "),
             own_dctor(t), cat3(" else { ", own_ddispatch(own_rest(set, " ")), " }"));
+# (One by one to the end: the last few may agree, but the glue for what they
+# keep together isn't declared, MU-36.)
+for_syntax own_dclosure_each => fn(set) =>
+  let t = own_first(set, " ") in
+  if string_length(own_rest(set, " ")) == 0 then own_dctor(t)
+  else cat3(cat3("if closure_is(__v__, ", int64_to_string(analysis_closure_function_id(t)), ") "),
+            own_dctor(t), cat3(" else { ", own_dclosure_each(own_rest(set, " ")), " }"));
 for_syntax own_dmixed => fn(set) =>
   if string_length(set) == 0 then "{ 0 }"
   else
@@ -1744,13 +1767,14 @@ for_syntax own_use_field => fn(id, f, u, moved) =>
     else { own_report(f, ef, ""); own_remove(moved, id, f) };
 
 # A value ownership moves: of a record type (records and variants).
-# A closure that keeps a value with a drop owns it, and so moves (FO-40).
+# A closure that keeps a value Own drops or frees owns it, and so moves
+# (FO-40, MU-35).
 for_syntax own_owned => fn(e) =>
   if own_all_handles(own_node_set(e, 0, "")) then false
   else if analysis_field_count(e) > 0 then true
   else
     let c = analysis_closure_type_name(e) in
-    if string_length(c) == 0 then false else own_set_needs_drop(c, "");
+    if string_length(c) == 0 then false else if own_set_needs_drop(c, "") then true else own_set_needs_free(c);
 # A nullary constructor (`Nil`): a new value each time, not a variable.
 for_syntax own_is_constructor => fn(n) =>
   let u = own_unwrap(n) in
@@ -3981,6 +4005,46 @@ for_syntax own_share_wrap => fn(n, o) =>
   if own_oracle(0) == false then o
   else if syntax_property(n, "own_shared") == 0 then o
   else syntax_template("expr", "{ let __s__ = $1; own_rt_mark_reach(__s__, 3); __s__ }", o);
+# A closure that is owned holds a count of each counted value it keeps (one
+# rule 8 shares), from when it is made (MU-36): its body's uses are copies,
+# so the count is let go of by the call that uses it up, or by its drop.
+for_syntax own_holds_counts => fn(set) =>
+  if string_length(set) == 0 then false
+  else if own_all_closures(set) == false then false
+  else if own_drop_set_ok(set) then own_set_needs_glue(set, "") else false;
+for_syntax own_lam_retains => fn(lam, t, k, n, acc) =>
+  if k >= n then acc
+  else
+    let u = if own_counted(own_part_set(t, k)) then own_capture_at(lam, k) else 0 in
+    own_lam_retains(lam, t, k + 1, n, if u == 0 then acc else syntax_template("expr", "{ own_rt_retain($1); $2 }", u, acc));
+hook analysis_lambda =>
+  let n = syntax_form() in
+  let set = own_node_set(n, 0, "") in
+  if own_holds_counts(set) == false then n
+  else let t = own_first(set, " ") in own_lam_retains(n, t, 0, own_part_count(t), n);
+# The releases, `__v__` the closure ("" for none).
+for_syntax own_clo_releases => fn(set) =>
+  if own_holds_counts(set) == false then ""
+  else if own_any_counts(set) == false then ""
+  else own_clo_release_each(set);
+for_syntax own_any_counts => fn(set) =>
+  if string_length(set) == 0 then false
+  else if string_length(own_type_releases(own_first(set, " "), 0)) > 0 then true
+  else own_any_counts(own_rest(set, " "));
+for_syntax own_clo_release_each => fn(set) =>
+  let t = own_first(set, " ") in
+  let r = cat3("{ ", own_type_releases(t, 0), "0 }") in
+  if string_length(own_rest(set, " ")) == 0 then r
+  else cat3(cat3("if closure_is(__v__, ", int64_to_string(analysis_closure_function_id(t)), ") "), r,
+            cat3(" else { ", own_clo_release_each(own_rest(set, " ")), " }"));
+for_syntax own_type_releases => fn(t, k) =>
+  if k >= own_part_count(t) then ""
+  else
+    let f = own_part_set(t, k) in
+    let rest = own_type_releases(t, k + 1) in
+    if own_counted(f) == false then rest
+    else if string_equal(f, "string") then cat3(own_dcall(f, own_part_read(t, k)), "; ", rest)
+    else cat3(cat3("{ ", own_dgen(f, ""), " "), own_dcall(f, own_part_read(t, k)), cat3(" }; ", rest, ""));
 hook analysis_ident =>
   let n = syntax_form() in
   let o = own_retain_wrap(n, own_share_wrap(n, own_mv_ident(n))) in
@@ -4246,9 +4310,13 @@ for_syntax own_once_free => fn(orig, c) =>
   if syntax_property(orig, "own_once_free") == 0 then c
   else
     let f = own_unwrap(syntax_core_child(orig, "fn")) in
-    syntax_template("expr", "{ let __r__ = $1; own_rt_free($2); __r__ }", c,
-                    # (Unmarked: the oracle's hook won't wrap it again.)
-                    syntax_set_property(if syntax_is_identifier(f) then f else own_tail_ident(f), "own_mv_ref", 0));
+    # (Unmarked: the oracle's hook won't wrap it again.)
+    let x = syntax_set_property(if syntax_is_identifier(f) then f else own_tail_ident(f), "own_mv_ref", 0) in
+    let r = own_clo_releases(own_node_set(syntax_core_child(orig, "fn"), 0, "")) in
+    if string_length(r) == 0 then syntax_template("expr", "{ let __r__ = $1; own_rt_free($2); __r__ }", c, x)
+    # (The glue in it has its own `__v__`: bound, not put in its place.)
+    else syntax_template("expr", "{ let __r__ = $1; $2; __r__ }", c,
+                         syntax_replace(syntax_parse("expr", cat3("{ let __v__ = __F__; ", r, "; own_rt_free(__v__) }")), "__F__", x));
 # The rightmost identifier in `e` (the wrapper's value), else `e`.
 for_syntax own_tail_ident => fn(e) =>
   let f = own_tail_ident_from(e, syntax_child_count(e) - 1) in if f == 0 then e else f;

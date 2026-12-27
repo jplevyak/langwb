@@ -350,6 +350,7 @@ syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, cons
   if (!node) return nullptr;
   using parse::CoreFormKind;
   if (node->core.kind == CoreFormKind::Ident) {
+    if (!ident_hook_) return node;
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "ident", node, intro);
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
@@ -379,6 +380,15 @@ syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, cons
     if (skips(i)) continue;
     out->children[i] = apply_ident_hook(out->children[i], grammar, scopes, attrs, active_gdef);
     if (!out->children[i]) return nullptr;
+  }
+  if (lambda_hook_ && node->core.kind == CoreFormKind::Lambda) {
+    syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
+    StepRecord step(scopes, phase_, "hook", "lambda", out, intro);
+    syntax::SyntaxObj *flipped_in = out->flip_scope(intro);
+    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    ctx.set_intro_scope(intro);
+    syntax::SyntaxObj *rewritten = lambda_hook_(flipped_in, ctx);
+    return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:lambda", node)) : nullptr;
   }
   return out;
 }
@@ -1082,7 +1092,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
 }
 
 bool MacroExpander::may_expand(const syntax::SyntaxObj *root) const {
-  if (module_begin_hook_ || datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_) return true;
+  if (module_begin_hook_ || datum_hook_ || app_hook_ || field_hook_ || record_hook_ || ident_hook_ || lambda_hook_) return true;
   if (form_macros_.empty() && call_macros_.empty() && scoped_call_macros_.empty()) return false;
   std::vector<const syntax::SyntaxObj *> work{root};
   while (!work.empty()) {

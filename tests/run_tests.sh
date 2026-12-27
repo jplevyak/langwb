@@ -7043,6 +7043,40 @@ two_depths|1 2 0|fn main() { let a = Some(Box(3, Tx(1))); let b = Some(Some(Tx(2
 OWN
 expect_error s22_must_apart_bad "$(must22 'fn main() { let a = Some(Box(3, 4)); let b = Some(Tx(2)); 0 }')" \
   "must go to commit or rollback (rule 13)"
+# Closures of plain values: each is freed, with what it keeps, called or not
+# (MU-35), and holds its own count of a value rule 8 shares, which may be
+# dropped before it (MU-36). Freed memory is overwritten.
+while IFS='|' read -r name want prog; do
+  printf '#lang own\ntype Bx = Bx(id);\ntype H = H(f);\ntype F = F(n);\ndrop F(n) { println(100 + n) }\n%s\n' "${prog//@/|}" > "$STG/own22_c_$name.own"
+  "$LANGWB" build "$STG/own22_c_$name.own" -o "$STG/own22_c_$name" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$STG/own22_c_$name" 2>/dev/null | tr '\n' ' ')" || true
+  left="$(LANGWB_ALLOC_STATS=1 "$STG/own22_c_$name" 2>&1 >/dev/null | grep -E '^alloc (record|partial|error) ' | grep -v 'not_freed=0$' | tr '\n' ' ')" || true
+  oracle="$(OWN_ORACLE=1 "$LANGWB" "$STG/own22_c_$name.own" 2>/dev/null | tr '\n' ' ')" || true
+  if [[ "$got" == "$want " && "$oracle" == "$want " && -z "$left" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s22_closure_plain_$name]: expected '$want', got '$got', oracle '$oracle', left '$left'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'OWN'
+one_path|1 0|fn main() { let i = 0; while i < 2 { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+renamed|1 0|fn main() { let i = 0; while i < 2 { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+passed|1 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; ap(g, i); i = i + 1; }; 0 }
+returned|1 0|fn mk(i) { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; g } fn main() { let i = 0; while i < 2 { let h = mk(i); let k = h; if i > 0 { k(); 0 } else { 0 }; i = i + 1; }; 0 }
+two|8 0|fn main() { let i = 0; while i < 2 { let v = Bx(i); let g = if i > 5 { @@ { drop(v); 0 } } else { @@ { println(8); drop(v); 0 } }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+shared|0 1 1 0|fn main() { let i = 0; while i < 2 { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; if i > 0 { g(); 0 } else { 0 }; println(v.id); i = i + 1; }; 0 }
+uncalled_dropped|1 2 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 } } fn f(b, c) { let v = Bx(b); let w = Bx(b + 1); let g = @@ { println(v.id); drop(v); 0 }; let h = @@ { g(); println(w.id); drop(w); 0 }; ap(h, c); 0 } fn main() { f(0, 0); f(1, 1); 0 }
+outlives|7 7 9 0|fn mk(i) { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; println(v.id); g } fn main() { let h = mk(7); let w = Bx(9); h(); println(w.id); 0 }
+outlives_kept|7 16 0|fn mk(i) { let v = Bx(i); let g = @@ H(v); println(v.id); g } fn main() { let h = mk(7); let w = Bx(9); let q = h(); println(q.f.id + w.id); 0 }
+outlives_tail|0 0 50 2 1 50 0|fn mk(c) { let v = Bx(c); let a = H(v); println(a.f.id + v.id); @@ { println(v.id); drop(v); 0 } } fn main() { let i = 0; while i < 2 { let h = mk(i); h(); println(50); i = i + 1; }; 0 }
+outlives_two|0 8 50 1 1 50 0|fn mk(c) { let v = Bx(c); let g = if c > 0 { @@ { println(v.id); drop(v); 0 } } else { @@ { println(8); drop(v); 0 } }; println(v.id); g } fn main() { let i = 0; while i < 2 { let h = mk(i); h(); println(50); i = i + 1; }; 0 }
+outlives_maybe|7 8 8 0|fn mk(i) { let v = Bx(i); let g = @@ { println(v.id); drop(v); 0 }; println(v.id); g } fn main() { let i = 0; while i < 2 { let h = mk(7 + i); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+outlives_beside_drop|0 100 1 1 101 0|fn mk(c) { let v = Bx(c); let f = F(c); let g = @@ { println(v.id); drop(v); drop(f); 0 }; println(v.id); g } fn main() { let i = 0; while i < 2 { let h = mk(i); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+outlives_nested|0 1 5 1 0|fn mk(c) { let v = Bx(c); let g = @@ { println(v.id); drop(v); 0 }; let h = @@ { println(5); g(); 0 }; println(v.id); h } fn main() { let i = 0; while i < 2 { let h = mk(i); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+OWN
+expect_error s22_closure_field_moved_bad "$(printf '#lang own\ntype Bx = Bx(id);\ntype H = H(f);\nfn main() { let v = Bx(1); let g = || { drop(v); 0 }; let c = H(g); let f = c.f; f(); 0 }\n')" "'c.f' is moved out and never put back"
+got="$(python3 -I tests/own_share_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s22_share_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# A closure nothing calls, passed around (MU-37).
+expect_eval "s22_closure_uncalled" 'let ap = fn(k, c) => if c > 0 then k(0) else 0 in let f = fn(i) => let v = i + 6 in let g = fn(z) => i + 15 in let h = fn(z) => { g; v } in ap(h, i) in { f(0); f(1) }' "7"
+expect_eval "s22_lambda_hook" 'hook analysis_lambda => syntax_template("expr", "let f = $1 in fn(x) => f(x) + 100", syntax_form());
+let f = fn(x) => x + 1 in f(2)' "103"
 # A few random programs (with more: `tests/own_must_random.py --programs 400
 # --seed N`), and that the tester sees a rule 13 that misses values.
 got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {

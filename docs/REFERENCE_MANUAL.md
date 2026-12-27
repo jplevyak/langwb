@@ -314,6 +314,7 @@ hook kind => e;
 | `record` | each record literal |
 | `analysis_datum`, `analysis_app`, `analysis_field`, `analysis_record` | the same, after the analysis stage's final round, with the analysis available |
 | `analysis_ident` | each identifier that refers to a binding (not a binder, an assignment's target, a field's name or a record field's name), after the other analysis hooks, on what they left (Step 17, FO-43: Own's oracle checks a variable's uses with it). There is no syntax-stage `ident` hook: binders are known only once the program is expanded |
+| `analysis_lambda` | each function expression, in the same pass as `analysis_ident`, after its body; analysis stage only (Step 22, MU-36: an Own closure counts what it shares) |
 
 `syntax_form()` is the node; the body returns its replacement (or the
 node itself).
