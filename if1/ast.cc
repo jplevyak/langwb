@@ -393,8 +393,16 @@ static void merge(Vec<Sym *> &rdone, Vec<VSym *> &todo) {
   rdone.reverse();
   return;
 Lnotdone:;
-  Sym *c = 0;
-  for (VSym *y : todo) if (y->n && (c = candidate(y->v[0], todo))) break;
+  // `object` is the root, so it comes after every other class: a base that
+  // does not list it (pyc's dict and set) would otherwise follow it whenever
+  // a base before that one does, `class D(Mixin, dict)` (issues/242).
+  Sym *c = 0, *root = 0;
+  for (VSym *y : todo) if (y->n && (c = candidate(y->v[0], todo))) {
+    if (c != sym_object) break;
+    root = c;
+    c = 0;
+  }
+  if (!c) c = root;
   if (c) {
     for (VSym *y : todo) if (y->n && y->v[0] == c) y->remove_index(0);
     if (!rdone.in(c)) rdone.insert(0, c);
@@ -691,6 +699,15 @@ static void compute_type_size(Sym *s) {
     } else if (type->num_kind) {
       s->size = if1_numeric_size(if1, type);
       s->alignment = if1_numeric_alignment(if1, type);
+    } else if (Sym *sc = (type->type_kind == Type_SUM && type->has.n == 2 &&
+                          (type->has[0] == sym_nil_type || type->has[1] == sym_nil_type))
+                             ? (type->has[0] == sym_nil_type ? type->has[1] : type->has[0])
+                             : nullptr;
+               sc && sc->num_kind) {
+      // issues/048: `{None, S}` for a numeric S is S and a None flag, laid
+      // out as a struct of the two (codegen/repr.h, CGRepr::NIL_SCALAR).
+      s->alignment = if1_numeric_alignment(if1, sc);
+      s->size = 2 * if1_numeric_size(if1, sc);
     } else {
       s->size = if1->pointer_size;
       s->alignment = if1->pointer_alignment;

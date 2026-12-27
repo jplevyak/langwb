@@ -1,5 +1,8 @@
 #include <time.h>
 #include <map>
+#include <algorithm>
+#include <climits>
+#include <functional>
 #include <vector>
 #include <set>
 #include <tuple>
@@ -155,8 +158,10 @@ CGRepr cg_repr(Sym *t) {
   // A function value is a function pointer when its function is emitted. One
   // with no emitted body has no such type: its value is only an identity.
   if (t->fun) return t->fun->live ? pointer : untyped;
-  // `{None, T}` is T: a pointer T takes null for None, and a scalar T has
-  // no None at all (the union is refused where it matters, issues/048).
+  // `{None, T}` is T for a pointer T, which takes null for None. A numeric
+  // scalar T has no spare value, so it is T and a None flag (issues/048),
+  // laid out as a struct of the two: twice T's width with the padding.
+  if (Sym *s = cg_nil_scalar(t)) return {CGRepr::NIL_SCALAR, (unsigned char)(2 * cg_repr(s).width)};
   if (t->type_kind == Type_SUM && t->has.n == 2 && (t->has[0] == sym_nil_type || t->has[1] == sym_nil_type))
     return cg_repr(t->has[0] == sym_nil_type ? t->has[1] : t->has[0]);
   if (t == sym_void || t == sym_void_type || t == sym_any) return untyped;
@@ -169,6 +174,55 @@ CGRepr cg_repr(Sym *t) {
       return untyped;
     default: return untyped;  // any other union: a pointer-sized cell
   }
+}
+
+cchar *cg_record_stride_read_refusal(Sym *t, Sym *e) {
+  if (!t || !e) return nullptr;
+  Vec<Sym *> recs;
+  if (t->type_kind == Type_RECORD)
+    recs.add(t);
+  else if (t->type_kind == Type_SUM)
+    for (Sym *m : t->has)
+      if (m && m->type_kind == Type_RECORD) recs.add(m);
+  if (!recs.n) return nullptr;
+  bool involved = cg_nil_scalar(e) != nullptr;
+  for (Sym *r : recs)
+    for (Sym *f : r->has)
+      if (f && cg_nil_scalar(f->type)) involved = true;
+  if (!involved) return nullptr;
+  int w = cg_repr(e).width;
+  for (Sym *r : recs)
+    for (Sym *f : r->has)
+      if (f && f->type && cg_repr(f->type).width != w)
+        return "a tuple read at a run-time position whose fields differ in width: a {None, number} position "
+               "is wider than the others, so the read cannot address it as an array (ifa/issues/217)";
+  return nullptr;
+}
+
+Sym *cg_union_record_field_plan(Sym *t, int k) {
+  if (!t || t->type_kind != Type_SUM || !t->has.n || k < 0) return nullptr;
+  Sym *r0 = t->has[0];
+  for (Sym *m : t->has) {
+    if (!m || m->type_kind != Type_RECORD || m->is_vector || k >= m->has.n) return nullptr;
+    if (cg_has_classtag(m) != cg_has_classtag(r0)) return nullptr;
+    for (int j = 0; j <= k; j++) {
+      Sym *a = m->has[j] ? m->has[j]->type : nullptr, *b = r0->has[j] ? r0->has[j]->type : nullptr;
+      if (!a || !b) return nullptr;
+      if (cg_repr(a).width != cg_repr(b).width || a->alignment != b->alignment) return nullptr;
+      // At `k`, one C type, or two pointers (None beside a str): the read
+      // casts to its destination either way.
+      if (j == k && a != b && !(cg_repr(a).pointer_like() && cg_repr(b).pointer_like()) &&
+          (!a->cg_string || !b->cg_string || strcmp(a->cg_string, b->cg_string)))
+        return nullptr;
+    }
+  }
+  return r0;
+}
+
+Sym *cg_nil_scalar(Sym *t) {
+  if (!t || t->type_kind != Type_SUM || t->has.n != 2) return nullptr;
+  Sym *s = t->has[0] == sym_nil_type ? t->has[1] : t->has[1] == sym_nil_type ? t->has[0] : nullptr;
+  return s && s->num_kind ? s : nullptr;
 }
 
 bool cg_voidish(Sym *t) { return t == sym_nil_type || cg_repr(t).untyped(); }
@@ -250,6 +304,29 @@ Sym *cg_class_value_of(Sym *s) {
   // like any other; a tuple clone or a builtin tuple object is not.
   if (sym_tuple->specializers.set_in(f) && !(f->self && f->self != f)) return nullptr;
   return f;
+}
+
+Sym *cg_builtin_class_named(Var *v) {
+  if (!v) return nullptr;
+  if (v->type && v->type->is_meta_type) return v->type->meta_type;
+  // `print(int)`: the Var names the class, and is typed by it.
+  Sym *s = unalias_type(v->sym);
+  return s && s->type_kind != Type_NONE && !s->is_constant && s->meta_type && s->name ? s : nullptr;
+}
+
+int cg_builtin_class_id(Var *v) {
+  if (!v || !v->sym) return 0;
+  Sym *s = unalias_type(v->sym);
+  if (!s) return 0;
+  bool names_class = s->is_meta_type || (s->type_kind != Type_NONE && s->meta_type && v->type &&
+                                         (v->type->is_meta_type || unalias_type(v->type) == s));
+  if (!names_class) {
+    s = get_constant(v);
+    if (!s || !s->is_meta_type) return 0;
+  }
+  if (cg_class_value_of(s)) return 0;
+  Sym *k = s->is_meta_type && s->meta_type ? s->meta_type : s;
+  return 2 * k->id + 1;
 }
 
 Sym *cg_make_kind(PNode *n) {
@@ -375,9 +452,16 @@ int cg_isinstance_tag_targets(PNode *pn, Sym *cls_type, Vec<Sym *> &concrete) {
   // implementor set themselves.
   auto is_instance = [&](Sym *m) {
     Sym *fam = cg_tag_family(m);
-    return m == cls_type || fam == cls_type || cls_type->implementors.in(m) ||
-           cls_type->implementors.in(fam) ||
-           (fam && fam->type && cls_type->implementors.in(fam->type));
+    if (m == cls_type || fam == cls_type || cls_type->implementors.in(m) || cls_type->implementors.in(fam) ||
+        (fam && fam->type && cls_type->implementors.in(fam->type)))
+      return true;
+    // A numeric class names its implementors by their alias (`int`), and a
+    // value's concrete type is what the alias stands for (`int64`): reached
+    // by a `{None, int}` operand (issues/048), which FA cannot fold.
+    if (m->num_kind)
+      for (Sym *impl : cls_type->implementors)
+        if (impl && unalias_type(impl) == m) return true;
+    return false;
   };
   int yes = 0, untagged_yes = 0;
   Sym *culprit = nullptr;
@@ -414,6 +498,108 @@ int cg_isinstance_tag_targets(PNode *pn, Sym *cls_type, Vec<Sym *> &concrete) {
                  cls_type->name ? cls_type->name : "?", un.c_str(), culprit->name ? culprit->name : "?");
   }
   return -1;
+}
+
+// The class types a class operand names: the class itself, or every class
+// in a tuple of them (its members' types), recursively.
+static bool cg_is_tuple_type(Sym *t);
+static void isinstance_class_types(Sym *cls, Sym *t, Vec<Sym *> &out, int depth) {
+  if (t && cg_is_tuple_type(t) && depth < 8) {
+    for (Sym *h : t->has)
+      if (h) isinstance_class_types(h->type, h->type, out, depth + 1);
+    return;
+  }
+  if (!cls) return;
+  // The second argument is usually the concrete class Sym itself (a raw
+  // send built at the call site); only a value-vs-type split needs the
+  // meta hop (cg.cc's long note on this).
+  out.add((cls->type_kind == Type_RECORD && cls->has.n) ? cls : cls->meta_type ? cls->meta_type : cls);
+}
+
+// See codegen_common.h.
+void cg_isinstance_class_arms(PNode *pn, Vec<Sym *> &metas) {
+  Sym *t = pn->rvals.n >= 4 && pn->rvals[3] ? pn->rvals[3]->type : nullptr;
+  if (!t || t->type_kind != Type_SUM) return;
+  bool one_kind = true;
+  Vec<Sym *> ms;
+  for (Sym *m : t->has)
+    if (m && !ms.in(m)) ms.add(m), one_kind = one_kind && m->is_meta_type;
+  if (ms.n < 2) return;
+  if (!one_kind)
+    codegen_fail(pn, "isinstance: the second argument may be a class or something else, which is not supported "
+                     "(issues/258)");
+  for (Sym *m : ms) metas.add(m);
+}
+
+// See codegen_common.h.
+int cg_isinstance_plan(PNode *pn, bool &nil_test, bool &guard_null, Vec<Sym *> &concrete, Sym *meta) {
+  nil_test = false;
+  guard_null = false;
+  if (Sym *t = pn->rvals[2]->type) {
+    if (t == sym_nil_type) guard_null = true;
+    else if (t->type_kind == Type_SUM)
+      for (Sym *m : t->has) if (m == sym_nil_type) guard_null = true;
+  }
+  Vec<Sym *> classes;
+  Var *rv = pn->rvals[3];
+  if (meta)
+    isinstance_class_types(meta, meta, classes, 0);
+  else
+    isinstance_class_types(rv->sym, rv->type, classes, 0);
+  bool runtime = false;
+  for (Sym *cls_type : classes) {
+    Vec<Sym *> c;
+    int d = cg_isinstance_tag_targets(pn, cls_type, c);
+    if (d == 1) return 1;
+    // Every member but None is an instance of this class, so of the
+    // tuple too: the answer is `x is not None`, whatever the others say.
+    if (d == 2) nil_test = true;
+    else if (d < 0 && c.n) {
+      runtime = true;
+      for (Sym *m : c) if (!concrete.in(m)) concrete.add(m);
+    }
+  }
+  if (nil_test) {
+    concrete.clear();
+    return -1;
+  }
+  return runtime ? -1 : 0;
+}
+
+// See codegen_common.h.
+int cg_issubclass_plan(PNode *pn, Vec<Sym *> &subclasses, cchar **why) {
+  *why = nullptr;
+  auto class_of = [](Sym *s) { return s && s->is_meta_type && s->meta_type ? s->meta_type : s; };
+  Var *cv = pn->rvals[2], *bv = pn->rvals[3];
+  Vec<Sym *> members, bases;
+  if (Sym *t = cv->type) {
+    if (t->type_kind == Type_SUM) {
+      for (Sym *m : t->has) if (m) members.add(m);
+    } else
+      members.add(t);
+  }
+  if (bv->type && bv->type->type_kind == Type_SUM) {
+    *why = "the second argument may be one of several classes";
+    return -1;
+  }
+  isinstance_class_types(bv->sym, bv->type, bases, 0);
+  int no = 0;
+  for (Sym *m : members) {
+    if (!m->is_meta_type && !(cv->sym && cv->sym->type_kind == Type_RECORD)) {
+      *why = m == sym_nil_type ? "the first argument may be None" : "the first argument may not be a class";
+      return -1;
+    }
+    Sym *c = class_of(m);
+    bool yes = false;
+    for (Sym *b : bases)
+      if (class_of(b)->implementors.in(c)) yes = true;
+    if (yes)
+      subclasses.add(c);
+    else
+      ++no;
+  }
+  if (!members.n) *why = "the first argument has no type";
+  return !subclasses.n ? 0 : !no ? 1 : -1;
 }
 
 // See codegen_common.h.
@@ -514,6 +700,49 @@ void cg_note_slot_use(Sym *t, int i, int is_read) {
 
 static bool clones_same_class(Fun *a, Fun *b);  // ifa/121, below
 Map<Fun *, Vec<PolymorphicSlot> *> cg_new_to_val_map;
+
+// The member of `ct` that holds method `name`'s pointer: the one a
+// constructor stores into (cg_build_new_to_val_map) and a class-tag arm
+// calls through (poly_dispatch_classtag_targets), asked of ONE function so
+// the two cannot disagree. A class can carry two live members of one name,
+// the inherited slot and its own override's: pathlib's MyPath had
+// `__pyc_class_name__` at e65 (inherited, untyped in MyPath) and at e113
+// (its own, typed), and with the two lookups written separately the
+// constructor filled e65 while the dispatch called through e113, which was
+// NULL (issues/225, under the stage-0 hoist). The function-typed member is
+// the one; failing that, the first live one, unless `fn_only`.
+static bool cg_is_fn_sym(Sym *x) { return x && (x->is_fun || x->fun || x->type_kind == Type_FUN); }
+static bool cg_slot_is_fn(Sym *t) {
+  if (!t) return false;
+  if (cg_is_fn_sym(t)) return true;
+  if (t->type_kind == Type_SUM && t->has.n) {
+    for (Sym *x : t->has)
+      if (!cg_is_fn_sym(x)) return false;
+    return true;
+  }
+  return false;
+}
+// pyc issues/250: does the class of the record type `t` define `name` as a
+// value (Sym::value_attrs)? `t` may be a clone's own type.
+static bool cg_class_value_attr(Sym *t, cchar *name) {
+  if (!t || !name || t->type_kind != Type_RECORD) return false;
+  Sym *cls = t->creators.n && t->creators[0] ? t->creators[0]->sym : t;
+  Sym *proto = cls->self;
+  return proto && proto != cls && proto->value_attrs.set_in((char *)if1_cannonicalize_string(if1, name));
+}
+
+int cg_method_slot(Sym *ct, cchar *name, bool fn_only) {
+  // The member of that name is the value, which an inherited method that a
+  // constructor installs would overwrite.
+  if (cg_class_value_attr(ct, name)) return -1;
+  int first = -1;
+  for (int k = 0; k < ct->has.n; k++) {
+    if (!ct->has[k] || ct->has[k]->name != name || !cg_field_live(ct, k)) continue;
+    if (cg_slot_is_fn(ct->has[k]->type)) return k;
+    if (first < 0) first = k;
+  }
+  return fn_only ? -1 : first;
+}
 Vec<cchar *> poly_names;  // ifa/123: filled by cg_build_new_to_val_map, read by cg_report_slot_use
 
 // See codegen_common.h. For each live function that appears at any
@@ -636,9 +865,7 @@ void cg_build_new_to_val_map(FA *fa) {
           candidates.add(csym);
         }
         for (Sym *ccls : candidates) {
-          int found_k = -1;
-          for (int k = 0; k < ccls->has.n; k++)
-            if (ccls->has[k] && ccls->has[k]->name == method_name && cg_field_live(ccls, k)) { found_k = k; break; }
+          int found_k = cg_method_slot(ccls, method_name);
           if (found_k >= 0) {
             self_cp = cp;
             self_is_union = from_union;
@@ -751,9 +978,7 @@ void cg_build_new_to_val_map(FA *fa) {
         // the dispatch called through NULL. The ancestry test above stays
         // on `cs->sym`: it is about the class, not its layout.
         Sym *ct = cs->type ? cs->type : cs->sym;
-        int slot = -1;
-        for (int k = 0; k < ct->has.n; k++)
-          if (ct->has[k] && ct->has[k]->name == method_name && cg_field_live(ct, k)) { slot = k; break; }
+        int slot = cg_method_slot(ct, method_name);
         if (slot < 0 && !self_is_union) slot = direct_slot;
         if (slot < 0) {
           if (dbg_slot)
@@ -882,9 +1107,7 @@ static int arm_plan_counts[3];
 // The clones the constructors of `cs` install in its slot for `method_name`.
 static void installed_slot_clones(CreationSet *cs, cchar *method_name, Vec<Fun *> &out) {
   Sym *ct = cs->type ? cs->type : cs->sym;
-  int slot = -1;
-  for (int k = 0; k < ct->has.n; k++)
-    if (ct->has[k] && ct->has[k]->name == method_name && cg_field_live(ct, k)) { slot = k; break; }
+  int slot = cg_method_slot(ct, method_name);
   static int dbg3 = -1;
   if (dbg3 < 0) { cchar *e = getenv("IFA_DBG_DISPATCHARMS"); dbg3 = e && e[0] == '3'; }
   if (dbg3) {
@@ -1105,6 +1328,24 @@ Sym *closure_fun_type(Var *v) {
 }
 
 int is_closure_var(Var *v) { return closure_fun_type(v) != nullptr; }
+
+Sym *closure_const_slot(Var *v, Var *index) {
+  if (!index || !index->sym || !index->sym->constant) return nullptr;
+  int i = atoi(index->sym->constant);
+  if (Sym *ct = closure_fun_type(v)) return i >= 0 && i < ct->has.n ? ct : nullptr;
+  // One of several closures (issues/255): any one's layout reads the slot when
+  // it and what is before it are pointers in each.
+  Sym *t = v->type, *first = nullptr;
+  if (i < 0 || !t || t->type_kind != Type_SUM) return nullptr;
+  for (Sym *m : t->has) {
+    if (m == sym_nil_type) continue;
+    if (!m || m->type_kind != Type_FUN || m->fun || i >= m->has.n) return nullptr;
+    for (int k = 0; k <= i; k++)
+      if (!m->has[k] || !m->has[k]->type || (!m->has[k]->type->is_symbol && cg_repr(m->has[k]->type).scalar())) return nullptr;
+    if (!first) first = m;
+  }
+  return first;
+}
 
 // issues/112: two clones of one source function can reach a call site
 // with IDENTICAL C signatures -- same Sym, and every argument the same
@@ -1600,6 +1841,51 @@ void poly_dispatch_directly_owned(Vec<Fun *> *candidates, Vec<cchar *> &out) {
   }
 }
 
+// Does the attribute `name` of record type `t` hold `candidate`'s function (or
+// the instance carrying its captured variables)? Two classes' values can be
+// analysed as each other's when the functions do not say which class `self` is.
+static bool cg_class_value_holds(Sym *t, cchar *name, Fun *candidate) {
+  MPosition p;
+  p.push(1);
+  MPosition *cp = cannonicalize_mposition(p);
+  Vec<CreationSet *> fns;
+  for (EntrySet *es : candidate->ess)
+    if (AVar *a = es ? es->args.get(cp) : nullptr)
+      for (CreationSet *c : a->out->sorted) fns.set_add(c);
+  if (!fns.n) return true;
+  bool known = false;
+  for (CreationSet *cs : t->creators) {
+    AVar *iv = cs ? cs->var_map.get(if1_cannonicalize_string(if1, name)) : nullptr;
+    if (!iv || !iv->out->n) continue;
+    known = true;
+    for (CreationSet *c : iv->out->sorted) if (fns.set_in(c)) return true;
+  }
+  return !known;
+}
+
+// pyc issues/251: on a method send whose arm for class `cls` calls `candidate`
+// directly, the first argument is the selector; a function with captured
+// variables wants the instance that carries them, which the receiver holds as
+// the attribute's value. Returns that field, or -1 when `candidate` reads no
+// such argument.
+int cg_class_value_carrier_slot(Fun *candidate, PNode *pn, Sym *cls) {
+  if (!candidate || !pn->rvals.n || !pn->rvals[0] || !pn->rvals[0]->sym || !pn->rvals[0]->sym->is_symbol) return -1;
+  cchar *name = pn->rvals[0]->sym->name;
+  if (!cg_class_value_attr(cls, name)) return -1;
+  MPosition p;
+  p.push(1);
+  Var *carrier = candidate->args.get(cannonicalize_mposition(p));
+  if (!carrier || !carrier->live || !carrier->type || !carrier->type->is_closure_class) return -1;
+  name = if1_cannonicalize_string(if1, name);
+  for (int k = 0; k < cls->has.n; k++)
+    if (cls->has[k] && cls->has[k]->name && if1_cannonicalize_string(if1, cls->has[k]->name) == name &&
+        cg_field_live(cls, k))
+      return k;
+  codegen_fail(pn, "the captured variables of '%s' on class '%s' are not stored (issues/251)", name,
+               cls->name ? cls->name : "?");
+  return -1;
+}
+
 void poly_dispatch_classtag_targets(Fun *candidate, PNode *pn, Vec<cchar *> &directly_owned, Vec<Sym *> &classes,
                                      Vec<int> &slots, Vec<int> &rval_idxs) {
   if (!candidate || !candidate->sym || !candidate->sym->name || !pn) return;
@@ -1614,13 +1900,21 @@ void poly_dispatch_classtag_targets(Fun *candidate, PNode *pn, Vec<cchar *> &dir
   // never emitted, and `None == v` on a {V, None} receiver read a tag
   // through NULL (chull's `fv.vertex[i] != e.endpts[0]`).
   const bool method_send = pn->rvals.n && pn->rvals[0] && pn->rvals[0]->sym && pn->rvals[0]->sym->is_symbol;
+  // Is it a method of the selector's name? A wrapper that fills in default
+  // arguments is what it wraps (issues/261).
+  Fun *method = candidate;
+  while (method->wraps) method = method->wraps;
+  const bool method_of_name =
+      method_send && method->sym->has.n && method->sym->has[0]->must_specialize == pn->rvals[0]->sym;
   for (int pi = 0; pi < candidate->sym->has.n + 2 && !found; pi++) {
     MPosition *cp = cannonicalize_mposition(argp);
     argp.inc();
     Var *argv = candidate->args.get(cp);
     if (!argv || !argv->type) continue;
     Sym *csym = argv->type;
-    if (method_send && csym == sym_symbol) continue;  // the selector
+    // The selector's position. A function that is a class attribute's value
+    // (issues/250) has itself there, or what carries its captured variables.
+    if (method_send && (!pi || csym == sym_symbol)) continue;
     Vec<Sym *> members;  // classes to search: the type itself, or its union members
     bool from_union = csym->type_kind == Type_SUM;
     if (from_union) {
@@ -1633,26 +1927,28 @@ void poly_dispatch_classtag_targets(Fun *candidate, PNode *pn, Vec<cchar *> &dir
       // candidate keeps using that candidate's own override -- this
       // candidate's (looser, unioned) match must not steal it.
       if (from_union && ccls->name && directly_owned.set_in(ccls->name)) continue;
-      auto is_fn_sym = [](Sym *x) { return x && (x->is_fun || x->fun || x->type_kind == Type_FUN); };
-      auto slot_is_fn = [&](Sym *t) {
-        if (!t) return false;
-        if (is_fn_sym(t)) return true;
-        if (t->type_kind == Type_SUM && t->has.n) {
-          for (Sym *x : t->has)
-            if (!is_fn_sym(x)) return false;
-          return true;
-        }
-        return false;
-      };
-      for (int k = 0; k < ccls->has.n; k++) {
-        if (ccls->has[k] && ccls->has[k]->name == method_name && cg_field_live(ccls, k) &&
-            slot_is_fn(ccls->has[k]->type)) {
-          classes.add(ccls);
-          slots.add(k);
-          rval_idxs.add((int)Position2int(cp->pos[0]) - 1);
-          found = true;
-          break;
-        }
+      // pyc issues/250: the class defines the name as a value, so its
+      // instances have no method slot for it: they call the function the
+      // value is, and never a base's method, which the name hides.
+      if (method_send && cg_class_value_attr(ccls, pn->rvals[0]->sym->name) &&
+          !(pn->rvals.n > 1 && pn->rvals[1]->sym && pn->rvals[1]->sym->aspect)) {
+        if (method_of_name) continue;
+        if (!cg_class_value_holds(ccls, pn->rvals[0]->sym->name, candidate)) continue;
+        classes.add(ccls);
+        slots.add(-1);  // a direct call
+        rval_idxs.add((int)Position2int(cp->pos[0]) - 1);
+        found = true;
+        continue;
+      }
+      // Such a function may accept other classes too (through `super().g`, or
+      // a function without a receiver type), but not as this name's method.
+      if (method_send && pn->rvals[0]->sym->is_class_value_name && candidate->sym->has.n && !method_of_name) continue;
+      int k = cg_method_slot(ccls, method_name, true);
+      if (k >= 0) {
+        classes.add(ccls);
+        slots.add(k);
+        rval_idxs.add((int)Position2int(cp->pos[0]) - 1);
+        found = true;
       }
     }
     if (method_send) break;
@@ -1669,7 +1965,71 @@ static void poly_dispatch_members(Sym *t, Vec<Sym *> &out) {
   out.set_add(t);
 }
 
-void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &classes, Vec<Fun *> &plains, Fun *direct,
+// Is the function that prototype type `t` holds as attribute `name` the one
+// `candidate` is a contour or a clone of?
+static bool class_attribute_is(Sym *t, cchar *name, Fun *candidate) {
+  bool known = false;
+  name = if1_cannonicalize_string(if1, name);
+  for (CreationSet *cs : t->creators) {
+    AVar *iv = cs ? cs->var_map.get(name) : nullptr;
+    if (!iv || !iv->out->n) continue;
+    known = true;
+    for (CreationSet *c : iv->out->sorted)
+      if (c->sym == candidate->sym || (c->sym->ast && c->sym->ast == candidate->sym->ast)) return true;
+  }
+  return !known;
+}
+
+bool poly_dispatch_class_values(Fun *candidate, PNode *pn, Vec<Sym *> &classes, int *rval_idx) {
+  if (!candidate || !candidate->sym || !pn || !pn->rvals.n || !pn->rvals[0] || !pn->rvals[0]->sym) return false;
+  int ridx = pn->rvals[0]->sym->is_symbol ? 1 : 0;
+  Var *recv = ridx < pn->rvals.n ? pn->rvals[ridx] : nullptr;
+  if (!recv || !recv->type || recv->type->type_kind != Type_SUM) return false;
+  MPosition p;
+  p.push(ridx + 1);
+  Var *av = candidate->args.get(cannonicalize_mposition(p));
+  if (!av || !av->type) return false;
+  Vec<Sym *> ms, found;
+  poly_dispatch_members(av->type, ms);
+  for (Sym *m : ms) {
+    if (!m) continue;
+    Sym *c = m->is_meta_type ? cg_class_value_of(m) : nullptr;
+    if (!c) return false;
+    // A classmethod's `cls` is an ordinary parameter, which every class at
+    // the call reaches: only those whose attribute is this function call it.
+    if (ridx && candidate->sym->is_class_method) {
+      Var *pv = cg_meta_proto_var(m);
+      if (pv && pv->type && !class_attribute_is(pv->type, pn->rvals[0]->sym->name, candidate)) continue;
+    }
+    if (!found.in(c)) found.add(c);
+  }
+  *rval_idx = ridx;
+  if (!found.n) return true;  // on a class value, and of none of these classes
+  qsort_by_id(found);
+  for (Sym *c : found) classes.add(c);
+  *rval_idx = ridx;
+  return true;
+}
+
+bool poly_dispatch_add_class_arms(Fun *candidate, PNode *pn, Vec<Fun *> &plains, Vec<Sym *> &plain_classes,
+                                  int *rval_idx) {
+  Vec<Sym *> cs;
+  if (!poly_dispatch_class_values(candidate, pn, cs, rval_idx)) return false;
+  for (Sym *c : cs) {
+    int at = -1;
+    for (int i = 0; i < plain_classes.n && at < 0; i++)
+      if (plain_classes[i] == c) at = i;
+    if (at < 0) {
+      plains.add(candidate);
+      plain_classes.add(c);
+    } else if (!identical_c_signature(plains[at], candidate) || !clones_interchangeable(plains[at], candidate))
+      codegen_fail(pn, "the class value '%s' does not decide which of two functions this calls (issues/258)",
+                   c->name ? c->name : "?");
+  }
+  return true;
+}
+
+void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &classes, Vec<Fun *> &plains, Vec<Sym *> &plain_classes, Fun *direct,
                             bool *nil_unclaimed, Vec<Sym *> &unclaimed) {
   *nil_unclaimed = false;
   if (!recv || !recv->type) return;
@@ -1682,6 +2042,17 @@ void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &class
       int i = (int)Position2int(p->pos[0]) - 1;
       if (av && i >= 0 && i < pn->rvals.n && pn->rvals[i] == recv) {
         poly_dispatch_members(av->type, dms);
+        // A Var that holds several lists is typed as ONE list Sym minted
+        // for it (clone.cc's concretize_var_list_type), which is none of
+        // the receiver's members, so ask the analysis what reaches the
+        // formal: `print(x)` with x {None, list, list} was refused
+        // (ifa/227).
+        for (EntrySet *es : direct->ess) {
+          AVar *a = es ? es->args.get(p) : nullptr;
+          if (!a || !a->out) continue;
+          for (CreationSet *cs : a->out->sorted)
+            if (cs && cs->type) poly_dispatch_members(cs->type, dms);
+        }
         break;
       }
     }
@@ -1705,7 +2076,9 @@ void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &class
         if (!strcmp(t, tn)) { claimed = true; break; }
     }
     for (int i = 0; i < plains.n && !claimed; i++)
-      if (plains[i]->sym == m || plains[i]->sym->type == m) claimed = true;
+      if (plain_classes[i] ? m->is_meta_type && cg_class_value_of(m) == plain_classes[i]
+                           : plains[i]->sym == m || plains[i]->sym->type == m)
+        claimed = true;
     if (!claimed && dms.set_in(m)) claimed = true;
     if (!claimed) unclaimed.add(m);
   }
@@ -1743,6 +2116,11 @@ bool poly_dispatch_is_nil_receiver(Fun *candidate, PNode *pn, int *rval_idx) {
     np.inc();
     Var *argv = candidate->args.get(cp);
     if (!argv || !argv->type) continue;
+    // The receiver is the method's own `self`, not any formal that is
+    // None: `str.__eq__(self, x)` with x None is a str method, and calling
+    // it the None arm left a {None, str} receiver with two None arms
+    // (a set of `(int, Optional[str])` tuples).
+    if (candidate->sym->self && argv->sym != candidate->sym->self) continue;
     if (argv->type == sym_nil_type) {
       if (rval_idx) *rval_idx = (int)Position2int(cp->pos[0]) - 1;
       return true;
@@ -1930,9 +2308,20 @@ static bool poly_dispatch_class_plan(PNode *pn, Vec<Fun *> *fns, Vec<ArityDispat
     Vec<Vec<Sym *> *> tags;
     Vec<cchar *> all;
     bool ok = true;
+    // pyc issues/225: a clone whose formal is None and nothing else (the
+    // class partition gives None a part of its own) is chosen by a null
+    // test, emitted first, so the tag reads after it are null-safe.
+    int nil_clone = -1;
     for (Fun *f : *fns) {
       Vec<Sym *> cls;
-      if (!formal_tagged_classes(f->args.get(p), cls)) {
+      Var *fv = f->args.get(p);
+      if (fv && fv->type == sym_nil_type) {
+        if (nil_clone >= 0) { ok = false; break; }
+        nil_clone = tags.n;
+        tags.add(nullptr);
+        continue;
+      }
+      if (!formal_tagged_classes(fv, cls)) {
         ok = false;
         break;
       }
@@ -1955,9 +2344,15 @@ static bool poly_dispatch_class_plan(PNode *pn, Vec<Fun *> *fns, Vec<ArityDispat
     Vec<Sym *> passed;
     if (at->type_kind == Type_SUM) for (Sym *m : at->has) passed.add(m);
     else passed.add(at);
-    for (Sym *m : passed)
-      if (m == sym_nil_type || !cg_has_classtag(m) || !all.set_in((char *)if1_cannonicalize_string(if1, cg_tag_name(m))))
-        ok = false;
+    for (Sym *m : passed) {
+      if (m == sym_nil_type) {
+        if (nil_clone < 0) ok = false;
+        continue;
+      }
+      if (!cg_has_classtag(m) || !all.set_in((char *)if1_cannonicalize_string(if1, cg_tag_name(m)))) ok = false;
+    }
+    // A None clone and one other: the nil-tested direct route decides it.
+    if (ok && nil_clone >= 0 && fns->n - 1 < 2 && !all.n) ok = false;
     if (!ok) {
       if (dbg) {
         fprintf(stderr, "ARITYDISPATCH class pn=%d: operand %d passes a class no clone takes; passed:", pn->id, i);
@@ -1969,7 +2364,14 @@ static bool poly_dispatch_class_plan(PNode *pn, Vec<Fun *> *fns, Vec<ArityDispat
       continue;
     }
     if (i == receiver) return refuse("the receiver chooses: receiver dispatch");
+    if (nil_clone >= 0) {
+      ArityDispatchCase *c = new ArityDispatchCase;
+      c->fun = (*fns)[nil_clone];
+      c->tests.add({i, -3});
+      cases.add(c);
+    }
     for (int k = 0; k < fns->n; k++) {
+      if (k == nil_clone) continue;
       ArityDispatchCase *c = new ArityDispatchCase;
       c->fun = (*fns)[k];
       ArityDispatchTest t;
@@ -2123,6 +2525,7 @@ Sym *poly_dispatch_nil_scalar_receiver(PNode *pn, Vec<Fun *> *cands, Var *recv_v
     }
   }
   if (!recv_var || !recv_var->type || recv_var->type->type_kind != Type_SUM) return nullptr;
+  if (cg_nil_scalar(recv_var->type)) return nullptr;  // represented with a None flag
   bool has_nil = false;
   Sym *scalar_member = nullptr;
   for (Sym *m : recv_var->type->has) {
@@ -2316,7 +2719,11 @@ void assign_type_cg_strings_pass2(Vec<Sym *> &allsyms) {
     } else if (s->is_symbol) {
       cg_set_string(s, cg_get_string(sym_symbol));
     }
-    if (s->type_kind == Type_SUM && s->has.n == 2) {
+    if (Sym *sc = cg_nil_scalar(s)) {  // issues/048
+      char buf[256];
+      snprintf(buf, sizeof(buf), "_CG_opt<%s>", cg_get_string(sc));
+      cg_set_string(s, dupstr(buf));
+    } else if (s->type_kind == Type_SUM && s->has.n == 2) {
       if (s->has[0] == sym_nil_type)
         cg_set_string(s, cg_get_string(s->has[1]));
       else if (s->has[1] == sym_nil_type)
@@ -2396,7 +2803,8 @@ static int cg_has_attr_answer(Sym *m, cchar *name, int *index) {
   if (m->is_meta_type) {  // a class value: its class's attributes (cs_has_member)
     Sym *cls = m->meta_type, *proto = cls ? cls->self : nullptr;
     if (proto && proto != cls && proto->unset_analyzed)
-      return proto->class_attrs.set_in((char *)name) ? CG_HAS_YES : CG_HAS_NO;
+      return proto->class_attrs.set_in((char *)name) || if1->callback->has_computed_member(cls, name) ? CG_HAS_YES
+                                                                                                      : CG_HAS_NO;
     if (cls)
       for (Sym *x : cls->has)
         if (x && x->name == name) return CG_HAS_YES;
@@ -2405,7 +2813,11 @@ static int cg_has_attr_answer(Sym *m, cchar *name, int *index) {
   int fi = -1;
   for (int i = 0; i < m->has.n && fi < 0; i++)
     if (m->has[i] && m->has[i]->name == name) fi = i;
-  if (fi < 0) return type_has_method(m, name) ? CG_HAS_YES : CG_HAS_NO;  // cs_has_member
+  if (fi < 0) {  // cs_has_member; the methods are the class's, not its clone's
+    Sym *cls = cg_tag_family(m);
+    if (!cls) cls = m;
+    return type_has_method(cls, name) || if1->callback->has_computed_member(cls, name) ? CG_HAS_YES : CG_HAS_NO;
+  }
   if (m->type_kind != Type_RECORD || !cg_family_may_lack(cg_tag_family(m), name)) return CG_HAS_YES;
   // A field this clone never holds (no type) is never set in it.
   if (!m->has[fi]->type) return CG_HAS_NO;
@@ -2552,7 +2964,9 @@ bool cg_unset_field(Sym *t, int i) {
 // Family-wide too, so the words sit at one offset in clones that share a tag
 // (their layouts agree field for field; ifa/206 gives any that do not a tag
 // of their own).
+static int cg_layout_shared_words(Sym *t);
 int cg_unset_words(Sym *t) {
+  if (int w = cg_layout_shared_words(t)) return w;  // pyc issues/225
   if (!t || t->type_kind != Type_RECORD || !cg_unset_checked.get(cg_tag_family(t))) return 0;
   cg_unset_family_plan();
   return cg_unset_family_bits.get(cg_tag_family(t)) == 2 ? (t->has.n + 63) / 64 : 0;
@@ -2743,7 +3157,10 @@ void virtual_cg_emit_send(VirtualCGEmitter *emitter, PNode *pn) {
   // ifa/issues/184: before the constant-fold early-out -- a read whose
   // value is a known constant still raises when its receiver is None.
   cchar *nil_sel = nullptr;
-  if (Var *recv = nil_period_receiver(pn, &nil_sel)) emitter->emit_none_check(recv, nil_sel);
+  if (Var *recv = nil_period_receiver(pn, &nil_sel)) {
+    emitter->emit_none_check(recv, nil_sel);
+    if (pn->prim->index == P_prim_setter && recv->type == sym_nil_type) return;  // always None: no store
+  }
   if (virtual_cg_is_const_folded_send(pn)) return;
   if (pn->prim) {
     int idx = pn->prim->index;
@@ -3003,6 +3420,23 @@ void cg_note_blind_cast(Sym *cast_to, Sym *actual, int slot) {
   for (Sym *m : members) cg_note_blind_cast_1(cast_to, m, slot);
 }
 
+// The cast in a class-tag ARM: the arm runs only on objects whose tag is
+// `cast_to`'s family, so of a union receiver it is sound for exactly the
+// members of that family. Asking for every member that has the field
+// (cg_cast_members) reported a subclass's arm against its base class once a
+// receiver held both (pathlib's `{PurePath, MyPath}` under the stage-0
+// hoist, issues/225): a read the tag test already excludes.
+void cg_note_arm_cast(Sym *cast_to, Sym *actual, int slot) {
+  if (!actual || !cast_to) return;
+  if (actual->type_kind != Type_SUM) {
+    cg_note_blind_cast(cast_to, actual, slot);
+    return;
+  }
+  Sym *fam = cg_tag_family(cast_to);
+  for (Sym *m : actual->has)
+    if (m && m != sym_nil_type && cg_tag_family(m) == fam) cg_note_blind_cast_1(cast_to, m, slot);
+}
+
 // ifa/206: is `v` the Var `target` (a formal), or a copy of it through SSU
 // moves? Compared by identity: a clone's formal Vars are its `args`
 // entries, which do not all carry is_formal.
@@ -3184,6 +3618,121 @@ static cchar *cg_reaching_types(Fun *f, int pos, Vec<Sym *> *&out) {
   return nullptr;
 }
 
+// pyc issues/225: SHARED-OFFSET LAYOUT. A field read or written through a
+// receiver that holds several classes (a hoisted contour: one
+// `Filterer.__init__` for every Filterer subclass) is one access, so the
+// field must sit at one offset in each of them. Member indices are per class
+// (`filters` is e52 in RootLogger and e46 in StreamHandler), and so are the
+// members before it, so has-index order does not give that.
+//
+// cg_plan_shared_layout groups the (class, member) pairs such accesses join.
+// A class in a connected set of such classes is laid out as
+//
+//   [tag, its members in has order, a moved one leaving a HOLE of its type]
+//   padded to K, one size for the whole set           (the TAIL entry)
+//   [one entry per group, in one order: its member, or a PAD of the type]
+//   [set words, one count for the set]
+//
+// The prefix is unchanged but for holes of the same width, so every blind
+// cast that relied on two classes agreeing up to a slot still does; the
+// groups sit at offset K in every class of the set. A class no such access
+// touches keeps the plain has order. Both backends emit from this plan;
+// access stays by has-index (C names eN; LLVM maps it with llvm_fld).
+enum { CGL_MEMBER, CGL_HOLE, CGL_TAIL, CGL_GPAD };
+struct CGLEntry {
+  int kind, idx;  // idx: has-index for MEMBER/HOLE, group for GPAD
+  Sym *type;      // the member Sym whose type a HOLE/GPAD takes
+};
+static std::map<Sym *, std::vector<CGLEntry>> cg_layout_plan;
+static std::map<Sym *, std::vector<int>> cg_layout_posv;  // has-index -> entry
+static std::map<Sym *, int> cg_layout_K;                  // the TAIL's end, bytes
+static std::map<Sym *, int> cg_layout_bitbase;            // shared fields' first set bit
+static Map<Sym *, int> cg_layout_words;                   // set words, shared count
+
+static int cg_layout_shared_words(Sym *t) { return t ? cg_layout_words.get(t) : 0; }
+bool cg_layout_words_first(Sym *t) { return false; }  // the words stay last
+bool cg_layout_planned(Sym *s) { return s && cg_layout_plan.count(s); }
+
+int cg_layout_n(Sym *s) {
+  auto it = s ? cg_layout_plan.find(s) : cg_layout_plan.end();
+  return it != cg_layout_plan.end() ? (int)it->second.size() : (s ? s->has.n : 0);
+}
+
+int cg_layout_entry(Sym *s, int k, Sym **pad) {
+  *pad = nullptr;
+  auto it = cg_layout_plan.find(s);
+  if (it == cg_layout_plan.end()) return k;
+  CGLEntry &e = it->second[(size_t)k];
+  if (e.kind == CGL_MEMBER) return e.idx;
+  if (e.kind == CGL_TAIL) return -2;
+  *pad = e.type;
+  return -1;
+}
+
+int cg_layout_tail_bytes(Sym *s) {
+  auto it = cg_layout_K.find(s);
+  return it == cg_layout_K.end() ? 0 : it->second;
+}
+
+int cg_layout_pos(Sym *s, int i) {
+  auto it = s ? cg_layout_posv.find(s) : cg_layout_posv.end();
+  if (it == cg_layout_posv.end()) return i;
+  if (i >= s->has.n) return cg_layout_n(s) + (i - s->has.n);  // the set words, after every entry
+  return it->second[(size_t)i];
+}
+
+static bool cg_layout_shared_loc(Sym *s, int i, int *rel);
+// A prefix member keeps its has-index (holes hold the numbering); a shared
+// field's bit is the set's base plus its place in the region, one bit for
+// every class of the set.
+int cg_unset_bit(Sym *t, int i) {
+  int rel;
+  if (!cg_layout_planned(t) || i < 0 || i >= t->has.n || !cg_layout_shared_loc(t, i, &rel)) return i;
+  return cg_layout_bitbase[t] + rel;
+}
+
+// Width of entry `k` of `s`'s layout. A TAIL counts as K, so two TAILs agree
+// exactly when the prefix regions end at the same offset.
+static int cg_entry_width(Sym *s, int k, CGRepr *r = nullptr) {
+  if (k < 0 || k >= cg_layout_n(s)) return -2;
+  Sym *pad;
+  int i = cg_layout_entry(s, k, &pad);
+  if (i >= 0) return cg_member_width(s, i, r);
+  if (i == -2) return cg_layout_tail_bytes(s);
+  CGRepr m = cg_repr(pad->type);
+  if (r) *r = m;
+  return m.width;
+}
+
+// Where `s`'s member `i` lives: in the shared region (true; `*rel` counts
+// entries after the TAIL) or in the prefix (false; `*rel` is its entry).
+static int cg_layout_tail_pos(Sym *s) {
+  auto it = cg_layout_plan.find(s);
+  if (it == cg_layout_plan.end()) return -1;
+  for (size_t k = 0; k < it->second.size(); k++)
+    if (it->second[k].kind == CGL_TAIL) return (int)k;
+  return -1;
+}
+
+static bool cg_layout_shared_loc(Sym *s, int i, int *rel) {
+  int p = cg_layout_pos(s, i), t = cg_layout_tail_pos(s);
+  if (t >= 0 && p > t) {
+    *rel = p - t;
+    return true;
+  }
+  *rel = p;
+  return false;
+}
+
+// The entry of `b` at the place `a`'s member `slot` occupies, or -1.
+static int cg_layout_peer_entry(Sym *a, Sym *b, int slot) {
+  int rel;
+  if (!cg_layout_shared_loc(a, slot, &rel)) return rel;
+  int tb = cg_layout_tail_pos(b);
+  if (tb < 0 || cg_layout_tail_bytes(a) != cg_layout_tail_bytes(b)) return -1;
+  return tb + rel;
+}
+
 // The C type of `s`'s emitted member `i` -- exactly what the struct
 // emitter writes. nullptr means the member is not emitted at all.
 cchar *cg_member_ctype(Sym *s, int i) {
@@ -3203,24 +3752,69 @@ cchar *cg_member_ctype(Sym *s, int i) {
 // ifa/206: at the slot a field access reads or writes, the bits are
 // interpreted as `a`'s member, so equal width is not enough: an int64 read
 // as a float64 is the same 8 bytes and the wrong number.
-static bool cg_member_is_float(Sym *s, int i) {
-  CGRepr r = {CGRepr::UNTYPED, 8};
-  return cg_member_width(s, i, &r) > 0 && r.is_float();
-}
 
 // Why reading `b` through `a`'s layout at `slot` is unsound, or nullptr if
 // it is sound; `*at` is the first disagreeing member.
 cchar *cg_layout_mismatch(Sym *a, Sym *b, int slot, int *at) {
   *at = -1;
   if (cg_has_classtag(a) != cg_has_classtag(b)) return "classtag header present in one and not the other";
-  for (int i = 0; i <= slot; i++) {
-    int wa = cg_member_width(a, i), wb = cg_member_width(b, i);
-    *at = i;
+  if (slot < 0 || slot >= a->has.n) {
+    *at = slot;
+    return "member absent";
+  }
+  // Compared entry by entry in EMITTED order (cg_plan_shared_layout), up to
+  // and including the entry holding `a`'s member `slot`. `*at` names `a`'s
+  // has-index there (or `slot` for a pad). A member in the shared region is
+  // compared from the region's start, K, which the set's classes share.
+  int pa = cg_layout_pos(a, slot);
+  int k0 = 0, dk = 0;
+  int rel;
+  if (cg_layout_shared_loc(a, slot, &rel)) {
+    int pb = cg_layout_peer_entry(a, b, slot);
+    if (pb < 0) {
+      *at = slot;
+      return "member moved to a shared position";
+    }
+    k0 = cg_layout_tail_pos(a) + 1;
+    dk = pb - pa;
+  }
+  for (int k = k0; k <= pa; k++) {
+    int wa = cg_entry_width(a, k), wb = cg_entry_width(b, k + dk);
+    Sym *pad;
+    int ai = cg_layout_entry(a, k, &pad);
+    *at = ai >= 0 ? ai : slot;
     if (wa == -2 || wb == -2) return "member absent";
     if (wa != wb) return "member width differs";
+    Sym *pb;
+    int bi = cg_layout_entry(b, k + dk, &pb);
+    if ((ai == -2) != (bi == -2)) return "member width differs";  // a TAIL against a member
+  }
+  // At the slot itself `b` must hold a member, not a hole or a pad: a field
+  // that moved to the shared region is not where `a` reads it.
+  Sym *pb;
+  if (cg_layout_entry(b, pa + dk, &pb) < 0) {
+    *at = slot;
+    return "member moved to a shared position";
   }
   *at = -1;
   return nullptr;
+}
+
+// Does `b`'s entry at the position of `a`'s member `slot` hold the same kind
+// of value? A float only with a float, and an integer not with a pointer,
+// None being one: a clone whose field is always None and one whose field is
+// an int are equally wide, and `s.stop` read through the first's layout gave
+// None for the second's 1 (issues/241). An entry nothing is known of agrees
+// with either.
+bool cg_layout_kind_agrees(Sym *a, Sym *b, int slot) {
+  int kb = cg_layout_peer_entry(a, b, slot);
+  if (kb < 0) return false;
+  CGRepr ra = {CGRepr::UNTYPED, 8}, rb = ra;
+  bool la = cg_entry_width(a, cg_layout_pos(a, slot), &ra) > 0, lb = cg_entry_width(b, kb, &rb) > 0;
+  if ((la && ra.is_float()) != (lb && rb.is_float())) return false;
+  if (!la || !lb) return true;
+  return !((ra.kind == CGRepr::INT && rb.kind == CGRepr::POINTER) ||
+           (ra.kind == CGRepr::POINTER && rb.kind == CGRepr::INT));
 }
 
 // ifa/206 step 2. The members of union `recv` that have field `symbol`
@@ -3241,8 +3835,10 @@ static void cg_union_field_members(Sym *recv, cchar *symbol, Vec<Sym *> &members
 // Can objects of `b` be read through `a`'s layout at the field?
 static bool cg_field_compatible(Sym *a, int sa, Sym *b, int sb) {
   int at;
-  if (sa != sb || cg_layout_mismatch(a, b, sa, &at)) return false;
-  return cg_member_is_float(a, sa) == cg_member_is_float(b, sb);
+  int ra, rb;
+  bool shared_a = cg_layout_shared_loc(a, sa, &ra), shared_b = cg_layout_shared_loc(b, sb, &rb);
+  if (shared_a != shared_b || ra != rb || cg_layout_mismatch(a, b, sa, &at)) return false;
+  return cg_layout_kind_agrees(a, b, sa);
 }
 
 // Members that can be tag-tested, and that disagree somewhere.
@@ -3255,6 +3851,36 @@ static bool cg_union_read_disagrees(Vec<Sym *> &members, Vec<int> &slots) {
   return false;
 }
 
+// pyc issues/closed/244: the classes of union `recv` one store of `symbol`
+// must serve: those with the field live (`live`, `slots`), and the rest.
+static void cg_union_store_members(Sym *recv, cchar *symbol, Vec<Sym *> &live, Vec<int> &slots, Vec<Sym *> &dead) {
+  cg_union_field_members(recv, symbol, live, slots);
+  if (!live.n) return;
+  for (Sym *m : recv->has)
+    if (m && m != sym_nil_type && !live.in(m) && !dead.in(m)) dead.add(m);
+}
+
+// Can the field be stored into `b` through `a`'s layout? In a class whose
+// field is dead (`sb` < 0) the store must still land on that field: an equal
+// layout is not enough, since `b` can keep another field, one it reads, in
+// the same place (a subclass's own `more` where the base has `n`).
+static bool cg_store_compatible(Sym *a, int sa, Sym *b, int sb) {
+  if (sb >= 0) return cg_field_compatible(a, sa, b, sb);
+  int at;
+  if (cg_layout_mismatch(a, b, sa, &at) || !cg_layout_kind_agrees(a, b, sa)) return false;
+  Sym *pad;
+  int bi = cg_layout_entry(b, cg_layout_peer_entry(a, b, sa), &pad);
+  return bi >= 0 && b->has[bi] && b->has[bi]->name == a->has[sa]->name;
+}
+
+static bool cg_union_store_disagrees(Vec<Sym *> &live, Vec<int> &slots, Vec<Sym *> &dead) {
+  for (int k = 1; k < live.n; k++)
+    if (!cg_store_compatible(live[0], slots[0], live[k], slots[k])) return true;
+  for (Sym *m : dead)
+    if (!cg_store_compatible(live[0], slots[0], m, -1)) return true;
+  return false;
+}
+
 static cchar *cg_period_symbol(PNode *n) {
   if (n->rvals.n < 4 || !n->rvals[3] || !n->rvals[3]->sym) return nullptr;
   Vec<Sym *> symbols;
@@ -3262,6 +3888,233 @@ static cchar *cg_period_symbol(PNode *n) {
   if (symbols.n == 1) return symbols[0]->name;
   if (n->rvals[3]->sym->is_symbol) return n->rvals[3]->sym->name;
   return nullptr;
+}
+
+// See cg_layout_plan above.
+void cg_plan_shared_layout(FA *fa) {
+  cg_layout_plan.clear();
+  cg_layout_posv.clear();
+  cg_layout_K.clear();
+  cg_layout_bitbase.clear();
+  cg_layout_words.clear();
+  if (getenv("PYC_SHAREDLAYOUT") && !atoi(getenv("PYC_SHAREDLAYOUT"))) return;
+  bool dbg = getenv("IFA_DBG_LAYOUT") != nullptr;
+  // Classes that may be one value -- any union a live variable holds -- may
+  // be blind-cast to each other (a receiver, a formal, a method slot), so
+  // they form one SET. A field reached through a union in a set is SHARED in
+  // the whole set: every class of the set that has it keeps it in one place,
+  // not only the classes one access happened to see.
+  std::map<int, int> upar;
+  std::map<int, Sym *> usym;
+  std::function<int(int)> ufind = [&](int x) {
+    while (upar[x] != x) x = upar[x] = upar[upar[x]];
+    return x;
+  };
+  auto link_sum = [&](Sym *t) {
+    if (!t || t->type_kind != Type_SUM) return;
+    int first = -1;
+    for (Sym *m : t->has) {
+      if (!m || !cg_has_classtag(m)) continue;
+      if (!upar.count(m->id)) { upar[m->id] = m->id; usym[m->id] = m; }
+      if (first < 0) first = m->id;
+      else upar[ufind(m->id)] = ufind(first);
+    }
+  };
+  // The classes a variable may hold: its codegen type's, and FA's for every
+  // contour it had. A formal codegen types loosely (`_CG_any` self of a
+  // hoisted `Enum.__str__`) still receives exactly the classes FA found.
+  auto classes_of = [&](Var *v, Vec<Sym *> &out) {
+    if (!v) return;
+    if (v->type && v->type->type_kind == Type_SUM) {
+      for (Sym *m : v->type->has)
+        if (m && cg_has_classtag(m)) out.set_add(m);
+    } else if (v->type && cg_has_classtag(v->type))
+      out.set_add(v->type);
+    form_Map(AVarMapElem, x, v->avars) {
+      AVar *av = x->value;
+      if (!av || !av->out) continue;
+      for (CreationSet *cs : av->out->sorted)
+        if (cs && cs->type && cg_has_classtag(cs->type)) out.set_add(cs->type);
+    }
+  };
+  auto link = [&](Vec<Sym *> &cs) {
+    int first = -1;
+    for (Sym *m : cs) {
+      if (!m) continue;
+      if (!upar.count(m->id)) { upar[m->id] = m->id; usym[m->id] = m; }
+      if (first < 0) first = m->id;
+      else upar[ufind(m->id)] = ufind(first);
+    }
+  };
+  std::vector<std::pair<std::vector<Sym *>, cchar *>> accesses;  // (receiver classes, field)
+  for (Fun *f : fa->funs) {
+    if (!f || !f->live) continue;
+    for (PNode *n : f->fa_all_PNodes) {
+      if (!n) continue;
+      // A method call reads its slot through a field read that codegen's
+      // send emission made dead (ifa/184: the send is emitted through the
+      // slot directly), so a dead read still names a slot that is read.
+      if (n->live) {
+        for (Var *v : n->rvals) if (v) link_sum(v->type);
+        for (Var *v : n->lvals) if (v) link_sum(v->type);
+      }
+      if (!n->prim || (n->prim->index != P_prim_period && n->prim->index != P_prim_setter)) continue;
+      if (!n->live && n->prim->index != P_prim_period) continue;
+      if (n->rvals.n < 4 || !n->rvals[1]) continue;
+      Vec<Sym *> rc;
+      classes_of(n->rvals[1], rc);
+      std::vector<Sym *> recv;
+      for (Sym *m : rc) if (m) recv.push_back(m);
+      if (recv.size() < 2) continue;
+      link(rc);
+      if (cchar *sym = cg_period_symbol(n)) accesses.push_back({recv, if1_cannonicalize_string(if1, sym)});
+    }
+  }
+  std::set<std::pair<int, cchar *>> shared;  // (set root, field)
+  for (auto &ac : accesses) {
+    int with = 0;
+    for (Sym *m : ac.first)
+      for (int i = 0; i < m->has.n; i++)
+        // The member codegen resolves the name to: the first live one, as
+        // cg_union_field_members takes it (a class can hold an untyped
+        // member of the same name earlier).
+        if (m->has[i] && m->has[i]->name && if1_cannonicalize_string(if1, m->has[i]->name) == ac.second &&
+            cg_field_live(m, i) && cg_member_width(m, i) > 0) {
+          ++with;
+          break;
+        }
+    if (with >= 2) shared.insert({ufind(ac.first[0]->id), ac.second});
+  }
+  if (shared.empty()) return;
+  std::vector<std::pair<Sym *, int>> keys;
+  struct Group { std::vector<int> nodes; int order; };
+  std::vector<Group> groups;
+  for (auto &sh : shared) {
+    Group g;
+    g.order = INT_MAX;
+    bool ok = true;
+    int w0 = -1;
+    bool f0 = false;
+    for (auto &kv : usym) {
+      if (ufind(kv.first) != sh.first) continue;
+      Sym *c = kv.second;
+      for (int i = 0; i < c->has.n; i++) {
+        if (!c->has[i] || !c->has[i]->name || if1_cannonicalize_string(if1, c->has[i]->name) != sh.second) continue;
+        if (!cg_field_live(c, i)) continue;  // as cg_union_field_members resolves it
+        CGRepr r = {CGRepr::UNTYPED, 8};
+        int w = cg_member_width(c, i, &r);
+        if (w <= 0) continue;
+        if (w0 < 0) { w0 = w; f0 = r.is_float(); }
+        else if (w != w0 || r.is_float() != f0) ok = false;
+        g.nodes.push_back((int)keys.size());
+        keys.push_back({c, i});
+        g.order = std::min(g.order, c->id * 4096 + i);
+        break;
+      }
+    }
+    if (!ok) {
+      if (dbg) fprintf(stderr, "LAYOUT shared field '%s' differs in width by class, left to the check\n", sh.second);
+      continue;
+    }
+    if (g.nodes.size() >= 2) groups.push_back(g);
+  }
+  if (groups.empty()) return;
+  std::sort(groups.begin(), groups.end(), [](const Group &x, const Group &y) { return x.order < y.order; });
+  // Classes connected by any group share one K and one sequence of groups.
+  std::map<int, int> cpar;
+  std::map<int, Sym *> csym;
+  std::function<int(int)> cfind = [&](int x) {
+    while (cpar[x] != x) x = cpar[x] = cpar[cpar[x]];
+    return x;
+  };
+  for (Group &g : groups)
+    for (int n : g.nodes) {
+      Sym *c = keys[(size_t)n].first;
+      if (!cpar.count(c->id)) { cpar[c->id] = c->id; csym[c->id] = c; }
+    }
+  for (Group &g : groups) {
+    int r = cfind(keys[(size_t)g.nodes[0]].first->id);
+    for (int n : g.nodes) cpar[cfind(keys[(size_t)n].first->id)] = r;
+  }
+  // Natural alignment (a power of two, at most 8). The C backend asserts the
+  // result (_Static_assert) and the LLVM backend checks it (DataLayout), so
+  // an error here is a compile failure, never a misread.
+  auto prefix_end = [&](Sym *c, std::set<int> &moved) {
+    int off = cg_has_classtag(c) ? 8 : 0;
+    for (int i = 0; i < c->has.n; i++) {
+      int w = cg_member_width(c, i);
+      if (w <= 0) continue;
+      int al = w >= 8 ? 8 : (w >= 4 ? 4 : (w >= 2 ? 2 : 1));
+      off = (off + al - 1) / al * al + w;
+    }
+    (void)moved;
+    return off;
+  };
+  std::map<int, int> compK, comp_words, comp_bits, comp_groups;
+  for (auto &kv : csym) {
+    int comp = cfind(kv.first);
+    comp_bits[comp] = std::max(comp_bits[comp], kv.second->has.n);
+  }
+  for (Group &g : groups) comp_groups[cfind(keys[(size_t)g.nodes[0]].first->id)]++;
+  for (auto &kv : csym) {
+    std::set<int> none;
+    int e = (prefix_end(kv.second, none) + 7) / 8 * 8;
+    int comp = cfind(kv.first);
+    compK[comp] = std::max(compK[comp], e);
+    if (cg_unset_words(kv.second)) comp_words[comp] = 1;
+  }
+  for (auto &kv : csym) {
+    Sym *c = kv.second;
+    int comp = cfind(c->id);
+    std::vector<int> mine_by_group(groups.size(), -1);
+    std::set<int> moved;
+    for (size_t gi = 0; gi < groups.size(); gi++)
+      for (int n : groups[gi].nodes)
+        if (keys[(size_t)n].first == c) {
+          mine_by_group[gi] = keys[(size_t)n].second;
+          moved.insert(keys[(size_t)n].second);
+        }
+    std::vector<CGLEntry> plan;
+    std::vector<int> pos((size_t)c->has.n, -1);
+    for (int i = 0; i < c->has.n; i++) {
+      if (moved.count(i)) plan.push_back({CGL_HOLE, i, c->has[i]});
+      else {
+        pos[(size_t)i] = (int)plan.size();
+        plan.push_back({CGL_MEMBER, i, nullptr});
+      }
+    }
+    plan.push_back({CGL_TAIL, -1, nullptr});
+    for (size_t gi = 0; gi < groups.size(); gi++) {
+      if (cfind(keys[(size_t)groups[gi].nodes[0]].first->id) != comp) continue;
+      int mine = mine_by_group[gi];
+      if (mine >= 0) {
+        pos[(size_t)mine] = (int)plan.size();
+        plan.push_back({CGL_MEMBER, mine, nullptr});
+      } else {
+        Sym *rep = keys[(size_t)groups[gi].nodes[0]].first->has[keys[(size_t)groups[gi].nodes[0]].second];
+        plan.push_back({CGL_GPAD, (int)gi, rep});
+      }
+    }
+    cg_layout_K[c] = compK[comp];
+    cg_layout_bitbase[c] = comp_bits[comp];
+    if (comp_words.count(comp)) comp_words[comp] = (comp_bits[comp] + comp_groups[comp] + 1 + 63) / 64;
+    cg_layout_plan[c] = plan;
+    cg_layout_posv[c] = pos;
+  }
+  for (auto &kv : csym)
+    if (comp_words.count(cfind(kv.first))) cg_layout_words.put(kv.second, comp_words[cfind(kv.first)]);
+  if (dbg)
+    for (auto &kv : csym) {
+      Sym *c = kv.second;
+      fprintf(stderr, "LAYOUT shared %d %s (K %d, words %d):", c->id, c->name ? c->name : "?", cg_layout_K[c],
+              cg_layout_shared_words(c));
+      for (CGLEntry &e : cg_layout_plan[c])
+        if (e.kind == CGL_MEMBER) fprintf(stderr, " e%d", e.idx);
+        else if (e.kind == CGL_HOLE) fprintf(stderr, " hole%d", e.idx);
+        else if (e.kind == CGL_TAIL) fprintf(stderr, " |K|");
+        else fprintf(stderr, " pad%d", e.idx);
+      fprintf(stderr, "\n");
+    }
 }
 
 // Do two clones of one class hold differently typed values in some member?
@@ -3368,6 +4221,24 @@ void cg_plan_concrete_tags(FA *fa) {
             if (n->rvals[a]) cg_reads_fields_demand(n->rvals[a]->type, rf_visited, split, dbg);
         continue;
       }
+      if (n->prim->index == P_prim_setter && n->live && n->rvals.n > 3 && n->rvals[1] && n->rvals[1]->type) {
+        Vec<Sym *> live, dead;
+        Vec<int> slots;
+        cg_union_store_members(n->rvals[1]->type, cg_period_symbol(n), live, slots, dead);
+        if (!live.n || !cg_union_store_disagrees(live, slots, dead)) continue;
+        // As for a read below: a class stored into and one that must not be
+        // (or not that way) may not share a tag.
+        for (int i = 0; i < live.n; i++) {
+          for (int j = i + 1; j < live.n; j++)
+            if (cg_tag_family(live[i]) == cg_tag_family(live[j]) &&
+                !cg_store_compatible(live[i], slots[i], live[j], slots[j]))
+              split.set_add(cg_tag_family(live[i]));
+          for (Sym *m : dead)
+            if (cg_tag_family(live[i]) == cg_tag_family(m) && !cg_store_compatible(live[i], slots[i], m, -1))
+              split.set_add(cg_tag_family(m));
+        }
+        continue;
+      }
       if (n->prim->index != P_prim_period || n->rvals.n < 4 || !n->rvals[1] || !n->rvals[1]->type) continue;
       if (!n->lvals.n || !n->lvals[0]->live) continue;
       if (n->lvals[0]->type && n->lvals[0]->type->type_kind == Type_FUN && n->creates) continue;  // a closure
@@ -3426,6 +4297,69 @@ bool cg_union_read_arms(Fun *f, Sym *recv, cchar *symbol, Vec<Sym *> &members, V
   return true;
 }
 
+bool cg_union_store_arms(Fun *f, Sym *recv, cchar *symbol, Vec<Sym *> &members, Vec<int> &slots) {
+  Vec<Sym *> live, dead;
+  Vec<int> live_slots;
+  cg_union_store_members(recv, symbol, live, live_slots, dead);
+  if (!live.n || !cg_union_store_disagrees(live, live_slots, dead)) return false;
+  // Refused, not left to the layout contract: that compares sizes, and a
+  // store through one layout could overwrite another class's field.
+  for (Vec<Sym *> *v : {&live, &dead})
+    for (Sym *m : *v)
+      if (!cg_has_classtag(m))
+        fail("a store to '%s' reaches classes that keep it at different places, and '%s' has no class tag to tell "
+             "them apart (pyc issues/closed/244)",
+             symbol, m->name ? m->name : "?");
+  // One arm per distinct tag, as for a read. A class sharing an arm's tag is
+  // recorded as that arm's blind cast.
+  auto arm_of = [&](Sym *m) {
+    for (int a = 0; a < members.n; a++)
+      if (!strcmp(cg_tag_name(members[a]), cg_tag_name(m))) return a;
+    return -1;
+  };
+  for (int k = 0; k < live.n; k++) {
+    int a = arm_of(live[k]);
+    if (a >= 0) {
+      cg_note_obligation(members[a], live[k], slots[a], 1, nullptr, f);
+      continue;
+    }
+    members.add(live[k]);
+    slots.add(live_slots[k]);
+  }
+  for (Sym *m : dead)
+    if (int a = arm_of(m); a >= 0) cg_note_obligation(members[a], m, slots[a], 1, nullptr, f);
+  return true;
+}
+
+// issues/196: a clone or copy copies the source's bytes into the
+// destination's layout, which another CreationSet of the same class may
+// have laid out differently: a class default that only ever holds None is
+// a pointer in the prototype, while an instance that also stores an int
+// there holds a {None, int}. A member the destination cannot read through
+// its own layout (cg_field_compatible, as a union read asks) is stored
+// again, converted from the source's member, after the copy. Only when the
+// two are the same field (its selector, as cg_union_field_members finds a
+// field) and the destination's type admits every type the source's member
+// can hold: otherwise the analysis has the copied value never read as the
+// destination's, and there is nothing to convert it to.
+static bool cg_type_admits(Sym *to, Sym *from) {
+  if (to == from) return true;
+  if (to->type_kind != Type_SUM) return false;
+  if (from->type_kind != Type_SUM) return to->has.in(from);
+  for (Sym *m : from->has)
+    if (m && !to->has.in(m)) return false;
+  return true;
+}
+
+void cg_copy_reconvert_slots(Sym *src, Sym *dst, Vec<int> &slots) {
+  if (!src || !dst || src == dst || src->type_kind != Type_RECORD || dst->type_kind != Type_RECORD) return;
+  int n = src->has.n < dst->has.n ? src->has.n : dst->has.n;
+  for (int i = 0; i < n; i++)
+    if (cg_field_live(dst, i) && cg_field_live(src, i) && src->has[i]->name == dst->has[i]->name &&
+        cg_type_admits(dst->has[i]->type, src->has[i]->type) && !cg_field_compatible(dst, i, src, i))
+      slots.add(i);
+}
+
 void cg_check_layout_contract() {
   int violations = 0;
   bool verbose = getenv("IFA_DBG_LAYOUT") != nullptr;
@@ -3458,8 +4392,8 @@ void cg_check_layout_contract() {
     int slot = cg_bc_slot.v[k];
     int at = -1;
     cchar *why = a == b ? nullptr : cg_layout_mismatch(a, b, slot, &at);
-    if (!why && cg_bc_field.v[k] && cg_member_is_float(a, slot) != cg_member_is_float(b, slot)) {
-      why = "the accessed member is a float in one and not the other";
+    if (!why && cg_bc_field.v[k] && !cg_layout_kind_agrees(a, b, slot)) {
+      why = "the accessed member is a different kind of value in each";
       at = slot;
     }
     if (!why) continue;
@@ -3562,6 +4496,40 @@ Var *cg_meta_proto_var(Sym *meta) {
   return cls->self->var;
 }
 
+bool cg_class_read_arms(Sym *recv, cchar *symbol, Vec<Sym *> &classes, Vec<Var *> &protos, Vec<int> &slots,
+                        std::string &why) {
+  if (!recv || recv->type_kind != Type_SUM || !symbol) return false;
+  Vec<Sym *> metas;
+  Sym *other = nullptr;
+  for (Sym *m : recv->has)
+    if (m && m->is_meta_type) metas.add(m);
+    else if (m && m != sym_nil_type) other = m;  // None raised before the read
+  if (!metas.n || (metas.n == 1 && !other)) return false;
+  if (other) {
+    why = std::string("the value may be a class or an instance ('") + (other->name ? other->name : "?") + "')";
+    return true;
+  }
+  for (Sym *m : metas) {
+    Sym *c = cg_class_value_of(m);
+    Var *pv = cg_meta_proto_var(m);
+    Sym *pt = pv ? pv->type : nullptr;
+    int slot = -1;
+    if (c && pt)
+      for (int i = 0; i < pt->has.n; i++)
+        if (pt->has[i] && symbol == pt->has[i]->name) slot = i;
+    if (slot < 0) {
+      why = std::string("it is not an attribute kept by class '") +
+            (m->meta_type && m->meta_type->name ? m->meta_type->name : "?") + "'";
+      return true;
+    }
+    if (classes.in(c)) continue;
+    classes.add(c);
+    protos.add(pv);
+    slots.add(slot);
+  }
+  return true;
+}
+
 // issues/220: a tuple instance of a class (a NamedTuple) holds only its
 // elements; a class attribute read through it (`p._fields`) reads the
 // class's prototype, as FA's P_prim_period does.
@@ -3589,6 +4557,16 @@ Sym *resolve_union_receiver(Sym *obj, cchar *symbol) {
     return obj->has[0];
   }
   return obj;
+}
+
+Sym *resolve_union_store(Sym *obj, cchar *symbol) {
+  if (obj && symbol && obj->type_kind == Type_SUM)
+    for (Sym *component : obj->has) {
+      if (!component || component == sym_nil_type) continue;
+      for (int i = 0; i < component->has.n; i++)
+        if (component->has[i] && component->has[i]->name == symbol && cg_field_live(component, i)) return component;
+    }
+  return resolve_union_receiver(obj, symbol);
 }
 
 // See codegen_common.h (ifa/200 A3).
@@ -3724,6 +4702,15 @@ static void cg_compute_slot_reads(FA *fa) {
           }
           if (grp->n > 1) cg_recv_groups.add(grp);
         }
+        if (symbol && pn->rvals[1]->type) {  // issues/258
+          Vec<Sym *> cs;
+          Vec<Var *> protos;
+          Vec<int> cslots;
+          std::string why;
+          if (cg_class_read_arms(pn->rvals[1]->type, symbol, cs, protos, cslots, why))
+            for (int i = 0; i < cs.n; i++)
+              if (cg_field_live(protos[i]->type, cslots[i])) cg_note_slot_use(protos[i]->type, cslots[i], 1);
+        }
         if (symbol && pn->rvals[1]->type) {
           Sym *obj = resolve_union_receiver(pn->rvals[1]->type, symbol);
           if (obj)
@@ -3735,7 +4722,7 @@ static void cg_compute_slot_reads(FA *fa) {
         }
       }
       // Writes, computed the same way: the setter resolves its receiver
-      // with the very same symbol_info + resolve_union_receiver pair.
+      // with the very same symbol_info + resolve_union_store pair.
       if (pn->prim && pn->prim->index == P_prim_setter && pn->rvals.n > 3) {
         cchar *symbol = pn->rvals[3]->sym && pn->rvals[3]->sym->is_symbol ? pn->rvals[3]->sym->name : nullptr;
         if (!symbol) {
@@ -3744,7 +4731,7 @@ static void cg_compute_slot_reads(FA *fa) {
           if (symbols.n == 1) symbol = symbols[0]->name;
         }
         if (symbol && pn->rvals[1]->type) {
-          Sym *obj = resolve_union_receiver(pn->rvals[1]->type, symbol);
+          Sym *obj = resolve_union_store(pn->rvals[1]->type, symbol);
           if (obj)
             for (int i = 0; i < obj->has.n; i++)
               if (obj->has[i] && symbol == obj->has[i]->name) { cg_note_slot_use(obj, i, 0); break; }
@@ -3797,7 +4784,9 @@ static void cg_compute_slot_reads(FA *fa) {
           Vec<Sym *> rts;
           Vec<int> rt_slots, rt_ridxs;
           poly_dispatch_classtag_targets(cand, pn, directly_owned, rts, rt_slots, rt_ridxs);
-          for (int ri = 0; ri < rts.n; ri++) cg_note_slot_use(rts[ri], rt_slots[ri], 1);
+          for (int ri = 0; ri < rts.n; ri++)
+            cg_note_slot_use(rts[ri], rt_slots[ri] >= 0 ? rt_slots[ri] : cg_class_value_carrier_slot(cand, pn, rts[ri]),
+                             1);
           // The classes one dispatch spans are blind-cast to each other,
           // so they must agree on which slots exist. clone.cc's
           // collect_prefix_groups only inspects P_prim_period receivers

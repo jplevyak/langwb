@@ -14,7 +14,10 @@
 // `ifa/notes/`-style discussion at the cleanup entry in
 // `ifa/analysis/CLEANUP.md` tier-2 item 4 for why the cap is soft
 // (frontends inspect `FA::pass_limit_hit` instead of aborting).
-#define IFA_PASS_LIMIT 100
+//
+// 200 since 2026-12-22 (pyc issues/226): shedskin was still separating
+// contours at pass 116, and the corpus is identical at 100 and 200.
+#define IFA_PASS_LIMIT 200
 
 // Stall guard on the splitting/reanalysis loop. The splitter's
 // decisions are not idempotent across passes (order-dependent split
@@ -347,6 +350,10 @@ enum AVarRestrictPred {
   RP_MayLackMember,  // keep cs if cs_has_member(cs, sel) != CS_MEMBER_YES
   RP_FrontendTest,     // keep cs if callback->narrowing_test_holds(restrict_pred_cls, cs)
   RP_NotFrontendTest,  // keep cs if !callback->narrowing_test_holds(restrict_pred_cls, cs)
+  // pyc issues/226: a disjunction of isinstance tests on one operand
+  // (`isinstance(x, (A, B))`); restrict_pred_classes holds the class values.
+  RP_IsInstanceOfAny,   // keep cs if some class in restrict_pred_classes implements cs's type
+  RP_NotInstanceOfAny,  // keep cs if none does
 };
 
 class AVar : public gc {
@@ -367,6 +374,7 @@ class AVar : public gc {
   AType *restrict;
   AVarRestrictPred restrict_pred;
   Sym *restrict_pred_cls;
+  AType *restrict_pred_classes = nullptr;  // RP_(Not)InstanceOfAny: the class values (canonical)
   AVar *container;
   CSMap *cs_map;
   MatchCache *match_cache;
@@ -391,6 +399,9 @@ class AVar : public gc {
   uint live : 1;
   uint live_arg : 1;
   uint is_if_arg : 1;
+  // pyc issues/226: the operand of an isinstance disjunction an IF narrows
+  // on; a side with nothing on it is not walked, so a change resumes the IF.
+  uint gates_narrowed_if : 1;
   // ifa/178: this is the result of a send that cannot complete (gate_send
   // in fa.cc), so the walk did not go past it. Lifted, and the contour
   // re-walked, when the result gets a type or a callee reaches its reply.
@@ -935,7 +946,9 @@ int constant_info(Var *v, Vec<Sym *> &constants);
 Sym *get_constant(Var *v);
 Sym *get_constant(AVar *av);
 int nil_receiver_rval(PNode *pn, Fun *fn);  // ifa/issues/165
+void direct_send_rvals(PNode *pn, Vec<Var *> &out);  // pyc issues/225
 Var *nil_receiver_var(PNode *pn, Fun *fn);  // ifa/issues/184: also through a bound-method closure
+bool bound_site_marker_type(Sym *t);        // ifa/221: a callee type that is a bound-site marker
 Var *nil_period_receiver(PNode *pn, cchar **selector = nullptr);
 bool fun_can_return(Fun *f);  // ifa/issues/049: false for a function that can only raise  // ifa/issues/184: `x.name` that can find None
 int symbol_info(Var *v, Vec<Sym *> &symbols);
@@ -962,7 +975,7 @@ int fa_split_numeric_confluences();  // ifa/issues/156
 // re-installing the same predicate is a no-op; installing a
 // different one is currently treated as a no-op (composing
 // predicates isn't needed by today's narrowing sites).
-void flow_var_permit_pred(AVar *v, AVarRestrictPred pred, Sym *cls = nullptr);
+void flow_var_permit_pred(AVar *v, AVarRestrictPred pred, Sym *cls = nullptr, AType *classes = nullptr);
 CreationSet *creation_point(AVar *v, Sym *s, int arity = -1);
 void prim_make_constraints(PNode *p, EntrySet *es);
 bool make_kind_is_value(PNode *p);  // issues/220: `make(cls, ...)` with cls a class value
@@ -1050,6 +1063,11 @@ bool cs_field_may_be_unset(CreationSet *cs, cchar *name);
 // value answers for its class's attributes (its prototype's members).
 enum { CS_MEMBER_NO = 0, CS_MEMBER_YES = 1, CS_MEMBER_MAYBE = 2 };
 int cs_has_member(CreationSet *cs, cchar *name);
+
+// pyc issues/261: the static method that the member read `p` finds for the
+// receiver `cs`, which is a plain function: the read's value is the function
+// itself. Null when it finds anything else.
+Sym *static_method_read(PNode *p, EntrySet *es, CreationSet *cs);
 // issues/219: is there a method `name` for receivers of type `t` -- a
 // function dispatched on that selector whose receiver formal `t` matches?
 // How a builtin type (list, str) has its methods: they are not members.

@@ -173,6 +173,82 @@ static void mark_live_avars(FA *fa) {
             if (!av->live) mark_live_avar(av);
           }
         }
+        // issues/223: the operand that chooses may be an ARGUMENT, not
+        // rvals[0]: clones of one function split by an argument's class
+        // (poly_dispatch_class_plan) or tuple layout (the arity plan) are
+        // chosen by testing that argument at the call site. Each clone may
+        // have folded the formal to a constant and stopped reading it, as
+        // `f(n)` does when every A's `value` is a literal, which left the
+        // tested operand dead and the test reading `null`. So keep live
+        // every argument at which the candidates' formals differ in type:
+        // that is exactly what any dispatch could test there.
+        // pyc issues/225: a method call `self.visit(child)` is still the
+        // closure call `[closure, child]` here; formal positions index the
+        // direct send `[visit, self, child]` the inliner rewrites it to
+        // (nil_receiver_var's mapping), so look through the closure.
+        Vec<Var *> direct;
+        direct_send_rvals(p, direct);
+        // pyc issues/254: a direct send (`o + 2`) reads no attribute, but
+        // its dispatch calls through the slot of the selector's name in each
+        // receiver class, so that slot is read here. `o.__add__(2)` has the
+        // attribute read that marks it.
+        // One class, or one and None, needs no slot: a null test and a
+        // direct call decide it.
+        Map<cchar *, Vec<CreationSet *> *> recvs;
+        auto add_receivers = [&](cchar *selector, AVar *a) {
+          Vec<CreationSet *> *r = recvs.get(selector);
+          if (!r) recvs.put(selector, (r = new Vec<CreationSet *>));
+          for (CreationSet *cs : a->out->sorted)
+            if (cs && cs->sym && !cs->sym->is_meta_type && cs->type && cs->type->type_kind == Type_RECORD && !r->in(cs))
+              r->add(cs);
+        };
+        if (p->rvals[0]->sym && p->rvals[0]->sym->is_symbol && p->rvals.n > 1) {
+          form_AVarMapElem(x, p->rvals[1]->avars) add_receivers(p->rvals[0]->sym->name, x->value);
+        } else {
+          // pyc issues/255: a bound method kept as a value. The object it
+          // holds decides, so the closure must keep it even when no method
+          // reads its `self` (split_callees loads it). And its
+          // first part, which says which method it is (issues/260).
+          form_AVarMapElem(x, p->rvals[0]->avars) for (CreationSet *cs : x->value->out->sorted) {
+            if (!cs || cs->sym != sym_closure || !cs->vars.n || cs->vars[0]->out->sorted.n != 1) continue;
+            Sym *s = cs->vars[0]->out->sorted[0]->sym;
+            if (!s) continue;
+            if (!cs->vars[0]->live) mark_live_avar(cs->vars[0]);
+            if (!s->is_symbol || cs->vars.n != 2) continue;
+            if (!cs->vars[1]->live) mark_live_avar(cs->vars[1]);
+            add_receivers(s->name, cs->vars[1]);
+          }
+        }
+        for (int i = 0; i < recvs.n; i++) {
+          if (!recvs[i].key) continue;
+          Vec<Sym *> classes;
+          for (CreationSet *cs : *recvs[i].value) if (!classes.in(cs->sym)) classes.add(cs->sym);
+          if (classes.n > 1)
+            for (CreationSet *cs : *recvs[i].value) {
+              AVar *iv = cs->var_map.get(recvs[i].key);
+              if (iv && !iv->live) mark_live_avar(iv);
+            }
+        }
+        for (MPosition *pos : calls->v[0]->positional_arg_positions) {
+          if (pos->pos.n != 1) continue;
+          int i = (int)Position2int(pos->pos[0]) - 1;
+          if (i <= 0 || i >= direct.n) continue;
+          Var *a = direct[i];
+          if (!a || a->constant || (a->sym && a->sym->is_symbol)) continue;
+          Sym *t0 = nullptr;
+          bool differ = false;
+          for (Fun *c : *calls) {
+            Var *fv = c ? c->args.get(pos) : nullptr;
+            Sym *t = fv ? fv->type : nullptr;
+            if (c == calls->v[0]) t0 = t;
+            else if (t != t0) differ = true;
+          }
+          if (!differ) continue;
+          form_AVarMapElem(x, a->avars) {
+            AVar *av = x->value;
+            if (!av->live) mark_live_avar(av);
+          }
+        }
       }
       // ifa/issues/165: a receiver that may be None, sent a method None
       // does not have, is checked by codegen at the call site -- so it must
@@ -235,6 +311,108 @@ Ldone:
   return live;
 }
 
+bool fassume_loops_terminate = false;
+
+// FT-38: the tests that leave a loop. Whether a loop ends is observable (a
+// loop that never ends hangs the program), so unless the language assumes
+// loops finish, a test that can leave a loop is live even when nothing
+// after the loop reads what it computed: otherwise `while d == 0 { d =
+// f.set; }` on a flag nothing writes is removed and the program ends
+// instead of hanging. A loop is natural: a back edge x -> h, with h
+// dominating x, and the nodes that reach x without passing h. A test with
+// a successor outside such a loop leaves it. (A CFG that isn't reducible
+// has loops with no such header; IFA's front ends make structured ones.)
+static Vec<PNode *> loop_exit_tests;
+
+static void find_loop_exit_tests(FA *fa) {
+  loop_exit_tests.clear();
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (PNode *x : f->fa_all_PNodes) {
+      if (!x || !x->dom) continue;
+      for (PNode *h : x->cfg_succ) {
+        if (!h || !h->dom || !x->dom->is_dominated_by(h->dom)) continue;
+        // The loop of the back edge x -> h.
+        Vec<PNode *> body, work;
+        body.set_add(h);
+        if (body.set_add(x)) work.add(x);
+        while (work.n) {
+          PNode *n = work.pop();
+          for (PNode *p : n->cfg_pred) if (p && body.set_add(p)) work.add(p);
+        }
+        for (PNode *n : body) {
+          if (!n || !n->code || n->code->kind != Code_IF) continue;
+          for (PNode *s : n->cfg_succ)
+            if (s && !body.set_in(s)) {
+              loop_exit_tests.set_add(n);
+              break;
+            }
+        }
+      }
+    }
+  }
+}
+
+// FT-38, the same for recursion: a call to a function in a cycle of the
+// call graph may not return, so it is live whatever its result. (A call to
+// a function that reaches such a call is live already: its callee has a
+// live node.) The cycles are the call graph's strongly connected
+// components with two functions or more, or a call to itself (Tarjan).
+static Vec<Fun *> recursive_funs;
+
+static void find_recursive_funs(FA *fa) {
+  recursive_funs.clear();
+  Map<Fun *, int> index, low;
+  Vec<Fun *> stack;
+  Map<Fun *, int> on_stack;
+  int next = 1;
+  struct Frame { Fun *f; Vec<Fun *> callees; int i; };
+  for (Fun *root : fa->funs) {
+    if (!root || index.get(root)) continue;
+    Vec<Frame *> frames;
+    auto push = [&](Fun *f) {
+      index.put(f, next);
+      low.put(f, next);
+      next++;
+      stack.add(f);
+      on_stack.put(f, 1);
+      Frame *fr = new Frame;
+      fr->f = f;
+      fr->i = 0;
+      f->calls_funs(fr->callees);
+      frames.add(fr);
+    };
+    push(root);
+    while (frames.n) {
+      Frame *fr = frames.last();
+      Fun *f = fr->f;
+      if (fr->i < fr->callees.n) {
+        Fun *g = fr->callees[fr->i++];
+        if (!g) continue;
+        if (g == f) recursive_funs.set_add(f);
+        if (!index.get(g)) push(g);
+        else if (on_stack.get(g) && index.get(g) < low.get(f)) low.put(f, index.get(g));
+        continue;
+      }
+      frames.pop();
+      if (frames.n) {
+        Fun *parent = frames.last()->f;
+        if (low.get(f) < low.get(parent)) low.put(parent, low.get(f));
+      }
+      if (low.get(f) == index.get(f)) {
+        Vec<Fun *> scc;
+        Fun *g;
+        do {
+          g = stack.pop();
+          on_stack.put(g, 0);
+          scc.add(g);
+        } while (g != f);
+        if (scc.n > 1) for (Fun *x : scc) recursive_funs.set_add(x);
+      }
+    }
+  }
+}
+
 static void mark_live_pnodes(FA *fa) {
   for (auto &m : forward_live_memo) m.clear();
   for (Fun *f : fa->funs) {
@@ -293,12 +471,22 @@ static void mark_live_pnodes(FA *fa) {
               } else {
                 Vec<Fun *> *calls = f->calls.get(p);
                 if (calls) for (Fun *x : *calls) if (x->live) goto Live;
+                if (calls && !fassume_loops_terminate)
+                  for (Fun *x : *calls) if (x && recursive_funs.set_in(x)) goto Live;
               }
               break;
             case Code_IF:
+              if (!fassume_loops_terminate && loop_exit_tests.set_in(p)) goto Live;
               for (PNode *x : f->fa_all_PNodes)  // potentially expensive
                   if (x->live) if (x->dom->is_dominated_by(p->dom))
                       for (PNode *s : p->cfg_succ) if (!x->dom->is_dominated_by(s->dom)) goto Live;
+              // The rule above misses a block another branch also reaches:
+              // in `if a or b: S`, b's test does not dominate S, yet S runs
+              // or not by it. S is control dependent on p exactly when p is
+              // in S's reverse dominance frontier.
+              if (p->rdom)
+                for (PNode *x : f->fa_all_PNodes)
+                  if (x->live && x->rdom && x->rdom->front.in(p->rdom)) goto Live;
               break;
           }
         continue;  // handle fall through non-live
@@ -374,6 +562,13 @@ void mark_live_types(FA *fa) {
 
 int mark_live_code(FA *fa) {
   mark_initial_dead_and_alive(fa);
+  if (!fassume_loops_terminate) {
+    find_loop_exit_tests(fa);
+    find_recursive_funs(fa);
+  } else {
+    loop_exit_tests.clear();
+    recursive_funs.clear();
+  }
   do {
     mark_live_again = 0;
     mark_live_avars(fa);
@@ -428,6 +623,23 @@ void mark_live_funs(FA *fa) {
             seen.set_add(x);
             changed = 1;
           }
+        // A function passed to a primitive that may call it (an external
+        // callback, RegisteredPrim::calls_functions) is live: its address
+        // is its value, whether or not the program calls it too.
+        if (p->code && p->code->kind == Code_SEND && p->prim && p->prim->index == P_prim_primitive &&
+            p->rvals.n > 1 && p->rvals[1]->sym && p->rvals[1]->sym->name) {
+          RegisteredPrim *rp = prim_get(p->rvals[1]->sym->name);
+          if (rp && rp->calls_functions)
+            for (int i = 2; i < p->rvals.n; i++) {
+              Sym *t = p->rvals[i] ? p->rvals[i]->type : nullptr;
+              Fun *x = t ? t->fun : nullptr;
+              if (x && !x->live) {
+                x->live = 1;
+                seen.set_add(x);
+                changed = 1;
+              }
+            }
+        }
       }
     }
   }

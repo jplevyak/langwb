@@ -358,6 +358,20 @@ stage numbering stays stable):
    different base types into an AVar; routes each group through
    `fa->split_ledger` (preserving `es_preserves_filters`, with self-product
    complement eviction) to a durable product ES.
+   **The hoist** (pyc issues/225, default since 2026-12-09): a confluence
+   whose union is user classes sharing a user-defined ancestor, each
+   carrying a class tag (`union_shares_user_ancestor`), is DECLINED. That
+   union is legitimate polymorphism, dispatched by class tag at run time
+   (shedskin's `virtualvars`). It is still split when a demand asks:
+   - a field read whose type differs by class, or a call whose targets
+     return different untagged results by class, exempts the receiver and
+     every formal upstream bringing the whole union
+     (`receiver_reads_correlated_field`);
+   - a violation backtracks through a field load, a field write, a formal
+     forming the union, or a class-dispatched call to the receiver, and
+     partitions it by class (`backtrack_class_union`);
+   - route 4 partitions the `self` of a hoisted contour that is a demanded
+     CreationSet's single creation point (`dict.__init__`'s list).
 
 2. **~~Mark-based ES splitting (`MARK_TYPE`)~~ — REMOVED** (`ifa/146 D`).
    Mark distance is provenance.
@@ -383,6 +397,30 @@ stage numbering stays stable):
    holds two or more receiver CreationSets of one class supplying the
    union, and splits that formal per receiver CreationSet (`split_edges`).
    This is the demand-driven form of `PER_CS_RECEIVER` below.
+   `JOINSPLIT` also answers a violation's backward reach when every
+   creation point is in a contour the constant demand split
+   (`es_wants_any_constants`; `PYC_JOINVIOL=0` turns it off): langwb's
+   units read a constant exponent from a record field, and the parent-first
+   join would merge the exponents of two split contours.
+   **Demands a front end names.** When nothing above acted, three actuators
+   answer demands a front end makes before `ifa_analyze`:
+   `ifa_demand_store_separation(type)` (`split_css_by_stores`: a
+   CreationSet of `type` whose creation points some stores reach and
+   others don't splits into the written and the unwritten, so a language
+   can share the unwritten ones) and `ifa_demand_root_separation(type,
+   root)` (`split_css_by_roots`: objects of `type` reached from different
+   roots, a language's tasks, get CreationSets apart; the split climbs
+   breadth first over live callers to the nearest contour whose callers
+   differ in roots), and `ifa_demand_site_separation(type)`
+   (`split_css_by_sites`: objects of `type` made at different creation
+   points get CreationSets apart, for a language that names an object by
+   where it is made). `ifa_demand_content_separation(held)` is no actuator of
+   its own: it makes a type confluence on the content of a CreationSet that
+   may hold a `held`, at any depth, a demand for the partition above
+   (`holds_content_demanded`), which otherwise declines a confluence nothing
+   observes. Each splits only
+   where the program makes the distinction; a front end that names
+   nothing (pyc) is unaffected.
    *(Retired: `SETTER` and `SETTER_OF_SETTER` — `Setters`, `AVar::setters`,
    `AVar::setter_class`, `compute_setters`, `split_ess_setters`, `split_css`,
    `split_for_setters_of_setters` — deleted 2026-11-26, `ifa/196`.)*
@@ -391,8 +429,9 @@ stage numbering stays stable):
    REMOVED** (`ifa/146 D`).
 
 5. **Violation-driven splitting (`VIOLATION`)** — `split_for_violations`.
-   First runs `repair_filtered_edge_coverage()` to cover valid CreationSets
-   on filtered edges, then traces remaining `type_violations` backward
+   (`repair_filtered_edge_coverage()`, which routes valid CreationSets that
+   fit no filtered edge, used to run here; it now runs whenever stage 1 is
+   idle, pyc issues/226.) Traces `type_violations` backward
    (`collect_violation_imprecisions`, capped at `PYC_VIOLATTEMPTS=2` futile
    attempts per `Var`) and runs `split_ess_for_type(..., SPLIT_DYNAMIC)` /
    `split_edges` (2-group split with deduplicated `targets`, declining
@@ -419,9 +458,17 @@ If no stage acted (`analyze_again == 0`), the analysis is at a fixed point:
 `clear_results()` is NOT called, the outer loop exits, and we move to cloning.
 
 A dup-aware stall guard (`stall_limit`, `nonimprove_limit`,
-`zero_viol_stall_passes`) and hard cap (`IFA_PASS_LIMIT = 100` in `fa.h`)
+`zero_viol_stall_passes`) and hard cap (`IFA_PASS_LIMIT = 200` in `fa.h`)
 bound pathological inputs. When tripped, `FA::pass_limit_hit` is set and
 remaining violations are reported.
+The guard's baseline (`best_violations` and both counters) restarts when
+a pass reaches a function for the first time: a violation count compares
+only across passes over the same code. Each restart needs a function never
+reached before, so the number of restarts is bounded (pyc issues/225).
+A pass after a backtrack nomination is not counted as non-improving (the
+split it asked for is still settling, ifa/152), except on a plateau: while
+the violation count has not moved, a pass keeps that grace only if it
+nominates a CreationSet not already nominated on the same plateau.
 
 ### Splitting bookkeeping
 `record_backedges` propagates `pending_es_backedge_map` so a child ES
@@ -618,7 +665,7 @@ Enable them with `-ls` on the command line. Previously these were
 gated on the global `-d` flag via a `DEBUG_PRINT` macro; unified
 onto the LOG_SPLITTING channel June 2026.
 
-### 11.4 `IFA_PASS_LIMIT = 100`
+### 11.4 `IFA_PASS_LIMIT = 200`
 Soft cap on outer iterations. The compile-time macro provides the
 default for the runtime field `FA::pass_limit` — frontends override
 the field for pathological inputs or fail-fast tests. On trip the
@@ -629,7 +676,8 @@ downstream consumers see the snapshot and can check
 `pass_limit_hit` to distinguish "converged, these are the real
 errors" from "we ran out of passes mid-iteration, treat as
 indicative." Production benchmarks converge in single-digit passes
-(paper Table 2), so 100 is generous; the cap stays soft because
+(paper Table 2) and the pyc corpus in under 100; shedskin needs more
+(pyc issues/226), which is why it is 200; the cap stays soft because
 existing programs with leftover violations are correctly handled by
 the frontend (boxing fallback, diagnostic emission).
 

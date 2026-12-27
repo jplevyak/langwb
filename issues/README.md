@@ -81,7 +81,6 @@ row are independent of each other.
 | [039](039-FA-uninitialized-local-reads-silent.md) | possibly-unbound locals: analysis, `--safe` fill and DEFINITELY-by-default done; the runtime check is not, so `f(0)` prints `42` with no warning. Item 2 needs a sentinel on the unassigned path. |
 | [165](165-none-reaching-an-operation-is-silently-accepted.md) | a `None` that arrives: the check exits instead of raising a catchable `TypeError`; primitive argument positions other than `strcat` unchecked. |
 | [197](197-tuple-arity-dispatch-leftovers.md) | a `no_static_arity` flip on the final pass leaves a stale dispatch that aborts at run time; same-arity tuples with different element types in one list are refused. |
-| [118](118-union-field-representation-and-polymorphic-field-offset.md) | `{bool, None}` has no representation; a tri-state sentinel, chosen through [201](201-representation-oracle.md). |
 | [025](025-FA-intra-function-union-narrowing.md) | narrowing: branch correlation over a class union (tail duplication, or the permissive `AttributeError`), and composed predicates (`is not None and isinstance`). |
 | [072](072-FA-empty-container-notype-current-mechanism-and-plan.md) | a never-written container's bottom element reaching live code: derive "zero-trip" and "raises" from it. |
 | [191](191-FA-an-always-overwritten-initial-value-stays-in-the-field-type.md) | fields fixed by `overwrite.cc`; open: `[None] * n` with scalar elements (loop coverage). |
@@ -91,7 +90,7 @@ row are independent of each other.
 
 Frontend-side items from the same work are in the top-level `issues/`:
 [185](../../issues/closed/185-list-eq-tuple-is-true.md) (`[1, 2] == (1, 2)` is True),
-[186](../../issues/186-duplicate-method-definitions-are-an-ambiguous-call.md)
+[186](../../issues/closed/186-duplicate-method-definitions-are-an-ambiguous-call.md)
 (duplicate defs), [172](../../issues/172-stopiteration-value-reads-the-global-exception-slot.md)
 (the global exception slot).
 
@@ -118,7 +117,6 @@ Frontend-side items from the same work are in the top-level `issues/`:
 | --- | --- |
 | [200](200-llvm-backend-parity.md) | A1 (layout contract), A5 (int bits in float slots), A6 (three index-path wrong answers) and A3 (six decisions shared; a lambda candidate no longer reads 0 under `-b`) done; no IR fixture or determinism check yet (D3), and the emitter seam (D2). |
 | [212](212-exported-functions.md) | exported functions (code outside the program calls in: callbacks, library entry points): a root in FA per export, an object formal fed every instance of its class, one clone, an entry point from both backends. Landed with IF1 fixtures; first user is pyc's `CFUNCTYPE` (issues/188). |
-| [213](213-slot-elision-truth-test-on-a-subclass-union.md) | slot elision keeps a subclass's inherited `__bool__` slot and drops its base's after a truth test on `{None, Base, Sub}`; the shared base `__init__` blind-casts between them and codegen refuses the program. `PYC_ELIDE_SLOTS=0` compiles it. |
 | [201](201-representation-oracle.md) | representation has three owners (clone, codegen, FA's four predicates) and is keyed on C type strings; one oracle, read by all; slot elision into liveness and clone. |
 | [199](199-emitted-code-performance.md) | no run-time baseline exists; a benchmark mode first, then dispatch tables (030), the tuple header (054), the builtin shapes (190). |
 
