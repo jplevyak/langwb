@@ -1284,13 +1284,15 @@ for_syntax own_mv_vars => fn(at, name, rest) =>
     "__S__", own_mv_state(at, name));
 # The borrow's flag: 1 when what it borrows was moved, 2 when it was used
 # in a conflicting way (`x` the borrowed variable's use in the `&`).
+# (Called once more at its end: a closure nothing calls, one for a borrow
+# nothing uses, can't be freed, MU-31.)
 for_syntax own_mv_borrow_vars => fn(b, name, x, mutable, rest) =>
   let xn = syntax_text(x) in
   let c = own_mv_get(if mutable then "2" else "1") in
   let flag = cat3(cat3("let __F__ = |u| if ", own_mv_get("0"), " != 0 { 1 } else { if "), c, " != __G__ { 2 } else { 0 } }; ") in
   syntax_replace(syntax_replace(syntax_replace(syntax_replace(
     syntax_parse("expr", cat3(cat3("{ let __G__ = ", c, "; "), flag,
-                              if own_frees(0) then "let __r__ = { __REST__ }; own_rt_free(__F__); __r__ }" else "__REST__ }")),
+                              if own_frees(0) then "let __r__ = { __REST__ }; __F__(0); own_rt_free(__F__); __r__ }" else "__REST__ }")),
     "__G__", own_mv_seen(b, name)), "__S__", own_mv_state(x, xn)), "__F__", own_mv_flag(b, name)), "__REST__", rest);
 # `&x` or `&mut x` of a tracked variable: the variable, else 0.
 for_syntax own_mv_lent_var => fn(rhs, sc) =>

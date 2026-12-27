@@ -7001,6 +7001,13 @@ closure_reads_none_reused|0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 
 closure_reads_none_returned|0|fn mk() { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; g } fn main() { let i = 0; while i < 2 { let h = mk(); h(); h(); i = i + 1; }; 0 }
 unreached_nested_if|11 111 101 12 112 102 3 103 13 113 4 104 14 114 0|fn all(l) { match l { Nil => 0, Cons(a, s) => { commit(a); all(s) } } } fn f(b, c) { let l = Cons(Tx(b + 10), Nil); let o = Some(Tx(b)); if c > 0 { match o { Some(x) => { commit(x); 0 }, None => 0 }; 0 } else { if c > 0 { println(9); 0 } else { 0 }; 0 }; all(l); 0 } fn main() { f(1, 0); f(2, 0); f(3, 1); f(4, 1); 0 }
 unreached_loop|11 111 101 12 112 102 3 103 13 113 4 104 14 114 0|fn all(l) { match l { Nil => 0, Cons(a, s) => { commit(a); all(s) } } } fn f(b, c) { let l = Cons(Tx(b + 10), Nil); let o = Some(Tx(b)); if c > 0 { match o { Some(x) => { commit(x); 0 }, None => 0 }; 0 } else { let i = c; while i > 0 { println(i); i = i - 1; }; 0 }; all(l); 0 } fn main() { f(1, 0); f(2, 0); f(3, 1); f(4, 1); 0 }
+borrow_unused|3 101 0|fn main() { let v = Tx(1); let r = &v; println(3); 0 }
+borrow_unused_mut|3 101 0|fn main() { let v = Tx(1); let r = &mut v; println(3); 0 }
+borrow_unused_number|3 0|fn main() { let v = 1; let r = &v; println(3); 0 }
+borrow_unused_param|3 101 0|fn f(v) { let r = &v; println(3); 0 } fn main() { f(Tx(1)); 0 }
+borrow_unreached|101 0|fn f(c) { let v = Tx(1); let r = &v; if c > 0 { println(r.id); 0 } else { 0 }; 0 } fn main() { f(0); 0 }
+borrow_in_closure|1 101 0|fn main() { let v = Tx(1); let r = &v; let g = || { println(r.id); 0 }; g(); 0 }
+borrow_of_closure|1 101 0|fn main() { let v = Tx(1); let g = || { commit(v); 0 }; let r = &g; g(); 0 }
 closure_both_one_path|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_both_string|100 s 1 101 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = "s"; let g = || { println(z); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_both_uncalled|100 150 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 5 { g(); 0 } else { 0 }; i = i + 1; }; 0 }

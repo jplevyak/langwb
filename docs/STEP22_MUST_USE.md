@@ -357,8 +357,12 @@ soon as it was made.
   accepted, when what the closure keeps has no `drop`.) It still can't be
   passed to a function that uses it up. The random tester makes such
   closures now, and gives closures a second name.
-- **MU-31 (open). `let r = &g`, `g` a closure, doesn't run under the oracle**
-  ("codegen: cannot resolve the call to '?'"). It runs without it.
+- **MU-31 (fixed 2026-12-26). A borrow nothing uses didn't compile under the
+  oracle** ("codegen: cannot resolve the call to '?'"): `let r = &v`, `v` any
+  value, with `r` unused, used only in a closure, or only in code nothing
+  reaches. The oracle gives a borrow a flag, a closure its uses call, and
+  frees the flag where the borrow ends; with no call it had no target. It is
+  now called once there too (`own_mv_borrow_vars`).
 - **MU-32 (fixed 2026-12-26). A branch taken for one nothing reaches.** The
   move of `o` on one path only was missed, by rule 13 and by the drops
   (`o`'s `drop` didn't run, with no error), when the other branch's only
