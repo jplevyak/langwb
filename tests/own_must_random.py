@@ -15,6 +15,10 @@ for the same program with the line (an error's line says which function).
   missed    accepted, and a value was forgotten (or finished twice): a bug
   oracle    accepted, and the oracle stops it or its output differs: a bug
   false     rejected, and no run forgot one: the rule is stricter than needed
+  false, impossible branch
+            the same, but accepted once the branches that can't run are cut:
+            `if c1 > 0 { if c1 > 0 { .. } else { this } }`. The rule doesn't
+            try to see that one condition repeats another
   broken    the compiler or the program failed in some other way: a bug
 
 Exits 1 if anything is missed, broken or stopped by the oracle.
@@ -214,6 +218,29 @@ class Gen:
         return self.helpers + [f"fn f{self.k}(b, c1, c2, c3) {{ {' '.join(body)} 0 }}"]
 
 
+def cut(text, known=None):
+    """`text` without the branches of an `if cN > 0` inside a branch of
+    another on the same `cN` (a parameter, which nothing assigns)."""
+    known, out, i = known or {}, [], 0
+    def block(j):                      # the `{ .. }` at j: its inside, and its end
+        assert text[j] == "{", text[j:j + 40]
+        d = 0
+        for e in range(j, len(text)):
+            d += (text[e] == "{") - (text[e] == "}")
+            if d == 0: return text[j + 1:e], e + 1
+    for m in re.finditer(r"\bif (c[123]) > 0 (?={)", text):
+        if m.start() < i: continue     # (in a branch already done)
+        a, e = block(m.end())
+        assert text.startswith(" else {", e), text[e:e + 40]
+        b, e = block(e + 6)
+        c = m[1]
+        out.append(text[i:m.start()])
+        if c in known: out.append(f"{{{cut(a if known[c] else b, known)}}}")
+        else: out.append(f"if {c} > 0 {{{cut(a, {**known, c: True})}}} else {{{cut(b, {**known, c: False})}}}")
+        i = e
+    return "".join(out) + text[i:]
+
+
 def program(funs, must):
     """The text, and each line's function (0-based lines after the head)."""
     head = HEAD % (MUST if must else "")
@@ -316,7 +343,14 @@ def main():
                 note("broken", list(funs), f"with must: exit {rc}: {err.strip()[-300:]}", text); return res
             for k in funs:
                 if real.get(k) is None: note("broken", [k], "did not run", text)
-                elif errs[k] and real[k] == "ok": note("false", [k], errs[k][0], program({k: funs[k]}, True)[0])
+                elif errs[k] and real[k] == "ok":
+                    alone, what = {k: funs[k]}, "false"
+                    less = {k: funs[k][:-1] + [cut(funs[k][-1])]}
+                    if less != alone:
+                        plain = [run(f"c{i}", program(x, False)[0]) for x in (alone, less)]
+                        if plain[0][:2] != plain[1][:2]: note("broken", [k], "cutting branches changed what it does", program(less, False)[0])
+                        elif run(f"c{i}", program(less, True)[0])[:2] == plain[0][:2]: what = "false, impossible branch"
+                    note(what, [k], errs[k][0], program(alone, True)[0])
                 elif not errs[k] and real[k] != "ok": note("missed", [k], real[k], program({k: funs[k]}, True)[0])
                 else: note("right, accepted" if real[k] == "ok" else "right, rejected", [k], "", "")
             good = {k: v for k, v in funs.items() if not errs[k] and real.get(k) == "ok"}
@@ -337,7 +371,7 @@ def main():
                     if what in ("right, accepted", "right, rejected"): continue
                     if what in ("missed", "broken", "oracle") or a.v: print(f"{what}: {a.seed}:{i} f{ks}: {why}")
                     if a.keep and text:
-                        with open(os.path.join(a.keep, f"{what}_{a.seed}_{i}_{ks[0]}.own"), "w") as f: f.write(text)
+                        with open(os.path.join(a.keep, f"{what.replace(', ', '_').replace(' ', '_')}_{a.seed}_{i}_{ks[0]}.own"), "w") as f: f.write(text)
     print(", ".join(f"{k}: {count[k]}" for k in sorted(count)))
     return 1 if count["missed"] + count["broken"] + count["oracle"] else 0
 

@@ -7038,9 +7038,14 @@ while IFS='|' read -r name want prog; do
   if [[ "$got" == "$want " ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s22_must_apart_$name]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done <<'OWN'
+unreached_value|1 7 1 2 2 9 1 7 1 2 2 0|fn all(l) { match l { Nil => 0, Cons(a, s) => { commit(a); all(s) } } } fn f(d) { let v = Tx(1); let u = Cons(Tx(7), Nil); let g = || { println(v.id); all(u); 0 }; g(); let i = 0; while i < 2 { commit(v); v = Tx(2); i = i + 1; }; let w = if d > 0 { v } else { commit(v); Tx(9) }; commit(w); 0 } fn main() { f(0); f(1); 0 }
 beside_plain|2 0|fn main() { let a = Some(Box(3, 4)); let b = Some(Tx(2)); match b { Some(p) => { commit(p); 0 }, None => 0 }; 0 }
 two_depths|1 2 0|fn main() { let a = Some(Box(3, Tx(1))); let b = Some(Some(Tx(2))); match a { Some(x) => { match x { Box(p, q) => { commit(q); 0 } }; 0 }, None => 0 }; match b { Some(x) => { match x { Some(p) => { commit(p); 0 }, None => 0 }; 0 }, None => 0 }; 0 }
 OWN
+# (A branch that is only the value, where nothing reaches it, is no path that
+# forgets it, MU-38: `unreached_value` above; this one is.)
+expect_error s22_must_unreached_value_bad "$(must22 'fn all(l) { match l { Nil => 0, Cons(a, s) => { commit(a); all(s) } } } fn f(d) { let v = Tx(1); let u = Cons(Tx(7), Nil); let g = || { println(v.id); all(u); 0 }; g(); let i = 0; while i < 2 { commit(v); v = Tx(2); i = i + 1; }; if d > 0 { v } else { commit(v); 4 }; 0 } fn main() { f(0); f(1); 0 }')" \
+  "'v' may not be finished"
 expect_error s22_must_apart_bad "$(must22 'fn main() { let a = Some(Box(3, 4)); let b = Some(Tx(2)); 0 }')" \
   "must go to commit or rollback (rule 13)"
 # Closures of plain values: each is freed, with what it keeps, called or not

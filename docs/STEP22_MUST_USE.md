@@ -418,6 +418,16 @@ soon as it was made.
   closure tested by `closure_is`, or handed to a C primitive (`own_rt_free`),
   now counts as used, as one whose capture is read did: MU-35's glue does
   both to a closure nothing calls.
+- **MU-38 (fixed 2026-12-27). A value moved by both branches of an `if` was
+  said to be forgotten by one**: `let w = if d > 0 { v } else { commit(v);
+  Tx(9) }`. The analysis may copy a function for one caller; in the copy for
+  `f(0)` nothing reaches the first branch, so its `v` has no type, and wasn't
+  taken for a move. A branch isn't a path when no call in it is reached
+  (MU-9, MU-32), and this one has no call; now one whose value is the variable
+  itself, with no type, isn't either (`own_unreached_value`).
+- **The tester's false errors, sorted.** `own_must_random.py` counts apart one
+  that is accepted once the branches that can't run are cut (`if c1 > 0 { if
+  c1 > 0 { .. } else { this } }`): the rule doesn't try to see them.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
