@@ -3,6 +3,7 @@
 
 #include "diag/diagnostic.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <csetjmp>
@@ -28,6 +29,59 @@ extern "C" {
 }
 
 namespace langwb::parse {
+
+namespace {
+struct StrHash {
+  using is_transparent = void;
+  size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
+};
+struct StrEq {
+  using is_transparent = void;
+  bool operator()(std::string_view a, std::string_view b) const { return a == b; }
+};
+std::unordered_set<std::string, StrHash, StrEq> &str_table() {
+  static auto *t = new std::unordered_set<std::string, StrHash, StrEq>();
+  return *t;
+}
+}  // namespace
+
+const std::string *Str::intern(std::string_view s) {
+  auto &t = str_table();
+  if (auto it = t.find(s); it != t.end()) return &*it;
+  return &*t.emplace(s).first;
+}
+
+const std::string *Str::empty_ptr() {
+  static const std::string *e = intern(std::string_view());
+  return e;
+}
+
+namespace {
+bool g_heap_tight = false;
+
+// (The collector holds its lock here, so this only takes a note. These two
+// getters don't take it.)
+void GC_CALLBACK on_collection(GC_EventType e) {
+  if (e == GC_EVENT_START && GC_get_bytes_since_gc() < GC_get_heap_size() / 2) g_heap_tight = true;
+}
+}  // namespace
+
+void watch_heap() {
+  if (!std::getenv("GC_INITIAL_HEAP_SIZE")) GC_set_on_collection_event(on_collection);
+}
+
+void grow_tight_heap() {
+  if (!g_heap_tight) return;
+  g_heap_tight = false;
+  static const size_t limit = [] {
+    size_t most = size_t{2} << 30;
+    const long pages = ::sysconf(_SC_PHYS_PAGES), page = ::sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page > 0) most = std::min(most, static_cast<size_t>(pages) * static_cast<size_t>(page) / 8);
+    return most;
+  }();
+  const size_t heap = GC_get_heap_size();
+  if (heap < limit) GC_expand_hp(std::min(heap / 2, limit - heap));
+}
 
 const char *core_form_name(CoreFormKind kind) {
   switch (kind) {
@@ -200,14 +254,14 @@ CstNode *build_cst_single(const DynamicGrammar *gram, const D_ParserTables *tabl
   if (pn->symbol >= 0 && static_cast<unsigned int>(pn->symbol) < tables->nsymbols) {
     const D_Symbol &sym = tables->symbols[pn->symbol];
     if (sym.name) {
-      node->symbol.assign(sym.name, sym.name_len > 0 ? sym.name_len : std::strlen(sym.name));
+      node->symbol = std::string_view(sym.name, sym.name_len > 0 ? static_cast<size_t>(sym.name_len) : std::strlen(sym.name));
     }
     node->is_terminal =
         (sym.kind == D_SYMBOL_STRING || sym.kind == D_SYMBOL_REGEX || sym.kind == D_SYMBOL_TOKEN);
   }
 
   if (pn->start_loc.s && pn->end && pn->end >= pn->start_loc.s) {
-    node->text.assign(pn->start_loc.s, static_cast<size_t>(pn->end - pn->start_loc.s));
+    node->text = std::string_view(pn->start_loc.s, static_cast<size_t>(pn->end - pn->start_loc.s));
   }
   node->line = pn->start_loc.line;
   node->col = pn->start_loc.col;

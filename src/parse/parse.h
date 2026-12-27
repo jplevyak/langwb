@@ -12,6 +12,7 @@
 
 #include "gc/gc.h"
 #include "gc/gc_cpp.h"
+#include "parse/str.h"
 
 struct BinaryTables;
 struct D_ParseNode;
@@ -96,42 +97,22 @@ struct GcAlloc {
   }
 };
 
-// A GC-allocated object whose destructor runs when it is collected, like
-// `gc_cleanup`, but registered with *unordered* finalization
-// (`GC_register_finalizer_no_order`). `gc_cleanup`'s ordered finalization
-// makes every collection mark from each finalizable object, which with
-// hundreds of thousands of syntax and CST nodes dominated an evaluation's
-// time (Step 13 M0), and warns about cycles among them (FL-16). Ordering is
-// not needed here: these destructors only release the malloc'd storage of
-// their own strings and maps, and never touch another GC object.
-struct GcFinalized : public gc {
-  GcFinalized() { register_self(); }
-  GcFinalized(const GcFinalized &) : gc() { register_self(); }
-  GcFinalized &operator=(const GcFinalized &) { return *this; }
-  virtual ~GcFinalized() {
-    if (void *base = GC_base(this)) GC_register_finalizer_no_order(base, nullptr, nullptr, nullptr, nullptr);
-  }
-
- private:
-  void register_self() {
-    if (void *base = GC_base(this)) {
-      GC_register_finalizer_no_order(base, cleanup,
-                                     reinterpret_cast<void *>(reinterpret_cast<char *>(this) -
-                                                              static_cast<char *>(base)),
-                                     nullptr, nullptr);
-    }
-  }
-  static void GC_CALLBACK cleanup(void *obj, void *displ) {
-    reinterpret_cast<GcFinalized *>(static_cast<char *>(obj) + reinterpret_cast<std::ptrdiff_t>(displ))
-        ->~GcFinalized();
-  }
-};
+// The collector grows a full heap by at most 8 MB, so a program that keeps
+// hundreds of MB collected for every few percent more: most of its compile
+// time (MU-34). `watch_heap` has it note when it collects too often, and
+// `grow_tight_heap`, called where trees are built, then grows the heap by
+// half (to at most 2 GB, or an eighth of the machine's memory).
+void watch_heap();
+void grow_tight_heap();
 
 // Concrete syntax tree node produced by an in-memory DParser grammar.
 // GC-allocated so it can live seamlessly alongside IFA and DParser objects.
-struct CstNode : public GcFinalized {
-  std::string symbol;
-  std::string text;
+// It owns no `malloc` memory (its strings are interned), so it needs no
+// finalizer: the collector runs a full collection each time its table of
+// them fills, which was most of a large program's compile time (MU-34).
+struct CstNode : public gc {
+  Str symbol;
+  Str text;
   int line = 0;
   int col = 0;
   // Position just past the node's text (same line/column conventions).

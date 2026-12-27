@@ -377,10 +377,18 @@ soon as it was made.
   it keeps has no `drop`: `let h = g; if c { h() }`. `h` got a drop flag only
   if its drop would do something; it now gets one as `g` does. (One that is
   also assigned again still needs `drop(h)` on the other path.)
-- **MU-34 (open). A program can take minutes to compile under the oracle**:
-  219 s for one of `tests/own_must_random.py`'s (`--only closure --seed 413`,
-  program 1), 4.5 s without. It runs at once. The tester reports it as
-  timed out. The cause isn't known.
+- **MU-34 (mostly fixed 2026-12-27). A program could take a minute to compile
+  under the oracle** (one of `tests/own_must_random.py`'s, `--only closure
+  --seed 413`, program 1; minutes on a busy machine). The analysis was 7 s
+  of it; the collector was most of the rest, for two reasons. Every parse
+  node had a finalizer, and the collector runs a full collection when its
+  table of them fills: the nodes' strings are now interned, as syntax nodes'
+  are, and they need none (`parse/str.h`). And it grows a full heap by at
+  most 8 MB, so it ran again at once: `grow_tight_heap` grows it by half.
+  60 s is now 21 s (39 to 18 with the caches warm), for 1.5 GB of memory
+  rather than 0.85; `dag.own` takes 21% less and no more memory.
+  What is left (14 s) isn't the collector's: expanding nested macros copies
+  the tree under each one (6.5 GB in all).
 - **MU-35 (open). A closure that keeps only plain values isn't freed when it
   is dropped**, by any name: `let g = || { drop(v); 0 }; if c { g() }` with
   `v` a `Box(1, 2)` leaves the closure and `v` to the collector on the other

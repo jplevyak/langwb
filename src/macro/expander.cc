@@ -93,6 +93,7 @@ void collect_param_binders(syntax::SyntaxObj *node, std::vector<syntax::SyntaxOb
 syntax::SyntaxObj *MacroContext::parse_template(
     std::string_view start_symbol, std::string_view template_src,
     const std::unordered_map<std::string, syntax::SyntaxObj *> &splices, bool internal) const {
+  parse::grow_tight_heap();
   parse::CstNode *cst = grammar_.parse(template_src, start_symbol);
   if (!cst) {
     diag::emitf(diag::Severity::Error, "macro", diag::SourceRange{},

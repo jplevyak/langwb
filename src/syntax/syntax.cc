@@ -4,32 +4,6 @@
 
 namespace langwb::syntax {
 
-namespace {
-struct StrHash {
-  using is_transparent = void;
-  size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
-};
-struct StrEq {
-  using is_transparent = void;
-  bool operator()(std::string_view a, std::string_view b) const { return a == b; }
-};
-std::unordered_set<std::string, StrHash, StrEq> &str_table() {
-  static auto *t = new std::unordered_set<std::string, StrHash, StrEq>();
-  return *t;
-}
-}  // namespace
-
-const std::string *Str::intern(std::string_view s) {
-  auto &t = str_table();
-  if (auto it = t.find(s); it != t.end()) return &*it;
-  return &*t.emplace(s).first;
-}
-
-const std::string *Str::empty_ptr() {
-  static const std::string *e = intern(std::string_view());
-  return e;
-}
-
 struct ScopeSet::Rep {
   std::vector<ScopeId> ids;
   mutable std::unordered_map<ScopeId, const Rep *> add_memo, remove_memo, flip_memo;

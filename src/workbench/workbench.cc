@@ -228,6 +228,7 @@ std::string display_module_path(const std::string &path);
 // built) collected often at 128 MB; 256 MB took tree.own from 1.83s to
 // 1.51s for ~110 MB more resident.
 void reserve_evaluation_heap() {
+  parse::watch_heap();
   if (std::getenv("GC_INITIAL_HEAP_SIZE")) return;
   constexpr std::size_t kInitialHeap = std::size_t{256} << 20;
   const std::size_t heap = GC_get_heap_size();
@@ -4272,7 +4273,7 @@ bool Workbench::apply_provide(const parse::CstNode *d) {
     collect_cst_sym(item, "ident", ids);
     if (ids.empty()) return false;
     const std::string &name = ids[0]->text;
-    const std::string &visible = ids.size() > 1 ? ids[1]->text : name;
+    const std::string &visible = ids.size() > 1 ? ids[1]->text.str() : name;
     if (ids.size() == 1 && name == "none") continue;
     if (ids.size() == 1 && name == "inherited") {
       if (frame_parent_iface_) {
