@@ -161,6 +161,7 @@ static int wb_counting;  // LANGWB_ALLOC_STATS=1 in a built program
 static uint64_t wb_kind_n[WB_KINDS], wb_kind_bytes[WB_KINDS], wb_kind_freed[WB_KINDS],
     wb_kind_freed_n[WB_KINDS];
 static uint64_t wb_freed_bytes, wb_freed_blocks;
+static uint64_t wb_freed_twice;  // counted with the collector only
 #define WB_REMOVED ((void *)1)
 static size_t wb_block_slot(void *p) {
   size_t h = (size_t)(((uintptr_t)p * 0x9E3779B97F4A7C15ull) >> 20) & (wb_blocks_cap - 1);
@@ -313,6 +314,7 @@ static void wb_alloc_stats(void) {
             (unsigned long long)wb_kind_freed[k], (unsigned long long)wb_kind_freed_n[k],
             (unsigned long long)(wb_kind_bytes[k] - wb_kind_freed[k]));
   }
+  if (wb_freed_twice) fprintf(stderr, "alloc error   freed_twice=%llu\n", (unsigned long long)wb_freed_twice);
 }
 void _CG_gc_init(void) {
 #ifndef WB_NO_COLLECTOR
@@ -770,6 +772,12 @@ int64_t _CG_wb_free(void *o) {
     size = GC_size(o);
     // (A block a count was kept for is in the table too: its entry goes.)
     size_t counted = known;
+    // (While counting, the table has every block: one it doesn't have was
+    // freed before. Freeing it again would corrupt the collector's lists.)
+    if (wb_counting && !counted) {
+      __atomic_fetch_add(&wb_freed_twice, 1, __ATOMIC_RELAXED);
+      return 0;
+    }
     if (counted && wb_counting) size = counted;
 #else
     return 0;

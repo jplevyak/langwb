@@ -311,6 +311,23 @@ soon as it was made.
   checks and were never inlined. *Fixed* (`match_prim_chain`,
   `ifa/optimize/inline.cc`): the order is the control flow's. pyc's copy of
   `ifa/` has the same bug.
+- **MU-26 (fixed 2026-12-26). A closure freed twice.** A call that uses its
+  closure up frees it (`own_once_free`); one that keeps nothing is freed
+  where its variable ends. A function is checked whole, then again in a copy
+  per contour, and a copy where the closure keeps nothing had both: its call
+  still had the mark of the whole. The mark is now cleared. The same when the
+  closure is passed to a function that uses up some of what it is given: that
+  function frees it, and the caller now doesn't. With the collector, a second
+  free sometimes crashed a later allocation (1-2% of runs of one test).
+  `LANGWB_ALLOC_STATS=1` now reports `alloc error   freed_twice=N`.
+- **MU-27 (fixed 2026-12-26, `ifa/codegen/jit.cc`). Wrong answers after a
+  collection, in every language, when langwb runs a program itself.** The
+  collector scans a built program's globals, but not the JIT's, so a value
+  only a global held (a constructor with no fields, `Red`) was collected and
+  its memory reused. The JIT now registers its writable data as roots.
+- **MU-28 (open). A valid program is rejected:** "unbound identifier 'v'",
+  for `v` captured by a closure passed on with a second argument
+  (`ap(g, c)`), where `ap` calls it on one path.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

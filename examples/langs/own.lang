@@ -2098,10 +2098,12 @@ for_syntax own_whole_mark_from => fn(n, i, any) =>
 # Step 19 M2: a local closure that lends a capture and keeps none is a
 # borrow of what it lends (`own_closure_borrows`): it can't be kept, or
 # returned, so it is freed where its variable ends.
+# (Unless a function it is passed to may use it up: `own_uses_up`.)
 for_syntax own_closure_frees => fn(id, rhs, body) =>
   if own_frees(0) == false then false
   else if own_is_lambda(rhs) == false then false
   else if own_assigns(body, id) then false
+  else if own_passed_up(body, id) then false
   else
     let lam = own_unwrap(rhs) in
     let n = own_capture_count(lam) in
@@ -2110,6 +2112,31 @@ for_syntax own_closure_frees => fn(id, rhs, body) =>
     # scope: Step 19 M3.)
     else if (if own_lent_captures(lam, 0, n) == 0 then own_is_task(id) == false else false) then false
     else own_keeps_none(lam, 0, n);
+# Whether the function `call` calls may use up its argument `i`, a closure, in
+# any of its contours: its code is one for all of them, and frees whatever
+# closure it is given (`own_once_free`), one that keeps nothing here too. So
+# the caller doesn't. (`analysis_param_mode` is this call's contours' only.)
+for_syntax own_uses_up => fn(call, i) =>
+  let f = syntax_core_child(call, "fn") in
+  let k = analysis_function_param_count(f) - syntax_argument_count(call) in
+  if k < 0 then false else analysis_function_param_mode(f, k + i) == 2;
+# ... `id`, or a variable that holds it (`let h = id`), passed so in `n`.
+for_syntax own_passed_up => fn(n, id) =>
+  if (if syntax_core_form_is(n, "app") then own_passed_up_arg(n, 0, id) else false) then true
+  else if (if syntax_core_form_is(n, "let") then own_reads_var(syntax_core_child(n, "rhs"), id) else false) then
+    (if own_passed_up(syntax_core_child(n, "body"), own_unwrap(syntax_core_child(n, "bind"))) then true
+     else own_passed_up(syntax_core_child(n, "body"), id))
+  else own_passed_up_from(n, 0, id);
+for_syntax own_reads_var => fn(e, id) =>
+  let u = own_unwrap(e) in if syntax_is_identifier(u) then syntax_free_identifiers_equal(u, id) else false;
+for_syntax own_passed_up_arg => fn(call, i, id) =>
+  if i >= syntax_argument_count(call) then false
+  else if (if own_reads_var(syntax_argument(call, i), id) then own_uses_up(call, i) else false) then true
+  else own_passed_up_arg(call, i + 1, id);
+for_syntax own_passed_up_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then false
+  else if own_passed_up(syntax_child(n, i), id) then true
+  else own_passed_up_from(n, i + 1, id);
 for_syntax own_lent_closure => fn(a) =>
   if own_frees(0) == false then false
   else if own_is_lambda(a) == false then false
@@ -2490,7 +2517,8 @@ for_syntax own_arg => fn(call, i, a, moved) =>
   # after it, if the callee doesn't keep it.
   # (Decided here, if the analysis reached it: else the call's hook does.)
   let ck = if analysis_type_count(a) > 0 then syntax_annotate(a, "own_checked", 1) else 0 in
-  let fr = if (if (if mode >= 0 then mode <= 1 else false) then own_lent_closure(a) else false)
+  let fr = if (if (if (if mode >= 0 then mode <= 1 else false) then own_lent_closure(a) else false)
+               then own_uses_up(call, i) == false else false)
            then { syntax_annotate(a, "own_drop", 2); syntax_annotate(own_unwrap(a), "own_drop", 2) } else 0 in
   if own_call_of(call, "own_drop") then
     # (With no type: an arm no value reaches.)
@@ -2918,7 +2946,12 @@ for_syntax own_once_site => fn(call) =>
 for_syntax own_call_once => fn(call, moved) =>
   let f = own_unwrap(syntax_core_child(call, "fn")) in
   if syntax_is_identifier(f) == false then moved
-  else if own_once_capture(call) < 0 then moved
+  else if own_once_capture(call) < 0 then {
+    # (A copy of a function made for one contour has the marks of the whole:
+    # where this copy's closure keeps nothing, its variable's end frees it.)
+    if syntax_property(call, "own_once_free") == 0 then 0 else syntax_annotate(call, "own_once_free", 0);
+    moved
+  }
   else {
     # Step 19 M2: its captures went to the call; its memory is freed after.
     if own_frees(0) then syntax_annotate(call, "own_once_free", 1) else 0;

@@ -6934,6 +6934,41 @@ assign_nullary_one_path|701 701 0|fn f(c) { let v = Some(Tx(601)); if c > 0 { dr
 clone_names_original|101 0|fn all(l) { match l { Nil => 0, Cons(a, s) => { drop(a); all(s) } } } fn h(p) { match p { Some(a) => { all(a); 0 }, None => 0 }; 0 } fn id(t) { t } fn one(p) { drop(p); 0 } fn f(b) { let v = Some(Some(Cons(3, Cons(Tx(b + 1), Nil)))); let w = Box(4, 3); let u = id(v); match w { Box(_, a) => { one(a); 0 } }; match u { Some(a) => { h(a); 0 }, None => 0 }; 0 } fn main() { f(0); 0 }
 copied_task|101 101 0|fn one(l) { match l { Nil => 0, Cons(h, t) => { drop(h); 0 } } } fn f(b, c) { let v = Cons(Tx(b), Nil); if c > 0 { scope { spawn { one(v); } }; 0 } else { 0 }; 0 } fn main() { f(1, 0); f(1, 1); 0 }
 OWN
+# MU-26: a closure freed twice, by its call and by its owner: its call had
+# the mark of the function before it was copied per contour, or was in a
+# function other closures are passed to. `alloc error` counts such frees.
+own26_run() {  # name, body of f after `v` is an empty or a full Some
+  local got f="$STG/own26_$1"
+  printf '#lang own\ntype Tx = Tx(id);\ntype Opt = None | Some(x);\ndrop Tx(id) { println(100 + id) }\nfn commit(t) { println(t.id); drop(t); }\nfn ap(k) { k(); 0 }\nfn aq(k) { ap(k); 0 }\nfn f(c) { let v = None; if c > 0 { v = Some(Tx(1)); 0 } else { 0 }; %s 0 }\nfn main() { f(0); f(1); 0 }\n' "$2" > "$f.own"
+  "$LANGWB" build "$f.own" -o "$f" 2>/dev/null || true
+  got="$(LANGWB_ALLOC_STATS=1 "$f" 2>&1 >/dev/null | grep -v '^alloc \(bytes\|global\)' | grep -vc 'not_freed=0$')$("$f" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "01 101 0 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [own26_$1]: expected '01 101 0 ' (lines not freed once, output), got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+}
+own26_g='let g = || { match v { Some(x) => { commit(x); 0 }, None => 0 }; 0 };'
+own26_run called "$own26_g g();"
+own26_run alias "$own26_g let h = g; h();"
+own26_run passed "$own26_g ap(g);"
+own26_run passed_alias "$own26_g let h = g; ap(h);"
+own26_run passed_on "$own26_g aq(g);"
+own26_run inline 'ap(|| { match v { Some(x) => { commit(x); 0 }, None => 0 }; 0 });'
+# A program langwb runs itself: what only a global holds (a constructor with
+# no fields) is not collected. Its globals are in the JIT's memory, which the
+# collector didn't know. Enough garbage here for several collections.
+cat > "$STG/jit_roots.ml" <<'ML'
+type L = Nil | C(h, t);
+type T = Red | Green | Blue | Mix(p, q);
+rec build = fn(n, acc) => if n == 0 then acc else build(n - 1, C(n, acc)) in
+rec sum = fn(l) => match l { Nil => 0, C(h, t) => h + sum(t) } in
+rec churn = fn(k, s) => if k == 0 then s else churn(k - 1, s + sum(build(1000, Nil))) in
+let pick = fn(i) => if i == 0 then Red else if i == 1 then Green else if i == 2 then Blue else Mix(i, i) in
+let code = fn(t) => match t { Red => 1, Green => 2, Blue => 3, Mix(p, q) => p + q } in
+rec all = fn(i) => if i == 5 then 0 else { println(code(pick(i))); all(i + 1) } in
+{ all(0); println(churn(20000, 0)); all(0); 0 }
+ML
+got="$("$LANGWB" "$STG/jit_roots.ml" 2>&1 | tr '\n' ' ')" || true
+if [[ "$got" == "1 2 3 6 8 10010000000 1 2 3 6 8 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [jit_roots]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 while IFS='|' read -r name want prog; do expect_error "s22_must_${name}_bad" "$(must22 "$prog")" "$want"; done <<'OWN'
 unnamed|11:39: error: a part this match doesn't take may be a Tx, which must go to commit or rollback (rule 13)|fn main() { let b = Box(Tx(1), Tx(2)); match b { Box(v, _) => commit(v) }; 0 }
 assign_nullary|11:33: error: 'v' is overwritten while it may hold a Tx, which must go to commit or rollback (rule 13)|fn main() { let v = Some(Tx(1)); v = None; 0 }
