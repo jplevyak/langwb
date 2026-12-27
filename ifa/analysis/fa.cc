@@ -1897,6 +1897,11 @@ static bool route_by_class(AEdge *e, Vec<AEdge *> &edges, EntrySet *split = null
     if (AType *ff = e->match->formal_filters.get(p)) t = type_intersection(t, ff);
     if (!t->sorted.n) continue;
     if (split) {
+      // The edge stands for the part of its argument `split` accepts, not for
+      // the whole union: a call on {Num, Neg, Add} has one edge per class, and
+      // the one in Neg's contour, taken out of it, went to Num's (issues/275).
+      if (AType *sf = split->filters.get(p)) t = type_intersection(t, sf);
+      if (!t->sorted.n) continue;
       Sym *only = nullptr;
       bool several = false;
       for (CreationSet *c : t->sorted)
@@ -1946,6 +1951,51 @@ static bool route_by_class(AEdge *e, Vec<AEdge *> &edges, EntrySet *split = null
 // edges' filters drop it, and None, which no dispatch rejects, is dropped
 // silently). Give each such CreationSet its class's contour, as binding would.
 typedef MapElem<Fun *, Vec<MPosition *> *> MapElemFunPositions;
+
+// One call, one class, one contour. Every edge of a call has the call's own
+// arguments, so nothing but the class sets two of them apart, and at run time
+// nothing else can choose: a second contour for a class (made by a split that
+// took only some of the call's edges, or for a CreationSet of the class that
+// came later) left the call undispatchable (issues/275). Its edges join the
+// first, whose filter takes what theirs did.
+static int join_class_contours() {
+  int n = 0;
+  form_Map(MapElemFunPositions, x, class_partition_demand) {
+    Fun *callee = x->key;
+    if (!callee) continue;
+    Vec<AEdge *> in;
+    for (EntrySet *es : callee->ess) if (es)
+      for (AEdge *e : es->edges) if (e && e->to == es && e->from && e->pnode && e->match) in.add(e);
+    qsort_by_id(in);
+    for (MPosition *p : *x->value)
+      for (AEdge *e : in) {
+        AType *ef = e->to->filters.get(p);
+        if (!ef || !ef->sorted.n) continue;
+        Sym *cls = ef->sorted[0]->sym;
+        auto only = [&](AType *f) {
+          if (!f || !f->sorted.n) return false;
+          for (CreationSet *c : f->sorted) if (c->sym != cls) return false;
+          return true;
+        };
+        if (!only(ef)) continue;
+        Vec<AEdge *> *m = e->from->out_edge_map.get(e->pnode);
+        if (!m || !e->from->out_edges.set_in(e)) continue;
+        EntrySet *first = e->to;
+        for (AEdge *g : *m)
+          if (g && g->to && g->to->fun == callee && g->match == e->match && e->from->out_edges.set_in(g) &&
+              g->to->id < first->id && only(g->to->filters.get(p)))
+            first = g->to;
+        if (first == e->to) continue;
+        first->filters.put(p, type_union(first->filters.get(p), ef));
+        e->to->edges.del(e);
+        e->to = 0;
+        e->filtered_args.clear();
+        set_entry_set(e, first);
+        ++n;
+      }
+  }
+  return n;
+}
 
 static int route_new_classes() {
   int n = 0;
@@ -5493,6 +5543,7 @@ static int reroute_uncovered_edges() {
   // After the stale check, which would unbind a copy made here before it
   // has ever run.
   n += route_new_classes();
+  n += join_class_contours();
   return n;
 }
 
@@ -5604,9 +5655,7 @@ bool mixed_basics(AVar *av) { return atype_repr(av->out).mixed_basics(); }
 // What counts as None here is `repr_is_unit`.
 bool scalar_with_pointer(AType *t) { return atype_repr(t).scalar_with_pointer(); }
 
-static bool is_only_used_by_phy_or_phi(Var *v) {
-  if (!v) return false;
-  if (!v->uses.n) return true;
+static bool only_phy_or_phi_uses(Var *v) {
   for (PNode *p : v->uses) {
     if (p->code) {
       if (p->code->kind == Code_SEND && p->prim && 
@@ -5619,7 +5668,21 @@ static bool is_only_used_by_phy_or_phi(Var *v) {
   return true;
 }
 
+// A property of the Var, asked once per contour. A variable with many uses
+// that all qualify (pyc's exception slot: a test after every call) is
+// answered from a memo, or the scan is contours x uses. The memo lasts one
+// collection.
+static std::unordered_map<Var *, bool> only_phy_or_phi_memo;
+static bool is_only_used_by_phy_or_phi(Var *v) {
+  if (!v) return false;
+  if (v->uses.n <= 8) return only_phy_or_phi_uses(v);
+  auto it = only_phy_or_phi_memo.find(v);
+  if (it == only_phy_or_phi_memo.end()) it = only_phy_or_phi_memo.emplace(v, only_phy_or_phi_uses(v)).first;
+  return it->second;
+}
+
 static void collect_var_type_violations() {
+  only_phy_or_phi_memo.clear();
   // collect NOTYPE violations
   for (EntrySet *es : fa->ess) {
     for (Var *v : es->fun->fa_all_Vars) {
@@ -6320,11 +6383,13 @@ static bool union_shares_user_ancestor(AType *t) {
 // differs'). The receiver's formal must be split by class, so stage 0 does
 // not hoist it. Computed once per pass, on the converged types.
 static Vec<AVar *> correlated_receivers;
+static std::unordered_set<void *> correlated_contours;  // theirs
 static int correlated_receivers_pass = -1;
 static AVar *receiver_formal(AVar *recv);
 static bool receiver_reads_correlated_field(AVar *av) {
   if (correlated_receivers_pass != analysis_pass) {
     correlated_receivers.clear();
+    correlated_contours.clear();
     correlated_receivers_pass = analysis_pass;
     // The union may form upstream: a caller that brings all of it passes
     // its own formal down (array's `__str__(self)` calls `_repr(self)`),
@@ -6418,7 +6483,11 @@ static bool receiver_reads_correlated_field(AVar *av) {
           if (o && o->out && union_shares_user_ancestor(o->out)) exempt(o);
       }
     }
+    for (AVar *a : correlated_receivers) if (a) correlated_contours.insert(a->contour);
   }
+  // receiver_formal stays in av's contour, so where that has none of them
+  // the walk (up to 200 steps, for every copy of a union) has no answer to find.
+  if (!correlated_contours.count(av->contour)) return false;
   // The confluence may be a copy of the formal inside the contour (SSU
   // renames `a` at each definition): ask about the formal it comes from,
   // which is what the reads above recorded. Asked about the copy, the
@@ -8177,10 +8246,21 @@ static void clear_cs(CreationSet *cs) {
 // the post-convergence users of foreach_var (set_void_lub_types_to_void,
 // remove_unused_closures) just visit some extra bottom-typed AVars,
 // which are no-ops for both.
+//
+// Each Var once. A global is in the Vars of every function that uses it, and
+// `pfn` walks all of a Var's AVars: visited per function, a global all of the
+// library uses (pyc's exception slot) made this functions x contours.
 static void foreach_var(void (*pfn)(Var *)) {
-  for (Sym *s : fa->pdb->if1->allsyms) if (s->var) pfn(s->var);
-  for (Fun *f : fa->pdb->funs) for (Var *v : f->fa_all_Vars) pfn(v);
-  for (Var *v : fa_internal_vars) pfn(v);
+  static int walk = 0;
+  ++walk;
+  auto once = [&](Var *v) {
+    if (v->visit == walk) return;
+    v->visit = walk;
+    pfn(v);
+  };
+  for (Sym *s : fa->pdb->if1->allsyms) if (s->var) once(s->var);
+  for (Fun *f : fa->pdb->funs) for (Var *v : f->fa_all_Vars) once(v);
+  for (Var *v : fa_internal_vars) once(v);
 }
 
 struct ClearVarFn {
@@ -17275,7 +17355,7 @@ static void analyze_to_convergence() {
         html_finalize_fa_pass(fa, pass_before_extend);
       }
       loop_again = (ext || rea || fil || ret || ow || raise_grew || arity_flipped);
-      // extend_analysis settles when it stops past the cap. A split made ON
+      // ifa/234: extend_analysis settles when it stops past the cap. A split made ON
       // the last allowed pass is stopped by the loop condition below
       // instead, and needs the settling pass just as much: without it a
       // call kept its edge to a contour nothing had analyzed, and clone()
