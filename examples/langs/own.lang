@@ -2554,15 +2554,29 @@ for_syntax own_paths_if => fn(n, a, b, before) => {
   if own_unreached(syntax_core_child(n, "then")) then 0 else own_one_path(b, a, before);
   0
 };
-# No call in it has a value. (One with no call may be reached. Asking for a
-# constant instead would split the function by caller: MU-9.)
-for_syntax own_unreached => fn(n) => own_calls_reached(n, 0, 0) == 1;
-for_syntax own_calls_reached => fn(n, i, acc) =>  # 0 no call, 1 none reached, 2 some
+# No call it always makes has a value. (One with no call may be reached.
+# Asking for a constant instead would split the function by caller: MU-9.)
+# One only an inner `if`'s branch or a loop's body makes says nothing, when
+# it isn't reached, of the code around it (MU-32); both branches' do.
+for_syntax own_unreached => fn(n) => own_calls_reached(n) == 1;
+for_syntax own_calls_reached => fn(n) =>  # 0 can't tell, 1 not reached, 2 reached
+  if syntax_core_form_is(n, "lambda") then 0
+  else if syntax_core_form_is(n, "if") then
+    (let t = own_calls_reached(syntax_core_child(n, "test")) in
+     let a = own_calls_reached(syntax_core_child(n, "then")) in
+     let b = own_calls_reached(syntax_core_child(n, "else")) in
+     if t == 2 then 2 else if a == 2 then 2 else if b == 2 then 2
+     else if t == 1 then 1 else if a == 1 then b else 0)
+  else if syntax_core_form_is(n, "while") then
+    (let t = own_calls_reached(syntax_core_child(n, "test")) in
+     if own_calls_reached(syntax_core_child(n, "body")) == 2 then 2 else t)
+  else own_calls_reached_from(n, 0, if syntax_core_form_is(n, "app") then (if analysis_type_count(n) > 0 then 2 else 1) else 0);
+for_syntax own_calls_reached_from => fn(n, i, acc) =>
   if acc == 2 then 2
-  else if syntax_core_form_is(n, "lambda") then acc
-  else if i >= syntax_child_count(n) then
-    (if syntax_core_form_is(n, "app") then (if analysis_type_count(n) > 0 then 2 else 1) else acc)
-  else own_calls_reached(n, i + 1, own_calls_reached(syntax_child(n, i), 0, acc));
+  else if i >= syntax_child_count(n) then acc
+  else
+    let c = own_calls_reached(syntax_child(n, i)) in
+    own_calls_reached_from(n, i + 1, if c > acc then c else acc);
 for_syntax own_paths => fn(a, b, before) => { own_one_path(a, b, before); own_one_path(b, a, before); 0 };
 
 for_syntax own_walk_children => fn(n, i, moved) =>

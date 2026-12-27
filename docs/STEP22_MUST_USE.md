@@ -359,16 +359,23 @@ soon as it was made.
   closures now, and gives closures a second name.
 - **MU-31 (open). `let r = &g`, `g` a closure, doesn't run under the oracle**
   ("codegen: cannot resolve the call to '?'"). It runs without it.
-- **MU-32 (open). Rule 13 misses a value finished in one branch, when the
-  other tests the same condition again** around a call:
-  `if c > 0 { ..finish o.. } else { let g = || ..; if c > 0 { g(); 0 } else { 0 }; 0 }`
-  forgets `o`. Only in larger functions: the short ones tried are caught, so
-  the cause isn't known. Found by `tests/own_must_random.py --only closure
-  --seed 413 --programs 80` (programs 16 and 61), and older than MU-30.
+- **MU-32 (fixed 2026-12-26). A branch taken for one nothing reaches.** The
+  move of `o` on one path only was missed, by rule 13 and by the drops
+  (`o`'s `drop` didn't run, with no error), when the other branch's only
+  calls were in an inner `if`, or a loop, that isn't entered:
+  `if c > 0 { ..finish o.. } else { if c > 0 { println(1); 0 } else { 0 }; 0 }`.
+  A branch in which no call is reached is one the analysis never reached
+  (`own_unreached`), and that counted those. Now a call an inner branch or a
+  loop makes says nothing when it isn't reached, unless both branches' aren't.
+  It shows where the analysis splits the function by its condition.
 - **MU-33 (open). A closure given a second name and called on one path is
   rejected** ("used up on this path but not on the other") when what it keeps
   has no `drop`: `let h = g; if c { h() }`. Adding `drop(h)` to the other
   path, or calling `g`, avoids it.
+- **MU-34 (open). A program can take minutes to compile under the oracle**:
+  219 s for one of `tests/own_must_random.py`'s (`--only closure --seed 413`,
+  program 1), 4.5 s without. It runs at once. The tester reports it as
+  timed out. The cause isn't known.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,
