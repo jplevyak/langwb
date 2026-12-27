@@ -1,6 +1,7 @@
 #lang step1
 # Step 2 of docs/TUTORIAL.md: `case e of Pat => e | ... end`, lowered by a
-# form_macro written in step 1's language.
+# form_macro written in step 1's language. The same code is in
+# examples/langs/mlite.lang.
 
 grammar {
   reserve 'case', 'of';
@@ -8,106 +9,134 @@ grammar {
   case_expr    : 'case' expr 'of' case_arms 'end';
   case_arms    : case_arm ('|' case_arm)*;
   case_arm     : case_pat '=>' expr;
-  case_pat     : pat_int | pat_ctor | pat_ctor_app | pat_var;
-  pat_int      : "[0-9]+";
+  case_pat     : pat_int | pat_str | pat_ctor | pat_ctor_app | pat_var;
+  pat_int      : "\-?[0-9]+";
+  pat_str      : "\"([^\"\\]|\\[^])*\"";
   pat_ctor     : "[A-Z][a-zA-Z0-9_]*";
-  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
-  pat_vars     : pat_var | pat_var ',' pat_vars;
+  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' case_pats ')';
+  case_pats    : case_pat (',' case_pat)*;
   pat_var      : "[a-z_][a-zA-Z0-9_]*";
 };
 
+# Phase-1 helpers (written in MLite). `case` lowers to
+#   let val __m__ = scrut in
+#     if <arm 1's test> then <its names, its body> else ... else match_failure()
+#   end
+# using the workbench's ADT primitives `variant_matches(m, "C", arity, "shown")`
+# and `variant_field(m, "C", i)`. The test is for the whole pattern, however
+# deep, so the arms after it are needed once (docs/STEP23_PATTERNS.md §3).
 for_syntax cat3 => fn (a, b, c) => string_concat(string_concat(a, b), c);
-for_syntax case_q => fn (s) => cat3("\"", s, "\"");
+for_syntax case_escape => fn (s, i, acc) =>
+  if i >= string_length(s) then acc
+  else
+    let val ch = string_slice(s, i, i + 1) in
+      case_escape(s, i + 1, string_concat(acc,
+        if ch == "\"" then "\\\"" else if ch == "\\" then "\\\\" else ch))
+    end;
+for_syntax case_q => fn (s) => cat3("\"", case_escape(s, 0, ""), "\"");
 
-# Points the `variant_matches` test of an `if` template at the pattern's
-# constructor, so arity / unknown-variant errors report the user's pattern.
-for_syntax case_at => fn (tmpl, loc) =>
-  let val t = syntax_copy_location(syntax_child(tmpl, 1), loc) in tmpl end;
+# Points a `variant_matches` test at the pattern's constructor, so arity /
+# unknown-variant errors report the user's pattern.
+for_syntax case_at => fn (test, loc) =>
+  let val t = syntax_copy_location(test, loc) in test end;
 
-for_syntax case_count_vars => fn (pv) =>
-  if syntax_child_count(pv) == 3 then 1 + case_count_vars(syntax_child(pv, 2)) else 1;
+for_syntax case_is_bool => fn (id) =>
+  if syntax_text_is(id, "true") then true else syntax_text_is(id, "false");
 
-for_syntax case_shown_vars => fn (pv) =>
-  if syntax_child_count(pv) == 3
-  then cat3(syntax_text(syntax_child(pv, 0)), ", ", case_shown_vars(syntax_child(pv, 2)))
-  else syntax_text(syntax_child(pv, 0));
+# The names in a pattern (`vs`, at any depth) are given once each; `seen`
+# holds those before.
+for_syntax case_named => fn (vs, id) =>
+  if is_nil(vs) == 1 then false
+  else if syntax_text(syntax_child(head(vs), 0)) == syntax_text(id) then true
+  else case_named(tail(vs), id);
+for_syntax case_check_names => fn (vs, seen) =>
+  if is_nil(vs) == 1 then 0
+  else
+    let val v = syntax_child(head(vs), 0) in
+      if (if syntax_text_is(v, "_") then true else case_is_bool(v)) then case_check_names(tail(vs), seen)
+      else if case_named(seen, v) then
+        syntax_error(v, cat3("'", syntax_text(v), "' is named twice in one pattern"))
+      else case_check_names(tail(vs), cons(head(vs), seen))
+    end;
 
-# Wraps `acc` in `let val v_i = variant_field(__m__, "C", i) in ... end`
-# for each non-`_` pattern variable.
-for_syntax case_bind_vars => fn (pv, ctor, i, acc) =>
-  let val v = syntax_child(syntax_child(pv, 0), 0) in
-    let val wrapped =
-      if syntax_text_is(v, "_") then acc
-      else syntax_replace(
-             syntax_replace(
-               syntax_parse("expr", cat3("let val __v__ = variant_field(__m__, ", case_q(ctor),
-                                      cat3(", ", int64_to_string(i), ") in __b__ end"))),
-               "__v__", v),
-             "__b__", acc)
-    in
-      if syntax_child_count(pv) == 3
-      then case_bind_vars(syntax_child(pv, 2), ctor, i + 1, wrapped)
-      else wrapped
-    end
+# The patterns of `Ctor(p, q)`'s fields, as a list of `case_pat` nodes.
+for_syntax case_parts => fn (p) => syntax_children_named(syntax_child(p, 2), "case_pat");
+
+# A pattern as written, for a message about its number of fields.
+for_syntax case_shown => fn (cp) =>
+  let val p = syntax_child(cp, 0) in
+    if syntax_production_is(p, "pat_ctor_app") then
+      cat3(syntax_text(syntax_child(p, 0)), "(", string_concat(case_shown_parts(case_parts(p)), ")"))
+    else syntax_text(syntax_child(p, 0))
   end;
+for_syntax case_shown_parts => fn (ps) =>
+  if is_nil(tail(ps)) == 1 then case_shown(head(ps))
+  else cat3(case_shown(head(ps)), ", ", case_shown_parts(tail(ps)));
+
+for_syntax case_field => fn (o, ctor, i) =>
+  syntax_template("expr", "variant_field($1, $2, $3)", o, syntax_parse("expr", case_q(ctor)), syntax_int64(i));
+
+# `t`, the tests so far (0: none), and then those of pattern `cp` on `o`.
+for_syntax case_and => fn (t, u) =>
+  if t == 0 then u else syntax_template("expr", "if $1 then $2 else false", t, u);
+for_syntax case_equals => fn (o, p) =>
+  syntax_template("expr", "$1 == $2", o, syntax_parse("expr", syntax_text(syntax_child(p, 0))));
+for_syntax case_test => fn (cp, o, t) =>
+  let val p = syntax_child(cp, 0) in
+  let val id = syntax_child(p, 0) in
+    if (if syntax_production_is(p, "pat_int") then true else syntax_production_is(p, "pat_str")) then
+      case_and(t, case_equals(o, p))
+    else if syntax_production_is(p, "pat_var") then
+      if case_is_bool(id) then case_and(t, case_equals(o, p)) else t
+    else if syntax_production_is(p, "pat_ctor") then
+      case_and(t, case_at(syntax_template("expr", "variant_matches($1, $2, 0)", o,
+                                          syntax_parse("expr", case_q(syntax_text(id)))), id))
+    else
+      let val ps = case_parts(p) in
+        case_test_parts(ps, o, syntax_text(id), 0,
+          case_and(t, case_at(syntax_template("expr", "variant_matches($1, $2, $3, $4)", o,
+                                              syntax_parse("expr", case_q(syntax_text(id))),
+                                              syntax_int64(list_len(ps)),
+                                              syntax_parse("expr", case_q(case_shown(cp)))), id)))
+      end
+  end end;
+for_syntax case_test_parts => fn (ps, o, ctor, i, t) =>
+  if is_nil(ps) == 1 then t
+  else case_test_parts(tail(ps), o, ctor, i + 1, case_test(head(ps), case_field(o, ctor, i), t));
+
+# Wraps `acc` in `let val x = <its part of o> in ... end` for each name in
+# pattern `cp`, the first innermost.
+for_syntax case_bind => fn (cp, o, acc) =>
+  let val p = syntax_child(cp, 0) in
+  let val id = syntax_child(p, 0) in
+    if syntax_production_is(p, "pat_var") then
+      if (if syntax_text_is(id, "_") then true else case_is_bool(id)) then acc
+      else syntax_template("expr", "let val $1 = $2 in $3 end", id, o, acc)
+    else if syntax_production_is(p, "pat_ctor_app") then case_bind_parts(case_parts(p), o, syntax_text(id), 0, acc)
+    else acc
+  end end;
+for_syntax case_bind_parts => fn (ps, o, ctor, i, acc) =>
+  if is_nil(ps) == 1 then acc
+  else case_bind_parts(tail(ps), o, ctor, i + 1, case_bind(head(ps), case_field(o, ctor, i), acc));
 
 # Lowers one arm in front of `acc` (the lowering of the arms after it).
 for_syntax case_arm_lower => fn (arm, acc) =>
-  let val p = syntax_child(syntax_child(arm, 0), 0) in
-  let val body = syntax_child(arm, 2) in
-    if syntax_production_is(p, "pat_int") then
-      syntax_replace(
-        syntax_replace(
-          syntax_replace(syntax_parse("expr", "if __m__ == __k__ then __b__ else __n__"),
-                     "__k__", syntax_parse("expr", syntax_text(syntax_child(p, 0)))),
-          "__b__", body),
-        "__n__", acc)
-    else if syntax_production_is(p, "pat_var") then
-      if syntax_text_is(syntax_child(p, 0), "_") then body
-      else syntax_replace(
-             syntax_replace(syntax_parse("expr", "let val __v__ = __m__ in __b__ end"),
-                        "__v__", syntax_child(p, 0)),
-             "__b__", body)
-    else if syntax_production_is(p, "pat_ctor") then
-      syntax_replace(
-        syntax_replace(
-          case_at(syntax_parse("expr", cat3("if variant_matches(__m__, ", case_q(syntax_text(syntax_child(p, 0))),
-                                         ", 0) then __b__ else __n__")),
-                  syntax_child(p, 0)),
-          "__b__", body),
-        "__n__", acc)
-    else
-      let val ctor = syntax_text(syntax_child(p, 0)) in
-      let val pv = syntax_child(p, 2) in
-      let val shown = cat3(ctor, "(", cat3(case_shown_vars(pv), ")", "")) in
-        syntax_replace(
-          syntax_replace(
-            case_at(
-              syntax_parse("expr",
-                cat3(cat3("if variant_matches(__m__, ", case_q(ctor), ", "),
-                     cat3(int64_to_string(case_count_vars(pv)), ", ", case_q(shown)),
-                     ") then __b__ else __n__")),
-              syntax_child(p, 0)),
-            "__b__", case_bind_vars(pv, ctor, 0, body)),
-          "__n__", acc)
-      end end end
-  end end;
+  let val cp = syntax_child(arm, 0) in
+  let val m = syntax_parse("expr", "__m__") in
+  let val checked = case_check_names(syntax_children_named(cp, "pat_var"), nil()) in
+  let val test = case_test(cp, m, 0) in
+  let val body = case_bind(cp, m, syntax_child(arm, 2)) in
+    if test == 0 then body
+    else syntax_template("expr", "if $1 then $2 else $3", test, body, acc)
+  end end end end end;
 
-# Right-to-left fold over the arms under `n` (children `i` down to 0). Stops at
-# each `case_arm`, so a nested `case` inside an arm body is left to its own
-# expansion.
-for_syntax case_fold => fn (n, i, acc) =>
-  if syntax_production_is(n, "case_arm") then case_arm_lower(n, acc)
-  else if i < 0 then acc
-  else case_fold(n, i - 1,
-                 case_fold(syntax_child(n, i), syntax_child_count(syntax_child(n, i)) - 1, acc));
+# The arms, last first, each in front of the lowering of those after it.
+for_syntax case_arms_lower => fn (arms) =>
+  if is_nil(arms) == 1 then syntax_parse("expr", "match_failure()")
+  else case_arm_lower(head(arms), case_arms_lower(tail(arms)));
 
 form_macro case_expr =>
   let val c = syntax_form() in
-  let val arms = syntax_child(c, 3) in
-    syntax_replace(
-      syntax_replace(syntax_parse("expr", "let val __m__ = __s__ in __body__ end"),
-                 "__s__", syntax_child(c, 1)),
-      "__body__",
-      case_fold(arms, syntax_child_count(arms) - 1, syntax_parse("expr", "match_failure()")))
-  end end;
+    syntax_template("expr", "let val __m__ = $1 in $2 end", syntax_child(c, 1),
+                    case_arms_lower(syntax_children_named(syntax_child(c, 3), "case_arm")))
+  end;

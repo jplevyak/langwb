@@ -4040,7 +4040,7 @@ _tutorial_is_mlite() {
   for f in "$d"/*.mlite "$d"/std/*.mlite; do
     sed -i.bak "1s|^#lang mlite\$|#lang $(pwd)/examples/tutorial/step8|" "$f" && rm -f "$f.bak"
   done
-  for p in expr_eval wordcount graph_cycle aot_cli; do
+  for p in expr_eval wordcount graph_cycle aot_cli tokens; do
     [[ "$(head -1 "$d/$p.mlite")" == "#lang $(pwd)/examples/tutorial/step8" ]] || ok=0
     [[ "$("$LANGWB" "$d/$p.mlite" 2>&1)" == "$(cat "$d/$p.expected")" ]] || ok=0
   done
@@ -7102,6 +7102,27 @@ mixed_field|7 5 0|type O = None @ Some(v); fn f(m) { match m { Some(k) => match 
 mixed_drop|0|type O = None @ Some(v); fn f(m) { drop(m); 0 } fn main() { f(Some(1)); f(Some(Some(2))); f(Some("a")); f(None); 0 }
 mixed_shared|0|type O = None @ Some(v); fn f(m) { match m { Some(x) => { let a = x; let b = x; 0 }, None => 0 } } fn main() { f(Some(4)); f(Some(Some(2))); 0 }
 LEAK
+# PM-9: IFA stopping at its pass limit right after a split. The answer can't
+# depend on the limit (100, unless set).
+cat > "$STG/s23/size.ml" <<'ML'
+type E = Num(n) | Flag(b) | Neg(e) | Hold(i, x) | Add(l, r);
+def size = fn(q) => match q { Num(n) => 1, Flag(b) => 1, Neg(e) => 1 + size(e), Hold(i, x) => 2 + size(x), Add(l, r) => 1 + size(l) + size(r) };
+def g = fn(v) => size(v);
+{ println(size(Neg(Add(Flag(true), Neg(Flag(true)))))); println(g(Flag(true))); println(g(Add(Hold(7, Num(2)), Flag(true)))) }
+ML
+for n in "" 4 5 6 7 8 9 10 98 99 101; do
+  got="$(IFA_PASS_LIMIT="${n:-100}" "$LANGWB" "$STG/s23/size.ml" 2>&1 | tr '\n' ' ')" || true
+  if [[ "$got" == "5 1 5 0 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s23_pass_limit_${n:-default}]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done
+# PM-11: its last pass moved a call to a copy that hadn't seen it (a crash).
+cat > "$STG/s23/size2.ml" <<'ML'
+type E = Num(n) | Add(l, r) | Hold(i, x) | Leaf | Items(l);
+def size = fn(e) => match e { Num(_) => 1, Add(a, b) => 1 + size(a) + size(b), Hold(i, a) => 2 + size(a), Leaf => 1, Items(_) => 1 };
+def f = fn(v) => size(v);
+{ println(size(Num(1))); println(f(Items(1))); println(f(Hold(1, Add(Leaf, Leaf)))) }
+ML
+expect_stdout "s23_last_pass_route" "$(cat "$STG/s23/size2.ml")" $'1\n1\n5\n0'
 # Random patterns in the three languages (with more: `tests/pattern_random.py
 # --programs 200 --seed N --leaks`).
 got="$(python3 -I tests/pattern_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs 4 --leaks 2>&1)" && PASS=$((PASS + 1)) || {

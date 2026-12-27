@@ -3,7 +3,7 @@
 This tutorial builds **MLite**, a small ML-family language, in eight steps.
 Each step is a `.lang` file of declarations: grammar rules, macros, checks,
 primitives. None of it is C++. By the end, the steps add up to the language in
-[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), and the four
+[`examples/langs/mlite.lang`](../examples/langs/mlite.lang), and the
 MLite example programs run unchanged on it.
 
 You will see how `langwb` lets a language author:
@@ -170,11 +170,12 @@ grammar {
   case_expr    : 'case' expr 'of' case_arms 'end';
   case_arms    : case_arm ('|' case_arm)*;
   case_arm     : case_pat '=>' expr;
-  case_pat     : pat_int | pat_ctor | pat_ctor_app | pat_var;
-  pat_int      : "[0-9]+";
+  case_pat     : pat_int | pat_str | pat_ctor | pat_ctor_app | pat_var;
+  pat_int      : "\-?[0-9]+";
+  pat_str      : "\"([^\"\\]|\\[^])*\"";
   pat_ctor     : "[A-Z][a-zA-Z0-9_]*";
-  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' pat_vars ')';
-  pat_vars     : pat_var (',' pat_var)*;
+  pat_ctor_app : "[A-Z][a-zA-Z0-9_]*" '(' case_pats ')';
+  case_pats    : case_pat (',' case_pat)*;
   pat_var      : "[a-z_][a-zA-Z0-9_]*";
 };
 ```
@@ -183,6 +184,8 @@ grammar {
 macro** named after the non-terminal rewrites every `case_expr` into core
 forms. Constructors and variables are told apart by their first letter,
 which is unambiguous because these regexes apply only in pattern position.
+A constructor's fields are patterns themselves, so `Rect(0, h)` and
+`Some(Circle(r))` need no more grammar.
 
 A `case` lowers to a chain of `if`s over two workbench primitives,
 `variant_matches(m, "C", arity, "shown")` and `variant_field(m, "C", i)`:
@@ -198,11 +201,17 @@ let val __m__ = s in
 end
 ```
 
+A pattern inside a pattern adds to the arm's one test, and the names are
+bound after it: `Some(Circle(r)) => r` becomes `if (if <it is a Some> then
+<its field is a Circle> else false) then let val r = … in r end else …`. The
+arms after it appear once, however deep the pattern.
+
 The macro runs at compile time and works on syntax objects. Its helpers are
 `for_syntax` declarations: compile-time functions, which may be recursive
 and may call each other in any order. They use the syntax API (`syntax_…`
-functions). Here is the macro, the fold over its arms, and the helper's
-case for an integer pattern:
+functions). Here is the macro, the fold over its arms, and the helper for
+one arm. `case_test` builds a pattern's test (`0` if it has none, like `_`)
+and `case_bind` wraps the body in its names; both walk the pattern:
 
 ```text
 form_macro case_expr =>
@@ -216,12 +225,14 @@ for_syntax case_arms_lower => fn (arms) =>
   else case_arm_lower(head(arms), case_arms_lower(tail(arms)));
 
 for_syntax case_arm_lower => fn (arm, acc) =>
-  let val p = syntax_child(syntax_child(arm, 0), 0) in
-  let val body = syntax_child(arm, 2) in
-    if syntax_production_is(p, "pat_int") then
-      syntax_template("expr", "if __m__ == $1 then $2 else $3",
-                      syntax_parse("expr", syntax_text(syntax_child(p, 0))), body, acc)
-    else …
+  let val cp = syntax_child(arm, 0) in
+  let val m = syntax_parse("expr", "__m__") in
+  let val checked = case_check_names(syntax_children_named(cp, "pat_var"), nil()) in
+  let val test = case_test(cp, m, 0) in
+  let val body = case_bind(cp, m, syntax_child(arm, 2)) in
+    if test == 0 then body
+    else syntax_template("expr", "if $1 then $2 else $3", test, body, acc)
+  end end end end end;
 ```
 
 - `syntax_form()` is the form being expanded; `syntax_child(n, i)` is its `i`th
@@ -270,8 +281,10 @@ one
 11
 ```
 
-A value that no arm matches stops the program at run time (`no pattern
-matched the value`).
+`true` and `false` are literals in a pattern, not names (`case_is_bool`), and
+a name is given once: `Rect(w, w)` is an error at the second `w`. A value that
+no arm matches stops the program at run time (`no pattern matched the
+value`).
 
 ---
 

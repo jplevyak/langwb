@@ -172,7 +172,7 @@ order, a repeated name, an unknown constructor.
 | **M1** (done) | The silent ones: `true`/`false`, a constructor taken for a variable, a repeated name, `head` and `tail`; the compile-time message | every row of §0 is right or an error, in all three languages |
 | **M2** (done) | Nested patterns and literals in minilang and MLite, by (c) | the first two target programs run, under the JIT and as binaries |
 | **M3** (done) | The same in Own | `rebalance.own` leaks nothing and passes the oracle, and its bad twin is rejected |
-| **M4** | Random patterns against an interpreter, in all three; README, manual, tutorial, ROADMAP | no wrong answers; planted bugs are caught |
+| **M4** (done) | Random patterns against an interpreter, in all three; README, manual, tutorial, ROADMAP | no wrong answers; planted bugs are caught |
 
 M1 is worth having even if the rest isn't done. In minilang it can reject a
 nested constructor with a message until M2 accepts it.
@@ -242,7 +242,7 @@ wrong. The examples and the suite will show.
   program, as before.
 - **PM-5 (open). A constructor can't be matched inside a list:** nothing
   reads an ADT value back out of one. It is an error that says so.
-- **PM-6 (open, for M4). The tutorial's language** (`examples/tutorial/`)
+- **PM-6 (fixed in M4). The tutorial's language** (`examples/tutorial/`)
   has its own copy of MLite's first pattern code: one level deep, and
   `true` is a variable there still.
 - MLite has no floats, so a float pattern is a syntax error there, as a
@@ -270,3 +270,29 @@ wrong. The examples and the suite will show.
   match moves out of `q` were taken for parts of `p`, so `p`'s memory was
   freed and its `drop` skipped. Neither the checker nor the oracle saw it.
   `own_binds_owned_fields` now stops at an inner match. Found the same way.
+
+### M4: random patterns (2026-12-26)
+
+- **`tests/pattern_random.py`** writes programs of a few `match`es with
+  random nested patterns, and values made to match or nearly match them, and
+  compares with a small matcher of its own: which arm ran, what it named, and
+  in Own what was dropped and freed. minilang's have lists and records too.
+  A few run in the suite.
+- **PM-9 (fixed, much older than this step, and not about patterns). A wrong
+  answer, silently.** `size(Neg(Add(…)))` gave 1: the call went to the copy
+  of `size` made for another constructor. IFA stops after 100 passes when it
+  doesn't settle, and then runs one more pass so that calls it has just split
+  are analyzed. It did so when it stopped *past* the limit, but not when a
+  split fell *on* pass 100, one time in three for this program. The answer is
+  now the same at every limit (`IFA_PASS_LIMIT`), which is tested.
+- **PM-11 (fixed, as old). A crash with the same root:** the splitter may
+  move a call back to a copy it had before, and doesn't count that as
+  progress, so IFA could stop there with the copy never analyzed for that
+  call. `size(Leaf)` then ran the copy made for `Hold`. One program in 5000.
+  The last pass is now followed by a settling pass if it moved a call.
+- **PM-10 (open). Why it doesn't settle:** the splitter moves a call to a new
+  copy of a recursive function and back, every third pass
+  (`IFA_DBG_CHURN=1`: `churn-evict`). It costs time only (100 passes, about
+  40 ms here); `simplify.ml` and `dag_split.own` do it too.
+- **The tutorial's step 2** now has MLite's own `case` code, and its test
+  runs `tokens.mlite` as well (PM-6).
