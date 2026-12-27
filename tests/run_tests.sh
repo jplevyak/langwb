@@ -2723,6 +2723,31 @@ if [[ "$got" == "2" ]]; then PASS=$((PASS + 1)); else
 expect_error "div_zero_constant" 'if 1 / 0 == 3 then 1 else 2' "<input>:1: error: integer division by zero"
 expect_error "div_zero_runtime" 'let z = runtime_val(0) in 7 / z' "<input>:1: error: integer division by zero"
 expect_eval "div_neg1_wraps" 'let m = runtime_val(0 - 9223372036854775807 - 1) in m / runtime_val(0 - 1)' "-9223372036854775808"
+# int64 wraps, so LLVM may not be told it can't (`nsw`, `fint_wraps`): it
+# would fold each second test here to true. Run directly and built.
+mkdir -p "$AOT_TMP_DIR/wraps"
+cat > "$AOT_TMP_DIR/wraps/w.ml" <<'ML'
+def add = fn(x) => if x + 1 > x then 1 else 0;
+def sub = fn(x) => if x - 1 < x then 1 else 0;
+def mul = fn(x) => if x * 2 / 2 == x then 1 else 0;
+def neg = fn(x) => if x < 0 then (if 0 - x > 0 then 1 else 0) else 1;
+println(add(runtime_val(5)));
+println(add(runtime_val(9223372036854775807)));
+println(sub(runtime_val(5)));
+println(sub(runtime_val(0 - 9223372036854775807 - 1)));
+println(mul(runtime_val(5)));
+println(mul(runtime_val(9223372036854775807)));
+println(neg(runtime_val(0 - 5)));
+println(neg(runtime_val(0 - 9223372036854775807 - 1)))
+ML
+got="$("$LANGWB" "$AOT_TMP_DIR/wraps/w.ml" 2>&1 | tr '\n' ' ')" || true
+if [[ "$got" == "1 0 1 0 1 0 1 0 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [int_wraps]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+rm -f "$AOT_TMP_DIR/wraps/w"
+"$LANGWB" build "$AOT_TMP_DIR/wraps/w.ml" -o "$AOT_TMP_DIR/wraps/w" >/dev/null 2>&1 || true
+got="$("$AOT_TMP_DIR/wraps/w" 2>&1 | tr '\n' ' ')" || true
+if [[ "$got" == "1 0 1 0 1 0 1 0 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [int_wraps_aot]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 expect_eval "div_float_by_zero" '1.0 / 0.0' "inf"
 mkdir -p "$AOT_TMP_DIR/divzero"
 printf 'def g = fn(a, b) =>\n  a / b;\nprintln(g(8, runtime_val(2)));\nprintln(g(1, runtime_val(0)))\n' > "$AOT_TMP_DIR/divzero/d.ml"
