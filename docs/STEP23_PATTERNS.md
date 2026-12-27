@@ -280,7 +280,7 @@ wrong. The examples and the suite will show.
   A few run in the suite.
 - **PM-9 (fixed, much older than this step, and not about patterns). A wrong
   answer, silently.** `size(Neg(Add(…)))` gave 1: the call went to the copy
-  of `size` made for another constructor. IFA stops after 100 passes when it
+  of `size` made for another constructor. IFA stops after 200 passes (100 then) when it
   doesn't settle, and then runs one more pass so that calls it has just split
   are analyzed. It did so when it stopped *past* the limit, but not when a
   split fell *on* pass 100, one time in three for this program. The answer is
@@ -292,7 +292,7 @@ wrong. The examples and the suite will show.
   The last pass is now followed by a settling pass if it moved a call.
 - **PM-10 (open). Why it doesn't settle:** the splitter moves a call to a new
   copy of a recursive function and back, every third pass
-  (`IFA_DBG_CHURN=1`: `churn-evict`). It costs time only (100 passes, about
+  (`IFA_DBG_CHURN=1`: `churn-evict`). It costs time only (then 100 passes, now 200; at 100, about
   40 ms here); `simplify.ml` and `dag_split.own` do it too.
 - **The tutorial's step 2** now has MLite's own `case` code, and its test
   runs `tokens.mlite` as well (PM-6).

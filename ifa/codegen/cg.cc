@@ -32,6 +32,28 @@
 
 cchar *cg_builtin_class_value(Var *v);
 
+// ifa/228: the C cast that turns `callee`'s result into `lhs`'s type, by
+// what the callee RETURNS, not only by what the site holds. The site's type
+// is the union of its targets': `{None, int64}` is a two-word _CG_opt where
+// one target returns a pointer and another an int64.
+static std::string result_cast(Var *lhs, Fun *callee) {
+  std::string t = std::string("(") + c_type(lhs) + ")";
+  Var *r = callee && callee->rets.n && !callee->sym->is_async ? callee->rets[0] : nullptr;
+  bool value = r && (cg_repr(r).scalar() || cg_nil_scalar(r));  // a number, or {None, number}
+  if (cg_nil_scalar(lhs)) return value ? t : t + "(void*)";
+  if (cg_repr(lhs).scalar()) return value || !r ? t : t + "(intptr_t)";
+  return t + "(void*)";
+}
+
+// ... and the return type to call `callee` through, in a method slot.
+static std::string slot_ret_type(Var *lhs, Fun *callee, cchar *site_type) {
+  Var *r = callee && callee->rets.n && !callee->sym->is_async ? callee->rets[0] : nullptr;
+  if (!r) return site_type;
+  if (cg_repr(r).scalar() || cg_nil_scalar(r)) return c_type(r);
+  // Pointers share one return register, so one type serves them all.
+  return lhs && (cg_repr(lhs).scalar() || cg_nil_scalar(lhs)) ? "void*" : site_type;
+}
+
 static void write_c_fun_proto(FILE *fp, Fun *f, int type = 0) {
   assert(f->rets.n == 1);
   if (f->sym->is_async)
@@ -121,7 +143,14 @@ static void write_c_export(FILE *fp, Fun *f) {
 //
 // ifa/201: "the emitted C type" is the representation oracle's answer for
 // the type, not a parse of its C name.
-static inline bool cg_repr_mismatch(Sym *a, Sym *b) { return cg_value_repr(a).scalar() != cg_value_repr(b).scalar(); }
+// issues/048: a `{None, S}` value converts to and from S (_CG_opt's
+// constructor, and its explicit cast where the analysis proved not-None)
+// and from None, so it mismatches neither.
+static inline bool cg_repr_mismatch(Sym *a, Sym *b) {
+  CGRepr ra = cg_value_repr(a), rb = cg_value_repr(b);
+  if (ra.nil_scalar() || rb.nil_scalar()) return false;
+  return ra.scalar() != rb.scalar();
+}
 
 // issues/048: a FLOATING-POINT representation (CGRepr::is_float). Narrower
 // than scalar() on purpose. An integer and a pointer round-trip through each other
@@ -134,7 +163,11 @@ static inline bool cg_repr_mismatch(Sym *a, Sym *b) { return cg_value_repr(a).sc
 // one only fails later, at a dispatch that has to tell 0 from None.
 // Is a value of type `from` moved into a cell of type `to` across the
 // float/pointer line -- the crossing no C cast expresses?
+// A {None, S} (_CG_opt) is not on either side of that line: it converts
+// a scalar in by value and out by `operator T`, so a float meeting one
+// crosses nothing (issues/196, a `{None, float}` field written a float).
 static inline bool cg_float_crossing(CGRepr to, CGRepr from) {
+  if ((to.nil_scalar() && (from.scalar() || from.nil_scalar())) || (from.nil_scalar() && to.scalar())) return false;
   return to.is_float() != from.is_float() && (!to.scalar() || !from.scalar());
 }
 
@@ -336,12 +369,21 @@ static void cg_sprint_imm(char *ss, size_t n, Immediate &imm) {
     snprintf(ss, n, "(-9223372036854775807LL - 1)");
     return;
   }
+  // A literal past int is a C `long`; int64 is `long long`, and the
+  // {None, int64} type refuses a `long` (a stray NULL is one). -2147483648
+  // is one too: C reads it as minus 2147483648. (issues/241)
+  if (imm.const_kind == IF1_NUM_KIND_INT && imm.num_index == IF1_INT_TYPE_64 &&
+      (imm.v_int64 > INT32_MAX || imm.v_int64 <= INT32_MIN)) {
+    snprintf(ss, n, "%lldLL", (long long)imm.v_int64);
+    return;
+  }
   sprint_imm(ss, n, imm);
 }
 
 static cchar *c_rhs(Var *v) {
   if (!v->sym->is_fun) {
     if (!cg_get_string(v)) {
+      if (cchar *bc = cg_builtin_class_value(v)) return bc;
       // A constant-folded Var has no backing C variable -- its
       // consumers are expected to inline the literal. That
       // includes `return <result>` in a function called
@@ -382,12 +424,25 @@ static cchar *c_rhs(Var *v) {
     Sym *fs = v->sym;
     if (fs->fun && !fs->fun->live)
       snprintf(s, sizeof(s), "(_CG_function)&_CG_fnid<%d>::token", fs->id);
-    else if (cchar *name = cg_get_string(v) ? cg_get_string(v) : fs->fun ? cg_get_string(fs->fun) : nullptr)
+    // The function's own name, not the Var's: that may be a global holding it
+    // (`plain is fs[0]` compared g49 with &g49).
+    else if (cchar *name = fs->fun ? cg_get_string(fs->fun) : cg_get_string(v))
       snprintf(s, sizeof(s), "(_CG_function)&%s", name);
     else
       return "NULL";
     return dupstr(s);
   }
+}
+
+// The value of a Var that can only be one function -- it is the function's
+// own Sym, is typed by it (a function is its own type), or folded to it. Such a Var may have
+// no store, as LLVM's value_for_var says: `fs[0]` folds away.
+static cchar *c_fun_value(Var *v) {
+  Sym *k = get_constant(v);
+  Sym *fs = v->sym->is_fun ? v->sym : v->type && v->type->is_fun ? v->type : k && k->is_fun ? k : nullptr;
+  if (!fs || !fs->fun) return nullptr;
+  Var of(fs);
+  return c_rhs(&of);
 }
 
 // A type's own ->size is 0 for a Type_SUM (a union has no single
@@ -407,15 +462,18 @@ static cchar *c_rhs(Var *v) {
 // treat that as "nothing to emit", not a valid zero-byte slot.
 static int resolve_uniform_size(Sym *t) {
   if (!t) return 0;
+  if (cg_nil_scalar(t)) return cg_repr(t).width;  // issues/048: S and a None flag
   if (t->size) return t->size;
+  if (t->is_fun) return if1->pointer_size;  // a function's address (pyc issues/260)
   if (t->type_kind != Type_SUM || !t->has.n) return 0;
   int common = 0;
   for (Sym *m : t->has) {
     if (!m) continue;
     Sym *mt = m->type ? m->type : m;
-    if (!mt->size) return 0;
-    if (!common) common = mt->size;
-    else if (common != mt->size) return 0;
+    int size = mt->is_fun ? if1->pointer_size : mt->size;
+    if (!size) return 0;
+    if (!common) common = size;
+    else if (common != size) return 0;
   }
   return common;
 }
@@ -583,6 +641,15 @@ static int c_prim_make(FILE *fp, FA *fa, Fun *f, PNode *n) {
       // tuples of different arity share one type. Without it we emit
       // `->eN` stores into something that is no longer a record.
       Sym *lt = n->lvals.v[0]->type;
+      // issues/227: a closure of given parts. Unused, it has no type.
+      if (cg_make_kind(n) == sym_closure) {
+        if (!closure_fun_type(n->lvals[0]) || !cg_get_string(n->lvals[0])) break;
+        cchar *res = cg_get_string(n->lvals[0]);
+        fprintf(fp, "  %s = _CG_prim_closure(%s);\n", res, c_type(n->lvals[0]));
+        for (int i = 3; i < n->rvals.n; i++)
+          if (cchar *part = cg_get_string(n->rvals[i])) fprintf(fp, "  %s->e%d = %s;\n", res, i - 3, part);
+        break;
+      }
       Sym *le = lt && lt->element ? lt->element->type : nullptr;
       if (sym_tuple->specializers.set_in(cg_make_kind(n))) {
         if (lt && lt->type_kind != Type_RECORD && lt->element) goto Llist;
@@ -734,6 +801,9 @@ static int c_prim_period(FILE *fp, FA *fa, Fun *f, PNode *n) {
       // walk and its "not a field" refusal, not a null deref.
       Vec<Sym *> arms;  // ifa/206 step 2, below
       Vec<int> arm_slots;
+      Vec<Sym *> cv_classes;  // issues/258
+      Vec<Var *> cv_protos;
+      std::string cv_why;
       if (n->lvals[0]->type && n->lvals[0]->type->type_kind == Type_FUN && n->creates) {  // creates a closure
         // ifa/issues/184: a read kept live only for its None check (the
         // closure itself unused -- `f = x.m; f(1)` where f(1) resolved to
@@ -747,6 +817,28 @@ static int c_prim_period(FILE *fp, FA *fa, Fun *f, PNode *n) {
         } else {
           for (int i = 0; i < n->rvals.n; i++)
             fprintf(fp, "  %s->e%d = %s;\n", cg_get_string(n->lvals[0]), i, cg_get_string(n->rvals.v[i]));
+        }
+      } else if (cg_class_read_arms(n->rvals[1]->type, symbol, cv_classes, cv_protos, arm_slots, cv_why)) {
+        if (!cg_get_string(n->lvals[0]) || !n->lvals[0]->live) goto Lgetter_found;
+        if (cv_why.size())
+          codegen_fail(n, "the attribute '%s' cannot be read through a class known only at run time: %s (issues/258)",
+                       symbol, cv_why.c_str());
+        for (int k = 0; k < cv_classes.n; k++) {
+          Sym *pt = cv_protos[k]->type;
+          if (!cg_field_live(pt, arm_slots[k]))
+            codegen_fail(n, "the class attribute '%s' of '%s' has no value to read (issues/258)", symbol,
+                         cv_classes[k]->name);
+          cg_note_slot_use(pt, arm_slots[k], 1);
+          cchar *fct = c_type(pt->has[arm_slots[k]]);
+          if (strcmp(fct, t) && (cg_nil_scalar(n->lvals[0]) ||
+                                 cg_float_crossing(cg_repr(n->lvals[0]), cg_value_repr(pt->has[arm_slots[k]]))))
+            codegen_fail(n, "the class attribute '%s' is a '%s' in one class and not in another, which is not supported "
+                            "(issues/258)", symbol, fct);
+          fprintf(fp, "  %s", k ? "else " : "");
+          if (k < cv_classes.n - 1)
+            fprintf(fp, "if ((void*)%s == (void*)&%s) ", cg_get_string(n->rvals[1]), cg_class_object_name(cv_classes[k]));
+          fprintf(fp, "%s = (%s)((%s)%s)->e%d; /* %s, class attribute */\n", cg_get_string(n->lvals[0]), t,
+                  cg_get_string(pt), cg_get_string(cv_protos[k]), arm_slots[k], symbol);
         }
       } else if (cg_get_string(n->lvals[0]) && cg_union_read_arms(f, n->rvals[1]->type, symbol, arms, arm_slots)) {
         // ifa/206 step 2: the union's members disagree about this field's
@@ -889,7 +981,7 @@ static int c_prim_setter(FILE *fp, FA *fa, Fun *f, PNode *n) {
         symbol = symbols[0]->name;
       }
       Sym *obj = n->rvals[1]->type;
-      obj = resolve_union_receiver(obj, symbol);
+      obj = resolve_union_store(obj, symbol);
       for (int i = 0; i < obj->has.n; i++) {
         if (symbol == obj->has[i]->name) {
           // Issue 026: elide setter writes to dead fields.
@@ -898,7 +990,22 @@ static int c_prim_setter(FILE *fp, FA *fa, Fun *f, PNode *n) {
           // reference a missing member.  Dead fields are
           // dead by definition — no downstream code reads
           // the value — so skipping the write is sound.
-          if (cg_field_live(obj, i)) {
+          Vec<Sym *> arms;  // pyc issues/closed/244
+          Vec<int> arm_slots;
+          if (cg_union_store_arms(f, n->rvals[1]->type, symbol, arms, arm_slots)) {
+            for (int k = 0; k < arms.n; k++) {
+              Sym *fs = arms[k]->has[arm_slots[k]];
+              if (cg_float_crossing(cg_value_repr(fs), cg_repr(n->rvals.v[4]))) {
+                warn_no_representation_ct(n, "field", symbol, c_type(fs), c_type(n->rvals.v[4]));
+                codegen_fail(n, "field type mismatch storing a '%s' into a '%s' field (ifa/102)", c_type(n->rvals.v[4]),
+                             c_type(fs));
+              }
+              cg_note_slot_use(arms[k], arm_slots[k], 0);
+              fprintf(fp, "  %sif ((*(_CG_TypeObject**)(void*)%s) == &%s) ((%s)(void*)%s)->e%d = (%s)%s;\n",
+                      k ? "else " : "", cg_get_string(n->rvals[1]), cg_tag_name(arms[k]), cg_get_string(arms[k]),
+                      cg_get_string(n->rvals[1]), arm_slots[k], c_type(fs), c_rhs(n->rvals.v[4]));
+            }
+          } else if (cg_field_live(obj, i)) {
             // issues/048: the same scalar-vs-pointer representation
             // guard P_prim_set_index_object already applies to list
             // elements, now on record FIELDS. A `{None, float}` field is
@@ -921,9 +1028,30 @@ static int c_prim_setter(FILE *fp, FA *fa, Fun *f, PNode *n) {
           // issues/219: the field is set from now on -- even when its value
           // is not stored (a constant, a field nothing reads): a checked
           // read still tests the bit.
-          if (cg_unset_repr(obj, i) == CG_UNSET_BIT && n->rvals[1]->live && cg_get_string(n->rvals[1]))
-            fprintf(fp, "  ((%s)%s)->__pyc_set[%d] |= 1ull << %d;\n", cg_get_string(obj), cg_get_string(n->rvals[1]),
-                    i / 64, i % 64);
+          // A receiver of several classes (one cast serves them all) is
+          // stamped per class, by its tag, at that class's own bit -- as
+          // c_unset_check reads it. Stamping only the representative's bit
+          // left another class's field reading unset: a shared
+          // `Handler.__init__` set `level` on a StreamHandler's bit and a
+          // Collect raised AttributeError.
+          if (n->rvals[1]->live && cg_get_string(n->rvals[1])) {
+            cchar *x = cg_get_string(n->rvals[1]);
+            Vec<Sym *> cls;
+            Vec<int> idx;
+            bool by_tag = false;
+            if (n->rvals[1]->type != obj) cg_unset_arms(n, symbol, cls, idx, &by_tag);
+            if (cls.n) {
+              for (int k = 0; k < cls.n; k++) {
+                if (cg_unset_repr(cls[k], idx[k]) != CG_UNSET_BIT && !cg_layout_words_first(cls[k])) continue;
+                if (by_tag)
+                  fprintf(fp, "  if (*(_CG_TypeObject **)(void *)%s == &%s) ", x, cg_tag_name(cls[k]));
+                fprintf(fp, "  ((%s)(void *)%s)->__pyc_set[%d] |= 1ull << %d;\n", cg_get_string(cls[k]), x,
+                        cg_unset_bit(cls[k], idx[k]) / 64, cg_unset_bit(cls[k], idx[k]) % 64);
+              }
+            } else if (cg_unset_repr(obj, i) == CG_UNSET_BIT || cg_layout_words_first(obj))
+              fprintf(fp, "  ((%s)%s)->__pyc_set[%d] |= 1ull << %d;\n", cg_get_string(obj), x,
+                      cg_unset_bit(obj, i) / 64, cg_unset_bit(obj, i) % 64);
+          }
           // P_prim_setter's analyzer (fa.cc:1781) flows val
           // (rvals[4]) into the lvalue — the lvalue carries
           // val's type, matching Python's chained-assignment
@@ -1037,7 +1165,8 @@ static std::string c_unset_cond(Sym *t, int i, cchar *x) {
       snprintf(b, sizeof(b), "(void *)((%s)(void *)%s)->e%d == (void *)" CG_UNSET_SENTINEL_NAME, ct, x, i);
       break;
     default:
-      snprintf(b, sizeof(b), "!(((%s)(void *)%s)->__pyc_set[%d] & (1ull << %d))", ct, x, i / 64, i % 64);
+      snprintf(b, sizeof(b), "!(((%s)(void *)%s)->__pyc_set[%d] & (1ull << %d))", ct, x, cg_unset_bit(t, i) / 64,
+               cg_unset_bit(t, i) % 64);
       break;
   }
   return b;
@@ -1128,6 +1257,20 @@ static void c_unset_check(FILE *fp, FA *fa, Fun *f, PNode *n, Sym *obj, int i, c
   c_oob_arm(fp, f, oob, cg_get_string(rf), n->lvals[0], args.c_str());
 }
 
+// The `{None, S}` type of a list's elements, or null. Over a union of lists,
+// every member's: clone keeps apart contours whose lists differ in it.
+static Sym *cg_list_nil_scalar_elem(Sym *t) {
+  if (t->type_kind != Type_SUM) return t->element && cg_nil_scalar(t->element->type) ? t->element->type : nullptr;
+  Sym *r = nullptr;
+  for (Sym *m : t->has) {
+    if (!m || m == sym_nil_type) continue;
+    Sym *e = m->type_kind == Type_SUM ? nullptr : cg_list_nil_scalar_elem(m);
+    if (!e || (r && r != e)) return nullptr;
+    r = e;
+  }
+  return r;
+}
+
 static int c_prim_index_load(FILE *fp, FA *fa, Fun *f, PNode *n) {
   int o = (n->rvals.v[0]->sym == sym_primitive) ? 2 : 1;
   switch (n->prim->index) {
@@ -1139,7 +1282,14 @@ static int c_prim_index_load(FILE *fp, FA *fa, Fun *f, PNode *n) {
       assert(n->lvals.n == 1);
       Sym *t = n->rvals[o]->type;
       Sym *e = n->lvals[0]->type;
-      if (t->is_vector) {
+      if (Sym *ct = closure_const_slot(n->rvals[o], n->rvals[o + 1])) {
+        // A closure's part, as the LLVM backend reads it (emit_send_index_load).
+        if (t->type_kind == Type_SUM && t->has.in(sym_nil_type))  // issues/255
+          fprintf(fp, "if (!%s) _CG_none_receiver(\"__call__\");\n  ", cg_get_string(n->rvals[o]));
+        if (n->lvals[0]->live && cg_get_string(n->lvals[0]))
+          fprintf(fp, "%s = (%s)((%s)%s)->e%d;\n", cg_get_string(n->lvals[0]), c_type(n->lvals[0]), cg_get_string(ct),
+                  cg_get_string(n->rvals[o]), atoi(n->rvals[o + 1]->sym->constant));
+      } else if (t->is_vector) {
         fprintf(fp, "%s = %s->v[%s%s];\n", cg_get_string(n->lvals[0]), cg_get_string(n->rvals[o]),
                 index_cast(n->rvals[o + 1]), cg_get_string(n->rvals[o + 1]));
       } else if (t->type_kind != Type_RECORD || !n->rvals[o + 1]->sym->constant) {
@@ -1205,7 +1355,22 @@ static int c_prim_index_load(FILE *fp, FA *fa, Fun *f, PNode *n) {
           else
             fprintf(fp, "_CG_int_from_string(%s,%s);\n", cg_get_string(n->rvals[o]), cg_get_string(n->rvals[o + 1]));
         } else {
-          cchar *ety = c_type(e);
+          if (cchar *why = cg_record_stride_read_refusal(t, e)) {
+            // ifa/217: over a union of tuples laid out alike up to the
+            // field, a constant index is a field read at that offset.
+            Sym *rec = single_idx && n->rvals[o + 1]->sym->constant
+                           ? cg_union_record_field_plan(t, atoi(n->rvals[o + 1]->sym->constant))
+                           : nullptr;
+            if (!rec) codegen_fail(n, "%s", why);
+            fprintf(fp, "((%s)%s)->e%d;\n", cg_get_string(rec), cg_get_string(n->rvals[o]),
+                    atoi(n->rvals[o + 1]->sym->constant));
+            break;
+          }
+          // issues/245: but an element that is a number or None is wider than
+          // the number the analysis proved a constant position holds: read it
+          // whole, and let the cast to the destination take the number.
+          Sym *se = t->type_kind != Type_RECORD ? cg_list_nil_scalar_elem(t) : nullptr;
+          cchar *ety = c_type(se && !cg_nil_scalar(e) ? se : e);
           fprintf(fp, "((%s", ety);
           for (int i = o + 1; i < ne; i++) fprintf(fp, "*");
           if (t->type_kind == Type_RECORD)
@@ -1437,7 +1602,13 @@ static int c_prim_index_store(FILE *fp, FA *fa, Fun *f, PNode *n) {
           codegen_fail(n, "tuple-list field type mismatch storing a '%s' into a '%s' field (ifa/102)", c_type(val_v2),
                        c_type(field_ty));
         } else {
-          fprintf(fp, "((%s)%s)->e%d = %s;\n", cg_get_string(t), cg_get_string(n->rvals[o]), fidx,
+          // issues/246: None is a `void *`, which C++ does not convert to a
+          // `char *` or a record pointer by itself. Only None: another
+          // pointer type here would be a defect, and C++ refuses it.
+          std::string cast;
+          if (field_ty && val_v2->type && cg_voidish(val_v2->type) && cg_repr(field_ty).pointer_like())
+            cast = std::string("(") + cg_member_ctype(t, fidx) + ")";
+          fprintf(fp, "((%s)%s)->e%d = %s%s;\n", cg_get_string(t), cg_get_string(n->rvals[o]), fidx, cast.c_str(),
                   cg_get_string(val_v2));
         }
       }
@@ -1496,6 +1667,19 @@ static int c_prim_len(FILE *fp, FA *fa, Fun *f, PNode *n) {
   return 1;
 }
 
+// issues/196: after a clone or copy, store again each member the copied
+// bytes cannot be read as through the destination's layout, converted from
+// the source's own member (cg_copy_reconvert_slots).
+static void c_copy_reconvert(FILE *fp, Var *src, Var *dst) {
+  if (!src || !dst || !cg_get_string(src) || !cg_get_string(dst)) return;
+  Vec<int> slots;
+  cg_copy_reconvert_slots(src->type, dst->type, slots);
+  for (int i : slots)
+    fprintf(fp, "  ((%s)%s)->e%d = (%s)((%s)%s)->e%d;  /* %s, issues/196 */\n", cg_get_string(dst->type),
+            cg_get_string(dst), i, c_type(dst->type->has[i]), cg_get_string(src->type), cg_get_string(src), i,
+            dst->type->has[i]->name ? dst->type->has[i]->name : "?");
+}
+
 // The `clone` hook (`copy`, `clone`, `clone_vector`). (ifa/issues/200 D2)
 static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
   switch (n->prim->index) {
@@ -1539,6 +1723,7 @@ static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
       if (cg_get_string(n->lvals[0]) && cg_tag_is_concrete(n->lvals[0]->type))
         fprintf(fp, "  ((%s)%s)->__pyc_tag = &%s;  /* ifa/206 */\n", dst_t, cg_get_string(n->lvals[0]),
                 cg_tag_name(n->lvals[0]->type));
+      c_copy_reconvert(fp, n->rvals[n->rvals.n - 1], n->lvals[0]);
       break;
     }
     case P_prim_clone_vector:
@@ -1568,6 +1753,7 @@ static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
       // issues/219: the clone copies only the prototype's own layout, which
       // may not hold these fields at all.
       if (n->prim->index == P_prim_clone) c_unset_stamp(fp, n->lvals[0]);
+      if (n->prim->index == P_prim_clone && n->rvals.n == 3) c_copy_reconvert(fp, n->rvals[2], n->lvals[0]);
       // After cloning, populate any method pointer slots for polymorphic dispatch.
       if (n->prim->index == P_prim_clone && cg_get_string(n->lvals[0])) {
         Vec<PolymorphicSlot> *pslots = cg_new_to_val_map.get(f);
@@ -1664,8 +1850,7 @@ static int c_prim_sizeof(FILE *fp, FA *fa, Fun *f, PNode *n) {
           if (!m) continue;
           int msz = 0;
           if (m->element) {
-            msz = m->element->type ? m->element->type->size : 0;
-            if (!msz) msz = resolve_uniform_size(m->element->type);
+            msz = resolve_uniform_size(m->element->type);  // issues/048: a {None, S} element's own
           }
           // a record-shaped member (a fixed-arity tuple) stores its
           // fields directly; they must agree too, which for `tuple<T>`
@@ -1697,7 +1882,7 @@ static int c_prim_sizeof(FILE *fp, FA *fa, Fun *f, PNode *n) {
       if (!t->element)
         cg_fail_unrepresentable_container_union(t, f->sym, n->code->ast ? n->code->ast->pathname() : nullptr,
                                                 n->code->ast ? n->code->ast->line() : 0);
-      int sz = t->element->type->size;
+      int sz = cg_nil_scalar(t->element->type) ? resolve_uniform_size(t->element->type) : t->element->type->size;
       if (getenv("IFA_DBG_ELEMSZ"))
         fprintf(stderr, "[elemsz] container=%s kind=%d elem=%s elem->type=%s size=%d kind=%d\n",
                 t->name ? t->name : "?", (int)t->type_kind,
@@ -1768,6 +1953,28 @@ static int c_prim_sizeof(FILE *fp, FA *fa, Fun *f, PNode *n) {
 static int c_prim_typeof(FILE *fp, FA *fa, Fun *f, PNode *n) {
   if (n->prim->index == P_prim_has_attr) return c_prim_has_attr(fp, f, n);
   if (n->prim->index == P_prim_to_symbol) return 1;  // a symbol: compile time only (issues/219)
+  if (n->prim->index == P_prim_issubclass) {
+    if (!n->lvals.n || !n->lvals[0]->live || !cg_get_string(n->lvals[0])) return 1;
+    Vec<Sym *> subs;
+    cchar *why;
+    int decided = cg_issubclass_plan(n, subs, &why);
+    if (why) codegen_fail(n, "issubclass cannot be compiled: %s (issues/234)", why);
+    fprintf(fp, "  %s = ", cg_get_string(n->lvals[0]));
+    if (decided >= 0)
+      fprintf(fp, "%d;\n", decided);
+    else {
+      cchar *x = cg_get_string(n->rvals[2]);
+      for (int i = 0; i < subs.n; i++) {
+        fprintf(fp, "%s(void *)%s == ", i ? " || " : "", x);
+        if (Sym *c = cg_class_value_of(subs[i]))
+          fprintf(fp, "(void *)&%s", cg_class_object_name(c));
+        else
+          fprintf(fp, "(void *)(intptr_t)%d", 2 * subs[i]->id + 1);
+      }
+      fputs(";\n", fp);
+    }
+    return 1;
+  }
   if (n->prim->index != P_prim_typeof && n->prim->index != P_prim_class_name) return 0;
   int o = (n->rvals.v[0]->sym == sym_primitive) ? 2 : 1;
   Var *x = n->rvals[o];
@@ -1778,8 +1985,9 @@ static int c_prim_typeof(FILE *fp, FA *fa, Fun *f, PNode *n) {
   if (n->prim->index == P_prim_class_name) {
     Sym *c = cg_class_name_plan(x, &by_tag, &why);
     if (c) {
-      char *e = escape_string(c->name, (int)strlen(c->name));
-      fprintf(fp, "  %s = _CG_String_n(%s,%d);\n", cg_get_string(r), e, (int)strlen(c->name));
+      cchar *nm = if1->callback->class_display_name(c);
+      char *e = escape_string(nm, (int)strlen(nm));
+      fprintf(fp, "  %s = _CG_String_n(%s,%d);\n", cg_get_string(r), e, (int)strlen(nm));
     } else if (by_tag)
       fprintf(fp, "  %s = _CG_String(((_CG_TypeObject *)(void *)%s)->name);\n", cg_get_string(r), cg_get_string(x));
     else
@@ -1916,10 +2124,11 @@ static int c_prim_any(FILE *fp, FA *fa, Fun *f, PNode *n) {
       fputs("  ", fp);
       if (n->lvals.n && cg_get_string(n->lvals[0]) && strcmp(cg_get_string(n->lvals[0]), "(null)") != 0) {
         assert(n->lvals.n == 1);
-        fprintf(fp, "%s = (%s)(uintptr_t)(co_yield (void*)(uintptr_t)%s);\n", cg_get_string(n->lvals[0]),
+        fprintf(fp, "%s = (%s)(uintptr_t)(co_yield _CG_gen_word_of(%s));\n", cg_get_string(n->lvals[0]),
                 c_type(n->lvals[0]), cg_get_string(n->rvals[o]));
       } else {
-        fprintf(fp, "co_yield (void*)(uintptr_t)%s;\n", cg_get_string(n->rvals[o]));
+        // _CG_gen_word_of keeps a float's bits (pyc_c_runtime.h).
+        fprintf(fp, "co_yield _CG_gen_word_of(%s);\n", cg_get_string(n->rvals[o]));
       }
       return 1;
     }
@@ -1945,6 +2154,14 @@ static int c_prim_any(FILE *fp, FA *fa, Fun *f, PNode *n) {
       break;
   }
   return 1;
+}
+
+// Can a dispatch arm pass `actual` to `formal` with a C cast? Both scalars or
+// both pointers; or (issues/048) a {None, S} actual to the arm's scalar
+// formal, which that arm reaches only when the value is not None.
+static bool cg_dispatch_arg_castable(Var *formal, Var *actual) {
+  if (cg_nil_scalar(actual) && cg_repr(formal).scalar()) return true;
+  return cg_repr(formal).scalar() == cg_repr(actual).scalar();
 }
 
 // C-backend wrapper around get_target_fun_core (codegen_common.{h,cc}).
@@ -1997,7 +2214,7 @@ static void simple_move(FILE *fp, Var *lhs, Var *rhs) {
   // Optional fields (SIGSEGV far away, in whatever walked the copy).
   // The value of a nil-typed var is statically NULL, so emit that.
   if (lhs->type == sym_nil_type) {
-    if (cg_get_string(lhs) && strcmp(cg_get_string(lhs), "NULL"))
+    if (cg_get_string(lhs) && strcmp(cg_get_string(lhs), "NULL") && strcmp(cg_get_string(lhs), "nullptr"))
       fprintf(fp, "  %s = NULL;\n", cg_get_string(lhs));
     return;
   }
@@ -2029,18 +2246,10 @@ static void simple_move(FILE *fp, Var *lhs, Var *rhs) {
         fprintf(fp, "  %s = (%s)%s;\n", cg_get_string(lhs), lt, cg_get_string(rhs));
     } else
       fprintf(fp, "  %s = %s;\n", cg_get_string(lhs), cg_get_string(rhs));
-  } else if (!rhs->sym->fun->live)
-    // ifa/issues/181: a function with no emitted body (used only as a
-    // value, e.g. `hash(f)` with f never called) has no address. This
-    // took `&tN` -- the address of an unused LOCAL -- which is unique only
-    // by accident and differs per call frame. Use a per-Sym token, as the
-    // LLVM backend does; an emitted function's value stays its address,
-    // which is what value-identity dispatch compares against.
-    fprintf(fp, "  %s = (_CG_function)&_CG_fnid<%d>::token;\n", cg_get_string(lhs), rhs->sym->id);
-  else if (cg_get_string(rhs))
-    fprintf(fp, "  %s = (_CG_function)&%s;\n", cg_get_string(lhs), cg_get_string(rhs));
-  else
-    fprintf(fp, "  %s = NULL;\n", cg_get_string(lhs));
+  } else
+    // The function's own name (c_rhs), not the Var's: a Var that holds one
+    // function may be a local, whose address is not the function's.
+    fprintf(fp, "  %s = %s;\n", cg_get_string(lhs), c_fun_value(rhs));
 }
 
 static int write_c_fun_arg(FILE *fp, Fun *f, char *s, char *e, Sym *sym, int i, int &wrote_one) {
@@ -2129,7 +2338,12 @@ static void write_send_arg(FILE *fp, Fun *f, PNode *n, MPosition *p, int &wrote_
     // (`actual->type->num_kind`), which is a different and genuinely
     // unsound case -- casting a real integer's bit pattern into a pointer
     // would be silently wrong, and that guard's comment says so.
-    if (arg_is_voidish && !formal_is_voidish) {
+    if (formal && cg_nil_scalar(v) && cg_repr(formal).scalar()) {
+      // issues/048: a {None, S} actual to the callee's S formal. The call
+      // reaches this callee only with a value: a receiver that may be None
+      // was checked first (emit_none_check).
+      fprintf(fp, "(%s)%s", formal_t, arg_cg);
+    } else if (arg_is_voidish && !formal_is_voidish) {
       fprintf(fp, "(%s)%s", formal_t, arg_cg);
     } else if (cg_needs_nil_union_cast(formal ? formal->type : nullptr, formal_t, v)) {
       fprintf(fp, "(%s)%s", formal_t, arg_cg);
@@ -2236,11 +2450,14 @@ class CBackendEmitter : public VirtualCGEmitter {
   bool emit_send_is(PNode *pn) override {
     if (pn->prim->index == P_prim_is && pn->rvals.n >= 4) {
       if (pn->lvals.n && cg_get_string(pn->lvals[0])) {
-        cchar *lhs = cg_get_string(pn->rvals[2]);
-        if (!lhs) lhs = cg_builtin_class_value(pn->rvals[2]);
+        // The class value first: a numeric class's own string is its C type.
+        cchar *lhs = cg_builtin_class_value(pn->rvals[2]);
+        if (!lhs) lhs = c_fun_value(pn->rvals[2]);
+        if (!lhs) lhs = cg_get_string(pn->rvals[2]);
         if (!lhs) lhs = cg_get_string(pn->rvals[2]->sym);
-        cchar *rhs = cg_get_string(pn->rvals[3]);
-        if (!rhs) rhs = cg_builtin_class_value(pn->rvals[3]);
+        cchar *rhs = cg_builtin_class_value(pn->rvals[3]);
+        if (!rhs) rhs = c_fun_value(pn->rvals[3]);
+        if (!rhs) rhs = cg_get_string(pn->rvals[3]);
         if (!rhs) rhs = cg_get_string(pn->rvals[3]->sym);
         // A numeric operand (bool/int/float) is a value, not a pointer:
         // compare it as one. Casting a `_CG_bool` or `_CG_int64` to
@@ -2248,7 +2465,21 @@ class CBackendEmitter : public VirtualCGEmitter {
         // be cast to a pointer at all. Reached since `x is True` over a
         // runtime bool stopped folding to False (fa_prims.cc P_prim_is).
         Sym *t2 = pn->rvals[2]->type, *t3 = pn->rvals[3]->type;
-        if (t2 && t3 && t2->num_kind && t3->num_kind)
+        // issues/048: a {None, S} operand against None is its flag. Against
+        // anything else it is identity on the value, which for a scalar is
+        // equality: the flags must agree, then the values.
+        bool o2 = cg_nil_scalar(t2), o3 = cg_nil_scalar(t3);
+        if ((o2 && t3 == sym_nil_type) || (o3 && t2 == sym_nil_type))
+          fprintf(fp, "  %s = %s.none;\n", cg_get_string(pn->lvals[0]), o2 ? lhs : rhs);
+        else if (o2 || o3) {
+          auto flag = [](bool o, cchar *x) { return o ? std::string(x) + ".none" : std::string("0"); };
+          auto val = [&](bool o, Sym *t, cchar *x) {
+            return o ? std::string("(") + c_type(cg_nil_scalar(t)) + ")" + x : std::string(x);
+          };
+          fprintf(fp, "  %s = (%s == %s && (%s || %s == %s));\n", cg_get_string(pn->lvals[0]),
+                  flag(o2, lhs).c_str(), flag(o3, rhs).c_str(), flag(o2, lhs).c_str(), val(o2, t2, lhs).c_str(),
+                  val(o3, t3, rhs).c_str());
+        } else if (t2 && t3 && t2->num_kind && t3->num_kind)
           fprintf(fp, "  %s = (%s == %s);\n", cg_get_string(pn->lvals[0]), lhs ? lhs : "0", rhs ? rhs : "0");
         else
           fprintf(fp, "  %s = ((void *)%s == (void *)%s);\n", cg_get_string(pn->lvals[0]), lhs ? lhs : "NULL",
@@ -2297,7 +2528,10 @@ class CBackendEmitter : public VirtualCGEmitter {
         // (-Wnull-arithmetic on a direct int-vs-NULL compare).
         // Routing through a pointer-sized cast keeps the identical
         // comparison (0 either way) silently.
-        fprintf(fp, "  %s = ((void *)(intptr_t)%s == NULL);\n", cg_get_string(pn->lvals[0]), opnd ? opnd : "NULL");
+        if (cg_nil_scalar(pn->rvals[2]))  // issues/048: the None flag
+          fprintf(fp, "  %s = %s.none;\n", cg_get_string(pn->lvals[0]), opnd);
+        else
+          fprintf(fp, "  %s = ((void *)(intptr_t)%s == NULL);\n", cg_get_string(pn->lvals[0]), opnd ? opnd : "NULL");
       } else {
         fputs("  ;\n", fp);
       }
@@ -2319,48 +2553,50 @@ class CBackendEmitter : public VirtualCGEmitter {
       if (pn->lvals.n && cg_get_string(pn->lvals[0])) {
         cchar *opnd = cg_get_string(pn->rvals[2]);
         if (!opnd) opnd = cg_get_string(pn->rvals[2]->sym);
-        // The second isinstance arg is usually ALREADY the concrete
-        // class Sym directly (a raw sym_primitive send built right
-        // at the checking call site, e.g. try/except's typed-clause
-        // dispatch): type_kind Type_RECORD, has.n > 0, implementors
-        // usable as-is. Only fall back to ->meta_type for a value-
-        // vs-type-Sym split (e.g. reached through
-        // build_isinstance_call's shared isinstance() clone, where
-        // the formal itself carries no concrete type_kind but its
-        // meta_type does -- see is_nil_check above, same split).
-        // Empirically these are NOT interchangeable: using
-        // ->meta_type when cls is already concrete walks a DIFFERENT
-        // (meta-level, has.n==0) Sym's implementors and silently
-        // finds nothing.
-        Sym *cls = pn->rvals[3]->sym;
-        Sym *cls_type = (cls->type_kind == Type_RECORD && cls->has.n) ? cls
-                         : cls->meta_type                              ? cls->meta_type
-                                                                        : cls;
-        Vec<Sym *> concrete;
-        int decided = cg_isinstance_tag_targets(pn, cls_type, concrete);
-        fprintf(fp, "  %s = ", cg_get_string(pn->lvals[0]));
-        if (decided == 2 && opnd) {
-          fprintf(fp, "((void*)%s != 0);\n", opnd);
-        } else if (decided == 2) {
-          codegen_fail(pn, "isinstance against a {None, T} value with no operand to test");
-        } else if (decided >= 0) {
-          fprintf(fp, "%d;\n", decided);
-        } else if (!opnd || !concrete.n) {
-          fputs("0;\n", fp);
-        } else {
-          fputs("(0", fp);
+        // The class operand is one class or a tuple of them
+        // (cg_isinstance_plan, codegen_common.cc). The second isinstance
+        // arg is usually ALREADY the concrete class Sym (a raw
+        // sym_primitive send built at the checking call site): type_kind
+        // Type_RECORD, has.n > 0, implementors usable as-is. Only a
+        // value-vs-type-Sym split takes ->meta_type. Empirically these are
+        // NOT interchangeable: ->meta_type of a concrete class is a
+        // DIFFERENT (meta-level, has.n==0) Sym whose implementors are empty.
+        // The test for one class (`meta`), or for the operand's own.
+        auto test = [&](Sym *meta) -> std::string {
+          bool nil_test = false, guard_null = false;
+          Vec<Sym *> concrete;
+          int decided = cg_isinstance_plan(pn, nil_test, guard_null, concrete, meta);
+          if (decided >= 0) return decided ? "1" : "0";
+          std::string x = opnd ? opnd : "";
+          if (nil_test && opnd && cg_nil_scalar(pn->rvals[2])) return "!" + x + ".none";  // issues/048: the None flag
+          if (nil_test && opnd) return "((void*)" + x + " != 0)";
+          if (nil_test) codegen_fail(pn, "isinstance against a {None, T} value with no operand to test");
+          if (!opnd || !concrete.n) return "0";
+          // A None operand has no tag word: test it first (t11's shape, a
+          // global holding {A, B, None}, segfaulted reading None's tag).
+          std::string r = guard_null ? "(void*)" + x + " != 0 && (0" : "(0";
           std::set<std::string> tested;
           for (Sym *impl : concrete) {
             Vec<Sym *> ms;
             cg_tag_family_members(impl, ms);  // ifa/206: a split family's every tag
             for (Sym *m : ms) {
               std::string tn = cg_tag_name(m);
-              if (!tested.insert(tn).second) continue;
-              fprintf(fp, " || (*(_CG_TypeObject**)(void*)%s) == &%s", opnd, tn.c_str());
+              if (tested.insert(tn).second) r += " || (*(_CG_TypeObject**)(void*)" + x + ") == &" + tn;
             }
           }
-          fputs(");\n", fp);
+          return r + ")";
+        };
+        Vec<Sym *> metas;
+        cg_isinstance_class_arms(pn, metas);  // issues/258: one of several classes
+        std::string e = metas.n ? "" : test(nullptr);
+        for (Sym *m : metas) {
+          Sym *c = cg_class_value_of(m);
+          std::string id = c ? std::string("(void*)&") + cg_class_object_name(c)
+                             : "(void*)(intptr_t)" + std::to_string(2 * m->meta_type->id + 1);
+          if (e.size()) e += " || ";
+          e += std::string("((void*)") + cg_get_string(pn->rvals[3]) + " == " + id + " && (" + test(m) + "))";
         }
+        fprintf(fp, "  %s = %s;\n", cg_get_string(pn->lvals[0]), e.c_str());
       } else {
         fputs("  ;\n", fp);
       }
@@ -2465,6 +2701,13 @@ class CBackendEmitter : public VirtualCGEmitter {
     for (int i = start; i < pn->rvals.n; i++) {
       cchar *s = cg_get_string(pn->rvals[i]);
       if (!s) s = cg_get_string(pn->rvals[i]->sym);
+      // The type operand of a coercion is written as a C type, not as the
+      // class value the same Var is anywhere else (cg_builtin_class_value).
+      if (pn->prim->index == P_prim_coerce && i == start && pn->rvals.n - start == 2) {
+        Sym *t = unalias_type(pn->rvals[i]->sym);
+        if (t && t->is_meta_type && t->meta_type) t = t->meta_type;
+        if (t && t->num_kind) s = c_type(t);
+      }
       assert(s);
       if (comma) fprintf(fp, ", ");
       comma = 1;
@@ -2516,7 +2759,10 @@ class CBackendEmitter : public VirtualCGEmitter {
     // value here was deleted by DCE, and skipping printed the method's
     // result where CPython raises.
     if (!rs) fail("internal error: the None check on the receiver of '%s' has no receiver value (ifa/issues/184)", sel ? sel : "?");
-    fprintf(fp, "  if (!%s) _CG_none_receiver(\"%s\");\n", rs, sel ? sel : "?");
+    // issues/048: a {None, S} receiver is None by its flag.
+    fprintf(fp, cg_nil_scalar(recv) ? "  if (%s.none) _CG_none_receiver(\"%s\");\n"
+                                    : "  if (!%s) _CG_none_receiver(\"%s\");\n",
+            rs, sel ? sel : "?");
   }
 
   void emit_send_call(PNode *pn) override {
@@ -2552,9 +2798,18 @@ class CBackendEmitter : public VirtualCGEmitter {
         if (!formal || !formal->live) continue;
         if (!cg_voidish(formal->type)) continue;
         int i = Position2int(p->pos[0]) - 1;
-        if (i < 0 || i >= pn->rvals.n) continue;
-        Var *actual = pn->rvals[i];
-        if (!actual || !actual->type || !actual->type->num_kind) continue;
+        // A closure supplies the leading arguments (write_send_arg).
+        Sym *clo = closure_fun_type(pn->rvals[0]);
+        Sym *actual = nullptr;
+        if (clo && i < clo->has.n)
+          actual = i >= 0 && clo->has[i] ? clo->has[i]->type : nullptr;
+        else {
+          if (clo) i -= clo->has.n - 1;
+          if (i < 0 || i >= pn->rvals.n) continue;
+          actual = pn->rvals[i] ? pn->rvals[i]->type : nullptr;
+        }
+        if (!actual || !actual->num_kind) continue;
+        if (!clo && cg_builtin_class_value(pn->rvals[i])) continue;  // `int` itself, not a number
         arg_mismatch = true;
         break;
       }
@@ -2573,13 +2828,7 @@ class CBackendEmitter : public VirtualCGEmitter {
         // through void*.
         cchar *lt = c_type(pn->lvals[0]);
         cchar *rt = target->rets.n && target->rets[0] ? c_type(target->rets[0]) : nullptr;
-        if (lt && rt && strcmp(lt, rt)) {
-          bool scalar = cg_repr(pn->lvals[0]).scalar();
-          if (scalar)
-            fprintf(fp, "(%s)", lt);
-          else
-            fprintf(fp, "(%s)(void*)", lt);
-        }
+        if (lt && rt && strcmp(lt, rt)) fputs(result_cast(pn->lvals[0], target).c_str(), fp);
       }
       fputs(cg_get_string(target), fp);
       fputs("(", fp);
@@ -2608,8 +2857,6 @@ class CBackendEmitter : public VirtualCGEmitter {
         // (poly_dispatch_arity_plan). Tuples have no classtag, so each
         // case tests the length header, after a null test for None.
         cchar *lhs = (pn->lvals.n && cg_get_string(pn->lvals[0])) ? cg_get_string(pn->lvals[0]) : nullptr;
-        cchar *ret_type_str = (pn->lvals.n && pn->lvals[0]->type) ? c_type(pn->lvals[0]) : "void*";
-        bool ret_scalar = pn->lvals.n && cg_repr(pn->lvals[0]).scalar();
         for (int ci = 0; ci < arity_cases.n; ci++) {
           ArityDispatchCase *c = arity_cases[ci];
           if (c->tests.n) {
@@ -2646,12 +2893,7 @@ class CBackendEmitter : public VirtualCGEmitter {
           } else
             fputs(ci ? "  else {\n" : "  {\n", fp);
           fputs("    ", fp);
-          if (lhs) {
-            if (ret_scalar)
-              fprintf(fp, "%s = (%s)", lhs, ret_type_str);
-            else
-              fprintf(fp, "%s = (%s)(void*)", lhs, ret_type_str);
-          }
+          if (lhs) fprintf(fp, "%s = %s", lhs, result_cast(pn->lvals[0], c->fun).c_str());
           fprintf(fp, "%s(", cg_get_string(c->fun));
           int wrote_one = 0;
           for (MPosition *p : c->fun->positional_arg_positions) {
@@ -2698,6 +2940,7 @@ class CBackendEmitter : public VirtualCGEmitter {
         Vec<Fun *> class_funs;  // ... and the candidate Fun bound at that slot (issues/025 kanoodle:
                                  // needed to pass this branch's OWN non-receiver arguments -- see emission below)
         Vec<Fun *> plains;   // plain-function partition
+        Vec<Sym *> plain_classes;  // ... and the class value each arm tests, or null (issues/258)
         Fun *nil_fn = nullptr;  // nil-receiver candidate (None method on a nil|record union)
         Vec<Fun *> directs;  // untagged-receiver method candidates (see below)
         // issue 026: pre-pass -- which classes are DIRECTLY, singularly
@@ -2728,6 +2971,19 @@ class CBackendEmitter : public VirtualCGEmitter {
         for (int fi = 0; fi < fns->n && ok; fi++) {
           Fun *fun_val = (*fns)[fi];
           if (!fun_val || !fun_val->sym) { ok = false; break; }
+          int cv_ridx = -1;
+          if (cg_get_string(fun_val) && poly_dispatch_add_class_arms(fun_val, pn, plains, plain_classes, &cv_ridx)) {
+            for (MPosition *p : fun_val->positional_arg_positions) {
+              Var *av = fun_val->args.get(p);
+              if (!av->live) continue;
+              int i = (int)Position2int(p->pos[0]) - 1;
+              if (i < 0 || i >= pn->rvals.n || !cg_get_string(pn->rvals[i]) ||
+                  (strcmp(c_type(av), c_type(pn->rvals[i])) && !cg_dispatch_arg_castable(av, pn->rvals[i])))
+                ok = false;
+            }
+            if (!recv_str) recv_str = cg_get_string(pn->rvals[cv_ridx]);
+            continue;
+          }
           // Classtag route: find the candidate's receiver type --
           // the first formal whose concrete type carries a live
           // field named like the method. Deliberately does NOT
@@ -2804,7 +3060,7 @@ class CBackendEmitter : public VirtualCGEmitter {
                 int i = (int)Position2int(p->pos[0]) - 1;
                 if (i < 0 || i >= pn->rvals.n || !cg_get_string(pn->rvals[i])) { compat = false; break; }
                 cchar *ft = c_type(av), *at = c_type(pn->rvals[i]);
-                if (strcmp(ft, at) && cg_repr(av).scalar() != cg_repr(pn->rvals[i]).scalar()) { compat = false; break; }
+                if (strcmp(ft, at) && !cg_dispatch_arg_castable(av, pn->rvals[i])) { compat = false; break; }
               }
               if (compat) {
                 // All carriers are currently named "__closure__"
@@ -2851,7 +3107,14 @@ class CBackendEmitter : public VirtualCGEmitter {
               added_any = true;
               bool found = false;
               for (int ci = 0; ci < classes.n; ci++)
-                if (cg_tag_family(classes[ci]) == cg_tag_family(rt)) { found = true; break; }
+                if (cg_tag_family(classes[ci]) == cg_tag_family(rt)) {
+              // issues/250: a class attribute holding one of two functions:
+              // the class does not tell which.
+              if ((slots[ci] == -1 || rt_slots[ri] == -1) && !clones_interchangeable(class_funs[ci], fun_val))
+                codegen_fail(pn, "the receiver's class does not decide which of two functions this calls (issues/252)");
+              found = true;
+              break;
+            }
               if (!found) {
                 classes.add(rt);
                 slots.add(rt_slots[ri]);
@@ -2874,10 +3137,11 @@ class CBackendEmitter : public VirtualCGEmitter {
               int i = (int)Position2int(p->pos[0]) - 1;
               if (i < 0 || i >= pn->rvals.n || !cg_get_string(pn->rvals[i])) { compat = false; break; }
               cchar *ft = c_type(av), *at = c_type(pn->rvals[i]);
-              if (strcmp(ft, at) && cg_repr(av).scalar() != cg_repr(pn->rvals[i]).scalar()) { compat = false; break; }
+              if (strcmp(ft, at) && !cg_dispatch_arg_castable(av, pn->rvals[i])) { compat = false; break; }
             }
             if (compat) {
               plains.add(fun_val);
+              plain_classes.add(nullptr);
               continue;
             }
           }
@@ -2904,7 +3168,7 @@ class CBackendEmitter : public VirtualCGEmitter {
               int i = (int)Position2int(p->pos[0]) - 1;
               if (i < 0 || i >= pn->rvals.n || !cg_get_string(pn->rvals[i])) { compat = false; break; }
               cchar *ft = c_type(av), *at = c_type(pn->rvals[i]);
-              if (strcmp(ft, at) && cg_repr(av).scalar() != cg_repr(pn->rvals[i]).scalar()) { compat = false; break; }
+              if (strcmp(ft, at) && !cg_dispatch_arg_castable(av, pn->rvals[i])) { compat = false; break; }
               if (!drecv) drecv = cg_get_string(pn->rvals[i]);
             }
             if (compat) {
@@ -2988,7 +3252,7 @@ class CBackendEmitter : public VirtualCGEmitter {
                 rv = pn->rvals[i];
             bool nil_unclaimed = false;
             Vec<Sym *> unclaimed;
-            poly_dispatch_coverage(pn, rv, nil_fn, classes, plains, directs.n ? directs[0] : nullptr, &nil_unclaimed,
+            poly_dispatch_coverage(pn, rv, nil_fn, classes, plains, plain_classes, directs.n ? directs[0] : nullptr, &nil_unclaimed,
                                    unclaimed);
             if (unclaimed.n) poly_dispatch_refuse_unclaimed(pn, poly_dispatch_selector(pn, fns), unclaimed);
             // None has no such method: CPython's AttributeError, raised
@@ -2997,33 +3261,28 @@ class CBackendEmitter : public VirtualCGEmitter {
           }
           cchar *lhs = (pn->lvals.n && cg_get_string(pn->lvals[0])) ? cg_get_string(pn->lvals[0]) : nullptr;
           cchar *ret_type_str = (pn->lvals.n && pn->lvals[0]->type) ? c_type(pn->lvals[0]) : "void*";
-        bool ret_scalar = pn->lvals.n && cg_repr(pn->lvals[0]).scalar();
           // Each branch's callee returns ITS OWN C type (the nil
           // branch returns _CG_nil_type, an untagged direct returns
           // e.g. _CG_any) while lhs has the UNION's type -- cast the
-          // result like arguments are cast (pointer results detour
-          // through void*).
-          auto emit_lhs = [&]() {
-            if (!lhs) return;
-            if (ret_scalar)
-              fprintf(fp, "%s = (%s)", lhs, ret_type_str);
-            else
-              fprintf(fp, "%s = (%s)(void*)", lhs, ret_type_str);
+          // result by the callee's type, like arguments are cast.
+          auto emit_lhs = [&](Fun *callee) {
+            if (lhs) fprintf(fp, "%s = %s", lhs, result_cast(pn->lvals[0], callee).c_str());
           };
           int nb = 0;
           if (nil_fn) {
             // Null test first: it both selects the None method and
             // keeps the classtag dereferences below null-safe.
-            fprintf(fp, "  if (!%s) {\n", recv_str);
-            fputs("    ", fp);
-            // issues/220: the None method may return a pointer (it only
-            // raises: a property read on None) where lhs is scalar (a bool
-            // field of the other arm, a NamedTuple's). C refuses a pointer
-            // cast straight to a narrower scalar: detour through intptr_t.
-            if (lhs && ret_scalar && nil_fn->rets.n && nil_fn->rets[0] && !cg_repr(nil_fn->rets[0]).scalar())
-              fprintf(fp, "%s = (%s)(intptr_t)", lhs, ret_type_str);
+            // issues/048: a {None, S} receiver is None by its flag.
+            bool recv_opt = false;
+            for (int i = 0; i < pn->rvals.n; i++)
+              if (pn->rvals[i] && cg_get_string(pn->rvals[i]) && !strcmp(cg_get_string(pn->rvals[i]), recv_str))
+                recv_opt = recv_opt || cg_nil_scalar(pn->rvals[i]);
+            if (recv_opt)
+              fprintf(fp, "  if (%s.none) {\n", recv_str);
             else
-              emit_lhs();
+              fprintf(fp, "  if (!%s) {\n", recv_str);
+            fputs("    ", fp);
+            emit_lhs(nil_fn);
             fprintf(fp, "%s(", cg_get_string(nil_fn));
             int wrote_one = 0;
             for (MPosition *p : nil_fn->positional_arg_positions) {
@@ -3035,6 +3294,8 @@ class CBackendEmitter : public VirtualCGEmitter {
               wrote_one = 1;
               if (!strcmp(ft, at) && !pn->rvals[i]->sym->is_fun)
                 fputs(cg_get_string(pn->rvals[i]), fp);
+              else if (cg_nil_scalar(pn->rvals[i]) && av->type == sym_nil_type)
+                fputs("nullptr", fp);  // issues/048: this arm's {None, S} operand is None
               else if (cg_repr(av).scalar())
                 fprintf(fp, "(%s)%s", ft, cg_get_string(pn->rvals[i]));
               else
@@ -3086,15 +3347,22 @@ class CBackendEmitter : public VirtualCGEmitter {
           // classes, each `.go()` site was an 830-arm chain, ~10,000 lines
           // of C per `put_*.go`.
           bool one_slot_call = classes.n > 1 && !plains.n && !directs.n;
-          std::string fnptr0, call0;
+          std::string fnptr0, call0, ret0;
+          Var *lhs_var = pn->lvals.n ? pn->lvals[0] : nullptr;
+          // The result of a slot call, converted when the callee's type is
+          // not the site's.
+          auto emit_slot_lhs = [&](Fun *callee, const std::string &ret) {
+            if (lhs) fprintf(fp, "%s = %s", lhs, ret == ret_type_str ? "" : result_cast(lhs_var, callee).c_str());
+          };
           for (int ci = 0; ci < classes.n && one_slot_call; ci++) {
             if (slots[ci] == -1 || slots[ci] != slots[0]) { one_slot_call = false; break; }
             int at;
             if (ci && cg_layout_mismatch(classes[0], classes[ci], slots[0], &at)) { one_slot_call = false; break; }
             std::string fa, ca;
             slot_call_args(ci, fa, ca);
-            if (!ci) { fnptr0 = fa; call0 = ca; }
-            else if (fa != fnptr0 || ca != call0) one_slot_call = false;
+            std::string ra = slot_ret_type(lhs_var, class_funs[ci], ret_type_str);
+            if (!ci) { fnptr0 = fa; call0 = ca; ret0 = ra; }
+            else if (fa != fnptr0 || ca != call0 || ra != ret0) one_slot_call = false;
           }
           if (one_slot_call) {
             for (int ci = 0; ci < classes.n; ci++) {
@@ -3103,8 +3371,8 @@ class CBackendEmitter : public VirtualCGEmitter {
               cg_note_slot_use(classes[ci], slots[0], 1);
             }
             fputs(nb ? "  else {\n    " : "  {\n    ", fp);
-            if (lhs) fprintf(fp, "%s = ", lhs);
-            fprintf(fp, "((%s(*)(%s))((%s)(void*)%s)->e%d)(%s);\n", ret_type_str, fnptr0.c_str(),
+            emit_slot_lhs(class_funs[0], ret0);
+            fprintf(fp, "((%s(*)(%s))((%s)(void*)%s)->e%d)(%s);\n", ret0.c_str(), fnptr0.c_str(),
                     cg_get_string(classes[0]), recv_str, slots[0], call0.c_str());
             fputs("  }\n", fp);
             return;
@@ -3115,9 +3383,10 @@ class CBackendEmitter : public VirtualCGEmitter {
           // function pointer.
           for (int fi = 0; fi < plains.n; fi++, nb++) {
             Fun *fv = plains[fi];
-            fprintf(fp, "  %sif ((void*)%s == (void*)&%s) {\n", nb ? "else " : "", recv_str, cg_get_string(fv));
+            fprintf(fp, "  %sif ((void*)%s == (void*)&%s) {\n", nb ? "else " : "", recv_str,
+                    plain_classes[fi] ? cg_class_object_name(plain_classes[fi]) : cg_get_string(fv));
             fputs("    ", fp);
-            emit_lhs();
+            emit_lhs(fv);
             fprintf(fp, "%s(", cg_get_string(fv));
             int wrote_one = 0;
             for (MPosition *p : fv->positional_arg_positions) {
@@ -3129,6 +3398,8 @@ class CBackendEmitter : public VirtualCGEmitter {
               wrote_one = 1;
               if (!strcmp(ft, at) && !pn->rvals[i]->sym->is_fun)
                 fputs(cg_get_string(pn->rvals[i]), fp);
+              else if (cg_nil_scalar(pn->rvals[i]) && av->type == sym_nil_type)
+                fputs("nullptr", fp);  // issues/048: this arm's {None, S} operand is None
               else if (cg_repr(av).scalar())
                 fprintf(fp, "(%s)%s", ft, cg_get_string(pn->rvals[i]));
               else
@@ -3158,13 +3429,13 @@ class CBackendEmitter : public VirtualCGEmitter {
               // function-pointer type) rather than emitting a second
               // `lhs = ` prefix.
               Fun *cfun = class_funs[ci];
-              if (lhs) {
-                if (ret_scalar)
-                  fprintf(fp, "%s = (%s)", lhs, ret_type_str);
-                else
-                  fprintf(fp, "%s = (%s)(void*)", lhs, ret_type_str);
-              }
+              emit_lhs(cfun);
               fprintf(fp, "%s(", cg_get_string(cfun));
+              int carrier_slot = cg_class_value_carrier_slot(cfun, pn, classes[ci]);
+              if (carrier_slot >= 0) {
+                cg_note_slot_use(classes[ci], carrier_slot, 1);
+                if (ci < recv_types.n) cg_note_arm_cast(classes[ci], recv_types[ci], carrier_slot);
+              }
               int wrote_one = 0;
               for (MPosition *p : cfun->positional_arg_positions) {
                 Var *av = cfun->args.get(p);
@@ -3173,7 +3444,9 @@ class CBackendEmitter : public VirtualCGEmitter {
                 cchar *ft = c_type(av), *at = c_type(pn->rvals[i]);
                 if (wrote_one) fputs(", ", fp);
                 wrote_one = 1;
-                if (!strcmp(ft, at))
+                if (!i && carrier_slot >= 0)  // issues/251: the receiver holds the function's captured variables
+                  fprintf(fp, "(%s)(void*)((%s)(void*)%s)->e%d", ft, cg_get_string(classes[ci]), recv_str, carrier_slot);
+                else if (!strcmp(ft, at))
                   fputs(cg_get_string(pn->rvals[i]), fp);
                 else if (cg_repr(av).scalar())
                   fprintf(fp, "(%s)%s", ft, cg_get_string(pn->rvals[i]));
@@ -3183,7 +3456,8 @@ class CBackendEmitter : public VirtualCGEmitter {
               fputs(");\n  }\n", fp);
               continue;
             }
-            if (lhs) fprintf(fp, "%s = ", lhs);
+            std::string arm_ret = slot_ret_type(lhs_var, class_funs[ci], ret_type_str);
+            emit_slot_lhs(class_funs[ci], arm_ret);
             // issues/025 kanoodle: this branch used to hardcode the
             // function pointer type to a single `void*` (self) param
             // and pass only the receiver, silently dropping every
@@ -3198,11 +3472,11 @@ class CBackendEmitter : public VirtualCGEmitter {
             // cast like an ordinary call argument.
             std::string fnptr_args, call_args;
             slot_call_args(ci, fnptr_args, call_args);
-            if (ci < recv_types.n) cg_note_blind_cast(classes[ci], recv_types[ci], slots[ci]);
+            if (ci < recv_types.n) cg_note_arm_cast(classes[ci], recv_types[ci], slots[ci]);
             // The classtag dispatch CALLING through the slot -- the read
             // side that makes a method slot necessary at all.
             cg_note_slot_use(classes[ci], slots[ci], 1);
-            fprintf(fp, "((%s(*)(%s))((%s)(void*)%s)->e%d)(%s);\n", ret_type_str, fnptr_args.c_str(),
+            fprintf(fp, "((%s(*)(%s))((%s)(void*)%s)->e%d)(%s);\n", arm_ret.c_str(), fnptr_args.c_str(),
                     cg_get_string(classes[ci]), recv_str, slots[ci], call_args.c_str());
             fputs("  }\n", fp);
           }
@@ -3213,7 +3487,7 @@ class CBackendEmitter : public VirtualCGEmitter {
             Fun *fv = directs[0];
             fputs(nb ? "  else {\n" : "  {\n", fp);
             fputs("    ", fp);
-            emit_lhs();
+            emit_lhs(fv);
             fprintf(fp, "%s(", cg_get_string(fv));
             int wrote_one = 0;
             for (MPosition *p : fv->positional_arg_positions) {
@@ -3225,6 +3499,8 @@ class CBackendEmitter : public VirtualCGEmitter {
               wrote_one = 1;
               if (!strcmp(ft, at) && !pn->rvals[i]->sym->is_fun)
                 fputs(cg_get_string(pn->rvals[i]), fp);
+              else if (cg_nil_scalar(pn->rvals[i]) && av->type == sym_nil_type)
+                fputs("nullptr", fp);  // issues/048: this arm's {None, S} operand is None
               else if (cg_repr(av).scalar())
                 fprintf(fp, "(%s)%s", ft, cg_get_string(pn->rvals[i]));
               else
@@ -3338,14 +3614,15 @@ static void write_c_pnode(FILE *fp, FA *fa, Fun *f, PNode *n, Vec<PNode *> &done
     case Code_IF:
       if (n->live && n->fa_live) {
         int only_succ = cg_const_if_successor(fa, n);
-        if (only_succ == 0) {
-          do_phy_nodes(fp, n, 0);
-          do_phi_nodes(fp, n, 0);
-          if (done.set_add(n->cfg_succ[0])) write_c_pnode(fp, fa, f, n->cfg_succ[0], done);
-        } else if (only_succ == 1) {
-          do_phy_nodes(fp, n, 1);
-          do_phi_nodes(fp, n, 1);
-          if (done.set_add(n->cfg_succ[1])) write_c_pnode(fp, fa, f, n->cfg_succ[1], done);
+        if (only_succ == 0 || only_succ == 1) {
+          do_phy_nodes(fp, n, only_succ);
+          do_phi_nodes(fp, n, only_succ);
+          // The taken block may be another branch's target too (the tests of
+          // an `and` / `or`) and written already: jump to it.
+          if (done.set_add(n->cfg_succ[only_succ]))
+            write_c_pnode(fp, fa, f, n->cfg_succ[only_succ], done);
+          else
+            emit_goto_or_trap(fp, n, n->cfg_succ[only_succ], n->code->label[only_succ]->id);
         } else {
           // ifa/049: after a call that can only raise, FA keeps only the
           // exception check's pending branch. The other one never runs; emit
@@ -3617,7 +3894,11 @@ static void write_c(FILE *fp, FA *fa, Fun *f, Vec<Var *> *globals = 0) {
     fputs("  });\n", fp);
     fputs("  _CG_Generator __g_1014 = (*__coro_1014)();\n", fp);
     // issues/114: cast to the function's own (FA-inferred) return
-    // type, which is no longer necessarily _CG_int64.
+    // type, which is no longer necessarily _CG_int64. That type may be
+    // too narrow for an address (a bool), so the handle also goes out
+    // whole through _CG_generator_last, which the wrapper's
+    // _CG_generator_handle reads (pyc_c_runtime.h).
+    fputs("  _CG_generator_last = (long long)(uintptr_t)__g_1014.handle.address();\n", fp);
     fprintf(fp, "  return (%s)(uintptr_t)__g_1014.handle.address();\n", c_type(f->rets[0]));
   }
   fputs("}\n", fp);
@@ -3636,6 +3917,7 @@ static void build_type_strings(FILE *fp, FA *fa, Vec<Var *> &globals) {
 // build builtin map
   cg_name_builtin_types(fa);
   cg_plan_unset_fields(fa);  // issues/219: before any record is laid out
+  cg_plan_shared_layout(fa);  // pyc issues/225: likewise
   // assign functions a C type string
   // Assign each live Fun a cg_string (with /*name*/ annotation, the
   // C-backend convention) and collect their sym->var into globals.
@@ -3690,6 +3972,11 @@ static void build_type_strings(FILE *fp, FA *fa, Vec<Var *> &globals) {
           // FA clones keep working). All other field accesses are
           // by eN member NAME, so the extra leading member is
           // layout-transparent to them.
+          // pyc issues/225: a class in a shared layout (cg_plan_shared_layout)
+          // holds its own prefix in a union padded to the set's one size K;
+          // its shared fields follow, at K in every class of the set.
+          bool shared_layout = cg_layout_planned(s);
+          if (shared_layout) fputs("  union {\n  struct {\n", fp);
           if (cg_has_classtag(s)) fputs("  _CG_TypeObject *__pyc_tag;\n", fp);
           // Issue 026: emit only live fields, keeping the
           // has-index `i` as the eN suffix.  Dead fields
@@ -3699,7 +3986,21 @@ static void build_type_strings(FILE *fp, FA *fa, Vec<Var *> &globals) {
           // elide accesses to dead fields (via
           // cg_field_live).  The struct definition and
           // field-access codegen stay consistent.
-          for (int i = 0; i < s->has.n; i++) {
+          // pyc issues/225: in the shared-offset plan's order
+          // (cg_plan_shared_layout); a pad holds a shared field's place in a
+          // class that lacks it. Access is by name, so only offsets move.
+          if (cg_layout_words_first(s)) fprintf(fp, "  unsigned long long __pyc_set[%d];\n", cg_unset_words(s));
+          for (int k = 0; k < cg_layout_n(s); k++) {
+            Sym *pad = nullptr;
+            int i = cg_layout_entry(s, k, &pad);
+            if (i == -2) {  // the prefix ends: pad it to K
+              fprintf(fp, "  };\n  char __pyc_pfx[%d];\n  };\n  char __pyc_shared[0];\n", cg_layout_tail_bytes(s));
+              continue;
+            }
+            if (i < 0) {  // a moved member's hole, or a shared field this class lacks
+              fprintf(fp, "  %s __pyc_pad%d;\n", c_type(pad), k);
+              continue;
+            }
             // ifa/issues/055: a dead field gets a PLACEHOLDER member
             // rather than a gap. Skipping it entirely relies on every
             // access site eliding the same field by the same test, and
@@ -3741,13 +4042,17 @@ static void build_type_strings(FILE *fp, FA *fa, Vec<Var *> &globals) {
           // issues/219: one "set" bit per field that may be read unset;
           // clear in the prototype (GC_MALLOC zeroes it), and copied with
           // it into each instance. Last, so no field moves.
-          if (int w = cg_unset_words(s)) fprintf(fp, "  unsigned long long __pyc_set[%d];\n", w);
+          if (int w = cg_unset_words(s); w && !cg_layout_words_first(s))
+            fprintf(fp, "  unsigned long long __pyc_set[%d];\n", w);
           if (s->is_vector) {
             fputs("  ", fp);
             fputs(c_type(s->element), fp);
             fprintf(fp, " v[0];");
           }
           fprintf(fp, "};\n");
+          if (shared_layout)
+            fprintf(fp, "_Static_assert(__builtin_offsetof(struct _CG_s%d, __pyc_shared) == %d, \"pyc shared layout\");\n",
+                    s->id, cg_layout_tail_bytes(s));
         }
       }
     }
@@ -3801,26 +4106,12 @@ static void build_type_strings(FILE *fp, FA *fa, Vec<Var *> &globals) {
       fprintf(fp, "_CG_TUPLE_TO_LIST_FUN(%d, %d);\n", s->id, s->has.n);
   }
 }
-// A builtin class used as a value (`x = list`, `list` folded into a call
-// by FA, an operand of `is`) has no class object (cg_class_value_of), and
-// was printed as its bare name, undeclared in C. Its value is an odd
-// integer per class: never null (a class is truthy), never an object's
-// address, equal only to itself, and writable at any use without a
-// declaration. The Var is the class's meta sym, or the class sym itself
-// (`list` written directly), typed by the meta or by the class.
+// cg_builtin_class_id, as C text; nullptr for any other Var.
 cchar *cg_builtin_class_value(Var *v) {
-  Sym *s = unalias_type(v->sym);
-  if (!s || cg_class_value_of(s)) return nullptr;
-  // A numeric type's bare name is also its C typedef, which coercion
-  // writes as a type (`_CG_prim_coerce(int64, x)`); those stay names.
-  Sym *base = s->is_meta_type && s->meta_type ? s->meta_type : s;
-  if (base->num_kind) return nullptr;
-  if (!(s->is_meta_type ||
-        (s->type_kind != Type_NONE && s->meta_type && v->type && (v->type->is_meta_type || v->type == s))))
-    return nullptr;
-  Sym *k = s->is_meta_type && s->meta_type ? s->meta_type : s;
+  int id = cg_builtin_class_id(v);
+  if (!id) return nullptr;
   char ss[100];
-  snprintf(ss, sizeof(ss), "((_CG_any)(intptr_t)%d)", 2 * k->id + 1);
+  snprintf(ss, sizeof(ss), "((_CG_any)(intptr_t)%d)", id);
   return dupstr(ss);
 }
 
@@ -3850,7 +4141,10 @@ void c_codegen_print_c(FILE *fp, FA *fa, Fun *init) {
     }
     if (!v->live) continue;
     if (v->sym == sym_nil || v->type == sym_nil_type) {
-      cg_set_string(v, "NULL");
+      // `nullptr`, not `NULL`: clang's NULL is a `long`, which would build
+      // a `{None, int64}` _CG_opt as the int 0 (issues/048). nullptr
+      // converts only to pointers and to _CG_opt's None.
+      cg_set_string(v, "nullptr");
       continue;
     }
     // issues/219: a class used as a value is its class object's address.

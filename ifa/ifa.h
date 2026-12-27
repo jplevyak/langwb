@@ -124,6 +124,9 @@ class IFACallbacks : public gc {
   // function made from one lambda).
   virtual Var *narrowing_test(PNode *def, Sym **arg) { return nullptr; }
   virtual bool narrowing_test_holds(Sym *arg, CreationSet *cs) { return true; }
+  // For `has_attr` (issues/263): does an object of type `t` have an attribute
+  // `name` that is neither a field nor a method (pyc: a property)?
+  virtual bool has_computed_member(Sym *t, cchar *name) { return false; }
   virtual int formal_to_generic(Sym *s, Sym **ret_generic, int *ret_bind_to_value) { return false; }
   virtual Sym *instantiate(Sym *, Map<Sym *, Sym *> &substitutions) { return 0; }
   virtual Fun *order_wrapper(Fun *, Map<MPosition *, MPosition *> &substitutions) { return 0; }
@@ -191,6 +194,10 @@ class IFACallbacks : public gc {
   // Must be conservative: an unrecognized pattern or unresolved call
   // info returns nullptr, never a forced (and possibly wrong) type.
   virtual AType *provably_constant_isinstance(AVar *operand_av, EntrySet *es, PNode *send_pnode) { return nullptr; }
+  // issues/229: the name of class `s` as the LANGUAGE spells it (`__name__`,
+  // a class's repr). ifa's own names are the representation's: the class of
+  // 3 is `int64` here and `int` in Python.
+  virtual cchar *class_display_name(Sym *s);  // default: its name (fa_prims.cc)
   // issues/175: does `f` resume a generator body (run it to its next
   // yield) by a means FA has no edge for -- a runtime call? An exception a
   // generator body raises leaves through whatever resumed it, not through

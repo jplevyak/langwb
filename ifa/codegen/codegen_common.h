@@ -49,6 +49,9 @@ int is_closure_var(Var *v);
 // assign_type_cg_strings_pass2), so call sites unpack it the
 // same way as a plain closure. See issues/002 Case B.
 Sym *closure_fun_type(Var *v);
+// The closure type of `v` when `index` is a constant that names one of its
+// parts (function, then captures), else null.
+Sym *closure_const_slot(Var *v, Var *index);
 
 // ifa/130 A3: a class tag's identity is the CLASS, not its name. Clones of
 // one class share a tag (the slot pointer tells them apart); unrelated
@@ -66,6 +69,14 @@ cchar *cg_tag_name(Sym *t);
 // returns the class a meta Sym or class Sym denotes as a value, or null when
 // it is not a user class (builtin classes have no class object yet).
 Sym *cg_class_value_of(Sym *s);
+// The class a Var holds as a value, builtin or not, when it can be only one.
+Sym *cg_builtin_class_named(Var *v);
+// The value of a builtin class used as a value (`x = list`, `[int, str]`, an
+// operand of `is`), or 0 when `v` holds none. Such a class has no class
+// object (cg_class_value_of). Its value is an odd integer per class: never
+// null (a class is truthy), never an object's address, and equal only to
+// itself. The Var names the class or its meta sym, or FA folded it to one.
+int cg_builtin_class_id(Var *v);
 // issues/220: the kind a `make` builds. A type named in place, or, when the
 // operand is a class value (a constructor's `cls`), that class: each
 // contour sees one class, the analysis having split it per argument type.
@@ -82,6 +93,11 @@ Sym *cg_typeof_plan(Sym *xtype, bool *by_tag, cchar **why);
 // names a class, or is one class (its name is a constant), else *dynamic when c is a union of
 // user classes (read from the class object); null with a reason otherwise.
 Sym *cg_class_name_plan(Var *c, bool *dynamic, cchar **why);
+// How `issubclass(c, B)`, or with a tuple of classes, reads at run time
+// (pyc issues/234): 0 or 1 when every class c may be answers alike, else -1
+// with the classes c may be that are subclasses. c is compared with each: a
+// class value is one object. A reason in *why when it cannot be compiled.
+int cg_issubclass_plan(PNode *pn, Vec<Sym *> &subclasses, cchar **why);
 // ifa/206 step 2: a class whose clones must be told apart at run time.
 // Clones share their family's tag until a field READ through a union
 // receiver finds two of them disagreeing in layout or representation at the
@@ -107,6 +123,15 @@ bool cg_tag_is_concrete(Sym *t);
 // its arm's tag is read through the arm's layout, and that cast is recorded
 // as an obligation of the read in `f`.
 bool cg_union_read_arms(Fun *f, Sym *recv, cchar *symbol, Vec<Sym *> &members, Vec<int> &slots);
+// The same for a STORE (pyc issues/closed/244). True when no one member's
+// layout can store the field into every class of the union: `members` are
+// then the classes whose field is live, each stored through its own layout
+// where the object's tag is its own; a class whose field is dead is skipped.
+bool cg_union_store_arms(Fun *f, Sym *recv, cchar *symbol, Vec<Sym *> &members, Vec<int> &slots);
+// issues/196: the members of `dst` a clone or copy from `src` must store
+// again, converted from `src`'s own member, because the copied bytes are
+// not readable through `dst`'s layout there.
+void cg_copy_reconvert_slots(Sym *src, Sym *dst, Vec<int> &slots);
 // issues/173 #1: decide `isinstance(x, cls)` for a test the analysis did
 // not fold, from the members of x's type. Returns 1 or 0 when every member
 // gives the same answer, else -1 with `concrete` set to the tagged
@@ -119,6 +144,20 @@ bool cg_union_read_arms(Fun *f, Sym *recv, cchar *symbol, Vec<Sym *> &members, V
 // Returns 2 when the members that are not instances are exactly None: the
 // test is then `x is not None`, a null-pointer compare, tag or no tag.
 int cg_isinstance_tag_targets(PNode *pn, Sym *cls_type, Vec<Sym *> &concrete);
+// The whole run-time test of an `isinstance` send (rvals[2] the operand,
+// rvals[3] the class operand). The class operand is one class, or a tuple
+// of classes, nested as CPython allows (pyc issues/224): x is an instance
+// when some class accepts it. Returns 1 or 0 when the answer is the same
+// for every value, else -1 with the test: `x is not None` when `nil_test`
+// (and `concrete` empty), else a class-tag compare against each of
+// `concrete`. `guard_null` says the operand may be None, which has no tag
+// to read: the tag compare must then be guarded by `x != NULL`. Refuses as
+// cg_isinstance_tag_targets does.
+int cg_isinstance_plan(PNode *pn, bool &nil_test, bool &guard_null, Vec<Sym *> &concrete, Sym *meta = nullptr);
+// pyc issues/258: the class operand is one of several classes: their meta
+// types, each planned alone (cg_isinstance_plan's `meta`) and joined by a test
+// of which one the operand is. Empty when it is one class or a tuple.
+void cg_isinstance_class_arms(PNode *pn, Vec<Sym *> &metas);
 
 // Is field i of record s live (present in the emitted struct)?
 // Shared by struct emission, field access elision, and the
@@ -134,9 +173,20 @@ void cg_elide_unread_slots(FA *fa);
 // one that has the field, else the first that is not None. Not a union:
 // `obj` itself.
 Sym *resolve_union_receiver(Sym *obj, cchar *symbol);
+// The same for a STORE: a member whose field is live, if any is. One store
+// serves every member, so it is dead only when no member's field is read
+// (pyc issues/closed/244).
+Sym *resolve_union_store(Sym *obj, cchar *symbol);
 // issues/184: the prototype global of the class a class value (a receiver
 // typed by a META type) names -- where `cls.attr` is read -- or null.
 Var *cg_meta_proto_var(Sym *meta);
+// pyc issues/258: an attribute read through a value that is one of several
+// classes (`for c in [A, B]: c.n`). One arm per class: `classes[i]`'s class
+// object is what the value is compared with, `protos[i]` the prototype its
+// attribute is read from, at `slots[i]`. False when the receiver is not one;
+// `why` is set when it is and cannot be read.
+bool cg_class_read_arms(Sym *recv, cchar *symbol, Vec<Sym *> &classes, Vec<Var *> &protos, Vec<int> &slots,
+                        std::string &why);
 Var *cg_tuple_instance_proto_var(Sym *obj);  // issues/220: a NamedTuple instance's class
 void cg_note_slot_use(Sym *t, int i, int is_read);
 
@@ -164,6 +214,8 @@ bool cg_if_traps_unresolved(FA *fa, PNode *n);
 // reads through a layout that disagrees with the object's own.
 void cg_note_blind_cast_1(Sym *cast_to, Sym *actual, int slot);
 void cg_note_blind_cast(Sym *cast_to, Sym *actual, int slot);
+void cg_note_arm_cast(Sym *cast_to, Sym *actual, int slot);
+int cg_method_slot(Sym *ct, cchar *name, bool fn_only = false);  // the member holding method `name`  // the cast in a class-tag arm
 void cg_check_layout_contract();
 // ifa/206: a field READ or WRITE through `cast_to`'s layout, in function
 // `f`, of the object in `recv`. Unlike a whole-layout cast, the accessed
@@ -189,6 +241,20 @@ cchar *cg_member_ctype(Sym *s, int i);
 // Why reading `b` through `a`'s layout at `slot` is unsound (nullptr if
 // sound); `*at` is the first disagreeing member.
 cchar *cg_layout_mismatch(Sym *a, Sym *b, int slot, int *at);
+// pyc issues/225: the shared-offset layout plan (codegen_common.cc). Both
+// backends emit a record's members in this order: entry k is has-index
+// cg_layout_entry(s, k, &pad), or -1 for a pad of `pad`'s type.
+void cg_plan_shared_layout(FA *fa);
+int cg_layout_n(Sym *s);
+int cg_layout_entry(Sym *s, int k, Sym **pad);
+int cg_layout_pos(Sym *s, int i);
+bool cg_layout_kind_agrees(Sym *a, Sym *b, int slot);
+// cg_layout_entry returns -2 for the TAIL: the prefix region ends there, at
+// cg_layout_tail_bytes(s) from the start. Field i's issues/219 bit.
+bool cg_layout_words_first(Sym *t);
+bool cg_layout_planned(Sym *s);
+int cg_layout_tail_bytes(Sym *s);
+int cg_unset_bit(Sym *t, int i);
 
 // ifa/issues/124: `--refuse-imprecise`. Declared here, not in cg.cc, so
 // the LLVM backend can run the same check -- it shares the cg
@@ -299,6 +365,7 @@ void poly_dispatch_directly_owned(Vec<Fun *> *candidates, Vec<cchar *> &out);
 // through the same Fun. No-op (appends nothing) if `candidate`'s Sym
 // has no name: unnamed/lambda candidates never take the classtag
 // route.
+int cg_class_value_carrier_slot(Fun *candidate, PNode *pn, Sym *cls);
 void poly_dispatch_classtag_targets(Fun *candidate, PNode *pn, Vec<cchar *> &directly_owned, Vec<Sym *> &classes,
                                      Vec<int> &slots, Vec<int> &rval_idxs);
 
@@ -306,6 +373,16 @@ void poly_dispatch_classtag_targets(Fun *candidate, PNode *pn, Vec<cchar *> &dir
 // sym_nil_type? If so, returns true and sets *rval_idx to that
 // formal's call-site operand index.
 bool poly_dispatch_is_nil_receiver(Fun *candidate, PNode *pn, int *rval_idx);
+// pyc issues/258: a class value (`c(9)`, `c.make()`, c one of several
+// classes) is the address of its class object. If `candidate` is dispatched on
+// one, appends the classes it accepts and sets *rval_idx to the receiver's
+// operand; its arms compare the address, as a plain function's do.
+bool poly_dispatch_class_values(Fun *candidate, PNode *pn, Vec<Sym *> &classes, int *rval_idx);
+// Adds `candidate`'s class value arms to `plains`, with the class each one tests
+// in the parallel `plain_classes` (null for a plain function). Two functions for
+// one class are refused, unless they are interchangeable clones.
+bool poly_dispatch_add_class_arms(Fun *candidate, PNode *pn, Vec<Fun *> &plains, Vec<Sym *> &plain_classes,
+                                  int *rval_idx);
 // ifa/102 step 3: does a classtag dispatch claim every member of its
 // receiver's union? Each member must be claimed by the None arm
 // (`nil_fn`), a tag compare over `classes` (their tag families), a plain
@@ -314,7 +391,7 @@ bool poly_dispatch_is_nil_receiver(Fun *candidate, PNode *pn, int *rval_idx);
 // AttributeError (*nil_unclaimed: the caller emits the None check, as a
 // direct call does, ifa/165); anything else unclaimed is returned in
 // `unclaimed`, and the caller refuses the compile.
-void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &classes, Vec<Fun *> &plains, Fun *direct,
+void poly_dispatch_coverage(PNode *pn, Var *recv, Fun *nil_fn, Vec<Sym *> &classes, Vec<Fun *> &plains, Vec<Sym *> &plain_classes, Fun *direct,
                             bool *nil_unclaimed, Vec<Sym *> &unclaimed);
 // The selector the None check reports: the send's selector symbol, or the
 // candidates' method name for a closure-call shape.

@@ -173,6 +173,82 @@ static void mark_live_avars(FA *fa) {
             if (!av->live) mark_live_avar(av);
           }
         }
+        // issues/223: the operand that chooses may be an ARGUMENT, not
+        // rvals[0]: clones of one function split by an argument's class
+        // (poly_dispatch_class_plan) or tuple layout (the arity plan) are
+        // chosen by testing that argument at the call site. Each clone may
+        // have folded the formal to a constant and stopped reading it, as
+        // `f(n)` does when every A's `value` is a literal, which left the
+        // tested operand dead and the test reading `null`. So keep live
+        // every argument at which the candidates' formals differ in type:
+        // that is exactly what any dispatch could test there.
+        // pyc issues/225: a method call `self.visit(child)` is still the
+        // closure call `[closure, child]` here; formal positions index the
+        // direct send `[visit, self, child]` the inliner rewrites it to
+        // (nil_receiver_var's mapping), so look through the closure.
+        Vec<Var *> direct;
+        direct_send_rvals(p, direct);
+        // pyc issues/254: a direct send (`o + 2`) reads no attribute, but
+        // its dispatch calls through the slot of the selector's name in each
+        // receiver class, so that slot is read here. `o.__add__(2)` has the
+        // attribute read that marks it.
+        // One class, or one and None, needs no slot: a null test and a
+        // direct call decide it.
+        Map<cchar *, Vec<CreationSet *> *> recvs;
+        auto add_receivers = [&](cchar *selector, AVar *a) {
+          Vec<CreationSet *> *r = recvs.get(selector);
+          if (!r) recvs.put(selector, (r = new Vec<CreationSet *>));
+          for (CreationSet *cs : a->out->sorted)
+            if (cs && cs->sym && !cs->sym->is_meta_type && cs->type && cs->type->type_kind == Type_RECORD && !r->in(cs))
+              r->add(cs);
+        };
+        if (p->rvals[0]->sym && p->rvals[0]->sym->is_symbol && p->rvals.n > 1) {
+          form_AVarMapElem(x, p->rvals[1]->avars) add_receivers(p->rvals[0]->sym->name, x->value);
+        } else {
+          // pyc issues/255: a bound method kept as a value. The object it
+          // holds decides, so the closure must keep it even when no method
+          // reads its `self` (split_callees loads it). And its
+          // first part, which says which method it is (issues/260).
+          form_AVarMapElem(x, p->rvals[0]->avars) for (CreationSet *cs : x->value->out->sorted) {
+            if (!cs || cs->sym != sym_closure || !cs->vars.n || cs->vars[0]->out->sorted.n != 1) continue;
+            Sym *s = cs->vars[0]->out->sorted[0]->sym;
+            if (!s) continue;
+            if (!cs->vars[0]->live) mark_live_avar(cs->vars[0]);
+            if (!s->is_symbol || cs->vars.n != 2) continue;
+            if (!cs->vars[1]->live) mark_live_avar(cs->vars[1]);
+            add_receivers(s->name, cs->vars[1]);
+          }
+        }
+        for (int i = 0; i < recvs.n; i++) {
+          if (!recvs[i].key) continue;
+          Vec<Sym *> classes;
+          for (CreationSet *cs : *recvs[i].value) if (!classes.in(cs->sym)) classes.add(cs->sym);
+          if (classes.n > 1)
+            for (CreationSet *cs : *recvs[i].value) {
+              AVar *iv = cs->var_map.get(recvs[i].key);
+              if (iv && !iv->live) mark_live_avar(iv);
+            }
+        }
+        for (MPosition *pos : calls->v[0]->positional_arg_positions) {
+          if (pos->pos.n != 1) continue;
+          int i = (int)Position2int(pos->pos[0]) - 1;
+          if (i <= 0 || i >= direct.n) continue;
+          Var *a = direct[i];
+          if (!a || a->constant || (a->sym && a->sym->is_symbol)) continue;
+          Sym *t0 = nullptr;
+          bool differ = false;
+          for (Fun *c : *calls) {
+            Var *fv = c ? c->args.get(pos) : nullptr;
+            Sym *t = fv ? fv->type : nullptr;
+            if (c == calls->v[0]) t0 = t;
+            else if (t != t0) differ = true;
+          }
+          if (!differ) continue;
+          form_AVarMapElem(x, a->avars) {
+            AVar *av = x->value;
+            if (!av->live) mark_live_avar(av);
+          }
+        }
       }
       // ifa/issues/165: a receiver that may be None, sent a method None
       // does not have, is checked by codegen at the call site -- so it must
@@ -406,6 +482,13 @@ static void mark_live_pnodes(FA *fa) {
               for (PNode *x : f->fa_all_PNodes)  // potentially expensive
                   if (x->live) if (x->dom->is_dominated_by(p->dom))
                       for (PNode *s : p->cfg_succ) if (!x->dom->is_dominated_by(s->dom)) goto Live;
+              // The rule above misses a block another branch also reaches:
+              // in `if a or b: S`, b's test does not dominate S, yet S runs
+              // or not by it. S is control dependent on p exactly when p is
+              // in S's reverse dominance frontier.
+              if (p->rdom)
+                for (PNode *x : f->fa_all_PNodes)
+                  if (x->live && x->rdom && x->rdom->front.in(p->rdom)) goto Live;
               break;
           }
         continue;  // handle fall through non-live

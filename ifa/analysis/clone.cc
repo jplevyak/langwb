@@ -9,6 +9,7 @@
 #include "builtin.h"
 #include "fa.h"
 #include "fun.h"
+#include "repr.h"
 #include "if1.h"
 #include "ifa.h"
 #include "ifadefs.h"
@@ -114,7 +115,7 @@ Sym *to_basic_type(Sym *t) {
   return 0;
 }
 
-static Sym *to_concrete_type(Sym *t) {
+Sym *to_concrete_type(Sym *t) {
   if (!t) return nullptr;
   if (t->type) t = t->type;
   if (t->is_symbol) return sym_symbol;
@@ -211,6 +212,68 @@ static int prefix_layout_enabled() {
   static int e = -1;
   if (e < 0) e = getenv("PYC_PREFIX_LAYOUT") ? atoi(getenv("PYC_PREFIX_LAYOUT")) : 1;
   return e;
+}
+
+// The bytes per element of a list's array, 0 when nothing is known of it. A
+// literal's positions all take `{None, S}` when it holds both
+// (compute_member_types), whatever its element's type says.
+static int list_elem_width(CreationSet *cs) {
+  Sym *scalar = nullptr;
+  bool nil = false, other = false;
+  auto scan = [&](AVar *av) {
+    if (!av || !av->out) return;
+    for (CreationSet *x : *av->out->type) if (x && x->sym) {
+      Sym *t = to_concrete_type(x->sym);
+      if (repr_is_unit(t)) nil = true;
+      else if (t->num_kind && (!scalar || scalar == t)) scalar = t;
+      else other = true;
+    }
+  };
+  scan(get_element_avar(cs));
+  for (AVar *av : cs->vars) scan(av);
+  if (other) return sizeof(void *);
+  if (!scalar) return nil ? sizeof(void *) : 0;
+  return nil ? 2 * scalar->size : scalar->size;
+}
+
+// issues/241: may one function read both of these containers? They are of one
+// class, so its members say nothing: a list of int and a `[None, 4]` differ in
+// the size of an element, and two tuples in where a position is. The value
+// read can still have one type in both (`[None, 4][1]` is an int), so the
+// check of each variable's type does not keep them apart.
+static bool same_container_layout(CreationSet *x, CreationSet *y) {
+  if (x == y || x->equiv == y->equiv || !x->sym->element || !y->sym->element) return true;
+  if (!is_tuple_instance_cs(x)) {
+    int wx = list_elem_width(x), wy = list_elem_width(y);
+    return !wx || !wy || wx == wy;
+  }
+  int n = x->vars.n < y->vars.n ? x->vars.n : y->vars.n;
+  for (int i = 0; i < n; i++)
+    if (x->vars[i] && y->vars[i] && x->vars[i]->ivar_offset != y->vars[i]->ivar_offset) return false;
+  return true;
+}
+
+// Asked of the containers a primitive reads or writes into, not of one it only
+// passes on: an `xs[i] = v` whose `v` is a list of either kind is one function.
+static bool same_operand_layouts(PNode *n, EntrySet *a, EntrySet *b) {
+  int last = n->rvals.n;
+  switch (n->prim->index) {
+    case P_prim_reply:
+    case P_prim_make:
+    case P_prim_setter:
+    case P_prim_merge:
+    case P_prim_merge_in: return true;
+    case P_prim_set_index_object: last--; break;  // the value stored
+    default: break;
+  }
+  for (int i = 0; i < last; i++) {
+    AVar *va = make_AVar(n->rvals[i], a), *vb = make_AVar(n->rvals[i], b);
+    if (va == vb || !va->out || !vb->out || va->out == vb->out) continue;
+    for (CreationSet *x : *va->out) if (x && x->sym && x->sym->element)
+      for (CreationSet *y : *vb->out)
+        if (y && y->sym == x->sym && !same_container_layout(x, y)) return false;
+  }
+  return true;
 }
 
 static int equivalent_es_vars(Var *v, EntrySet *a, EntrySet *b) {
@@ -487,6 +550,7 @@ inline int ES_FN::equivalent(EntrySet *a, EntrySet *b) {
         return 0;
       }
     }
+    if (n->prim && !same_operand_layouts(n, a, b)) return 0;  // issues/241
     if (n->prim) {
       switch (n->prim->index) {
         default:
@@ -1059,6 +1123,80 @@ static void apply_prefix_layout(Vec<Vec<Sym *> *> &groups) {
   }
 }
 
+// ifa/217: tuple CreationSets that reach one AVar are read by the same
+// code, so they must agree on each position's representation. Where the
+// union at position i over such a group is {None, S} -- one tuple holds
+// None there, another a number, or one holds {None, S} -- position i is laid
+// out as {None, S} in every member, and a read over the union finds the
+// same field at the same offset in each. A representation decision (what
+// the target can hold), not a split or a merge: every CreationSet keeps
+// its identity and its own types.
+//
+// Keyed by the position's AVar (cs->vars[i]); read by determine_layouts
+// (the size) and compute_member_types (the struct member's type).
+static std::unordered_map<AVar *, Sym *> tuple_position_opt;
+
+static void unify_tuple_positions() {
+  tuple_position_opt.clear();
+  std::unordered_map<CreationSet *, CreationSet *> parent;
+  auto find = [&](CreationSet *c) {
+    while (parent[c] != c) c = parent[c] = parent[parent[c]];
+    return c;
+  };
+  auto visit = [&](AVar *av) {
+    if (!av || !av->out) return;
+    CreationSet *first = nullptr;
+    for (CreationSet *cs : av->out->sorted) {
+      if (!cs || !is_tuple_instance_cs(cs)) continue;
+      if (!parent.count(cs)) parent[cs] = cs;
+      if (!first)
+        first = cs;
+      else {
+        CreationSet *a = find(first), *b = find(cs);
+        if (a != b) parent[b] = a;
+      }
+    }
+  };
+  for (Fun *f : fa->funs)
+    for (Var *v : f->fa_all_Vars)
+      for (int i = 0; i < v->avars.n; i++)
+        if (v->avars[i].key && v->avars[i].value) visit(v->avars[i].value);
+  for (CreationSet *cs : fa->css)
+    if (cs) {
+      for (AVar *iv : cs->vars) visit(iv);
+      visit(get_element_avar(cs));
+    }
+  std::unordered_map<CreationSet *, Vec<CreationSet *>> groups;
+  for (auto &kv : parent) groups[find(kv.first)].add(kv.first);
+  for (auto &g : groups) {
+    Vec<CreationSet *> &members = g.second;
+    if (members.n < 2) continue;
+    int width = 0;
+    for (CreationSet *cs : members) width = std::max(width, cs->vars.n);
+    for (int i = 0; i < width; i++) {
+      Sym *scalar = nullptr;
+      bool nil = false, other = false;
+      for (CreationSet *cs : members) {
+        if (i >= cs->vars.n || !cs->vars[i] || !cs->vars[i]->out) continue;
+        for (CreationSet *x : cs->vars[i]->out->sorted) {
+          if (!x || !x->sym) continue;
+          Sym *t = x->sym->is_constant && x->sym->type ? x->sym->type : x->sym;
+          if (t == sym_nil_type)
+            nil = true;
+          else if (t->num_kind) {
+            if (scalar && scalar != t) other = true;
+            scalar = t;
+          } else
+            other = true;
+        }
+      }
+      if (!nil || !scalar || other) continue;
+      for (CreationSet *cs : members)
+        if (i < cs->vars.n && cs->vars[i]) tuple_position_opt[cs->vars[i]] = scalar;
+    }
+  }
+}
+
 static void determine_layouts() {
   // ifa/issues/123: measure which hierarchies need a common base prefix
   // (probe-only for now -- nothing consumes `prefix_groups` yet).
@@ -1112,38 +1250,37 @@ static void determine_layouts() {
       });
     for (AVar *iv : ordered) {
       unsigned int size = 0, alignment = 0;
-      // issues/118 (PYC_WIDEN_UNION_FIELD, default OFF -- MEASURED
-      // INSUFFICIENT, kept to record where the wall actually is).
-      //
-      // The theory: a slot mixing a NARROW INTEGER with a pointer-sized
-      // member ought to be representable, since an integer and a pointer
-      // round-trip bit-for-bit -- which is exactly how {None, int64}
-      // already works (see float_ct's note in codegen/cg.cc). {None,
-      // bool} refuses only on WIDTH, so widening the slot to its largest
-      // member should make it work the same way.
-      //
-      // It does get past THIS check. It does not compile: chess then
-      // produces 18 C errors -- `sizeof` applied to an incomplete `void`,
-      // illegal indirection, and casts from pointer to smaller type --
-      // because the C member's declared TYPE is chosen elsewhere and
-      // comes out `void` for such a union. Widening the FA-side layout
-      // is therefore necessary but nowhere near sufficient; the real
-      // work is teaching codegen to pick a common pointer-width integer
-      // representation for the slot and coerce at every access.
-      // A FLOAT member stays a genuine representation failure either way.
-      static int widen = -1;
-      if (widen < 0) widen = getenv("PYC_WIDEN_UNION_FIELD") ? atoi(getenv("PYC_WIDEN_UNION_FIELD")) : 0;
-      bool any_float = false;
-      if (widen)
-        for (CreationSet *x : *iv->out->type) if (x && x->sym) {
-          Sym *t = x->sym->is_constant && x->sym->type ? x->sym->type : x->sym;
-          if (t->num_kind == IF1_NUM_KIND_FLOAT) any_float = true;
-        }
+      // issues/048: `{None, S}` for a numeric S is S and a None flag, one
+      // member laid out as a struct of the two (repr.h, CGRepr::NIL_SCALAR).
+      auto forced = tuple_position_opt.find(iv);
+      if (forced != tuple_position_opt.end()) {  // ifa/217
+        Sym *sc = forced->second;
+        alignment = sc->alignment;
+        size = 2 * sc->size;
+        if (alignment) offset = (offset + alignment - 1) & ~(alignment - 1);
+        iv->ivar_offset = offset;
+        offset += size;
+        continue;
+      }
+      if (atype_repr(iv->out->type).nil_scalar()) {
+        for (CreationSet *x : *iv->out->type)
+          if (x && x->sym && !repr_is_unit(x->sym) && !repr_is_unit(x->sym->type)) {
+            alignment = x->sym->alignment;
+            size = 2 * x->sym->size;
+          }
+        if (alignment) offset = (offset + alignment - 1) & ~(alignment - 1);
+        iv->ivar_offset = offset;
+        offset += size;
+        continue;
+      }
+      // pyc issues/251: a bound method whose function is an instance carrying
+      // captured variables for some receivers and the selector for others. The
+      // selector takes no storage: the call tells them apart by the receiver.
+      bool carrier = false;
+      if (cs->sym == sym_closure)
+        for (CreationSet *x : *iv->out->type) if (x && x->sym->is_closure_class) carrier = true;
       for (CreationSet *x : *iv->out->type) if (x) {
-        if (widen && !any_float && size && x->sym->size != size) {
-          if (x->sym->size > size) { size = x->sym->size; alignment = x->sym->alignment; }
-          continue;  // keep the widest member; skip the refusal below
-        }
+        if (carrier && !x->sym->size && x->sym->is_symbol) continue;
         if (size && x->sym->size != size) {
           fprintf(stderr, "mismatched field members:");
           for (CreationSet *y : *iv->out->type) if (y)
@@ -1471,6 +1608,18 @@ Sym *concrete_type_set_to_type(Vec<Sym *> &t) {
 // CreationSet::id is assigned in analysis order, so it is stable.
 static CreationSet *canonical_cs(Vec<CreationSet *> *eqcss) { return canonical_in_set(*eqcss); }
 
+// issues/048: the `{None, S}` sum for a numeric S, interned.
+static Sym *nil_scalar_sum(Sym *scalar, cchar *site) {
+  Sym *opt = new_sum_type();
+  opt->has.add(sym_nil_type);
+  opt->has.add(scalar);
+  qsort(opt->has.v, opt->has.n, sizeof(opt->has[0]), compar_syms);
+  if (!(opt = if1->callback->make_LUB_type(opt))) return nullptr;
+  opt = intern_sum(opt);
+  sum_audit_register(opt, site);
+  return opt;
+}
+
 static int compute_member_types(Vec<CreationSet *> *eqcss) {
   Sym *sym = canonical_cs(eqcss)->type;
   Sym *orig_sym = canonical_cs(eqcss)->sym;
@@ -1530,9 +1679,68 @@ static int compute_member_types(Vec<CreationSet *> *eqcss) {
     for (CreationSet *cs : *eqcss) if (cs) {
       AVar *av = i < 0 ? get_element_avar(cs) : cs->vars[i];
       for (CreationSet *x : *av->out->type) if (x) t.set_add(to_concrete_type(x->type ? x->type : x->sym));
+      // issues/245: a literal with list layout is an array, and its positions
+      // are in it. Flow analysis keeps them out of the element (tuple_able asks
+      // it for bottom), so `[None, 7]` written at a run-time index had an
+      // element of int alone, and its None was stored as 0.
+      if (i < 0 && sym->type_kind != Type_RECORD)
+        for (AVar *pv : cs->vars)
+          if (pv && pv->out)
+            for (CreationSet *x : *pv->out->type) if (x) t.set_add(to_concrete_type(x->type ? x->type : x->sym));
     }
     if (!(ss->type = concrete_type_set_to_type(t))) return -1;
   }
+  // issues/048: a list literal or a tuple is laid out position by position,
+  // and a run-time index reads it as an array of its element. A `{None, S}`
+  // element is wider than either member, so every position takes the
+  // element's type: `[f(), None, 0]` stored a 16-byte, an 8-byte and an
+  // 8-byte field, read back at a 16-byte stride.
+  if (orig_sym->element && sym->has.n > 1) {
+    Sym *scalar = nullptr, *opt = nullptr;
+    bool nil = false, other = false;
+    for (Sym *m : sym->has) {
+      Sym *t = m ? m->type : nullptr;
+      if (!t) continue;
+      if (Sym *sc = cg_nil_scalar(t)) {
+        opt = t;
+        nil = true;
+        if (scalar && scalar != sc) other = true;
+        scalar = sc;
+      } else if (t == sym_nil_type)
+        nil = true;
+      else if (t->num_kind) {
+        if (scalar && scalar != t) other = true;
+        scalar = t;
+      } else
+        other = true;
+    }
+    // A tuple widens only when a position already IS {None, S}. One whose
+    // None and S positions are separate is two 8-byte fields that agree in
+    // width with the other tuples it is unioned with (`yield None, n` beside
+    // `yield (m, m + 1), n + m`), and a run-time index into it is refused
+    // (cg_record_stride_read_refusal) rather than widened.
+    bool tuple = is_tuple_instance_cs(canonical_cs(eqcss));
+    if (nil && scalar && !other && (!tuple || opt)) {
+      if (!opt && !(opt = nil_scalar_sum(scalar, "list_literal"))) return -1;
+      for (Sym *m : sym->has)
+        if (m) m->type = opt;
+    }
+  }
+  // ifa/217: a position the tuples it is unioned with need as {None, S}.
+  if (is_tuple_instance_cs(canonical_cs(eqcss)))
+    for (int i = 0; i < sym->has.n; i++) {
+      if (!sym->has[i]) continue;
+      Sym *scalar = nullptr;
+      for (CreationSet *cs : *eqcss)
+        if (cs && i < cs->vars.n && cs->vars[i]) {
+          auto it = tuple_position_opt.find(cs->vars[i]);
+          if (it != tuple_position_opt.end()) scalar = it->second;
+        }
+      if (!scalar || cg_nil_scalar(sym->has[i]->type)) continue;
+      Sym *opt = nil_scalar_sum(scalar, "tuple_union");
+      if (!opt) return -1;
+      sym->has[i]->type = opt;
+    }
   if (getenv("IFA_DBG_MEMBERTYPES")) {
     fprintf(stderr, "MEMBERTYPES sym=%s#%d orig=%s n=%d has.n=%d eqcss=%d cs:", sym->name ? sym->name : "?",
             sym->id, orig_sym->name ? orig_sym->name : "?", n, sym->has.n, eqcss->n);
@@ -2384,6 +2592,7 @@ int clone(FA *afa) {
   dbg_clone_stage("00-initialize");
   dbg_trace_avar("00-initialize");
   { extern void dbg_trace_fa_state(cchar *); dbg_trace_fa_state("00-initialize"); }
+  unify_tuple_positions();  // ifa/217
   determine_layouts();
   dbg_clone_stage("10-layouts");
   dbg_trace_avar("10-layouts");

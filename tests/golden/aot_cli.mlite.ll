@@ -31,14 +31,14 @@ source_filename = "<langwb-aot>"
 define noundef i64 @_CG_f_86_0(ptr noundef %0, i64 noundef %1) {
 entry:
   %2 = alloca i64, align 8
-  store i64 0, ptr %2, align 4
+  store i64 0, ptr %2, align 8
   %3 = alloca ptr, align 8
   store ptr null, ptr %3, align 8
   %4 = alloca i64, align 8
-  store i64 0, ptr %4, align 4
+  store i64 0, ptr %4, align 8
   %5 = alloca i64, align 8
-  store i64 0, ptr %5, align 4
-  store i64 %1, ptr %2, align 4
+  store i64 0, ptr %5, align 8
+  store i64 %1, ptr %2, align 8
   store ptr %0, ptr %3, align 8
   %6 = load ptr, ptr %3, align 8
   %7 = load ptr, ptr %3, align 8
@@ -48,15 +48,15 @@ entry:
   br i1 %8, label %t_edge, label %f_edge
 
 L3:                                               ; preds = %t_edge
-  %9 = load i64, ptr %2, align 4
-  store i64 %9, ptr %5, align 4
-  %10 = load i64, ptr %5, align 4
-  store i64 %10, ptr %5, align 4
+  %9 = load i64, ptr %2, align 8
+  store i64 %9, ptr %5, align 8
+  %10 = load i64, ptr %5, align 8
+  store i64 %10, ptr %5, align 8
   br label %L5
 
 L4:                                               ; preds = %f_edge
-  %11 = load i64, ptr %2, align 4
-  store i64 %11, ptr %2, align 4
+  %11 = load i64, ptr %2, align 8
+  store i64 %11, ptr %2, align 8
   %12 = load ptr, ptr %3, align 8
   store ptr %12, ptr %3, align 8
   br label %L0
@@ -67,34 +67,34 @@ L0:                                               ; preds = %L4
   %15 = load ptr, ptr %14, align 8
   %16 = load ptr, ptr %3, align 8
   %17 = getelementptr inbounds nuw %"MList::MCons.82", ptr %16, i32 0, i32 1
-  %18 = load i64, ptr %17, align 4
-  %19 = load i64, ptr %2, align 4
+  %18 = load i64, ptr %17, align 8
+  %19 = load i64, ptr %2, align 8
   %20 = call i64 @_CG_f_270_7(i64 %19, i64 %18)
   %21 = call i64 @_CG_f_86_0(ptr %15, i64 %20)
-  store i64 %21, ptr %4, align 4
-  %22 = load i64, ptr %4, align 4
-  store i64 %22, ptr %4, align 4
+  store i64 %21, ptr %4, align 8
+  %22 = load i64, ptr %4, align 8
+  store i64 %22, ptr %4, align 8
   br label %L2
 
 L2:                                               ; preds = %L0
-  %23 = load i64, ptr %4, align 4
-  store i64 %23, ptr %5, align 4
-  %24 = load i64, ptr %5, align 4
-  store i64 %24, ptr %5, align 4
+  %23 = load i64, ptr %4, align 8
+  store i64 %23, ptr %5, align 8
+  %24 = load i64, ptr %5, align 8
+  store i64 %24, ptr %5, align 8
   br label %L5
 
 L5:                                               ; preds = %L2, %L3
-  %25 = load i64, ptr %5, align 4
+  %25 = load i64, ptr %5, align 8
   ret i64 %25
 
 t_edge:                                           ; preds = %entry
-  %26 = load i64, ptr %2, align 4
-  store i64 %26, ptr %2, align 4
+  %26 = load i64, ptr %2, align 8
+  store i64 %26, ptr %2, align 8
   br label %L3
 
 f_edge:                                           ; preds = %entry
-  %27 = load i64, ptr %2, align 4
-  store i64 %27, ptr %2, align 4
+  %27 = load i64, ptr %2, align 8
+  store i64 %27, ptr %2, align 8
   %28 = load ptr, ptr %3, align 8
   store ptr %28, ptr %3, align 8
   br label %L4
@@ -105,14 +105,14 @@ entry:
   %3 = alloca ptr, align 8
   store ptr null, ptr %3, align 8
   %4 = alloca i64, align 8
-  store i64 0, ptr %4, align 4
+  store i64 0, ptr %4, align 8
   %5 = alloca i64, align 8
-  store i64 0, ptr %5, align 4
+  store i64 0, ptr %5, align 8
   %6 = alloca ptr, align 8
   store ptr null, ptr %6, align 8
-  store i64 %1, ptr %5, align 4
+  store i64 %1, ptr %5, align 8
   store ptr %2, ptr %3, align 8
-  %7 = load i64, ptr %5, align 4
+  %7 = load i64, ptr %5, align 8
   %8 = icmp slt i64 %7, 0
   br i1 %8, label %t_edge, label %f_edge
 
@@ -124,14 +124,14 @@ L9:                                               ; preds = %t_edge
   br label %L11
 
 L10:                                              ; preds = %f_edge
-  %11 = load i64, ptr %5, align 4
+  %11 = load i64, ptr %5, align 8
   %12 = sub i64 %11, 1
   %new = call ptr @_CG_wb_alloc(i64 24, i64 3)
   %13 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MCons_82", ptr %13, align 8
-  %14 = load i64, ptr %5, align 4
+  %14 = load i64, ptr %5, align 8
   %15 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 1
-  store i64 %14, ptr %15, align 4
+  store i64 %14, ptr %15, align 8
   %16 = load ptr, ptr %3, align 8
   %17 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 2
   store ptr %16, ptr %17, align 8
@@ -153,9 +153,9 @@ t_edge:                                           ; preds = %entry
 f_edge:                                           ; preds = %entry
   %22 = load ptr, ptr %3, align 8
   store ptr %22, ptr %3, align 8
-  store i64 0, ptr %4, align 4
-  %23 = load i64, ptr %5, align 4
-  store i64 %23, ptr %5, align 4
+  store i64 0, ptr %4, align 8
+  %23 = load i64, ptr %5, align 8
+  store i64 %23, ptr %5, align 8
   br label %L10
 }
 
@@ -243,13 +243,13 @@ main_prelude:
 
 entry:                                            ; preds = %main_prelude
   %0 = alloca i64, align 8
-  store i64 0, ptr %0, align 4
+  store i64 0, ptr %0, align 8
   %1 = alloca i64, align 8
-  store i64 0, ptr %1, align 4
+  store i64 0, ptr %1, align 8
   %2 = alloca i64, align 8
-  store i64 0, ptr %2, align 4
+  store i64 0, ptr %2, align 8
   %3 = alloca i64, align 8
-  store i64 0, ptr %3, align 4
+  store i64 0, ptr %3, align 8
   %4 = alloca ptr, align 8
   store ptr null, ptr %4, align 8
   %new = call ptr @_CG_wb_alloc(i64 16, i64 5)
@@ -267,22 +267,22 @@ entry:                                            ; preds = %main_prelude
   %12 = call i64 @_CG_f_229_8(ptr %6)
   %13 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [10 x i8] }>, ptr @.str.lit.8, i32 0, i32 1, i32 0), i64 %12)
   %14 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [6 x i8] }>, ptr @.str.lit.9, i32 0, i32 1, i32 0), i64 35)
-  store i64 0, ptr %0, align 4
-  store i64 1, ptr %1, align 4
-  store i64 20000, ptr %2, align 4
+  store i64 0, ptr %0, align 8
+  store i64 1, ptr %1, align 8
+  store i64 20000, ptr %2, align 8
   br label %L15
 
 L15:                                              ; preds = %div.ok, %entry
-  %15 = load i64, ptr %1, align 4
+  %15 = load i64, ptr %1, align 8
   %16 = icmp sle i64 %15, 20000
   br i1 %16, label %t_edge, label %f_edge
 
 L17:                                              ; preds = %t_edge
-  %17 = load i64, ptr %1, align 4
+  %17 = load i64, ptr %1, align 8
   br i1 false, label %div.by_zero, label %div.ok, !prof !5
 
 L16:                                              ; preds = %f_edge
-  %18 = load i64, ptr %0, align 4
+  %18 = load i64, ptr %0, align 8
   %19 = call i64 @_CG_f_227_4(ptr getelementptr inbounds (<{ i64, [5 x i8] }>, ptr @.str.lit.10, i32 0, i32 1, i32 0), i64 %18)
   %20 = icmp sge i64 %7, 0
   %21 = call i1 @_CG_f_99_3(i1 %20)
@@ -308,16 +308,16 @@ L20:                                              ; preds = %L19, %L18
   ret ptr null
 
 t_edge:                                           ; preds = %L15
-  %24 = load i64, ptr %0, align 4
-  store i64 %24, ptr %0, align 4
-  %25 = load i64, ptr %1, align 4
-  store i64 %25, ptr %1, align 4
-  store i64 20000, ptr %3, align 4
+  %24 = load i64, ptr %0, align 8
+  store i64 %24, ptr %0, align 8
+  %25 = load i64, ptr %1, align 8
+  store i64 %25, ptr %1, align 8
+  store i64 20000, ptr %3, align 8
   br label %L17
 
 f_edge:                                           ; preds = %L15
-  %26 = load i64, ptr %0, align 4
-  store i64 %26, ptr %0, align 4
+  %26 = load i64, ptr %0, align 8
+  store i64 %26, ptr %0, align 8
   br label %L16
 
 div.by_zero:                                      ; preds = %L17
@@ -333,17 +333,17 @@ div.ok:                                           ; preds = %L17
   %32 = and i1 %29, %31
   %33 = add i64 %28, 7
   %34 = select i1 %32, i64 %33, i64 %28
-  %35 = load i64, ptr %0, align 4
+  %35 = load i64, ptr %0, align 8
   %36 = add i64 %35, %34
-  store i64 %36, ptr %0, align 4
-  %37 = load i64, ptr %1, align 4
+  store i64 %36, ptr %0, align 8
+  %37 = load i64, ptr %1, align 8
   %38 = add i64 %37, 1
-  store i64 %38, ptr %1, align 4
-  %39 = load i64, ptr %0, align 4
-  store i64 %39, ptr %0, align 4
-  %40 = load i64, ptr %1, align 4
-  store i64 %40, ptr %1, align 4
-  store i64 20000, ptr %2, align 4
+  store i64 %38, ptr %1, align 8
+  %39 = load i64, ptr %0, align 8
+  store i64 %39, ptr %0, align 8
+  %40 = load i64, ptr %1, align 8
+  store i64 %40, ptr %1, align 8
+  store i64 20000, ptr %2, align 8
   br label %L15
 
 t_edge2:                                          ; preds = %L16
@@ -356,14 +356,14 @@ f_edge3:                                          ; preds = %L16
 define noundef i64 @_CG_f_86_10(ptr noundef %0, i64 noundef %1) {
 entry:
   %2 = alloca i64, align 8
-  store i64 0, ptr %2, align 4
+  store i64 0, ptr %2, align 8
   %3 = alloca ptr, align 8
   store ptr null, ptr %3, align 8
   %4 = alloca i64, align 8
-  store i64 0, ptr %4, align 4
+  store i64 0, ptr %4, align 8
   %5 = alloca i64, align 8
-  store i64 0, ptr %5, align 4
-  store i64 %1, ptr %2, align 4
+  store i64 0, ptr %5, align 8
+  store i64 %1, ptr %2, align 8
   store ptr %0, ptr %3, align 8
   %6 = load ptr, ptr %3, align 8
   %7 = load ptr, ptr %3, align 8
@@ -373,15 +373,15 @@ entry:
   br i1 %8, label %t_edge, label %f_edge
 
 L3:                                               ; preds = %t_edge
-  %9 = load i64, ptr %2, align 4
-  store i64 %9, ptr %5, align 4
-  %10 = load i64, ptr %5, align 4
-  store i64 %10, ptr %5, align 4
+  %9 = load i64, ptr %2, align 8
+  store i64 %9, ptr %5, align 8
+  %10 = load i64, ptr %5, align 8
+  store i64 %10, ptr %5, align 8
   br label %L5
 
 L4:                                               ; preds = %f_edge
-  %11 = load i64, ptr %2, align 4
-  store i64 %11, ptr %2, align 4
+  %11 = load i64, ptr %2, align 8
+  store i64 %11, ptr %2, align 8
   %12 = load ptr, ptr %3, align 8
   store ptr %12, ptr %3, align 8
   br label %L0
@@ -392,34 +392,34 @@ L0:                                               ; preds = %L4
   %15 = load ptr, ptr %14, align 8
   %16 = load ptr, ptr %3, align 8
   %17 = getelementptr inbounds nuw %"MList::MCons.82", ptr %16, i32 0, i32 1
-  %18 = load i64, ptr %17, align 4
-  %19 = load i64, ptr %2, align 4
+  %18 = load i64, ptr %17, align 8
+  %19 = load i64, ptr %2, align 8
   %20 = call i64 @_CG_f_254_5(i64 %19, i64 %18)
   %21 = call i64 @_CG_f_86_10(ptr %15, i64 %20)
-  store i64 %21, ptr %4, align 4
-  %22 = load i64, ptr %4, align 4
-  store i64 %22, ptr %4, align 4
+  store i64 %21, ptr %4, align 8
+  %22 = load i64, ptr %4, align 8
+  store i64 %22, ptr %4, align 8
   br label %L2
 
 L2:                                               ; preds = %L0
-  %23 = load i64, ptr %4, align 4
-  store i64 %23, ptr %5, align 4
-  %24 = load i64, ptr %5, align 4
-  store i64 %24, ptr %5, align 4
+  %23 = load i64, ptr %4, align 8
+  store i64 %23, ptr %5, align 8
+  %24 = load i64, ptr %5, align 8
+  store i64 %24, ptr %5, align 8
   br label %L5
 
 L5:                                               ; preds = %L2, %L3
-  %25 = load i64, ptr %5, align 4
+  %25 = load i64, ptr %5, align 8
   ret i64 %25
 
 t_edge:                                           ; preds = %entry
-  %26 = load i64, ptr %2, align 4
-  store i64 %26, ptr %2, align 4
+  %26 = load i64, ptr %2, align 8
+  store i64 %26, ptr %2, align 8
   br label %L3
 
 f_edge:                                           ; preds = %entry
-  %27 = load i64, ptr %2, align 4
-  store i64 %27, ptr %2, align 4
+  %27 = load i64, ptr %2, align 8
+  store i64 %27, ptr %2, align 8
   %28 = load ptr, ptr %3, align 8
   store ptr %28, ptr %3, align 8
   br label %L4
@@ -430,16 +430,16 @@ entry:
   %3 = alloca ptr, align 8
   store ptr null, ptr %3, align 8
   %4 = alloca i64, align 8
-  store i64 0, ptr %4, align 4
+  store i64 0, ptr %4, align 8
   %5 = alloca i64, align 8
-  store i64 0, ptr %5, align 4
+  store i64 0, ptr %5, align 8
   %6 = alloca ptr, align 8
   store ptr null, ptr %6, align 8
   store ptr %2, ptr %3, align 8
   %7 = load ptr, ptr %3, align 8
   store ptr %7, ptr %3, align 8
-  store i64 0, ptr %4, align 4
-  store i64 99, ptr %5, align 4
+  store i64 0, ptr %4, align 8
+  store i64 99, ptr %5, align 8
   br label %L10
 
 L10:                                              ; preds = %entry
@@ -447,7 +447,7 @@ L10:                                              ; preds = %entry
   %8 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 0
   store ptr @"_CG_type_MList::MCons_82", ptr %8, align 8
   %9 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 1
-  store i64 99, ptr %9, align 4
+  store i64 99, ptr %9, align 8
   %10 = load ptr, ptr %3, align 8
   %11 = getelementptr inbounds nuw %"MList::MCons.82", ptr %new, i32 0, i32 2
   store ptr %10, ptr %11, align 8

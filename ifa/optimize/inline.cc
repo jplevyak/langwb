@@ -1,10 +1,13 @@
 #include "inline.h"
 #include "clone.h"
+#include <string>
+#include "codegen_common.h"
 #include "fa.h"
 #include "fun.h"
 #include "if1.h"
 #include "ifadefs.h"
 #include "loop.h"
+#include "pattern.h"
 #include "pdb.h"
 #include "pnode.h"
 #include "prim.h"
@@ -141,7 +144,8 @@ static int is_period_prim(PNode *n) { return (n->prim && n->prim->index == P_pri
 static int is_closure_call(PNode *n) {
   if (n->code->kind != Code_SEND) return 0;
   Sym *t = n->rvals[0]->type;
-  if (!t || t->type_kind != Type_FUN || t->fun || !t->has.n) return 0;
+  if (!t || t->type_kind != Type_FUN || t->fun) return 0;
+  if (!t->has.n && !bound_site_marker_type(t)) return 0;  // ifa/221: a marker has no fields
   return 1;
 }
 
@@ -189,8 +193,37 @@ static int is_simple_closure_create(PNode *n, bool verify_other) {
   return 1;
 }
 
-static Var *first_var(Var *v) {  // does not move through PHI/PHY
-  while (v->def && v->def->code && v->def->code->kind == Code_MOVE) v = v->def->rvals[0];
+// The successor a folded IF takes, or -1.
+static int const_if_successor(PNode *n) {
+  if (n->code->kind != Code_IF || !n->rvals.n || !n->rvals[0]) return -1;
+  Sym *c = n->rvals[0]->sym;
+  return c == sym_true ? 0 : c == sym_false ? 1 : -1;
+}
+
+// The Var `v` is a plain copy of, or nullptr: through a PHY, and through a
+// PHI only one live edge reaches, the merge after a folded branch.
+static Var *copied_from(Var *v) {
+  PNode *d = v->def;
+  if (!d || !d->code) return nullptr;
+  for (PNode *p : d->phi)
+    if (p->lvals.n && p->lvals[0] == v) {
+      int live = -1;
+      for (PNode *q : d->cfg_pred) {
+        if (!q || !q->fa_live) continue;
+        int only = q->code ? const_if_successor(q) : -1;
+        if (only >= 0 && q->cfg_succ[only] != d) continue;
+        if (live >= 0) return nullptr;
+        live = d->cfg_pred_index.get(q);
+      }
+      return live >= 0 && live < p->rvals.n ? p->rvals[live] : nullptr;
+    }
+  for (PNode *p : d->phy)
+    if (p->lvals.in(v)) return p->rvals[0];
+  return d->code->kind == Code_MOVE ? d->rvals[0] : nullptr;
+}
+
+static Var *first_var(Var *v) {
+  while (Var *x = copied_from(v)) v = x;
   return v;
 }
 
@@ -250,7 +283,7 @@ static int reaching_def(Var *v, PNode *p) {
   for (int i = 0; i < vars.asvec.n; i++) {
     Var *v = vars.asvec.v[i];
     if (v->def == p) return 1;
-    if (v->def && v->def->code->kind == Code_MOVE) for (Var *x : v->def->rvals) vars.add(x);
+    if (Var *x = copied_from(v)) vars.add(x);
   }
   return 0;
 }
@@ -264,7 +297,7 @@ static int reaching_var(Var *v, Var *vv) {
   for (int i = 0; i < vars.asvec.n; i++) {
     Var *v = vars.asvec.v[i];
     if (v == vv) return 1;
-    if (v->def && v->def->code->kind == Code_MOVE) for (Var *x : v->def->rvals) vars.add(x);
+    if (Var *x = copied_from(v)) vars.add(x);
   }
   return 0;
 }
@@ -364,6 +397,7 @@ static void inline_single_pnode(Fun *f, PNode *p, Fun *fn, PNode *s) {
     if (i >= p->rvals.n) return;
     if (inline_rval_constant(p->rvals[i])) continue;
     if (p->rvals[i]->type == v->type) continue;
+    if (!p->rvals[i]->type || !v->type) return;
     if (p->rvals[i]->type->type_kind == Type_SUM &&
         v->type->type_kind == Type_SUM) return;
   }
@@ -421,6 +455,35 @@ static void convert_to_move(Fun *f, PNode *p, int i) {
   p->rvals.n = 1;
 }
 
+// Control flow that leaves a body straight-line: a label, a goto, or an IF
+// whose condition folded to a constant (`if isinstance(x, object): return ..`
+// in `int.__add__`). With no other branch, a body that can return
+// (`fun_can_return`, which both matchers ask) runs its live sends once, in
+// order.
+static bool is_straight_control(PNode *n) {
+  return n->code->kind == Code_LABEL || n->code->kind == Code_GOTO || const_if_successor(n) >= 0;
+}
+
+// The nodes `f` runs from entry to exit, in execution order; false when a
+// branch leaves the order open. `fa_all_PNodes` is not in execution order:
+// collect_Vars rebuilds it backwards from the exit after each inlining pass,
+// and a chain read from it ran its sends in reverse (issues/248).
+static bool straight_line_body(Fun *f, Vec<PNode *> &body) {
+  Vec<PNode *> seen;
+  for (PNode *n = f->entry; n;) {
+    if (!seen.set_add(n)) return false;  // a loop
+    body.add(n);
+    if (n == f->exit) return true;
+    int taken = n->code ? const_if_successor(n) : -1;
+    if (taken < 0) {
+      if (n->cfg_succ.n != 1) return false;
+      taken = 0;
+    }
+    n = n->cfg_succ[taken];
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Chain-aware matcher (issue 006 / Gap B): match a straight-line
 // sequence of >=2 primitive SENDs feeding a single reply. Each chain
@@ -428,31 +491,24 @@ static void convert_to_move(Fun *f, PNode *p, int i) {
 // Returns the chain Vec on match, nullptr otherwise.
 // ---------------------------------------------------------------------------
 static Vec<PNode *> *match_prim_chain(Fun *f) {
-  Vec<PNode *> chain;
+  Vec<PNode *> chain, body;
+  if (!straight_line_body(f, body)) return nullptr;
   PNode *reply = nullptr;
-  for (PNode *n : f->fa_all_PNodes) {
-    if (!n->code || !n->live) continue;
+  for (PNode *n : body) {
+    if (!n->code || !n->live || !n->fa_live) continue;
     if (n->code->kind == Code_MOVE || n->code->kind == Code_NOP) continue;
+    if (is_straight_control(n)) continue;
     if (n->prim == prim_reply) {
       if (reply) return nullptr;  // multiple replies
       reply = n;
       continue;
     }
     if (n->code->kind == Code_SEND && is_closure_create(n)) continue;
-    if (n->code->kind != Code_SEND) return nullptr;  // label / if / goto / etc.
+    if (n->code->kind != Code_SEND) return nullptr;  // a real branch, etc.
     if (!n->prim || f->calls.get(n)) return nullptr;  // closure-call (Gap C)
     chain.add(n);
   }
   if (chain.n < 2) return nullptr;  // single SEND is handled by the existing matcher
-  // fa_all_PNodes is collected backwards from the exit: put the chain in the
-  // order it runs. (Read as it came, sends that depend on each other failed the
-  // checks below, and ones that don't, two prints, were spliced in reverse.)
-  Vec<PNode *> ordered;
-  int steps = f->fa_all_PNodes.n;
-  for (PNode *n = f->entry; n && steps-- >= 0; n = n->cfg_succ.n == 1 ? n->cfg_succ[0] : nullptr)
-    if (chain.in(n)) ordered.add(n);
-  if (ordered.n != chain.n) return nullptr;  // not a straight line
-  chain.move(ordered);
 
   // Each chain SEND's rvals must reach: a formal of fn, a constant, or
   // an earlier chain element's lval. No reads from later sends or globals.
@@ -544,6 +600,9 @@ static void inline_prim_chain(Fun *f, PNode *p, Fun *fn, Vec<PNode *> *chain) {
       Var *fresh = new_live_Var(body_lval->sym);
       fresh->type = body_lval->type;
       fresh->avars = body_lval->avars;
+      // A result nothing reads stays dead: it may have no C value at all
+      // (`_CG_writeln()` returns void).
+      fresh->live = body_lval->live;
       intermediates.add(fresh);
     }
   }
@@ -626,7 +685,64 @@ static void inline_prim_chain(Fun *f, PNode *p, Fun *fn, Vec<PNode *> *chain) {
   inline_check(f);
 }
 
+// pyc issues/250: an attribute read that binds a function VALUE to the
+// receiver: a class attribute holding an instance that carries captured
+// variables. The function is not the one the selector names; it is what the
+// receiver's slot holds. So the read becomes two sends: the slot's load, and
+// a partial application of the loaded value to the receiver, which the
+// closure rewrite below and codegen treat like any other.
+static void split_bound_value_reads(Fun *f) {
+  Vec<PNode *> reads;
+  for (PNode *p : f->fa_all_PNodes)
+    if (p->live && p->fa_live && p->code && p->code->kind == Code_SEND && is_period_prim(p) && is_closure_create(p) &&
+        p->lvals[0]->live) {
+      Sym *t = p->lvals[0]->type;
+      Sym *fn = t->has.n == 2 && t->has[0] ? t->has[0]->type : nullptr;
+      if (fn && fn->is_closure_class) reads.add(p);
+    }
+  for (PNode *p : reads) {
+    inline_check(f);
+    Sym *t = p->lvals[0]->type->has[0]->type;
+    Sym *s = new_Sym();
+    s->nesting_depth = f->sym->nesting_depth + 1;
+    s->in = f->sym;
+    s->type = t;
+    Var *v = new_live_Var(s);
+    s->var = v;
+    PNode *n = new PNode(new Code(Code_SEND));
+    n->code->ast = p->code->ast;
+    n->lvals.move(p->lvals);
+    // A closure of given parts (issues/227), which both backends emit.
+    n->prim = prim_make;
+    for (Sym *k : {sym_primitive, sym_make, sym_closure}) n->rvals.add(k->var ? k->var : (k->var = new Var(k)));
+    n->rvals.add(v);
+    n->rvals.add(p->rvals[1]);
+    // `super().g` binds the parent's value, which the parent's prototype
+    // holds; the instance's own slot holds what overrides it.
+    if (Sym *asp = p->rvals[1]->sym ? p->rvals[1]->sym->aspect : nullptr)
+      if (asp->self && asp->self != asp && asp->self->var) p->rvals[1] = asp->self->var;
+    n->creates = p->creates;
+    n->live = n->fa_live = 1;
+    p->creates = nullptr;
+    p->lvals.clear();
+    p->lvals.add(v);
+    v->def = p;
+    n->lvals[0]->def = n;
+    for (PNode *x : p->cfg_succ) {
+      x->cfg_pred[x->cfg_pred.index(p)] = n;
+      n->cfg_succ.add(x);
+    }
+    p->cfg_succ.clear();
+    p->cfg_succ.add(n);
+    n->cfg_pred.add(p);
+    inline_check(f);
+  }
+  if (reads.n) f->collect_Vars(f->fa_all_Vars, &f->fa_all_PNodes);
+}
+
 static int inline_single_sends(FA *fa) {
+  for (Fun *f : fa->funs) split_bound_value_reads(f);
+
   Map<Fun *, PNode *> single_send;
   Map<Fun *, int> identity_send;
   Map<Fun *, Vec<PNode *> *> chain_send;  // chain of >=2 prim sends (issue 006)
@@ -647,7 +763,8 @@ static int inline_single_sends(FA *fa) {
     if (f->sym->is_generator || f->sym->is_async) continue;
     PNode *p = 0, *reply = 0;
     for (PNode *n : f->fa_all_PNodes) {
-      if (!n->code || n->code->kind == Code_MOVE || !n->live) continue;
+      if (!n->code || n->code->kind == Code_MOVE || !n->live || !n->fa_live) continue;
+      if (is_straight_control(n)) continue;
       // for (Var *v : n->rvals) { assert(v->live || v->constant); }
       if (n->prim == prim_reply) {
         if (!reply) {
@@ -781,7 +898,8 @@ static int inline_single_sends(FA *fa) {
             p->rvals.add(c->rvals.v[3]);
             p->rvals.add(c->rvals.v[1]);
           } else {
-            for (Var *v : c->rvals) p->rvals.add(v);
+            int parts = c->prim && c->prim->index == P_prim_make ? 3 : 0;  // `make closure`, as split_bound_value_reads writes it
+            for (int i = parts; i < c->rvals.n; i++) p->rvals.add(c->rvals[i]);
           }
           for (int i = 1; i < rvals.n; i++) p->rvals.add(rvals[i]);
           record_inline_event(INLINE_CLOSURE, f, p, 0); dbg_note_inline(INLINE_CLOSURE, f, p, 0);
@@ -819,6 +937,478 @@ static int inline_single_sends(FA *fa) {
   return 0;
 }
 
+// The values that formal 1 of `f` receives: the selector of a method send, or
+// `f` itself.
+static bool called_as(Fun *f, Sym *key) {
+  for (Fun *w = f; w; w = w->wraps) if (w->sym == key) return true;  // through its default arguments
+  MPosition p;
+  p.push(1);
+  Var *v = f->args.get(cannonicalize_mposition(p));
+  if (!v) return false;
+  form_AVarMapElem(x, v->avars) {
+    if (!x->key || !x->value || ((EntrySet *)x->key)->fun != f) continue;
+    for (CreationSet *cs : x->value->out->sorted) if (cs && cs->sym == key) return true;
+  }
+  return false;
+}
+
+// One arm of a call whose callee may be any of several kinds of value: the
+// values it takes, and the test that picks it.
+class CalleeArm : public gc {
+ public:
+  Sym *key = nullptr;    // a selector, or a function; null: what no test claims
+  bool closure = false;  // `key` is the closure's first part, not the value
+  Vec<Sym *> types;
+  Vec<Sym *> objects;  // what a closure of the selector `key` holds
+  Vec<Fun *> funs;
+};
+
+// The arms of `v`'s call, or false when one kind of value is all it holds or
+// one of them has no test. Order: a function is compared by its address,
+// before a closure's first part is read.
+static bool callee_arms(Var *v, Vec<Fun *> &calls, Vec<CalleeArm *> &arms) {
+  if (!v || !v->type) return false;
+  Vec<CreationSet *> values;
+  form_AVarMapElem(x, v->avars) if (x->value) for (CreationSet *cs : x->value->out->sorted)
+    if (cs && !values.in(cs)) values.add(cs);
+  qsort_by_id(values);
+  auto concrete = [](CreationSet *cs) { return to_concrete_type(cs->type ? cs->type : cs->sym); };
+  Vec<CalleeArm *> plains, closures;
+  CalleeArm *rest = new CalleeArm;
+  auto arm_for = [](Vec<CalleeArm *> &in, Sym *key, bool closure) {
+    for (CalleeArm *a : in) if (a->key == key) return a;
+    CalleeArm *a = new CalleeArm;
+    a->key = key;
+    a->closure = closure;
+    in.add(a);
+    return a;
+  };
+  bool nil = false;
+  for (CreationSet *cs : values) {
+    Sym *m = concrete(cs);
+    if (!m) return false;
+    if (m == sym_nil_type) {
+      nil = true;
+    } else if (cs->sym->is_fun) {
+      arm_for(plains, cs->sym, false)->types.set_add(m);
+    } else if (cs->sym == sym_closure) {
+      AVar *a = cs->vars.n ? cs->vars[0] : nullptr;
+      if (!a || a->out->sorted.n != 1) return false;
+      Sym *key = a->out->sorted[0]->sym;
+      if (!key || (!key->is_symbol && !key->is_fun)) return false;
+      CalleeArm *arm = arm_for(closures, key, true);
+      arm->types.set_add(m);
+      if (!key->is_symbol) continue;
+      if (cs->vars.n != 2) return false;
+      AVar *recv = cs->vars[1];
+      // A read that found the class's own value for some receivers keeps the
+      // ones the selector dispatches apart (period_bindings).
+      PNode *def = cs->defs.n == 1 ? cs->defs[0]->var->def : nullptr;
+      if (def && def->prim && def->prim->index == P_prim_period && def->tvals.n > 7 && def->tvals[7])
+        if (AVar *r = def->tvals[7]->avars.get(cs->defs[0]->contour)) if (r->restrict) recv = r;
+      for (CreationSet *o : recv->out->sorted) arm->objects.set_add(concrete(o));
+    } else if (cg_has_classtag(m)) {
+      rest->types.set_add(m);  // an instance: its first word is a class's address
+    } else
+      return false;
+  }
+  // One function, one function's closures, or instances only: both backends
+  // call through them as they are.
+  if (plains.n + closures.n + (rest->types.n ? 1 : 0) < 2 && (!closures.n || !closures[0]->key->is_symbol)) return false;
+  for (Fun *f : calls) {
+    bool claimed = false;
+    for (CalleeArm *a : plains) if (called_as(f, a->key)) { a->funs.add(f); claimed = true; }
+    for (CalleeArm *a : closures) if (called_as(f, a->key)) { a->funs.add(f); claimed = true; }
+    if (!claimed) rest->funs.add(f);
+  }
+  arms.append(plains);
+  arms.append(closures);
+  if (rest->types.n || rest->funs.n) arms.add(rest);
+  for (CalleeArm *a : arms) if (!a->funs.n || !a->types.n) return false;
+  // None is found where a closure's first part is read, or by the last arm.
+  if (nil) {
+    if (closures.n)
+      for (CalleeArm *a : closures) a->types.set_add(sym_nil_type);
+    else
+      arms[arms.n - 1]->types.set_add(sym_nil_type);
+  }
+  return true;
+}
+
+static Var *new_typed_var(Fun *f, Sym *type) {
+  Sym *s = new_Sym();
+  s->nesting_depth = f->sym->nesting_depth + 1;
+  s->in = f->sym;
+  s->type = type;
+  Var *v = new_live_Var(s);
+  s->var = v;
+  v->type = type;
+  return v;
+}
+
+// The function `fn` as a value; a function is its own type.
+static Var *fun_var(Sym *fn) {
+  Var *v = new Var(fn);
+  v->type = fn;
+  return v;
+}
+
+static Var *sym_var(Sym *s) { return s->var ? s->var : (s->var = new Var(s)); }
+
+static PNode *new_live_pnode(Code_kind kind, PNode *at) {
+  PNode *n = new PNode(new Code(kind));
+  n->code->ast = at->code->ast;
+  n->live = n->fa_live = 1;
+  return n;
+}
+
+static PNode *new_label_pnode(PNode *at) {
+  PNode *n = new_live_pnode(Code_LABEL, at);
+  n->code->label[0] = if1_alloc_label(if1);
+  n->code->label[0]->code = n->code;
+  return n;
+}
+
+static void cfg_edge(PNode *a, PNode *b) {
+  a->cfg_succ.add(b);
+  b->cfg_pred.add(a);
+}
+
+// `n` = part `i` of the closure `v`.
+static PNode *closure_part_pnode(PNode *at, Var *v, int i, Var *dst) {
+  Immediate imm;
+  imm.v_int64 = i;
+  imm.const_kind = IF1_NUM_KIND_INT;
+  imm.num_index = IF1_INT_TYPE_64;
+  Sym *k = if1_const(if1, sym_int64, i ? "1" : "0", &imm);
+  PNode *n = new_live_pnode(Code_SEND, at);
+  n->prim = prim_index_object;
+  n->rvals.add(sym_var(if1_make_symbol(if1, "index_object")));
+  n->rvals.add(v);
+  n->rvals.add(sym_var(k));
+  n->rvals[2]->type = k->type;
+  n->lvals.add(dst);
+  dst->def = n;
+  return n;
+}
+
+// pyc issues/255 and 260: a call of a bound method that stays a value (`m = o.g`
+// called twice, or passed on), whose object's class decides the method; or of
+// a value that may be methods of several names, or a method and a function.
+// The value says which: a function is its address, and
+// a closure's first part is its method's selector (or its function). So
+//
+//   r = v(args)   becomes   if v is f: r = f(args)
+//                           elif v[0] is g: r = v[1].g(args)
+//                           else: r = (v as what is left)(args)
+//
+// and each arm's call is one both backends already dispatch.
+static void split_callees(Fun *f) {
+  Vec<PNode *> sends;
+  for (PNode *p : f->fa_all_PNodes) {
+    if (!p->live || !p->fa_live || !p->code || p->code->kind != Code_SEND || p->prim || !p->rvals.n || p->phi.n ||
+        p->phy.n || p->cfg_succ.n != 1 || p->lvals.n > 1 || p == f->exit)
+      continue;
+    Vec<Fun *> *calls = f->calls.get(p);
+    Vec<CalleeArm *> arms;
+    if (calls && calls->n > 1 && callee_arms(p->rvals[0], *calls, arms)) sends.add(p);
+  }
+  for (PNode *p : sends) {
+    inline_check(f);
+    Vec<CalleeArm *> arms;
+    Var *v = p->rvals[0];
+    callee_arms(v, *f->calls.get(p), arms);
+    Var *res = p->lvals.n ? p->lvals[0] : nullptr;
+    PNode *join = new_label_pnode(p), *phi = nullptr;
+    if (res && res->live) {
+      phi = new_live_pnode(Code_MOVE, p);
+      phi->lvals.add(res);
+      res->def = phi;
+      join->phi.add(phi);
+    }
+    PNode *first = nullptr, *last = nullptr;
+    auto append = [&](PNode *n) {
+      if (last) cfg_edge(last, n);
+      else first = n;
+      last = n;
+    };
+    auto narrow = [&](Vec<Sym *> &types) {
+      Var *w = new_typed_var(f, concrete_type_set_to_type(types));
+      PNode *m = new_live_pnode(Code_MOVE, p);
+      m->rvals.add(v);
+      m->lvals.add(w);
+      w->def = m;
+      append(m);
+      return w;
+    };
+    Var *part = nullptr;
+    for (int i = 0; i < arms.n; i++) {
+      CalleeArm *a = arms[i];
+      PNode *iff = nullptr;
+      if (i < arms.n - 1) {
+        if (a->closure && !part) {
+          Vec<Sym *> all;
+          for (CalleeArm *c : arms) if (c->closure) all.set_union(c->types);
+          Var *w = narrow(all);
+          part = new_typed_var(f, sym_symbol);
+          append(closure_part_pnode(p, w, 0, part));
+        }
+        Var *cond = new_typed_var(f, sym_bool);
+        PNode *is = new_live_pnode(Code_SEND, p);
+        is->prim = prim_is;
+        is->rvals.add(sym_var(sym_primitive));
+        is->rvals.add(sym_var(if1_make_symbol(if1, "is")));
+        is->rvals.add(a->closure ? part : v);
+        is->rvals.add(a->key->is_fun ? new Var(a->key) : sym_var(a->key));
+        is->lvals.add(cond);
+        cond->def = is;
+        append(is);
+        iff = new_live_pnode(Code_IF, p);
+        iff->rvals.add(cond);
+        append(iff);
+        PNode *yes = new_label_pnode(p);
+        iff->code->label[0] = yes->code->label[0];
+        append(yes);
+      }
+      Var *callee = narrow(a->types);
+      // The same Code: the call edges are matched to a call by it.
+      PNode *call = new_live_pnode(Code_SEND, p);
+      call->code = p->code;
+      if (a->closure && a->key->is_symbol) {
+        // The method send `[g, object, args]` (issues/255).
+        Var *o = new_typed_var(f, concrete_type_set_to_type(a->objects));
+        append(closure_part_pnode(p, callee, 1, o));
+        call->rvals.add(sym_var(a->key));
+        call->rvals.add(o);
+      } else
+        call->rvals.add(callee);
+      for (int k = 1; k < p->rvals.n; k++) call->rvals.add(p->rvals[k]);
+      if (res) {
+        Var *r = phi ? new_typed_var(f, res->type) : res;
+        call->lvals.add(r);
+        if (phi) {
+          r->def = call;
+          phi->rvals.add(r);
+        }
+      }
+      Vec<Fun *> *fs = new Vec<Fun *>;
+      fs->copy(a->funs);
+      f->calls.put(call, fs);
+      append(call);
+      PNode *go = new_live_pnode(Code_GOTO, p);
+      go->code->label[0] = join->code->label[0];
+      append(go);
+      cfg_edge(go, join);
+      if (iff) {
+        PNode *no = new_label_pnode(p);
+        iff->code->label[1] = no->code->label[0];
+        cfg_edge(iff, no);
+        last = no;
+      }
+    }
+    for (PNode *x : p->cfg_pred) {
+      x->cfg_succ[x->cfg_succ.index(p)] = first;
+      first->cfg_pred.add(x);
+    }
+    PNode *next = p->cfg_succ[0];
+    next->cfg_pred[next->cfg_pred.index(p)] = join;
+    join->cfg_succ.add(next);
+    f->calls.put(p, nullptr);
+    if (f->entry == p) f->entry = first;
+    f->collect_PNodes(f->fa_all_PNodes);
+    inline_check(f);
+  }
+  if (sends.n) f->collect_Vars(f->fa_all_Vars, &f->fa_all_PNodes);
+}
+
+// pyc issues/261: `t = o.g` where g is a static method in some of the classes
+// `o` may have, so the read is a plain function for those and a bound method
+// for others:
+//
+//   if o is a C: t = C.g
+//   elif o is a D: t = D.g
+//   else: t = o.g
+//
+// Subclasses are tested first, since an instance of one is one of its base; so
+// a subclass whose own g is not static has a test too.
+static void split_static_reads(Fun *f) {
+  class Arm : public gc {
+   public:
+    Sym *cls;
+    Sym *fn;  // null: a bound method, read as `o.g`
+    Vec<Sym *> types;
+  };
+  Vec<PNode *> reads;
+  for (PNode *p : f->fa_all_PNodes)
+    if (p->live && p->fa_live && p->prim && p->prim->index == P_prim_period && p->lvals.n == 1 && p->lvals[0]->live &&
+        p->rvals.n >= 4 && !p->phi.n && !p->phy.n && p->cfg_succ.n == 1 && p != f->exit)
+      reads.add(p);
+  bool changed = false;
+  for (PNode *p : reads) {
+    Var *o = p->rvals[1], *res = p->lvals[0];
+    Vec<Arm *> arms;
+    Vec<Sym *> rest, others, fns;  // `others`: each of `rest`'s class
+    bool ok = true, meta = false;
+    int n_types = 0;
+    form_AVarMapElem(x, o->avars) {
+      if (!x->key || !x->value || ((EntrySet *)x->key)->fun != f) continue;
+      for (CreationSet *cs : x->value->out->sorted) {
+        Sym *m = to_concrete_type(cs->type ? cs->type : cs->sym);
+        Sym *fn = m ? static_method_read(p, (EntrySet *)x->key, cs) : nullptr;
+        if (cs->sym->is_meta_type) meta = true;
+        if (!m) {
+          ok = false;
+          continue;
+        }
+        if (!fn) {
+          if (!rest.in(m)) rest.add(m), others.add(cs->sym);
+          continue;
+        }
+        if (!fns.in(fn)) fns.add(fn);
+        Arm *a = nullptr;
+        for (Arm *y : arms) if (y->cls == cs->sym) a = y;
+        if (!a) {
+          a = new Arm;
+          a->cls = cs->sym;
+          a->fn = fn;
+          arms.add(a);
+        }
+        if (a->fn != fn || !cg_has_classtag(m)) ok = ok && cs->sym->is_meta_type;
+        if (!a->types.in(m)) a->types.add(m), n_types++;
+      }
+    }
+    bool same = fns.n == 1 && !rest.n;
+    if (!ok || !arms.n || (!same && meta)) continue;
+    if (n_types + rest.n < 2 && !(o->sym && o->sym->aspect)) continue;  // the backends read one class's member
+    inline_check(f);
+    changed = true;
+    if (same) {
+      p->prim = nullptr;
+      p->code = new_live_pnode(Code_MOVE, p)->code;
+      p->rvals.clear();
+      p->rvals.add(fun_var(fns[0]));
+      p->creates = nullptr;
+      continue;
+    }
+    int n_static = arms.n;
+    for (int i = 0; i < rest.n; i++) {
+      bool sub = false;
+      for (int k = 0; k < n_static; k++) if (arms[k]->cls->specializers.set_in(others[i])) sub = true;
+      if (!sub) continue;
+      Arm *a = nullptr;
+      for (Arm *y : arms) if (y->cls == others[i]) a = y;
+      if (!a) {
+        a = new Arm;
+        a->cls = others[i];
+        a->fn = nullptr;
+        arms.add(a);
+      }
+      a->types.add(rest[i]);
+      rest[i] = nullptr;
+    }
+    {
+      Vec<Sym *> left;
+      for (Sym *m : rest) if (m) left.add(m);
+      rest.move(left);
+    }
+    Vec<Arm *> order;
+    while (order.n < arms.n)
+      for (Arm *a : arms) {
+        if (order.in(a)) continue;
+        bool wait = false;
+        for (Arm *b : arms)
+          if (b != a && !order.in(b) && a->cls->specializers.set_in(b->cls)) wait = true;
+        if (!wait) order.add(a);
+      }
+    PNode *join = new_label_pnode(p), *phi = new_live_pnode(Code_MOVE, p);
+    phi->lvals.add(res);
+    res->def = phi;
+    join->phi.add(phi);
+    PNode *first = nullptr, *last = nullptr;
+    auto append = [&](PNode *n) {
+      if (last) cfg_edge(last, n);
+      else first = n;
+      last = n;
+    };
+    auto finish = [&](PNode *n, Var *r) {
+      n->lvals.add(r);
+      r->def = n;
+      phi->rvals.add(r);
+      append(n);
+      PNode *go = new_live_pnode(Code_GOTO, p);
+      go->code->label[0] = join->code->label[0];
+      append(go);
+      cfg_edge(go, join);
+    };
+    Vec<Sym *> bound;
+    form_AVarMapElem(x, res->avars) if (x->key && x->value && ((EntrySet *)x->key)->fun == f)
+      for (CreationSet *cs : x->value->out->sorted)
+        if (!cs->sym->is_static_method) bound.set_add(to_concrete_type(cs->type ? cs->type : cs->sym));
+    auto read_of = [&](Vec<Sym *> &types) {
+      Var *w = new_typed_var(f, concrete_type_set_to_type(types));
+      w->sym->aspect = o->sym->aspect;
+      PNode *m = new_live_pnode(Code_MOVE, p);
+      m->rvals.add(o);
+      m->lvals.add(w);
+      w->def = m;
+      append(m);
+      PNode *read = new_live_pnode(Code_SEND, p);
+      read->code = p->code;
+      read->prim = p->prim;
+      read->creates = p->creates;
+      read->rvals.copy(p->rvals);
+      read->rvals[1] = w;
+      finish(read, new_typed_var(f, concrete_type_set_to_type(bound)));
+    };
+    for (int i = 0; i < order.n; i++) {
+      Arm *a = order[i];
+      PNode *iff = nullptr;
+      if (i < order.n - 1 || rest.n) {
+        Var *cond = new_typed_var(f, sym_bool);
+        PNode *is = new_live_pnode(Code_SEND, p);
+        is->prim = prim_isinstance;
+        is->rvals.add(sym_var(sym_primitive));
+        is->rvals.add(sym_var(if1_make_symbol(if1, "isinstance")));
+        is->rvals.add(o);
+        is->rvals.add(sym_var(a->cls));
+        is->lvals.add(cond);
+        cond->def = is;
+        append(is);
+        iff = new_live_pnode(Code_IF, p);
+        iff->rvals.add(cond);
+        append(iff);
+        PNode *yes = new_label_pnode(p);
+        iff->code->label[0] = yes->code->label[0];
+        append(yes);
+      }
+      if (a->fn) {
+        PNode *m = new_live_pnode(Code_MOVE, p);
+        m->rvals.add(fun_var(a->fn));
+        finish(m, new_typed_var(f, res->type));
+      } else
+        read_of(a->types);
+      if (iff) {
+        PNode *no = new_label_pnode(p);
+        iff->code->label[1] = no->code->label[0];
+        cfg_edge(iff, no);
+        last = no;
+      }
+    }
+    if (rest.n) read_of(rest);
+    for (PNode *x : p->cfg_pred) {
+      x->cfg_succ[x->cfg_succ.index(p)] = first;
+      first->cfg_pred.add(x);
+    }
+    PNode *next = p->cfg_succ[0];
+    next->cfg_pred[next->cfg_pred.index(p)] = join;
+    join->cfg_succ.add(next);
+    if (f->entry == p) f->entry = first;
+    f->collect_PNodes(f->fa_all_PNodes);
+    inline_check(f);
+  }
+  if (changed) f->collect_Vars(f->fa_all_Vars, &f->fa_all_PNodes);
+}
+
 int simple_inlining(FA *fa) {
   // Issue 022: iterate `inline_single_sends` until a pass
   // produces no new INLINE events.  The first pass collapses
@@ -840,6 +1430,8 @@ int simple_inlining(FA *fa) {
     inline_single_sends(fa);
     if (inline_n_applied == before) break;
   }
+  for (Fun *f : fa->funs) split_callees(f);
+  for (Fun *f : fa->funs) split_static_reads(f);  // after all of those, which look at the reads
   // ifa/issues/112: the DECISIONS themselves, in the order taken.
   static int dbg_ev = -1;
   if (dbg_ev < 0) dbg_ev = getenv("IFA_DBG_BODIES") ? 1 : 0;
