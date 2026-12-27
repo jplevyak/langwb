@@ -2131,8 +2131,36 @@ for_syntax own_closure_frees => fn(id, rhs, body) =>
     if n <= 0 then false
     # (A task's closure, `spawn`'s own `__task_19_4`, is only run, in its
     # scope: Step 19 M3.)
-    else if (if own_lent_captures(lam, 0, n) == 0 then own_is_task(id) == false else false) then false
+    # (One that lends nothing may be kept, or returned. One that reads a
+    # `None` is freed if it is only called, or lent: MU-29.)
+    else if (if own_lent_captures(lam, 0, n) != 0 then false
+             else if own_is_task(id) then false
+             else if own_reads_fieldless(lam, 0, n) then own_only_lent(body, id) == false
+             else true) then false
     else own_keeps_none(lam, 0, n);
+# Whether every use of `id` in `n` calls it, or passes it to a parameter
+# that only reads it (and whose call's result doesn't borrow it).
+for_syntax own_only_lent => fn(n, id) =>
+  if own_reads_var(n, id) then false
+  else if syntax_core_form_is(n, "app") then
+    (if (if own_reads_var(syntax_core_child(n, "fn"), id) then true else own_only_lent(syntax_core_child(n, "fn"), id))
+     then own_only_lent_args(n, 0, id) else false)
+  else own_only_lent_from(n, 0, id);
+for_syntax own_only_lent_args => fn(call, i, id) =>
+  if i >= syntax_argument_count(call) then true
+  else
+    let a = syntax_argument(call, i) in
+    if (if own_reads_var(a, id) then own_lends_arg(call, i) else own_only_lent(a, id)) then own_only_lent_args(call, i + 1, id)
+    else false;
+for_syntax own_lends_arg => fn(call, i) =>
+  let mode = analysis_param_mode(call, i) in
+  if (if mode < 0 then true else mode > 1) then false
+  else if own_uses_up(call, i) then false
+  else analysis_result_borrow(call, i) == 0;
+for_syntax own_only_lent_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then true
+  else if own_only_lent(syntax_child(n, i), id) then own_only_lent_from(n, i + 1, id)
+  else false;
 # Whether the function `call` calls may use up its argument `i`, a closure, in
 # any of its contours: its code is one for all of them, and frees whatever
 # closure it is given (`own_once_free`), one that keeps nothing here too. So
@@ -2896,13 +2924,29 @@ for_syntax own_capture_at => fn(lam, i) =>
   own_find_ident(syntax_core_child(lam, "body"), analysis_function_param_name(lam, i));
 # Capture `i` is lent (read or write) and is an owner or a borrow, or a
 # counted value (a string, a handle: Step 19, FN-34) the closure reads
-# through its variable, which its owner drops.
+# through its variable, which its owner drops. (Not one that is only ever a
+# variant with no fields, `None`: nothing owns it, or frees it, MU-29.)
 for_syntax own_lends_capture => fn(lam, i) =>
   let u = own_capture_at(lam, i) in
   if u == 0 then false
   else if analysis_function_param_mode(lam, i) == 2 then false
+  else if own_fieldless(own_node_set(u, 0, ""), false) then false
   else if own_owned(u) then true
   else own_lent_counted(u);
+for_syntax own_fieldless => fn(ts, any) =>
+  if string_length(ts) == 0 then any
+  else
+    let t = own_first(ts, " ") in
+    if own_is_handle_type(t) then false
+    else if analysis_record_field_count(t) == 0 then own_fieldless(own_rest(ts, " "), true)
+    else false;
+for_syntax own_reads_fieldless => fn(lam, i, n) =>
+  if i >= n then false
+  else
+    let u = own_capture_at(lam, i) in
+    if (if u == 0 then false else if analysis_function_param_mode(lam, i) == 2 then false
+        else own_fieldless(own_node_set(u, 0, ""), false)) then true
+    else own_reads_fieldless(lam, i + 1, n);
 for_syntax own_lent_captures => fn(lam, i, n) =>
   if i >= n then 0 else (if own_lends_capture(lam, i) then 1 else 0) + own_lent_captures(lam, i + 1, n);
 for_syntax own_is_borrowing_closure => fn(a, moved) =>

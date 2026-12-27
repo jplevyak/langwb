@@ -333,10 +333,22 @@ soon as it was made.
   glue closures in fields have, which reads the captures from the closure.
   Rule 13 missed values forgotten so. `tests/own_must_random.py` now passes
   closures on, too, and finds all three with the old code.
-- **MU-29 (open). A closure that holds nothing to drop is rejected** ("needs
-  an owned value, not a borrow") by a function that calls it on one path and
-  has `drop(k)` on the other: `ap(g, 0)`, `g`'s `match` meeting only `None`.
-  Without the `drop(k)` it is accepted, and dropped where it needs to be.
+- **MU-29 (fixed 2026-12-26). A closure that only reads a `None` was a
+  borrow.** It was rejected ("needs an owned value, not a borrow") by a
+  function that calls it on one path and has `drop(k)` on the other, and
+  couldn't be returned or stored. One that also kept a value, called on one
+  path only, lost that value's drop on the other, with no error. A variant
+  with no fields is one object nobody owns or frees, so reading one is no
+  longer a borrow (`own_fieldless`). Such a closure is still freed at its
+  variable's end when it is only called, or lent (`own_only_lent`).
+  A closure that reads a string, or a value with fields, is still a borrow,
+  and can't be dropped by a function it is passed to.
+- **MU-30 (open). A closure that keeps one value and borrows another**, bound
+  to a variable and called on one path only, doesn't drop what it keeps on
+  the other: `let g = || { println(z.id); commit(v); 0 }; if c { g() }` with
+  `z` a record or a string. The variable is taken for a borrow, so its end
+  drops nothing. No error; the oracle reports the value never dropped. (Not
+  called on any path, it is right.)
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

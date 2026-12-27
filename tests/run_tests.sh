@@ -6989,6 +6989,12 @@ closure_passed_dropped|101 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop
 closure_returned|101 1 101 0|fn mk() { let v = Tx(1); let g = || { commit(v); 0 }; g } fn main() { let i = 0; while i < 2 { let h = mk(); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_passed_same_name|101 50 150 1 101 50 150 0|fn ap(k, v, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; println(v.id); 0 } fn main() { let i = 0; while i < 2 { let v = Tx(1); let g = || { commit(v); 0 }; let z = Tx(50); ap(g, z, i); i = i + 1; }; 0 }
 closure_returned_same_name|101 70 170 1 101 71 171 0|fn mk() { let v = Tx(1); let g = || { commit(v); 0 }; g } fn main() { let i = 0; while i < 2 { let h = mk(); let v = Tx(70 + i); if i > 0 { h(); 0 } else { drop(h); 0 }; println(v.id); i = i + 1; }; 0 }
+closure_reads_none|0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; ap(g, i); i = i + 1; }; 0 }
+closure_reads_none_beside|100 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; ap(g, i); let p = Some(Tx(i)); let h = || { match p { None => 0, Some(t) => { commit(t); 0 } } }; ap(h, i); i = i + 1; }; 0 }
+closure_reads_none_keeps|100 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let v = Tx(i); let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } }; commit(v); 0 }; ap(g, i); i = i + 1; }; 0 }
+closure_reads_none_one_path|100 1 101 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } }; commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_reads_none_reused|0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; ap(g, i); ap(g, i); g(); i = i + 1; }; 0 }
+closure_reads_none_returned|0|fn mk() { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; g } fn main() { let i = 0; while i < 2 { let h = mk(); h(); h(); i = i + 1; }; 0 }
 OWN
 # And rule 13 on what holds a must-use value beside what doesn't (`must T`
 # asks `analysis_separate_contents`): accepted, with the output.
