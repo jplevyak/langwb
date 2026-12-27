@@ -1443,6 +1443,40 @@ for_syntax own_is_borrow_local => fn(moved, id) =>
   let e = own_find(moved, id, 0) in
   if is_nil(e) != 0 then false else own_is_borrow_entry(e);
 
+# A closure that keeps one value and borrows another is both an owner and a
+# borrow (MU-30): its variable has borrow entries, for rules 3 and 4, and its
+# binder is marked `own_kc`: it moves when it is used up or bound again, and
+# drops what it keeps at its end.
+for_syntax own_find_borrow => fn(l, id) =>
+  if is_nil(l) != 0 then l
+  else if (if own_is_id(l, id) then own_is_borrow_entry(l) else false) then l
+  else own_find_borrow(own_skip(l), id);
+for_syntax own_borrows_and_owns => fn(moved, id) =>
+  let e = own_find_borrow(moved, id) in
+  if is_nil(e) != 0 then false else syntax_property(own_nth(e, 0), "own_kc") != 0;
+for_syntax own_only_borrows => fn(moved, id) =>
+  if own_is_borrow_local(moved, id) then own_borrows_and_owns(moved, id) == false else false;
+# Whether `id` was moved (its first entry may be a borrow).
+for_syntax own_was_moved => fn(l, id) =>
+  if is_nil(l) != 0 then false
+  else if (if own_is_id(l, id) then (if own_nth(l, 1) != 0 then false else own_is_borrow_entry(l) == false) else false) then true
+  else own_was_moved(own_skip(l), id);
+# `let id = rhs`: whether `id` is one, by `rhs`, a closure or such a variable.
+for_syntax own_binds_both => fn(rhs, moved) =>
+  let u = own_unwrap(rhs) in
+  if syntax_is_identifier(u) then
+    (if own_is_borrow_local(moved, u) then own_borrows_and_owns(moved, u) else false)
+  else if syntax_core_form_is(u, "lambda") then
+    (let n = own_capture_count(u) in if own_lent_captures(u, 0, n) == 0 then false else own_once_index(u, 0, n) >= 0)
+  else false;
+# `id` borrows every place `from` does (in `l`).
+for_syntax own_borrow_as => fn(id, from, l, moved) =>
+  if is_nil(l) != 0 then moved
+  else
+    let rest = own_borrow_as(id, from, own_skip(l), moved) in
+    if (if own_is_id(l, from) then own_is_borrow_entry(l) else false) then own_borrow(id, own_nth(l, 3), own_nth(l, 4), rest)
+    else rest;
+
 # Messages.
 for_syntax own_q => fn(s) => cat3("'", s, "'");
 for_syntax own_place => fn(e) =>
@@ -1741,11 +1775,24 @@ for_syntax own_consume_lent => fn(u, into, moved) => {
 for_syntax own_consume_alias => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in { own_retain_mark(u); own_borrow_use(u, moved) };
 
+# `let h = g` or `drop(g)`, `g` a closure that borrows and keeps: it moves.
+for_syntax own_move_both => fn(e, into, k, moved) =>
+  let u = own_unwrap(e) in { own_mv_moves(u); own_entry(u, 0, u, into, k, own_borrow_use(u, moved)) };
+for_syntax own_moves_both => fn(e, moved) =>
+  if own_is_lambda(e) then false else own_binds_both(e, moved);
+
 # `e` in a moving position: into `into` (argument `k`, or a binder).
 for_syntax own_consume => fn(e, into, k, moved) =>
   let u = own_unwrap(e) in
   if syntax_is_identifier(u) then
-    (if (if k == 0 - 1 then own_lent_owner(u, moved) else false) then own_consume_lent(u, into, moved)
+    # (Only a plain `let` gives its variable the borrows too: MU-30.)
+    (if (if k == 0 - 1 then own_binds_both(u, moved) else false) then {
+       syntax_error(u, cat3(cat3("can't move ", own_q(syntax_text(u)), " into "), own_q(syntax_text(into)),
+                            cat3(" here: it is a closure that borrows a value and keeps another (rule 3); only 'let ",
+                                 cat3(syntax_text(into), " = ", syntax_text(u)), "' can move it")));
+       own_borrow_use(u, moved)
+     }
+     else if (if k == 0 - 1 then own_lent_owner(u, moved) else false) then own_consume_lent(u, into, moved)
      else if own_is_borrow_local(moved, u) then { own_retain_mark(u); own_borrow_use(u, moved) }
      else if own_is_constructor(u) then moved
      else if own_is_constructor(e) then moved
@@ -1900,8 +1947,11 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
     syntax_error(rhs, "Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)")
   else 0;
   # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
+  let both = own_binds_both(rhs, moved) in
+  let kc = if both then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
   let m0 = if (if pm != 0 then true else if own_binds_borrowed_part(rhs, moved) then true else own_lets_shared_part(rhs, moved))
            then own_walk(rhs, moved)
+           else if own_moves_both(rhs, moved) then own_move_both(rhs, id, 0 - 1, moved)
            else if own_is_borrow_alias(rhs, moved) then own_consume_alias(rhs, moved)
            else own_consume(rhs, id, 0 - 1, moved) in
   let m1 = if pm != 0 then own_borrow(id, own_resolve(rhs, m0), pm - 1, m0)
@@ -1911,6 +1961,7 @@ for_syntax own_let => fn(n, moved, consume, into, k) =>
               let o = own_unwrap(syntax_argument(u, 0)) in
               own_borrow(id, own_part_place(own_resolve(o, m0), o, u), own_borrow_kind(o, m0), m0))
            else if own_lets_shared_part(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), 0, m0)
+           else if (if both then own_is_lambda(rhs) == false else false) then own_borrow_as(id, own_unwrap(rhs), moved, m0)
            else if own_is_borrow_alias(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), own_borrow_kind(rhs, m0), m0)
            else if own_borrow_call(own_unwrap(rhs)) >= 0 then own_call_borrow(id, own_unwrap(rhs), m0)
            else if own_is_lambda(rhs) then
@@ -1972,15 +2023,15 @@ for_syntax own_check_part_move => fn(id, rhs, moved) =>
 # a value that needs it and was not moved (a match's `__m__` is not dropped
 # when an arm binds its owned fields: they are, at theirs).
 for_syntax own_drops_at_end => fn(id, rhs, body, m1, m2) =>
-  if own_is_borrow_local(m1, id) then false
+  if own_only_borrows(m1, id) then false
   else if own_is_lambda(rhs) then
-    (if is_nil(own_find(m2, id, 0)) == 0 then false
+    (if own_was_moved(m2, id) then false
      # Its drop is its captures', by their variables: not once it is
      # assigned another value.
      else if own_assigns(body, id) then false
      else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
   else if own_projects_borrow(rhs, m1) then false
-  else if is_nil(own_find(m2, id, 0)) == 0 then false
+  else if own_was_moved(m2, id) then false
   else if own_var_droppable(id, rhs, body) == false then false
   else if syntax_text_is(id, "__m__") then own_binds_owned_fields(body) == false
   else true;
@@ -1991,7 +2042,7 @@ for_syntax own_var_droppable => fn(id, rhs, body) =>
 # The same for one moved on one path only (FO-39): dropped at its end
 # unless its flag says it was moved.
 for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
-  if own_is_borrow_local(m1, id) then false
+  if own_only_borrows(m1, id) then false
   else if own_projects_borrow(rhs, m1) then false
   else if syntax_text_is(id, "__m__") then false
   else if own_is_lambda(rhs) then
@@ -2274,8 +2325,8 @@ for_syntax own_one_path => fn(a, b, before) =>
   else {
     if own_nth(a, 1) != 0 then 0
     else if own_is_borrow_entry(a) then 0
-    else if is_nil(own_find(before, own_nth(a, 0), 0)) == 0 then 0
-    else if is_nil(own_find(b, own_nth(a, 0), 0)) == 0 then 0
+    else if own_was_moved(before, own_nth(a, 0)) then 0
+    else if own_was_moved(b, own_nth(a, 0)) then 0
     else if string_equal(string_slice(syntax_text(own_nth(a, 0)), 0, 2), "__") then 0
     else if (if own_droppable(own_nth(a, 0)) then true else own_closure_droppable(own_nth(a, 0), before)) then
       (let s = own_dflag_site(a) in
@@ -2570,9 +2621,11 @@ for_syntax own_arg => fn(call, i, a, moved) =>
                then own_uses_up(call, i) == false else false)
            then { syntax_annotate(a, "own_drop", 2); syntax_annotate(own_unwrap(a), "own_drop", 2) } else 0 in
   if own_call_of(call, "own_drop") then
+    (if own_moves_both(a, moved) then own_move_both(a, call, i, moved)
+     else
     # (With no type: an arm no value reaches.)
     (if (if analysis_type_count(a) == 0 then false else own_is_borrow_arg(a, moved)) then { syntax_error(a, "drop needs an owned value, not a borrow"); moved }
-     else own_consume(a, call, i, moved))
+     else own_consume(a, call, i, moved)))
   else if own_implicit_lend(call, i, a, moved) != 0 then {
     let r = own_root(own_unwrap(a)) in
     if own_implicit_lend(call, i, a, moved) == 2 then 0
@@ -3017,6 +3070,12 @@ for_syntax own_call_once => fn(call, moved) =>
     if syntax_property(call, "own_once_free") == 0 then 0 else syntax_annotate(call, "own_once_free", 0);
     moved
   }
+  # (A borrow of a closure isn't its caller's to use up: MU-30.)
+  else if own_only_borrows(moved, f) then {
+    syntax_error_note(call, cat3("this call uses ", own_q(syntax_text(f)), " up, and it is a borrow of a closure: call the closure itself"),
+                      if own_once_site(call) != 0 then own_once_site(call) else call, own_once_reason(call));
+    moved
+  }
   else {
     # Step 19 M2: its captures went to the call; its memory is freed after.
     if own_frees(0) then syntax_annotate(call, "own_once_free", 1) else 0;
@@ -3133,7 +3192,8 @@ for_syntax own_walk => fn(n, moved) =>
     let id = own_unwrap(syntax_core_child(n, "lhs")) in
     let old = own_find(moved, id, 0) in
     let borrow = own_is_borrow_local(moved, id) in
-    let mc = if (if borrow then own_is_borrow_alias(rhs, moved) else false) then own_consume_alias(rhs, moved)
+    let kc = if (if own_is_lambda(rhs) then own_binds_both(rhs, moved) else false) then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
+    let mc = if (if own_moves_both(rhs, moved) then false else if borrow then own_is_borrow_alias(rhs, moved) else false) then own_consume_alias(rhs, moved)
              else own_consume(rhs, id, 0 - 1, moved) in
     let m = own_remove_var(mc, id) in {
     # Moved on one path, then assigned: its flag says whether the old value

@@ -343,12 +343,32 @@ soon as it was made.
   variable's end when it is only called, or lent (`own_only_lent`).
   A closure that reads a string, or a value with fields, is still a borrow,
   and can't be dropped by a function it is passed to.
-- **MU-30 (open). A closure that keeps one value and borrows another**, bound
-  to a variable and called on one path only, doesn't drop what it keeps on
-  the other: `let g = || { println(z.id); commit(v); 0 }; if c { g() }` with
-  `z` a record or a string. The variable is taken for a borrow, so its end
-  drops nothing. No error; the oracle reports the value never dropped. (Not
-  called on any path, it is right.)
+- **MU-30 (fixed 2026-12-26). A closure that keeps one value and borrows
+  another** was only a borrow. Bound to a variable and called on one path
+  only, it didn't drop what it kept on the other, with no error, and rule 13
+  missed it: `let g = || { println(z.id); commit(v); 0 }; if c { g() }`. And
+  `let h = g; h(); g()` was accepted, and crashed: `let h = g` didn't move
+  `g`. Such a variable is now both (`own_kc`, `own_borrows_and_owns`): it
+  has its borrows (rules 3 and 4), moves into `h` (which borrows the same
+  places), and drops what it keeps at its end. `drop(g)` is allowed. Calling
+  one through a borrow of it (`let r = &g; let q = r; q()`) is an error.
+  Only a plain `let` can move one: `h = g`, or `let h = if c { g } else ..`,
+  is an error, as Own wouldn't know what `h` borrows. (Some of these were
+  accepted, when what the closure keeps has no `drop`.) It still can't be
+  passed to a function that uses it up. The random tester makes such
+  closures now, and gives closures a second name.
+- **MU-31 (open). `let r = &g`, `g` a closure, doesn't run under the oracle**
+  ("codegen: cannot resolve the call to '?'"). It runs without it.
+- **MU-32 (open). Rule 13 misses a value finished in one branch, when the
+  other tests the same condition again** around a call:
+  `if c > 0 { ..finish o.. } else { let g = || ..; if c > 0 { g(); 0 } else { 0 }; 0 }`
+  forgets `o`. Only in larger functions: the short ones tried are caught, so
+  the cause isn't known. Found by `tests/own_must_random.py --only closure
+  --seed 413 --programs 80` (programs 16 and 61), and older than MU-30.
+- **MU-33 (open). A closure given a second name and called on one path is
+  rejected** ("used up on this path but not on the other") when what it keeps
+  has no `drop`: `let h = g; if c { h() }`. Adding `drop(h)` to the other
+  path, or calling `g`, avoids it.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

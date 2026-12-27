@@ -167,12 +167,22 @@ class Gen:
                 out.append(f"let {i} = 0; while {i} < 2 {{ {' '.join(body)} {i} = {i} + 1; }};")
             elif x < 0.83:                                     # a closure
                 f = self.name("f"); body = " ".join(self.finish(v, live[v], 1)); gone(v)
-                out.append(f"let {f} = || {{ {body} 0 }};")
-                if r.random() < 0.4:                           # passed on (a parameter named as its capture: MU-28)
+                read = ""                                      # what it also borrows (MU-30)
+                if r.random() < 0.5:
+                    w = pick(lambda t: t == "T")
+                    if w and r.random() < 0.6: read = f"println({READ + 1} + peek({w}));"
+                    else:
+                        z = self.name("z"); out.append(f'let {z} = "{READ + 1}";')
+                        read = f"println({z});"
+                out.append(f"let {f} = || {{ {read} {body} 0 }};")
+                if read == "" and r.random() < 0.4:                           # passed on (a parameter named as its capture: MU-28)
                     h, k, c = self.name("h"), self.name("k"), self.name("c")
                     use = f"if {c} > 0 {{ {k}(); 0 }} else {{ {r.choice(['0', f'drop({k}); 0'])} }};" if self.slip("closure") else f"{k}();"
                     self.helpers.append(f"fn {h}({k}, {v}, {c}) {{ {use} println({READ + 1} + peek({v})); 0 }}")
                     out.append(f"{h}({f}, Num(5), {r.choice(['c1', 'c2', 'c3'])});")
+                elif r.random() < 0.3:                         # by another name
+                    h = self.name("f"); out.append(f"let {h} = {f};"); f = h
+                    out.append(f"if {self.cond()} {{ {f}(); 0 }} else {{ 0 }};" if self.slip("closure") else f"{f}();")
                 elif self.slip("closure"): out.append(r.choice(["", f"if {self.cond()} {{ {f}(); 0 }} else {{ 0 }};"]))
                 else: out.append(f"{f}();")
             elif x < 0.86:                                     # a task

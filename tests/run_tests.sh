@@ -6796,6 +6796,8 @@ cellget|11:42: error: what a cell or a mutex holds can't be copied: a Tx must go
 cellset|11:35: error: what a cell or a mutex holds is overwritten while it may hold a Tx, which must go to commit or rollback (rule 13)|fn main() { let c = shared(Tx(1)); set(c, Tx(2)); 0 }
 clo0|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); println(3); 0 }
 clo1|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let f = || commit(t); if peek(t) > 3 { f(); } else { 0 }; 0 }
+clo_both|11:69: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn main() { let i = 0; while i < 2 { let t = Tx(1); let z = "s"; let f = || { println(z); commit(t); 0 }; if i > 0 { f(); 0 } else { 0 }; i = i + 1; }; 0 }
+clo_both_alias|11:110: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn main() { let i = 0; while i < 2 { let t = Tx(1); let z = "s"; let f = || { println(z); commit(t); 0 }; let h = f; if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
 clo_passed|11:6: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn go(k, c) { if c > 3 { k(); } else { 0 }; 0 } fn main() { let i = 0; while i < 9 { let t = Tx(1); let f = || commit(t); go(f, i); i = i + 1; }; 0 }
 clo2|11:30: error: the closure that keeps 't' may be dropped without a call: a Tx must go to commit or rollback (rule 13)|fn go(c) { let t = Tx(1); let f = || commit(t); if c > 3 { f(); } else { 0 }; 0 } fn main() { go(1); go(5); 0 }
 closcopy|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let b = Box(|| { commit(t); 0 }, 2); let c = copy(&b); 0 }
@@ -6995,6 +6997,24 @@ closure_reads_none_keeps|100 1 101 0|fn ap(k, c) { if c > 0 { k(); 0 } else { dr
 closure_reads_none_one_path|100 1 101 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } }; commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_reads_none_reused|0|fn ap(k, c) { if c > 0 { k(); 0 } else { drop(k); 0 }; 0 } fn main() { let i = 0; while i < 2 { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; ap(g, i); ap(g, i); g(); i = i + 1; }; 0 }
 closure_reads_none_returned|0|fn mk() { let o = None; let g = || { match o { None => 0, Some(t) => { commit(t); 0 } } }; g } fn main() { let i = 0; while i < 2 { let h = mk(); h(); h(); i = i + 1; }; 0 }
+closure_both_one_path|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_string|100 s 1 101 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = "s"; let g = || { println(z); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_uncalled|100 150 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 5 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_early|50 0 100 150 50 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { println(z.id); 0 } else { g(); 0 }; i = i + 1; }; 0 }
+closure_both_alias|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_alias_called|50 0 100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let h = g; h(); i = i + 1; }; 0 }
+closure_both_alias_one_path|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { let h = g; h(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_unused_param|100 150 50 1 101 150 0|fn ig(k) { 0 } fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; ig(g); if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_both_dropped|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { g(); 0 } else { drop(g); 0 }; i = i + 1; }; 0 }
+OWN
+# A closure that keeps one value and borrows another (MU-30).
+while IFS='|' read -r name want prog; do
+  expect_error "s22_closure_both_${name}_bad" "$(printf '#lang own\ntype Tx = Tx(id);\ndrop Tx(id) { println(100 + id) }\nfn commit(t) { println(t.id); drop(t); }\n%s\n' "$prog")" "$want"
+done <<'OWN'
+alias_used|'g' was moved into 'h'|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let h = g; h(); g(); i = i + 1; }; 0 }
+borrow_called|this call uses 'r' up, and it is a borrow of a closure: call the closure itself|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let q = &g; let r = q; r(); i = i + 1; }; 0 }
+assigned|can't move 'g' into 'h' here: it is a closure that borrows a value and keeps another (rule 3); only 'let h = g' can move it|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let h = || 0; h = g; h(); i = i + 1; }; 0 }
+alias_borrows|can't move 'z' while 'h' borrows it (rule 4)|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; let h = g; commit(z); h(); i = i + 1; }; 0 }
 OWN
 # And rule 13 on what holds a must-use value beside what doesn't (`must T`
 # asks `analysis_separate_contents`): accepted, with the output.
