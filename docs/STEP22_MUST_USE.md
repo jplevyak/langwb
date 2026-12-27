@@ -372,14 +372,20 @@ soon as it was made.
   (`own_unreached`), and that counted those. Now a call an inner branch or a
   loop makes says nothing when it isn't reached, unless both branches' aren't.
   It shows where the analysis splits the function by its condition.
-- **MU-33 (open). A closure given a second name and called on one path is
-  rejected** ("used up on this path but not on the other") when what it keeps
-  has no `drop`: `let h = g; if c { h() }`. Adding `drop(h)` to the other
-  path, or calling `g`, avoids it.
+- **MU-33 (fixed 2026-12-26). A closure given a second name and called on one
+  path was rejected** ("used up on this path but not on the other") when what
+  it keeps has no `drop`: `let h = g; if c { h() }`. `h` got a drop flag only
+  if its drop would do something; it now gets one as `g` does. (One that is
+  also assigned again still needs `drop(h)` on the other path.)
 - **MU-34 (open). A program can take minutes to compile under the oracle**:
   219 s for one of `tests/own_must_random.py`'s (`--only closure --seed 413`,
   program 1), 4.5 s without. It runs at once. The tester reports it as
   timed out. The cause isn't known.
+- **MU-35 (open). A closure that keeps only plain values isn't freed when it
+  is dropped**, by any name: `let g = || { drop(v); 0 }; if c { g() }` with
+  `v` a `Box(1, 2)` leaves the closure and `v` to the collector on the other
+  path. No wrong result; `LANGWB_ALLOC_STATS=1` shows it. (One that keeps a
+  value with a `drop` frees both.)
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

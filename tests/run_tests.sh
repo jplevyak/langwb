@@ -7008,6 +7008,9 @@ borrow_unused_param|3 101 0|fn f(v) { let r = &v; println(3); 0 } fn main() { f(
 borrow_unreached|101 0|fn f(c) { let v = Tx(1); let r = &v; if c > 0 { println(r.id); 0 } else { 0 }; 0 } fn main() { f(0); 0 }
 borrow_in_closure|1 101 0|fn main() { let v = Tx(1); let r = &v; let g = || { println(r.id); 0 }; g(); 0 }
 borrow_of_closure|1 101 0|fn main() { let v = Tx(1); let g = || { commit(v); 0 }; let r = &g; g(); 0 }
+closure_renamed_plain|1 0|fn main() { let i = 0; while i < 2 { let v = Box(i, 4); let g = || { println(v.v); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_renamed_twice|1 0|fn main() { let i = 0; while i < 2 { let v = Box(i, 4); let g = || { println(v.v); drop(v); 0 }; let h = g; let k = h; if i > 0 { k(); 0 } else { 0 }; i = i + 1; }; 0 }
+closure_renamed_borrows|48 1 0|fn main() { let i = 0; while i < 2 { let v = Box(i, 4); let z = Box(48, 1); let g = || { println(z.v); println(v.v); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_both_one_path|100 150 50 1 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_both_string|100 s 1 101 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = "s"; let g = || { println(z); commit(v); 0 }; if i > 0 { g(); 0 } else { 0 }; i = i + 1; }; 0 }
 closure_both_uncalled|100 150 101 150 0|fn main() { let i = 0; while i < 2 { let v = Tx(i); let z = Tx(50); let g = || { println(z.id); commit(v); 0 }; if i > 5 { g(); 0 } else { 0 }; i = i + 1; }; 0 }

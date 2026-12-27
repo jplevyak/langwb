@@ -2050,7 +2050,11 @@ for_syntax own_drops_flagged => fn(id, rhs, body, m1) =>
   else if own_is_lambda(rhs) then
     (if own_assigns(body, id) then false
      else own_keeps_droppable(own_unwrap(rhs), 0, own_capture_count(own_unwrap(rhs))))
-  else own_var_droppable(id, rhs, body);
+  else if own_var_droppable(id, rhs, body) then true
+  # A closure by a second name (`let h = g`), as the closure itself: what it
+  # keeps may need nothing done, and then its drop is nothing (MU-33).
+  else if own_assigns(body, id) then false
+  else own_all_closures(own_node_set(rhs, 0, ""));
 for_syntax own_assigns => fn(n, id) =>
   if syntax_core_form_is(n, "assign") then
     (if syntax_free_identifiers_equal(own_unwrap(syntax_core_child(n, "lhs")), id) then true
