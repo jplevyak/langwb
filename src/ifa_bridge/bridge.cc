@@ -5167,6 +5167,12 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         if (!es) continue;
         cur_es = es;
         fun_es[f->sym].insert(es);
+        // (The node may be a call of an impure primitive itself.)
+        if (pn->code && pn->code->kind == Code_SEND && pn->prim && pn->prim->index == P_prim_primitive &&
+            !prim_call_is_pure(pn->code) && pn->code->rvals.n > 1 && pn->code->rvals[1]->name) {
+          prims_own.insert(pn->code->rvals[1]->name);
+          prims_all.insert(pn->code->rvals[1]->name);
+        }
         if (Vec<AEdge *> *edges = es->out_edge_map.get(pn)) {
           for (AEdge *e : *edges) {
             if (!e || !e->to) continue;

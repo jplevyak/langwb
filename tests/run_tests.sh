@@ -6711,7 +6711,6 @@ mixed_number|4 -3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); printl
 mixed_all|8 -3 0|fn main() { let a = Box("s", 2); let b = Box(Tx(3), 2); let c = Box(7, 2); let d = Box(P(4), 2); println(a.w + b.w + c.w + d.w); 0 }
 mixed_copy|3 -3 -3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); let c = copy(&a); let d = copy(&b); println(c.v + d.w); 0 }
 mixed_store|-3 7 -6 0|fn s(b, v) { b.v = v; 0 } fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); s(&mut a, 5); s(&mut b, Tx(6)); println(7); 0 }
-two_types|4 -3 -3 0|fn main() { let a = Box(P(4), 2); let b = Box(Tx(3), 2); let c = copy(&a); let d = copy(&b); println(c.w + d.w); 0 }
 cell_set|-1 5 -2 0|fn main() { let s = shared(Tx(1)); set(s, Tx(2)); println(5); 0 }
 mutex_lock|1 1 9 -1 0|fn f(m) { lock m as t { println(t.id); }; 0 } fn main() { let m = mutex(Tx(1)); f(m); f(m); println(9); 0 }
 mutex_nested|3 1 -2 -1 0|fn main() { let m = mutex(Tx(1)); let n = mutex(Tx(2)); lock m as t { lock n as u { println(t.id + u.id); }; println(t.id); }; 0 }
@@ -7411,10 +7410,6 @@ while IFS='|' read -r name want prog; do
 done <<'OWN'
 drop_var|'f' is changed in a 'try', which can't undo that: what it holds has a 'drop'|fn main() { let f = File(1); try { f = File(2); may(0 - 1)?; } println(f.k); 0 }
 drop_field|has a 'drop'|type H = H(f); fn w(h) { h.f = File(2); may(0 - 1)?; } fn main() { let h = H(File(1)); try { w(h)?; } println(h.f.k); 0 }
-written_var|the program changes the record it holds|fn main() { let a = Acct("x", 1); try { a = Acct("y", 2); may(0 - 1)?; } a.n = a.n + 1; println(a.n); 0 }
-written_field|the program changes the record it holds|type H = H(a); fn w(h) { h.a = Acct("z", 3); may(0 - 1)?; } fn main() { let h = H(Acct("x", 1)); h.a.n = 4; try { w(h)?; } println(h.a.n); 0 }
-deep|in a 'try', which can't undo that|type T = Lf @ Nd(l, v, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, v, r) => { t.v = v + 1; inc(l); 0 } } } fn main() { let t = Nd(Nd(Lf, 1, Lf), 2, Lf); try { inc(t); may(0 - 1)?; } println(t.v); 0 }
-variant2|in a 'try', which can't undo that|type O = Som(a) @ Non; fn main() { let o = Som(Acct("x", 1)); try { match &mut o { Som(a) => { a.n = 9; 0 }, Non => 0 }; may(0 - 1)?; } match &o { Som(a) => println(a.n), Non => 0 }; 0 }
 apply|in a 'try', which can't undo that|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); let g = @k@ { a.n = 9; 0 }; try { apply(g); may(0 - 1)?; } println(a.n); 0 }
 apply2|in a 'try', which can't undo that|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); try { apply(@k@ { a.n = 9; 0 }); may(0 - 1)?; } println(a.n); 0 }
 clo_var|in a 'try', which can't undo that|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); 0 }
@@ -7423,7 +7418,6 @@ cell_in2|in a 'try', which can't undo that|type H = H(c); fn main() { let c = sh
 cell_ret|in a 'try', which can't undo that|type H = H(c); fn id(h) { h } fn main() { let c = shared(1); try { let d = id(c); set(d, 5); may(0 - 1)?; } println(get(c)); 0 }
 cell_if|in a 'try', which can't undo that|fn main() { let c = shared(1); let e = shared(2); try { let d = if get(c) > 0 { c } else { e }; set(d, 5); may(0 - 1)?; } println(get(c)); 0 }
 cell_clo|in a 'try', which can't undo that|fn main() { let c = shared(1); let g = @k@ { set(c, k); 0 }; try { g(5); may(0 - 1)?; } println(get(c)); 0 }
-borrow_ret|in a 'try', which can't undo that|type Bank = Bank(from, to); fn pick(b, k) { if k > 0 { &mut b.from } else { &mut b.to } } fn main() { let b = Bank(Acct("a", 3), Acct("b", 5)); try { let f = pick(&mut b, 1); f.n = 9; may(0 - 1)?; } println(b.from.n); 0 }
 dropped|'x' was dropped|fn main() { let x = Cons(1, Nil); drop(x); try { x = Nil; may(0 - 1)?; } println(len(&x)); 0 }
 moved|'f' is moved in a 'try'|fn main() { let f = File(1); try { let g = f; may(1)?; } 0 }
 moved_f|in a 'try'|type H = H(f); fn main() { let h = H(File(1)); try { let g = h.f; h.f = File(2); may(1)?; } 0 }
@@ -7480,6 +7474,80 @@ deep_arg|s9 s9 s9 s5 0|type A = A(v); fn g(b) { println(b.v.v); 0 } fn main() { 
 deep_op|1 s9 s5 0|type A = A(v); fn main() { let a = A(A(A(st(9)))); println(if a.v.v.v == "s9" { 1 } else { 0 }); let z = st(5); println(a.v.v.v); println(z); 0 }
 call_field|s9 s5 0|type A = A(v); fn g(k) { A(st(k)) } fn main() { let r = g(9); println(r.v); println(st(5)); 0 }
 OWN
+# M3: what the program writes is copied; output and locks in what it calls.
+while IFS='|' read -r name want prog; do own24_freed "undo_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
+two_types|2 7 0|type O = A1(p) @ A2(p, q); fn up(o) { match &mut o { A1(p) => { p.n = p.n + 1; 0 }, A2(p, q) => { p.n = q + 0; 0 } } } fn pn(o) { match &o { A1(p) => p.n, A2(p, q) => p.n } } fn main() { let i = 0; let o = A1(Acct(st(1), 1)); while i < 2 { try { up(&mut o); may(0)?; } println(pn(&o)); try { up(&mut o); may(0 - 1)?; } o = A2(Acct("z", 1), 7); i = i + 1; } 0 }
+written_var|2 3 s2 0|fn main() { let a = Acct(st(1), 1); try { a = Acct(st(2), 2); may(0 - 1)?; } a.n = a.n + 1; println(a.n); try { a = Acct(st(2), 2); may(1)?; } a.n = a.n + 1; println(a.n); println(a.name); 0 }
+written_field|4 s1 3 0|type H = H(a); fn w(h, k) { h.a = Acct(st(3), 3); may(k)?; } fn main() { let h = H(Acct(st(1), 1)); h.a.n = 4; try { w(h, 0 - 1)?; } println(h.a.n); println(h.a.name); try { w(h, 1)?; } println(h.a.n); 0 }
+borrow_ret|3 9 5 0|type Bank = Bank(from, to); fn pick(b, k) { if k > 0 { &mut b.from } else { &mut b.to } } fn main() { let b = Bank(Acct("a", 3), Acct("b", 5)); let k = 0 - 1; while k < 2 { try { let f = pick(&mut b, 1); f.n = 9; may(k)?; } println(b.from.n); k = k + 2; } println(b.to.n); 0 }
+borrow_field|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } type B = B(t, k); fn main() { let b = B(Nd(Nd(Lf, N(1), Lf), N(2), Lf), 1); let q = &mut b; try { inc(&mut q.t); q.k = 4; may(0 - 1)?; } println(sum(&q.t)); try { inc(&mut q.t); may(1)?; } println(sum(&b.t)); 0 }
+drop_made|107 3 0|fn mk(k) { let f = File(7); drop(f); k } fn main() { let x = 1; try { x = mk(3); may(1)?; } println(x); 0 }
+within|1 s1 7 0|type H = H(a); fn w(h, k) { h.a = Acct(st(3), 3); h.a.n = 7; may(k)?; } fn main() { let h = H(Acct(st(1), 1)); try { h.a.n = 5; w(h, 0 - 1)?; } println(h.a.n); println(h.a.name); try { w(h, 1)?; } println(h.a.n); 0 }
+variant_in|1 9 0|type O = Som(a) @ Non; fn main() { let o = Som(Acct(st(1), 1)); let k = 0 - 1; while k < 2 { try { match &mut o { Som(a) => { a.n = 9; 0 }, Non => 0 }; may(k)?; } match &o { Som(a) => println(a.n), Non => println(0) }; k = k + 2; } 0 }
+variant_gone|s1 1 0 0|type O = Som(a) @ Non; fn main() { let o = Som(Acct(st(1), 1)); let k = 0 - 1; while k < 2 { try { match &mut o { Som(a) => { a.n = 9; 0 }, Non => 0 }; o = Non; may(k)?; } match &o { Som(a) => { println(a.name); println(a.n); 0 }, Non => { println(0); 0 } }; k = k + 2; } 0 }
+tree|6 6 9 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Nd(Lf, N(3), Lf)); println(sum(&t)); try { inc(&mut t); may(0 - 1)?; } println(sum(&t)); try { inc(&mut t); may(1)?; } println(sum(&t)); 0 }
+tree_field|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } type S = S(t, n); fn up(s, k) { inc(&mut s.t); s.n = 1; may(k)?; } fn main() { let s = S(Nd(Nd(Lf, N(1), Lf), N(2), Lf), 0); try { up(s, 0 - 1)?; } println(sum(&s.t) + s.n); try { up(s, 1)?; } println(sum(&s.t)); 0 }
+tree_param|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn up(t, k) { try { inc(t); may(k)?; } 0 } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Lf); up(t, 0 - 1); println(sum(&t)); up(t, 1); println(sum(&t)); 0 }
+tree_borrow|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Lf); let b = &mut t; try { inc(b); may(0 - 1)?; } println(sum(b)); try { inc(b); may(1)?; } println(sum(b)); 0 }
+list_recs|1 2 0|fn all(l, k) { match &mut l { Nil => 0, Cons(h, t) => { h.n = h.n + k; all(t, k); 0 } } } fn main() { let l = Cons(Acct(st(1), 1), Cons(Acct(st(2), 5), Nil)); let k = 0 - 1; while k < 2 { try { all(&mut l, 1); may(k)?; } match &l { Nil => 0, Cons(h, t) => println(h.n) }; k = k + 2; } 0 }
+list_grow|1 2 0|fn hd(l) { match &l { Nil => 0, Cons(h, t) => h.n } } fn add(s, k) { let l = replace(s.items, Nil); s.items = Cons(Acct(st(k), k), l); s.n = s.n + 1; } fn main() { let s = Stack(Cons(Acct("q", 1), Nil), 1); match &mut s.items { Nil => 0, Cons(h, t) => { h.n = 1; 0 } }; let k = 0 - 1; while k < 2 { try { add(s, 2); may(k)?; } println(hd(&s.items)); k = k + 2; } 0 }
+drop_ok|105 1 0|fn main() { let a = Acct("x", 1); try { let f = File(5); a.n = 3; may(0 - 1)?; } println(a.n); 0 }
+match_ok|3 0|type O = Som(a) @ Non; fn g(o) { match o { Som(a) => a, Non => 0 } } fn main() { let x = 0; try { x = g(Som(3)); may(1)?; } println(x); 0 }
+flagged_rec|1 1 2 0|fn main() { let i = 0; while i < 2 { let a = Acct(st(1), 1); a.n = a.n + 0; let k = i - 1; try { a = Acct(st(2), 2); may(k)?; } println(a.n); if i > 0 { let b = a; 0 } else { println(a.n); 0 }; i = i + 1; } 0 }
+loop_tree|3 5 7 7 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Lf); println(sum(&t)); let i = 0; while i < 3 { try { inc(&mut t); may(1 - i)?; } println(sum(&t)); i = i + 1; } 0 }
+nest_tree|7 3 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn go(t, k) { try { inc(t); try { inc(t); may(0 - 1)?; } else { inc(t); } may(k)?; } 0 } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Lf); go(&mut t, 1); println(sum(&t)); let u = Nd(Nd(Lf, N(1), Lf), N(2), Lf); go(&mut u, 0 - 1); println(sum(&u)); 0 }
+lock_tree|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } type B = B(t); fn main() { let m = mutex(B(Nd(Nd(Lf, N(1), Lf), N(2), Lf))); lock m as b { try { inc(&mut b.t); may(0 - 1)?; } println(sum(&b.t)); try { inc(&mut b.t); may(1)?; } println(sum(&b.t)); } 0 }
+fn_scope|1 5 0|fn t(a) { scope { spawn { a.n = 5; } } 0 } fn main() { let a = Acct("x", 1); try { t(a); may(0 - 1)?; } println(a.n); try { t(a); may(1)?; } println(a.n); 0 }
+split_str|s1 s2 0|fn re(a, k) { a.name = st(k); a.n = k; } fn main() { let a = Acct(st(1), 1); let b = &mut a; try { re(b, 9); may(0 - 1)?; } println(b.name); try { re(b, 2); may(1)?; } println(a.name); 0 }
+OWN
+while IFS='|' read -r name want prog; do
+  expect_error "s24_undo_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$want"
+done <<'OWN'
+prints|'println' is called in a 'try', and output can't be undone|fn main() { try { println(1); may(1)?; } 0 }
+prints_in|'say' is called in a 'try', and it calls 'println': output can't be undone|fn say(k) { println(k); } fn main() { try { say(1); may(1)?; } 0 }
+prints_deep|'b' is called in a 'try', and it calls 'println'|fn say(k) { println(k); } fn b(k) { if k > 0 { b(k - 1) } else { say(k); 0 } } fn main() { try { b(3); may(1)?; } 0 }
+prints_clo|output can't be undone|fn ap(f) { f(1) } fn main() { try { ap(@k@ { println(k); 0 }); may(1)?; } 0 }
+prints_clo2|output can't be undone|fn main() { let g = @k@ { println(k); 0 }; try { g(2); may(1)?; } 0 }
+prints_asks|'mp' is called in a 'try', and it calls 'println'|fn mp(k) { println(k); may(k)?; } fn main() { try { mp(1)?; } 0 }
+locks_in|'lk' is called in a 'try', and it locks a mutex|fn lk(m) { lock m as x { x.n = 3; } } fn main() { let m = mutex(Acct("x", 1)); try { lk(m); may(1)?; } 0 }
+locks_deep|and it locks a mutex|fn lk(m) { lock m as x { x.n = 3; } } fn l2(m) { lk(m); 0 } fn main() { let m = mutex(Acct("x", 1)); try { l2(m); may(1)?; } 0 }
+holds_cell|which has no copy|type H = H(c, n); type J = J(h); fn w(j) { j.h = H(shared(2), 3); } fn main() { let j = J(H(shared(1), 2)); j.h.n = 5; try { w(j); may(0 - 1)?; } println(j.h.n); 0 }
+param_rec|it is a parameter|fn f(a, k) { let n = a.n; try { a = Acct("n", 9); may(k)?; } a.n = a.n + 1; n } fn main() { let a = Acct("x", 1); println(f(a, 0 - 1)); println(a.n); 0 }
+param_tree|and may hold one of several types|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); 0 } } } fn f(t, k) { try { inc(t); may(k)?; } 0 } fn main() { let t = Nd(Lf, N(1), Lf); let e = Lf; f(t, 1); f(e, 1); 0 }
+two_ret|in a 'try', which can't undo that|fn pick(a, b, k) { if k > 0 { &mut a } else { &mut b } } fn main() { let a = Acct("a", 1); let b = Acct("b", 1); try { let p = pick(&mut a, &mut b, 1); p.n = 5; may(0 - 1)?; } println(a.n); 0 }
+own_param|it is a parameter|fn f(a, k) { try { a = Acct("n", 8); may(k)?; } a.n = a.n + 1; a } fn main() { let r = f(Acct(st(1), 1), 0 - 1); println(r.n); let q = f(Acct(st(1), 1), 1); println(q.n); 0 }
+clo_drop|what it holds has a 'drop'|type H = H(f, n); type J = J(h); fn discard(f) { drop(f) } fn call(h) { match h { H(f, n) => f(3) } } fn mk(k) { let z = File(k); H(@y@ { discard(z); y }, k) } fn w(j, k) { j.h = mk(7); may(k)?; } fn main() { let j = J(mk(5)); j.h.n = 5; try { w(j, 0 - 1)?; } println(j.h.n); let j2 = mk(3); println(call(j2)); 0 }
+holds_clo|it holds a closure|type H = H(f, n); type J = J(h); fn discard(f) { drop(f) } fn call(h) { match h { H(f, n) => f(3) } } fn mk(k) { let z = Acct(st(k), k); H(@y@ { discard(z); y }, k) } fn w(j, k) { j.h = mk(7); may(k)?; } fn main() { let j = J(mk(5)); j.h.n = 7; println(j.h.n); j.h.n = 5; try { w(j, 0 - 1)?; } println(j.h.n); let j2 = mk(3); println(call(j2)); 0 }
+alias_live|(rule 4)|fn re(a) { a.n = 9; 0 } fn main() { let a = Acct(st(1), 1); let q = &a; try { re(a); may(0 - 1)?; } println(q.n); 0 }
+spawn_try|a 'scope' in a 'try': others could see|fn main() { let a = Acct("x", 1); try { scope { spawn { a.n = 5; } } may(1)?; } 0 }
+drop_out|what it holds has a 'drop'|type H = H(f, n); fn main() { let h = H(File(1), 2); try { h.f = File(3); may(1)?; } println(h.n); 0 }
+OWN
+# (FV-11) `copy` of a record that holds strings.
+while IFS='|' read -r name want prog; do own24_freed "copy_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
+rec_str|s1 s1 s2 s5 0|fn main() { let a = Acct(st(1), 1); let b = copy(&a); println(b.name); a.name = st(2); println(b.name); println(a.name); println(st(5)); 0 }
+rec_drop|s1 s5 0|fn main() { let a = Acct(st(1), 1); { let b = copy(&a); b.n = 2; } println(a.name); println(st(5)); 0 }
+rec_param|s1 s1 0|fn f(a) { let b = copy(&a); b.n = 2; b } fn main() { let a = Acct(st(1), 1); let b = f(&a); println(a.name); println(b.name); 0 }
+list_str|s1 s2 s1 0|type L = L(items); fn first(l) { match l { Nil => "none", Cons(h, t) => copy(&h) } } fn main() { let l = L(Cons(st(1), Cons(st(2), Nil))); let m = copy(&l); println(first(&m.items)); l.items = Cons(st(2), Nil); println(first(&l.items)); println(first(&m.items)); 0 }
+nest|s1 9 1 0|type H = H(a, b); fn main() { let h = H(Acct(st(1), 1), Acct(st(2), 2)); let g = copy(&h); g.a.n = 9; println(h.a.name); println(g.a.n); println(h.a.n); 0 }
+field|s1 9 1 0|type H = H(a, b); fn main() { let h = H(Acct(st(1), 1), Acct(st(2), 2)); let g = copy(&h.a); g.n = 9; println(h.a.name); println(g.n); println(h.a.n); 0 }
+shared_in|1 3 0|type H = H(l, n); fn main() { let l = Cons(1, Nil); let h = H(l, 1); println(len(&l)); let g = copy(&h); g.n = 2; g.l = Cons(2, Cons(3, g.l)); println(len(&g.l)); 0 }
+variant|s1 9 0|type O = Som(a) @ Non; fn main() { let o = Som(Acct(st(1), 9)); let p = copy(&o); match &mut o { Som(a) => { a.name = "z"; 0 }, Non => 0 }; match &p { Som(a) => { println(a.name); println(a.n); 0 }, Non => 0 }; 0 }
+tree|4 14 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t, k) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + k; inc(l, k); inc(r, k); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(3), Lf); let u = copy(&t); inc(&mut u, 5); println(sum(&t)); println(sum(&u)); 0 }
+mixed|s1 4 0|type C = C(v); type P = P(c, k); fn main() { let a = P(C(st(1)), 1); let b = P(C(4), 2); let c = copy(&a); let d = copy(&b); a.k = 3; b.k = 3; println(c.c.v); println(d.c.v); 0 }
+mixed_rec|s1 2 0|type C = C(v); fn main() { let a = C(st(1)); let b = C(Cons(1, Nil)); let c = copy(&a); let d = copy(&b); println(c.v); match &d.v { Nil => 0, Cons(h, t) => { println(h + 1); 0 } }; 0 }
+OWN
+for want in "'println' is called in a 'try', and output can't be undone" "'f' is moved in a 'try'" "a 'lock' in a 'try'" "this call of 'may' may fail"; do
+  expect_error "s24_move_money_bad" "$(cat examples/own/m0_failure/move_money_bad.own)" "$want"; done
+printf '#lang own\nfn may(k) { if k < 0 { fail } }\nfn ok(k) { k }\nfn main() { try { may(1)?; ok(2); } 0 }\n' > "$STG/s24_hover.own"
+lsp_expect "s24_hover" "$STG/s24_hover.own" '[["h",1,3],["h",2,3],["h",3,18],["h",3,27]]' "DIAG 
+H may : function 'may'
+
+May fail.
+H ok : function 'ok'
+H may : function 'may'
+
+May fail.
+H ok : function 'ok'"
 for prog in "move_money|1 0 0 40 90 0" "parse|5 5 0" "try_nested|0 0 1 2 0"; do
   own24_freed "${prog%%|*}" "${prog#*|}" "$(sed 1d "examples/own/m0_failure/${prog%%|*}.own" | tr '|' '@')"; done
 got="$(python3 -I tests/own_undo_random.py --langwb "$LANGWB" --seed 1 --programs 8 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {

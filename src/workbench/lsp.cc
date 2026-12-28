@@ -532,6 +532,9 @@ std::string hover_markdown(const syntax::SyntaxObj *node, const ifa_bridge::Node
   hover_param_modes(md, node, a);
   hover_sharing(md, a);
   hover_effects(md, a);
+  // Step 24: what the language says of the node (a property `hover:<text>`).
+  for (const auto &[key, val] : node->props)
+    if (val && key.compare(0, 6, "hover:") == 0) md << "\n\n" << key.substr(6);
   return md.str();
 }
 

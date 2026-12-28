@@ -19,7 +19,8 @@ PRE = '''#lang own
 type List = Nil | Cons(head, tail);
 type Acct = Acct(name, n);
 type Stack = Stack(items, n);
-type Bank = Bank(from, to);
+type Rs = End | R(h, t);
+type Bank = Bank(from, to, rs);
 type File = File(k);
 drop File(k) { print_drop(k) }
 fn print_drop(k) { println(k) }
@@ -31,8 +32,11 @@ fn push_max(s, x, m) { push(s, x); if s.n > m { fail } }
 fn add(a, k, m) { a.n = a.n + k; if a.n > m { fail } }
 fn name(a, k) { a.name = str_concat(a.name, int_to_str(k)); }
 fn move(b, k) { b.from.n = b.from.n - k; b.to.n = b.to.n + k; if b.from.n < 0 { fail } }
+fn grow(b, k) { b.rs = R(Acct(st(k), k), b.rs); }
+fn inc(l, k) { match &mut l { End => 0, R(h, t) => { h.n = h.n + k; inc(t, k); 0 } } }
+fn rsum(l) { match &l { End => 0, R(h, t) => h.n + 3 * rsum(t) } }
 fn bump(c, k) { set(c, get(c) + k); }
-fn show(a, k, b, c, d) { println(a.name); println(a.n); println(sum(&k.items)); println(k.n); println(b.from.n); println(b.to.n); println(get(c)); println(get(d)); }
+fn show(a, k, b, c, d) { println(a.name); println(a.n); println(sum(&k.items)); println(k.n); println(b.from.n); println(b.to.n); println(b.from.name); println(rsum(&b.rs)); println(get(c)); println(get(d)); }
 '''
 
 
@@ -41,7 +45,7 @@ class Fail(Exception):
 
 
 def fresh():
-    return dict(x=1, s='q', l=[], a=['a', 1], k=[[], 0], b=[5, 5], c=1, d='d')
+    return dict(x=1, s='q', l=[], a=['a', 1], k=[[], 0], b=[5, 5, 'f', [2, 3]], c=1, d='d')
 
 
 class Gen:
@@ -59,7 +63,7 @@ class Gen:
     def step(self, depth, asks, loc):
         r = self.r
         k = r.randint(1, 9)
-        kinds = ['an', 'nm', 'push', 'cell', 'cells', 'mut', 'bump', 'file']
+        kinds = ['an', 'nm', 'push', 'cell', 'cells', 'mut', 'bump', 'file', 'newf', 'grow', 'inc', 'head', 'end']
         if loc:
             kinds += ['x', 's', 'l', 'l0', 'x', 's', 'l']
         if asks:
@@ -105,7 +109,19 @@ class Gen:
             q = self.name('q')
             if r.random() < .5:
                 return f'{{ let {q} = &mut a; {q}.n = {q}.n + {k}; }}', setk('a', lambda v: [v[0], v[1] + k])
-            return f'{{ let {q} = &mut b.to; {q}.n = {k}; }}', setk('b', lambda v: [v[0], k])
+            return f'{{ let {q} = &mut b.to; {q}.n = {k}; }}', setk('b', lambda v: [v[0], k, v[2], v[3]])
+        if kind == 'newf':
+            return f'b.from = Acct(st({k}), {k});', setk('b', lambda v: [k, v[1], f's{k}', v[3]])
+        if kind == 'grow':
+            return f'grow(b, {k});', setk('b', lambda v: v[:3] + [[k] + v[3]])
+        if kind == 'inc':
+            return f'inc(&mut b.rs, {k});', setk('b', lambda v: v[:3] + [[n + k for n in v[3]]])
+        if kind == 'head':
+            q = self.name('h')
+            return (f'match &mut b.rs {{ End => 0, R({q}, t) => {{ {q}.n = {k}; 0 }} }};',
+                    setk('b', lambda v: v[:3] + [[k] + v[3][1:] if v[3] else []]))
+        if kind == 'end':
+            return 'b.rs = End;', setk('b', lambda v: v[:3] + [[]])
         if kind == 'file':
             q = self.name('f')
             return f'{{ let {q} = File({k + 100}); a.n = a.n + 1; }}', self.seq([setk('a', lambda v: [v[0], v[1] + 1]), lambda w: w['out'].append(str(k + 100))])
@@ -135,7 +151,7 @@ class Gen:
             return f'add(a, {k}, {m * 3})?;', do
         if kind == 'move':
             def do(w):
-                w['b'] = [w['b'][0] - k // 2, w['b'][1] + k // 2]
+                w['b'] = [w['b'][0] - k // 2, w['b'][1] + k // 2] + w['b'][2:]
                 if w['b'][0] < 0:
                     raise Fail
             return f'move(b, {k // 2})?;', do
@@ -210,7 +226,7 @@ class Gen:
             self.funs.append((name, d, may))
         dump = 'show(a, k, b, c, d); println(x); println(s); println(sum(&l));'
         main = ('let x = 1; let s = "q"; let l = Nil; let a = Acct("a", 1); let k = Stack(Nil, 0); '
-                'let b = Bank(Acct("f", 5), Acct("t", 5)); let c = shared(1); let d = shared("d");\n')
+                'let b = Bank(Acct("f", 5), Acct("t", 5), R(Acct("r", 2), R(Acct("r", 3), End))); let c = shared(1); let d = shared("d"); inc(&mut b.rs, 0);\n')
         w = fresh()
         w['out'] = []
         for _ in range(self.r.randint(2, 4)):
@@ -227,6 +243,7 @@ def total(l):
 
 def show(w):
     w['out'] += [w['a'][0], str(w['a'][1]), str(total(w['k'][0])), str(w['k'][1]), str(w['b'][0]), str(w['b'][1]),
+                 w['b'][2], str(total(w['b'][3])),
                  str(w['c']), w['d'], str(w['x']), w['s'], str(total(w['l']))]
 
 

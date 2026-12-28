@@ -4,9 +4,9 @@
 > fails, what it wrote is put back, and the program goes on as if it had
 > not been tried. What can't be put back is an error before it runs.
 >
-> **Status: M0, M1 and M2 are done (2026-12-27).** `try`, `fail` and `?` work,
-> and a failure undoes what was changed. §9 to §11 say what was found and built;
-> M3 (rule 14 whole) is next.
+> **Status: M0 to M3 are done (2026-12-27).** `try`, `fail` and `?` work, a
+> failure undoes what was changed, and what can't be undone is an error. §9 to
+> §12 say what was found and built; M4 (closures, more random programs) is next.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -85,7 +85,7 @@ test), so the form needs a word of its own.
 | write one that can't | error at the write, with the reason |
 | move or drop an outside value | error: do it in `then` |
 | `set` a cell | undone; rule 10 already rejects a race on it |
-| `lock`, `scope` or `spawn` | error: others could see what is then undone. A `try` inside a `lock` is fine |
+| `lock`, `scope` or `spawn` | error: others could see what is then undone. A `try` inside a `lock` is fine, and so is calling a function with a `scope` (§12) |
 | print | error: do it in `then` or `else` |
 | make values, and drop them | fine: a failure drops what the `try` made |
 
@@ -178,7 +178,7 @@ In [`examples/own/m0_failure/`](../examples/own/m0_failure/). All but
 | **M0** (done) | A spike on five questions (§9); the target programs; `move_money` lowered by hand as §4 says | questions 1 and 2 are answered, and the step goes on or stops |
 | **M1** (done, §10) | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
 | **M2** (done, §11) | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
-| **M3** | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
+| **M3** (done, §12) | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
 | **M4** | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
 
 M1 is worth having alone: failure without a result type to `match`.
@@ -291,7 +291,7 @@ Left as found, none a wrong answer: `let a = A(A(shared(3))); set(a.v.v, 4);`
   closure or an alias; no `lock` or `scope` written in the `try`. Left for M3:
   output, and a `lock` in a function the `try` calls.
 
-Still to do here: hover for "may fail" (M3), `?` in a loop or an expression.
+Still to do here: `?` in a loop or an expression.
 
 ## 11. M2: What Was Built
 
@@ -314,3 +314,47 @@ design of §4 held, with these additions:
 `tests/own_undo_random.py` compares random programs of nested `try`s with a
 model that really rolls back: over 240 programs, no wrong state and no leak. It
 is the start of M4.
+
+## 12. M3: What Was Built
+
+`move_money_bad.own` gets an error for each of its four mistakes, with the
+reason. Rule 14 is whole:
+
+- **Output is an error,** in the `try` or in anything it calls, a closure
+  included: the message names the call and the primitive it reaches
+  (`analysis_call_primitives`). Two exceptions: a `drop` that prints, for a
+  value the `try` made (§3 allows it), and a `match` with no arm that fits,
+  which stops the program.
+- **A `lock` in a function the `try` calls is an error,** found by the call's
+  effects on a mutex.
+- **A `scope` in a function the `try` calls is allowed,** which §3 didn't plan.
+  Its tasks end before the call does, so what they wrote is undone with the
+  rest. One written in the `try` itself is still an error.
+- **A record the program writes is saved by copying it.** So a `try` may now
+  give `h.a` another record, and may change a record inside a variant or
+  anywhere in a tree: the whole of the outside place is copied. The copy is made
+  before each such `try`, whatever then happens, and costs what `copy` does.
+- **Hover** on the name of a function that may fail, or on a call of one, says
+  `May fail.` A language shows such a line by giving a node a property named
+  `hover:<text>`.
+
+What is still refused, with its reason:
+
+- a place that holds a `drop`, a must-use value, a closure, a cell or a mutex;
+- a parameter that is lent and given another record, or one that may hold one
+  of several variants and is changed inside: its caller holds the value, and a
+  copy can't be put where the caller has it. Put the `try` in the caller, or
+  the value in a record's field;
+- a change through a closure (M4).
+
+**FV-11 (fixed): `copy` of a record that holds a string** gave the copy the same
+string without counting it, so the string was freed twice, and could be read
+after it was freed. It is older than Step 24.
+
+**FV-12 (open): a false rule 4 error in a function nothing calls.** In
+`match &mut l { R(h, t) => { h.n = 1; f(t) } }` the write to `h` is said to
+conflict with `t`. The error goes once something calls the function; the cause
+(most likely the missing types) wasn't looked into.
+
+`tests/own_undo_random.py` now replaces records, and changes a list of records
+in place: 150 programs with the final generator, all right.

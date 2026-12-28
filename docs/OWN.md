@@ -345,12 +345,15 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   ```
 
 - **Rule 14.** What a `try` does before it fails must be possible to undo. A
-  number, a string, or a record the program never writes (rule 8) can be put
-  back. These are errors, each with its reason: changing a place that holds a
-  value with a `drop`, or a record the program writes; a change inside a
-  variant or deep in a tree, or through a closure; moving or dropping an
-  outside value; a `lock` or a `scope`. Do it in `then`. Not checked yet:
-  printing there, and a `lock` in a function it calls.
+  number, a string or a record can be put back. These are errors, each with
+  its reason, there or in a function it calls: printing; a `lock`; changing a
+  place that holds a value with a `drop`, a must-use value, a closure, a cell
+  or a mutex; a change through a closure; moving or dropping an outside value.
+  So is a `scope` written in the `try`. Do it in `then`.
+- A parameter that is lent holds its caller's value: a `try` may change its
+  fields, but not give it another record, nor change it inside if it may be one
+  of several variants. Put the `try` in the caller.
+- Hover on a function that may fail, or a call of one, says `May fail.`
 - `?` is a statement, a `let`'s or an assignment's value, a branch's value or a
   block's last value. Inside an expression (`g(f(x)?)`) or a loop it is an
   error: name the value first, or put the loop's body in a function or a
@@ -361,7 +364,9 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
 
 A call that may fail costs an allocation and a free more, about 35 ns. A `try`
 saves each place it may change before it starts, whatever it goes on to
-change: a number is copied, and a string or a record is held once more.
+change: a number is copied, and a string, or a record the program never writes
+(rule 8), is held once more. A record the program does write is copied whole, as
+`copy` would, so a `try` that changes a big tree costs a copy of the tree.
 
 ### Sharing (rule 8)
 
@@ -642,7 +647,10 @@ an assignment's variable, a store's path, and for a call the fields its effects
 say it writes (`analysis_effect_fields`), found from its arguments' types.
 `own_u_use` checks that each can be saved, as a use of it before the `try`, and
 `own_u_expand` adds the saves, the restores and the releases once the checks
-have run. A record is saved by making its type counted, as rule 8 does.
+have run. `own_u_judge` picks how: a record nothing writes by making its type
+counted, as rule 8 does, another by `own_copy`, and a lent one field by field.
+`own_f_walk_does` finds output (`analysis_call_primitives`) and locks (effects on
+a mutex) in what is called.
 
 **Sharing and tasks** (Step 18). Rule 8 asks the analysis whether a value
 is written (`analysis_is_unwritten`, with the write and the call that
