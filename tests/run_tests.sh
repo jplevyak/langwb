@@ -7589,8 +7589,8 @@ clo_fn|1 5 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } try { w(5); 
 clo_fnvar|1 5 0|fn main() { let x = 1; fn w(k) { x = k; } try { w(5); may(0 - 1)?; } println(x); try { w(5); may(1)?; } println(x); 0 }
 clo_fn_in|1 5 0|fn main() { let x = 1; try { { fn w(k) { x = k; } w(5); 0 }; may(0 - 1)?; } println(x); try { { fn w(k) { x = k; } w(5); 0 }; may(1)?; } println(x); 0 }
 clo_wrap|1 6 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; let h = @k@ g(k + 1); try { h(5); may(0 - 1)?; } println(a.n); let g2 = @k@ { a.n = k; 0 }; try { let i = @k@ g2(k + 1); i(5); may(1)?; } println(a.n); 0 }
-clo_list|1 2 0|fn main() { let l = Cons(1, Nil); let g = @k@ { l = Cons(k, l); 0 }; try { g(5); may(0 - 1)?; } println(len(&l)); try { g(5); may(1)?; } println(len(&l)); 0 }
-clo_newrec|1 s1 5 0|fn main() { let a = Acct(st(1), 1); let g = @k@ { a = Acct(st(k), k); 0 }; try { g(5); may(0 - 1)?; } println(a.n); println(a.name); try { g(5); may(1)?; } a.n = a.n + 0; println(a.n); 0 }
+clo_list|1 2 0|fn main() { let l = Cons(1, Nil); let g = @k@ { l = Cons(k, l); 0 }; try { g(5); may(0 - 1)?; } println(len(&l)); let h = @k@ { l = Cons(k, l); 0 }; try { h(5); may(1)?; } println(len(&l)); 0 }
+clo_newrec|1 s1 5 0|fn main() { let a = Acct(st(1), 1); let g = @k@ { a = Acct(st(k), k); 0 }; try { g(5); may(0 - 1)?; } println(a.n); println(a.name); let h = @k@ { a = Acct(st(k), k); 0 }; try { h(5); may(1)?; } a.n = a.n + 0; println(a.n); 0 }
 as_clo_var|1 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); 0 }
 as_apply4|1 0|fn apply(f) { f(1) } fn twice(f) { apply(f); apply(f) } fn main() { let x = 1; let g = @k@ { x = x + k; 0 }; try { twice(g); may(0 - 1)?; } println(x); 0 }
 as_clo_letfn|1 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } try { w(5); may(0 - 1)?; } println(a.n); 0 }
@@ -7785,6 +7785,39 @@ v8|1 0|fn mk(k) { may(k)?; Cons(k, Nil) } fn main() { let l = Nil; try { l = mk(
 w3|1 0|fn mk(k) { may(k)?; Cons(k, Nil) } fn f(k) { let l = Cons(5, Nil); let q = l; let z = mk(k)?; l = z; sum(&l) + sum(&q) + sum(&z) } fn main() { try { let r = f(1)?; } println(1); 0 }
 OWN
 expect_error "s24_again_must_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" 'must File by fin; fn fin(f) { drop(f) } fn f(k) { let l = File(7); fin(l); if k == 1 { l = File(8); } 0 } fn main() { f(1); 0 }' | tr '@' '|')" "rule 13"
+# FV-21: a closure that assigns a variable which may be moved when it is called
+# drops the old value by the variable's flag. FV-23: one that only assigns a
+# variable borrows it, as `&mut` does. A closure leaves a value in it.
+while IFS='|' read -r name want prog; do own24_freed "cset_$name" "$want" "$OWN24_UNDO"$'\n'"fn ap(f) { f(8) }"$'\n'"$prog"; done <<'OWN'
+twice|109 108 107 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; g(8); g(7); 0 }
+uncalled|109 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; 0 }
+onepath|109 108 0|fn main() { let l = File(9); if len(Nil) == 0 { drop(l); 0 } else { 0 }; let g = @k@ { l = File(k); 0 }; g(8); 0 }
+otherpath|109 108 0|fn main() { let l = File(9); if len(Nil) == 1 { drop(l); 0 } else { 0 }; let g = @k@ { l = File(k); 0 }; g(8); 0 }
+param|109 108 1 0|fn f(l) { drop(l); let g = @k@ { l = File(k); 0 }; g(8); 0 } fn main() { f(File(9)); println(1); 0 }
+list|1 0 0|fn eat(x) { println(len(x)); 0 } fn main() { let l = Cons(1, Nil); eat(l); let g = @k@ { l = Cons(k, Nil); 0 }; g(8); println(0); 0 }
+callif|109 1 108 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; if len(Nil) == 0 { g(8); 0 } else { 0 }; println(1); 0 }
+inloop|109 100 101 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; let i = 0; while i < 2 { g(i); i = i + 1 }; 0 }
+made_in_loop|109 100 120 101 121 0|fn main() { let i = 0; let l = File(9); while i < 2 { drop(l); let g = @k@ { l = File(k); 0 }; g(i); l = File(20 + i); i = i + 1 }; 0 }
+arg|109 108 0|fn main() { let l = File(9); drop(l); ap(@k@ { l = File(k); 0 }); 0 }
+fn|109 108 0|fn main() { let l = File(9); drop(l); fn g(k) { l = File(k); } g(8); 0 }
+nested|109 108 107 0|fn main() { let l = File(9); drop(l); let g = @k@ { let h = @j@ { l = File(j); 0 }; h(k); 0 }; g(8); g(7); 0 }
+moves_in|109 101 111 102 112 0|fn main() { let l = File(9); let g = @k@ { drop(l); let h = @j@ { l = File(j); 0 }; h(k); l = File(k + 10); 0 }; g(1); g(2); 0 }
+again|109 108 7 107 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; g(8); l = File(7); println(l.k); 0 }
+undo|109 0 103 104 0|fn main() { let l = File(9); drop(l); let g = @k@ { l = File(k); 0 }; g(3); let r = try { may(0 - 1)?; 1 } else { 2 }; println(r); g(4); 0 }
+number|1 0|fn mk() { let l = 1; @k@ { l = k; 0 } } fn main() { let g = mk(); g(8); println(1); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_cset_${name}_bad" "$(printf '#lang own\n%s\nfn ap(f) { f(8) }\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+leaves|the closure leaves 'l' moved, and its variable is outside the closure: assign it again before the closure ends, or use a local|fn main() { let l = File(9); let g = @k@ { l = File(k); drop(l); 0 }; g(8); 0 }
+read_moved|'l' was dropped at|fn main() { let l = File(9); drop(l); let g = @k@ { if k == 1 { l = File(k); 0 } else { 0 }; println(l.k); 0 }; g(8); 0 }
+borrow|can't use 'l' while 'g' borrows it mutably (rule 4)|fn main() { let l = File(9); let g = @k@ { l = File(k); 0 }; let r = &l; g(8); println(r.k); 0 }
+borrowed|can't lend 'l' mutably while 'r' borrows it (rule 4)|fn main() { let l = File(9); let r = &l; let g = @k@ { l = File(k); 0 }; g(8); println(r.k); 0 }
+part|can't use 'l' while 'g' borrows it mutably (rule 4)|fn main() { let l = Cons(File(9), Nil); let g = @k@ { l = Nil; 0 }; match &l { Nil => 0, Cons(h, t) => { g(8); println(h.k); 0 } } }
+between|can't lend 'l' while 'g' borrows it mutably (rule 4)|fn main() { let l = Cons(1, Nil); let g = @k@ { l = Cons(k, l); 0 }; g(5); println(len(&l)); g(5); 0 }
+between_field|can't use 'a.n' while 'g' borrows 'a' mutably (rule 4)|fn main() { let a = Acct("a", 1); let g = @k@ { a = Acct("b", k); 0 }; g(5); println(a.n); g(6); 0 }
+string|can't lend 'l' mutably while 'r' borrows it (rule 4)|fn main() { let l = st(1); let r = &l; let g = @k@ { l = st(k); 0 }; g(8); println(r); 0 }
+move|can't use 'l' while 'g' borrows it mutably (rule 4)|fn main() { let l = File(9); let g = @k@ { l = File(k); 0 }; drop(l); g(8); 0 }
+returned|a closure that borrows 'l' can't be returned (rule 3)|fn mk() { let l = File(9); @k@ { l = File(k); 0 } } fn main() { let g = mk(); g(8); 0 }
+OWN
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

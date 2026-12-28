@@ -1744,10 +1744,12 @@ for_syntax own_must_declared_by => fn(ctor, i) =>
 analysis_form_macro assign_e =>
   let n = syntax_form() in
   let lhs = syntax_core_child(n, "lhs") in
-  let d = syntax_property(n, "own_dassign") in
+  # (In a closure, `own_dcl`: by the flag its variable's scope declares, FV-21.)
+  let dc = syntax_property(n, "own_dcl") != 0 in
+  let d = if dc then 1 else syntax_property(n, "own_dassign") in
   if (if syntax_property(n, "own_drop") == 0 then (if syntax_property(n, "own_mv_reset") == 0 then (if d == 0 then syntax_property(n, "own_cstore") == 0 else false) else false) else false) then n
   else
-  let old = if syntax_property(n, "own_cstore") == 0 then syntax_parse("expr", "0") else syntax_template("expr", "own_drop_counted($1)", lhs) in
+  let old = if (if dc then false else syntax_property(n, "own_cstore") == 0) then syntax_parse("expr", "0") else syntax_template("expr", "own_drop_counted($1)", lhs) in
   let flag = own_dflag_var(lhs, syntax_text(own_unwrap(lhs))) in
   let set0 = if d == 1 then
                syntax_replace(syntax_template("expr", "{ let __n__ = $2; if __D__ == 0 { $3 } else { $4 }; $1 = __n__ }",
@@ -2554,11 +2556,12 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
       own_wild_mark(body, if own_is_borrow_local(m1, id) then 0 else if own_projects_borrow(rhs, m1) then 0
                           else if own_binds_owned_fields(body) then 1 else 0)
     else 0;
-    let da = own_dassigned(body, id) in
+    let dc = if own_is_borrow_local(m1, id) then false else if own_only_borrows(m1, id) then false else own_dcl(n, id, rhs, body, m2) in
+    let da = if dc then true else own_dassigned(body, id) in
     if (if da then false else own_drops_at_end(id, rhs, body, m1, m2)) then syntax_annotate(n, "own_drop", 1)
     # A match whose arm moved the value's owned fields out frees its shell
     # (M2; E0509 rules out a `drop` on it).
-    else if own_shell_frees(id, rhs, body, m1, m2) then {
+    else if (if dc then false else own_shell_frees(id, rhs, body, m1, m2)) then {
       syntax_annotate(n, "own_drop", 3);
       syntax_annotate(n, "own_wild_flag", if is_nil(own_find(m2, id, 0)) == 0 then 1 else if own_wild_whole(body) then 1 else 0)
     }
@@ -3130,6 +3133,64 @@ for_syntax own_dassign_param => fn(lam, body, p, m) =>
     own_dflag_moves(m, p, true, true);
     syntax_annotate(own_block_of(body), "own_dparams", 1)
   };
+# FV-21: a closure that assigns `id` can be called when `id` was moved, or
+# holds a value, whatever this scope's checker thinks: if this scope moves `id`,
+# or two closures assign it, `id` has a flag that every move sets and every
+# assignment, the closures' too (`own_dcl`), drops the old value by and clears.
+# Whether it has one.
+for_syntax own_dcl => fn(n, id, rhs, body, m) =>
+  if own_f_inner_sets(body, id) == false then { own_unmark(n, "own_dcl"); false }
+  else
+    let on = if own_var_droppable(id, rhs, body) == false then false
+             else if own_was_moved(m, id) then true
+             else if own_dmoved(body, id) then true
+             else own_dcl_count(body, id) > 1 in {
+      own_dcl_mark(body, id, false, if on then 1 else 0);
+      if on then { own_dflag_ask_all(m, id); own_dassign_walk(body, id, 5); syntax_annotate(n, "own_dcl", 1); true }
+      else { own_unmark(n, "own_dcl"); false }
+    };
+# A move of `id` that an assignment in `n` clears (not a closure's).
+for_syntax own_dmoved => fn(n, id) =>
+  if syntax_core_form_is(n, "lambda") then syntax_property(n, cat3("own_dmove:", syntax_text(id), "")) != 0
+  else if own_sets(n, id) then
+    (if syntax_property(n, "own_dclosure") != 0 then true else own_dmoved(syntax_core_child(n, "rhs"), id))
+  else if (if syntax_core_form_is(n, "ident") then syntax_free_identifiers_equal(n, id) else false) then syntax_property(n, "own_dmove") != 0
+  else own_dmoved_from(n, 0, id);
+for_syntax own_dmoved_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then false else if own_dmoved(syntax_child(n, i), id) then true else own_dmoved_from(n, i + 1, id);
+# How many closures in `n` assign `id` (one in another counts both).
+for_syntax own_dcl_count => fn(n, id) =>
+  (if (if syntax_core_form_is(n, "lambda") then own_assigned(n, id) else false) then 1 else 0) + own_dcl_count_from(n, 0, id);
+for_syntax own_dcl_count_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then 0 else own_dcl_count(syntax_child(n, i), id) + own_dcl_count_from(n, i + 1, id);
+for_syntax own_dcl_mark => fn(n, id, inside, on) =>
+  let lam = syntax_core_form_is(n, "lambda") in {
+    if inside == false then 0
+    else if lam then { syntax_annotate(n, cat3("own_dcl:", syntax_text(id), ""), on); 0 }
+    else if (if own_sets(n, id) then true else if syntax_core_form_is(n, "ident") then syntax_free_identifiers_equal(n, id) else false)
+    then { syntax_annotate(n, "own_dcl", on); 0 } else 0;
+    own_dcl_mark_from(n, 0, id, if lam then true else inside, on)
+  };
+for_syntax own_dcl_mark_from => fn(n, i, id, inside, on) =>
+  if i >= syntax_child_count(n) then 0 else { own_dcl_mark(syntax_child(n, i), id, inside, on); own_dcl_mark_from(n, i + 1, id, inside, on) };
+# A closure that assigns a variable it captured leaves a value in it.
+for_syntax own_dcl_left => fn(lam, body, i, n, m) =>
+  if i >= n then 0
+  else {
+    let u = own_capture_at(lam, i) in
+    if u == 0 then 0
+    else if analysis_function_param_mode(lam, i) == 2 then 0
+    else if own_was_moved(m, u) == false then 0
+    else if own_assigned(body, u) == false then 0
+    else if own_droppable(u) == false then 0
+    else if own_counted_node(u) then 0
+    else own_dcl_left_error(m, u);
+    own_dcl_left(lam, body, i + 1, n, m)
+  };
+for_syntax own_dcl_left_error => fn(m, u) =>
+  if (if own_is_id(m, u) then (if own_nth(m, 1) != 0 then false else own_is_borrow_entry(m) == false) else false) then
+    syntax_error(own_nth(m, 2), cat3("the closure leaves ", own_q(syntax_text(u)), " moved, and its variable is outside the closure: assign it again before the closure ends, or use a local"))
+  else own_dcl_left_error(own_skip(m), u);
 # Each move of `id` in `m` an assignment `at` clears is marked, for a flag
 # to be set there; one into a closure can't be (`own_dclosure`).
 for_syntax own_dmove_mark => fn(m, id, at) =>
@@ -3176,14 +3237,13 @@ for_syntax own_dassign_walk => fn(n, id, what) =>
                      if what == 0 then d == 1
                      else if what == 3 then syntax_property(n, "own_dneeds") != 0
                      else if what == 4 then {
-                       if syntax_property(n, "own_dclosure") != 0 then
-                         syntax_error(n, cat3(own_q(syntax_text(id)), " was moved into a closure, then assigned, and it has no drop flag here: ",
-                                              "assign a new local instead"))
-                       else 0;
+                       if syntax_property(n, "own_dclosure") != 0 then own_dclosure_error(n, id) else 0;
                        syntax_annotate(n, "own_dassign", 1);
                        syntax_annotate(own_unwrap(syntax_core_child(n, "lhs")), "own_dparam", 1);
                        false }
-                     else if what == 5 then { syntax_annotate(n, "own_dassign", 1); false }
+                     else if what == 5 then {
+                       if syntax_property(n, "own_dclosure") != 0 then own_dclosure_error(n, id) else 0;
+                       syntax_annotate(n, "own_dassign", 1); false }
                      else if what == 1 then { if d == 0 then syntax_annotate(n, "own_dassign", 2) else n; false }
                      else if d == 1 then {
                        syntax_error(n, cat3(own_q(syntax_text(id)), " is moved on one path, then assigned, and it has no drop flag here: ",
@@ -3194,6 +3254,8 @@ for_syntax own_dassign_walk => fn(n, id, what) =>
                else false in
     if (if here then (if what == 0 then true else what == 3) else false) then true
     else own_dassign_walk_from(n, 0, id, what);
+for_syntax own_dclosure_error => fn(n, id) =>
+  syntax_error(n, cat3(own_q(syntax_text(id)), " was moved into a closure, then assigned, and it has no drop flag here: ", "assign a new local instead"));
 for_syntax own_dassign_walk_from => fn(n, i, id, what) =>
   if i >= syntax_child_count(n) then false
   else if (if own_dassign_walk(syntax_child(n, i), id, what) then (if what == 0 then true else what == 3) else false) then true
@@ -4465,7 +4527,34 @@ for_syntax own_find_ident_from => fn(n, i, name) =>
     let r = own_find_ident(syntax_child(n, i), name) in
     if r != 0 then r else own_find_ident_from(n, i + 1, name);
 for_syntax own_capture_at => fn(lam, i) =>
-  own_find_ident(syntax_core_child(lam, "body"), analysis_function_param_name(lam, i));
+  let name = analysis_function_param_name(lam, i) in
+  let u = own_find_read(syntax_core_child(lam, "body"), name) in
+  if u != 0 then u else own_find_ident(syntax_core_child(lam, "body"), name);
+# (A use of it that is not an assignment's left side, which has no type.)
+for_syntax own_find_read => fn(n, name) =>
+  if syntax_is_identifier(n) then (if syntax_text_is(n, name) then n else 0)
+  else if (if syntax_core_form_is(n, "assign") then syntax_text_is(own_unwrap(syntax_core_child(n, "lhs")), name) else false)
+  then own_find_read(syntax_core_child(n, "rhs"), name)
+  else own_find_read_from(n, 0, name);
+for_syntax own_find_read_from => fn(n, i, name) =>
+  if i >= syntax_child_count(n) then 0
+  else
+    let r = own_find_read(syntax_child(n, i), name) in
+    if r != 0 then r else own_find_read_from(n, i + 1, name);
+# FV-23: a capture the closure only assigns, whose values are owned: it writes
+# the variable, as `&mut` would, though it may be made while that holds none.
+for_syntax own_only_sets => fn(lam, i) =>
+  let body = syntax_core_child(lam, "body") in
+  let name = analysis_function_param_name(lam, i) in
+  if own_find_read(body, name) != 0 then false else own_sets_owned(body, name);
+for_syntax own_sets_owned => fn(n, name) =>
+  if (if syntax_core_form_is(n, "assign") then syntax_text_is(own_unwrap(syntax_core_child(n, "lhs")), name) else false) then
+    (let rhs = syntax_core_child(n, "rhs") in
+     if syntax_property(n, "own_vneeds") != 0 then true else if own_owned(rhs) then true else if own_droppable(rhs) then true
+     else own_sets_owned(rhs, name))
+  else own_sets_owned_from(n, 0, name);
+for_syntax own_sets_owned_from => fn(n, i, name) =>
+  if i >= syntax_child_count(n) then false else if own_sets_owned(syntax_child(n, i), name) then true else own_sets_owned_from(n, i + 1, name);
 # Capture `i` is lent (read or write) and is an owner or a borrow, or a
 # counted value (a string, a handle: Step 19, FN-34) the closure reads
 # through its variable, which its owner drops. (Not one that is only ever a
@@ -4474,6 +4563,7 @@ for_syntax own_lends_capture => fn(lam, i) =>
   let u = own_capture_at(lam, i) in
   if u == 0 then false
   else if analysis_function_param_mode(lam, i) == 2 then false
+  else if own_only_sets(lam, i) then true
   else if own_fieldless(own_node_set(u, 0, ""), false) then false
   else if own_owned(u) then true
   else own_lent_counted(u);
@@ -4519,6 +4609,7 @@ for_syntax own_capture => fn(lam, i, u, moved) =>
                          if at != 0 then at else u, analysis_function_param_mode_reason(lam, i));
        moved
      } else own_touch_place(own_borrow_use(u, moved), own_resolve(u, moved), u, u, if mode == 1 then 1 else 2))
+  else if (if mode == 2 then false else own_only_sets(lam, i)) then own_touch(moved, u, 0, u, u, 1)
   else if own_owned(u) == false then moved
   # Rule 8: a closure that keeps a value that may be shared moves it, and
   # shares it if it is used again (`own_report`).
@@ -5265,7 +5356,7 @@ for_syntax own_unflag => fn(n) => {
   own_unmark(n, "own_cparam"); own_unmark(n, "own_cparams"); own_unmark(n, "own_retain");
   own_unmark(n, "own_drop"); own_unmark(n, "own_cstore");
   if syntax_core_form_is(n, "let") then { own_unmark(n, "own_undo"); own_unmark(n, "own_cdrop"); own_unmark(n, "own_wild_flag") } else 0;
-  if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dneeds"); own_unmark(n, "own_vneeds") } else 0;
+  if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dclosure"); own_unmark(n, "own_dneeds"); own_unmark(n, "own_vneeds") } else 0;
   if syntax_core_form_is(n, "lambda") then own_unflag_captures(own_unwrap(n), syntax_core_child(own_unwrap(n), "body"))
   else own_unflag_from(n, 0)
 };
@@ -5310,6 +5401,7 @@ check core lambda =>
     let m = own_consume(body, lam, 0 - 5, []) in {
       own_dflag_params(lam, body, ps, m, m);
       own_dassign_params(lam, body, ps, m);
+      own_dcl_left(lam, body, 0, own_capture_count(lam), m);
       own_cparams_mark(lam, body, ps, m);
       own_mparams_mark(body, ps, m);
       (let any = own_bparams_mark(body, ps, analysis_function_id(lam)) in
@@ -5443,9 +5535,12 @@ analysis_form_macro let_items =>
   else if syntax_property(n, "own_box") == 2 then own_box_free(syntax_core_child(n, "bind"), syntax_core_child(n, "rhs"), syntax_core_child(n, "body"))
   else
     let id = own_unwrap(syntax_core_child(n, "bind")) in
-    let r = own_let_expand(syntax_set_property(n, "own_box", 0)) in
+    let r = own_let_expand(syntax_set_property(n, "own_box", 0)) in {
+    # (Its drop flag has one too, if the closures set it: FV-21.)
+    if syntax_property(n, "own_dcl") == 0 then false else own_box_mark(r, own_dflag_var(syntax_core_child(n, "bind"), syntax_text(id)));
     if own_binds_it(r, id) then own_box_free(syntax_core_child(r, "bind"), syntax_core_child(r, "rhs"), syntax_core_child(r, "body"))
-    else { own_box_mark(r, id); r };
+    else { own_box_mark(r, id); r }
+    };
 for_syntax own_binds_it => fn(n, id) =>
   if syntax_core_form_is(n, "let") then syntax_free_identifiers_equal(own_unwrap(syntax_core_child(n, "bind")), id) else false;
 for_syntax own_box_mark => fn(n, id) =>
@@ -5518,7 +5613,9 @@ for_syntax own_lam_sets_from => fn(lam, i, n, e) =>
   else
     let name = analysis_function_param_name(lam, i) in
     own_lam_sets_from(lam, i + 1, n,
-      if syntax_property(lam, cat3("own_dset:", name, "")) == 0 then e
+      if (if syntax_property(lam, cat3("own_dset:", name, "")) != 0 then false
+          else if syntax_property(lam, cat3("own_dcl:", name, "")) == 0 then true
+          else syntax_property(lam, cat3("own_dmove:", name, "")) == 0) then e
       else syntax_replace(syntax_template("expr", "{ __D__ = 1; $1 }", e), "__D__",
                           # (As the variable is named: `spawn`'s closure is Own's.)
                           (let c = own_capture_at(lam, i) in own_dflag_var(if c == 0 then lam else c, name))));
@@ -5609,7 +5706,8 @@ hook analysis_ident =>
   let n = syntax_form() in
   let o = own_retain_wrap(n, own_share_wrap(n, own_mv_ident(n))) in
   own_keep_marks(n,
-  if syntax_property(n, "own_dset") == 0 then o
+  if (if syntax_property(n, "own_dset") != 0 then false
+      else if syntax_property(n, "own_dcl") == 0 then true else syntax_property(n, "own_dmove") == 0) then o
   else syntax_replace(syntax_replace(syntax_parse("expr", "{ __D__ = 1; __X__ }"),
                                      "__D__", own_dflag_var(n, syntax_text(n))), "__X__", o));
 for_syntax own_mv_ident => fn(n) =>

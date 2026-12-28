@@ -539,7 +539,8 @@ What the plan didn't have:
 - Leaving out a `?` in an expression (`1 + f(x)`) still gives the older message,
   `invalid operand to '+'`, not "write '?' after it".
 
-Four older bugs in Own came up, all in programs with no `?` too. Three are fixed:
+Older bugs in Own came up, all in programs with no `?` too. Three were fixed with
+M5:
 
 - **FV-19: a variable moved, then assigned on one path only, was not dropped**
   (`drop(l); if c { l = File(8); }`: the `drop` never ran), nor one assigned in a
@@ -550,7 +551,28 @@ Four older bugs in Own came up, all in programs with no `?` too. Three are fixed
 - **FV-22: a shared value was never freed** once taken out of a field that holds
   a number in another value of its type (`Ok(1)` and `Ok(Cons(1, Nil))`). Every
   function that may fail gives the same `OwnOk`, so `try { l = mk(1)?; }` leaked.
-- **FV-21, open: a closure that assigns a variable already moved** drops the old
-  value again (`drop(l); let g = |k| { l = File(k); 0 }; g(8)`): a double free.
+
+Two came up in closures that assign a variable from outside, and were fixed after
+M5:
+
+- **FV-21: such a closure dropped the old value again if it was already moved**
+  (`drop(l); let g = |k| { l = File(k); 0 }; g(8)`), a double free, and the new
+  value never. If the variable is moved anywhere, or two closures assign it, it
+  has a drop flag, which the closures use and set too. A closure that ends with
+  the variable moved is an error.
+- **FV-23: a closure that only assigns a variable was not seen to borrow it**, so
+  `let r = &l; g(8); println(r.k)` read freed memory, and the closure could be
+  returned. It borrows it now, as `&mut l` does (rules 3 and 4); it may still be
+  made while the variable holds no value. So reading the variable between two
+  calls of the closure (`g(5); println(len(&l)); g(5)`) is an error, as it was
+  when the closure read it first: make a new closure after the read.
+
+Two more are open. The same programs go wrong if the closure reads the variable
+too:
+
+- **FV-24, open: a local `fn` is not seen to borrow what it captures**: `let r =
+  &l; fn g(k) { l = File(k); } g(8); println(r.k)` reads freed memory.
+- **FV-25, open: nor is a closure given to a call along with a borrow** of what it
+  changes: `two(|k| { l = File(k); 0 }, &l)`.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if` and `match`.

@@ -205,6 +205,11 @@ take(1);                            # error: 'take' was used up by a call
 A closure that borrows is a borrow (rule 3): it can't be stored or
 returned. Make it keep what it captures instead.
 
+A closure that assigns a variable from outside borrows it as `&mut` does, even
+if it never reads it: the variable can't be used between two calls of the
+closure. It may be made while the variable holds no value, if it only assigns
+it, and must leave a value there when it ends.
+
 ### Drops
 
 A type may say what dropping one of its values does:
