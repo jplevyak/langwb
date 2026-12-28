@@ -2395,7 +2395,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
            else if own_binds_borrowed_part(rhs, m0) then
              (let u = own_unwrap(rhs) in
               let o = own_unwrap(syntax_argument(u, 0)) in
-              own_borrow(id, own_part_place(own_resolve(o, m0), o, u), own_borrow_kind(o, m0), m0))
+              own_borrow(id, own_part_place(own_resolve(o, m0), u), own_borrow_kind(o, m0), m0))
            else if own_lets_shared_part(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), 0, m0)
            else if (if both then own_is_lambda(rhs) == false else false) then own_borrow_as(id, own_unwrap(rhs), moved, m0)
            else if own_is_borrow_alias(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), own_borrow_kind(rhs, m0), m0)
@@ -2559,20 +2559,16 @@ for_syntax own_binds_borrowed_part => fn(rhs, moved) =>
     (let o = own_unwrap(syntax_argument(u, 0)) in
      if syntax_is_identifier(o) then own_is_borrow_local(moved, o) else false)
   else false;
-# Place `p` (of match value `o`)'s part `variant_field(o, "C", k)`.
-for_syntax own_part_place => fn(p, o, u) =>
+# Place `p`'s part `u`, `variant_field(p, "C", k)`. The field's name is the
+# one `C` declares: an arm the analysis never reached has no types (FV-12).
+for_syntax own_part_place => fn(p, u) =>
   if p == 0 then 0
   else if own_pfield(p) != 0 then p
   else
     let ctor = string_slice(syntax_text(syntax_argument(u, 1)), 1, string_length(syntax_text(syntax_argument(u, 1))) - 1) in
-    let name = own_ctor_field_name(o, ctor, string_to_int64(syntax_text(syntax_argument(u, 2))), 0) in
+    let name = syntax_constructor_field_name(ctor, string_to_int64(syntax_text(syntax_argument(u, 2)))) in
     if string_length(name) == 0 then p
     else syntax_replace(syntax_parse("expr", cat3("__own_r__.", name, "")), "__own_r__", own_root(p));
-# Field `k` of constructor `ctor`, among match value `o`'s types.
-for_syntax own_ctor_field_name => fn(o, ctor, k, i) =>
-  if i >= analysis_type_count(o) then ""
-  else if string_equal(own_ctor_of(analysis_type_name(o, i)), ctor) then analysis_record_field_name(analysis_type_name(o, i), k)
-  else own_ctor_field_name(o, ctor, k, i + 1);
 # A field of a borrow (a `match &e` arm's binding): borrowed, not owned.
 for_syntax own_projects_borrow => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in

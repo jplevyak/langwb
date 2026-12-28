@@ -352,10 +352,13 @@ What is still refused, with its reason:
 string without counting it, so the string was freed twice, and could be read
 after it was freed. It is older than Step 24.
 
-**FV-12 (open): a false rule 4 error in a function nothing calls.** In
-`match &mut l { R(h, t) => { h.n = 1; f(t) } }` the write to `h` is said to
-conflict with `t`. The error goes once something calls the function; the cause
-(most likely the missing types) wasn't looked into.
+**FV-12 (fixed after M4): a false rule 4 error where the analysis has no
+types.** In `match &mut l { R(h, t) => { h.n = 1; f(t) } }` the write to `h`
+was said to conflict with `t`, in a function nothing calls and also in one
+whose calls never reach that arm. `h` borrows `l.h`, but the field's name came
+from the types the analysis saw in `l`; with none, `h` borrowed all of `l`. The
+name is now the one the constructor declares
+(`syntax_constructor_field_name`).
 
 `tests/own_undo_random.py` now replaces records, and changes a list of records
 in place: 150 programs with the final generator, all right.

@@ -2543,6 +2543,7 @@ constexpr Rename kRenames[] = {
     {"stx_is_core", "syntax_core_form_is", RenameKind::Predicate},
     {"stx_is_ident", "syntax_is_identifier", RenameKind::Predicate},
     {"stx_identifier_kind", "syntax_identifier_kind", RenameKind::Meta},
+    {"stx_constructor_field_name", "syntax_constructor_field_name", RenameKind::Meta},
     {"stx_parse", "syntax_parse", RenameKind::Meta},
     {"stx_splice", "syntax_replace", RenameKind::Meta},
     {"stx_replace_marked", "syntax_replace_marked", RenameKind::Meta},

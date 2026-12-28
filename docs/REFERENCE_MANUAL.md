@@ -591,6 +591,7 @@ function*).
 | `syntax_core_form_is(n, k)` | the node is the core form `k` (§6.2) |
 | `syntax_core_child(n, slot)` | the child in a core form's slot (§6.2: `"rhs"`, `"body"`, `"test"`, `"then"`, `"else"`, `"fn"`, `"obj"`, `"field"`, …), wherever the grammar puts it; `0` if none |
 | `syntax_is_identifier(n)` | the node is an identifier |
+| `syntax_constructor_field_name(ctor, k)` | the name of field `k` of the constructor called `ctor` (a string), as its type declares it, or `""`. It needs no analysis, so it also answers in code the analysis never reached (Step 24) |
 | `syntax_identifier_kind(n)` | what a name is bound to: `"bound"`, `"macro"`, `"constructor"` (one the name's code can see), `"primitive"` or `""` |
 | `syntax_parse(nt, text)` | `text` parsed from non-terminal `nt` |
 | `syntax_template(nt, "text", a, …)` | `text` parsed, holes `$1`…`$9` filled (a macro, §5.2) |

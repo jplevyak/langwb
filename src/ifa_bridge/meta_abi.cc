@@ -1352,6 +1352,18 @@ extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k,
   return gc_string(out);
 }
 
+// Constructor `ctor`'s field `k`'s name, as its type declares it, or "" (no
+// analysis needed: code it never reached has no types, FV-12).
+extern "C" const char *_CG_stx_constructor_field_name(const char *ctor, int64_t k) {
+  std::string out;
+  const auto *ctx = g_meta_session ? g_meta_session->macro_ctx : nullptr;
+  if (const langwb::ifa_bridge::PrimRegistry *reg = ctx && ctx->expander() ? ctx->expander()->program_prims() : nullptr; reg && ctor) {
+    const langwb::ifa_bridge::AdtVariant *v = reg->find_variant(ctor);
+    if (v && k >= 0 && static_cast<size_t>(k) < v->fields.size()) out = v->fields[static_cast<size_t>(k)];
+  }
+  return gc_string(out);
+}
+
 // Step 17: record type `t`'s field `k`'s name (`analysis_record_field_name`),
 // or "".
 extern "C" const char *_CG_attr_record_field_name(const char *t, int64_t k) {
@@ -2101,7 +2113,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_closure_fn_id", true);
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
-  for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
+  for (const char *name : {"stx_location", "stx_constructor_field_name", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
                            "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type", "attr_effect_fields", "attr_call_primitives",
                            "attr_value_group_type"}) {
     reg.register_prim(name, PrimitiveHandler{
