@@ -531,7 +531,8 @@ int g_for_syntax_depth = 0;
 std::optional<std::string> current_defining_module();
 
 bool is_special_callee(std::string_view name) {
-  return name == "__wb_is_variant" || name == "__wb_variant_field" || name == "__wb_closure_capture";
+  return name == "__wb_is_variant" || name == "__wb_variant_field" || name == "__wb_closure_capture" ||
+         name == "__wb_variable_box";
 }
 
 // Written by the language: `id` carries one of its language scopes (a
@@ -1060,7 +1061,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
           if (!note_ref(*bound, id)) return false;
         } else if (std::string cname = callee_name(prims, id);
                    cname == "__wb_is_variant" || cname == "__wb_variant_field" ||
-                   cname == "__wb_closure_capture") {
+                   cname == "__wb_closure_capture" || cname == "__wb_variable_box") {
           // Built-in ADT match helpers lowered directly in lower_expr.
           if (cname == "__wb_is_variant" && prims && node->core.args >= 0 &&
               static_cast<size_t>(node->core.args) < node->children.size()) {
@@ -2030,6 +2031,18 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
                                 if1_const(if1, sym_int64, std::to_string(k + 1).c_str()), res);
           attach_loc(send, node, res);
           return record(res);
+        }
+        // `variable_box(x)`: the box that holds variable `x` (`make_box`), for
+        // a language that frees memory to free it; 0 if it has none.
+        if (fn_name == "__wb_variable_box" && arg_nodes.size() == 1) {
+          const syntax::SyntaxObj *var = unwrap_ident_node(arg_nodes[0]);
+          auto bound = var ? env.resolve(var->text, var->scopes) : std::nullopt;
+          if (!var || !bound) {
+            diag::emitf(diag::Severity::Error, "lower", syntax::range_of(node), "variable_box takes a local variable\n");
+            return nullptr;
+          }
+          if (lctx.boxed_syms.count(*bound)) return record(*bound);
+          return record(if1_const(if1, sym_int64, "0"));
         }
         if (fn_name == "__wb_variant_field" && arg_nodes.size() == 3) {
           Sym *scrut = lower_expr(arg_nodes[0], code, env, lctx);

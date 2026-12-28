@@ -7462,6 +7462,68 @@ deep_arg|s9 s9 s9 s5 0|type A = A(v); fn g(b) { println(b.v.v); 0 } fn main() { 
 deep_op|1 s9 s5 0|type A = A(v); fn main() { let a = A(A(A(st(9)))); println(if a.v.v.v == "s9" { 1 } else { 0 }); let z = st(5); println(a.v.v.v); println(z); 0 }
 call_field|s9 s5 0|type A = A(v); fn g(k) { A(st(k)) } fn main() { let r = g(9); println(r.v); println(st(5)); 0 }
 OWN
+# FV-13: closures and the boxes of the variables they assign, freed; FV-15: a
+# parameter a closure assigns is not its caller's value.
+while IFS='|' read -r name want prog; do own24_freed "box_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
+b1|5 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; g(5); println(x); 0 }
+b2|5 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; g(4); g(5); println(x); 0 }
+b3|5 0|fn main() { let x = 1; let g = @k@ { println(x); 0 }; x = 5; g(1); 0 }
+b4|s2 0|fn main() { let x = st(1); let g = @k@ { x = st(k); 0 }; g(2); println(x); 0 }
+b5|2 0|fn main() { let l = Nil; let g = @k@ { l = Cons(k, l); 0 }; g(5); g(6); println(len(&l)); 0 }
+b6|0|fn main() { let i = 0; while i < 3 { let x = 1; let g = @k@ { x = k; 0 }; g(5); i = i + 1; } 0 }
+b7|5 0|fn f(x) { let g = @k@ { x = k; 0 }; g(5); x } fn main() { println(f(1)); 0 }
+b9|6 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; let h = @k@ { g(k + 1); 0 }; h(5); println(x); 0 }
+c1|5 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; g(5); println(a.n); 0 }
+c2|5 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; g(4); g(5); println(a.n); 0 }
+c3|5 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } w(4); w(5); println(a.n); 0 }
+c4|5 0|fn ap(f) { f(5) } fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; ap(g); println(a.n); 0 }
+c5|5 5 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } w(5); println(a.n); w(5); println(a.n); 0 }
+c6|6 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; let h = @k@ g(k + 1); h(5); println(a.n); 0 }
+c7|6 0|fn main() { let y = 3; let g = @k@ y + k; println(g(3)); 0 }
+c8|6 7 0|fn main() { let y = 3; let g = @k@ y + k; println(g(3)); println(g(4)); 0 }
+c9|6 7 0|fn main() { let y = 3; fn g(k) { y + k } println(g(3)); println(g(4)); 0 }
+d1|7 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; let h = g; h(7); println(x); 0 }
+d2|3 6 0|fn tw(f) { f(1); f(2) } fn main() { let x = 0; tw(@k@ { x = x + k; 0 }); println(x); tw(@k@ { x = x + k; 0 }); println(x); 0 }
+d3|s3 s3 0|fn f(s) { let g = @k@ { s = st(k); 0 }; g(2); g(3); println(s); s } fn main() { println(f(st(1))); 0 }
+d4|103 5 105 0|fn main() { let f = File(3); let g = @k@ { f = File(k); 0 }; g(5); println(f.k); 0 }
+d5|15 0|fn main() { let t = 0; let i = 0; while i < 5 { i = i + 1; let j = i; let g = @k@ { j = j + k; t = t + j; 0 }; g(0); } println(t); 0 }
+d6|120 0|fn main() { let y = 1; fn fac(k) { if k < 2 { y } else { k * fac(k - 1) } } println(fac(5)); 0 }
+d7|1 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; println(x); 0 }
+d8|3 0|fn main() { let x = 1; let i = 0; let g = @k@ { x = x + k; 0 }; while i < 2 { g(1); i = i + 1; } println(x); 0 }
+x1|5 0|fn f(y) { let x = y; let g = @k@ { x = k; 0 }; g(5); x } fn main() { println(f(1)); 0 }
+x2|5 0|fn f(x) { let g = @k@ { x = k; 0 }; g(5); println(x); 0 } fn main() { f(1); 0 }
+x3|5 0|fn f(x) { let g = @k@ { x = k; 0 }; g(5); let r = x; r } fn main() { println(f(1)); 0 }
+x4|5 0|fn main() { println({ let x = 1; let g = @k@ { x = k; 0 }; g(5); x }); 0 }
+x5|7 5 0|fn f(x) { let g = @k@ { k = k + 1; let h = @j@ { k = k + j; x = k; 0 }; h(1); k }; println(g(5)); println(x - 2); 0 } fn main() { f(1); 0 }
+x6|9 9 0|fn f(x, y) { let g = @k@ { x = k; y = k; 0 }; g(9); println(x); println(y); 0 } fn main() { f(1, 2); 0 }
+x7|1 2 0|fn f(x) { if x > 1 { f(x - 1); 0 } else { 0 }; let g = @k@ { x = x + k; 0 }; g(0); println(x); 0 } fn main() { let r = f(2); 0 }
+n2|5 0|fn ap(f, k) { f(k); 0 } fn main() { let e = 1; { let g = @j@ { e = j; 0 }; g(5); try { may(1)?; } else { ap(g, 9); 0 } } println(e); 0 }
+s1|s3 s3 0|fn f(s) { let g = @k@ { s = st(k); 0 }; g(2); g(3); println(s); s } fn main() { println(f(st(1))); 0 }
+s2|s3 s3 0|fn f(s) { s = st(2); s = st(3); println(s); s } fn main() { println(f(st(1))); 0 }
+s3|s3 s1 0|fn f(s) { let g = @k@ { s = st(k); 0 }; g(3); println(s); 0 } fn main() { let t = st(1); f(t); println(t); 0 }
+s4|s3 0|fn f(t) { let s = t; let g = @k@ { s = st(k); 0 }; g(2); g(3); s } fn main() { println(f(st(1))); 0 }
+s5|2 1 0|fn f(l) { let g = @k@ { l = Cons(k, l); 0 }; g(3); println(len(&l)); 0 } fn main() { let t = Cons(1, Nil); f(t); println(len(&t)); 0 }
+s7|3 2 0|fn f(a) { a = Acct(st(3), 3); a.n = a.n + 0; println(a.n); 0 } fn main() { let t = Acct(st(1), 2); f(t); println(t.n); 0 }
+s8|s3 s1 0|fn main() { let h = @s@ { let g = @k@ { s = st(k); 0 }; g(3); println(s); 0 }; let t = st(1); h(t); println(t); 0 }
+s9|s3 s1 -1 0|fn f(s, k) { let g = @k@ { may(k)?; s = st(k); 0 }; g(k)?; s } fn main() { let t = st(1); try { let r = f(t, 3)?; } then { println(r); } println(t); try { let r = f(t, 0 - 3)?; } then { println(r); } else { println(0 - 1); } 0 }
+s10|s1 0|fn f(s) { let g = @s@ { s = st(3); 0 }; g(st(2)); println(s); 0 } fn main() { f(st(1)); 0 }
+s11|7 1 0|fn main() { let h = @s, k@ { let g = @j@ { s = j; 0 }; g(k); println(s); 0 }; let t = 1; h(t, 7); println(t); 0 }
+s12|s7 s1 -1 0|fn main() { let h = @s, k@ { let g = @j@ { s = st(j); 0 }; g(k); may(k)?; s }; let t = st(1); try { let r = h(t, 7)?; } then { println(r); } println(t); try { let r = h(t, 0 - 7)?; } then { println(r); } else { println(0 - 1); } 0 }
+s13|s2 s1 0|fn main() { let h = @s@ { let g = @s@ { s = st(2); println(s); 0 }; g(s); println(s); 0 }; h(st(1)); 0 }
+OWN
+# (A closure of copies that outlives its variable: right, and not freed.)
+while IFS='|' read -r name want prog; do
+  printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|' > "$STG/own24_esc_$name.own"
+  "$LANGWB" build "$STG/own24_esc_$name.own" -o "$STG/own24_esc_$name" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$STG/own24_esc_$name" 2>/dev/null | tr '\n' ' ')" || true
+  if [[ "$got" == "$want " ]]; then PASS=$((PASS + 1)); else echo "FAIL [s24_esc_$name]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+done <<'OWN'
+b8|1 2 0|fn cnt() { let n = 0; @k@ { n = n + k; n } } fn main() { let c = cnt(); println(c(1)); println(c(1)); 0 }
+e1|6 0|fn mk() { let y = 3; let g = @k@ y + k; g } fn main() { let h = mk(); println(h(3)); 0 }
+e2|6 7 0|fn mk() { let y = 3; let g = @k@ y + k; let h = @k@ g(k); h } fn main() { let h = mk(); println(h(3)); println(h(4)); 0 }
+e3|1 2 3 1 0|fn cnt() { let n = 0; let g = @k@ { n = n + k; n }; g(1); n = 0; g } fn main() { let c = cnt(); println(c(1)); println(c(1)); println(c(1)); let d = cnt(); println(d(1)); 0 }
+e4|3 4 0|type H = H(f); fn call(h, k) { match h { H(f) => f(k) } } fn main() { let n = 1; let g = @k@ { n = n + k; n }; let h = H(g); println(call(h, 2)); println(g(1)); 0 }
+OWN
 # M4: closures that may fail, and what a closure changes.
 while IFS='|' read -r name want prog; do own24_freed "clo_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
 may_clo|1 0 0|fn main() { let f = @x@ { may(x)?; x }; println(try { let v = f(1)?; } then { v } else { 0 }); println(try { let v = f(0 - 1)?; } then { v } else { 0 }); 0 }
@@ -7486,10 +7548,8 @@ as_clo_alias|1 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; t
 as_clo_wrap|1 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = @k@ g(k + 1); h(5); may(0 - 1)?; } println(a.n); 0 }
 clo_copies|10 0|fn main() { let e = Acct("x", 1); { let g = @j@ { e.n = e.n + j; may(j - 2)?; 0 }; try { g(9)?; } try { g(1)?; } } println(e.n); 0 }
 OWN
-# (These leak a variable's box, or a closure, with no `try` too: FV-13.)
-while IFS='|' read -r name want prog; do
-  expect_stdout "s24_clo_$name" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$(tr ' ' '\n' <<<"$want")"
-done <<'OWN'
+# (FV-13: a variable's box, and a closure of copies, are freed.)
+while IFS='|' read -r name want prog; do own24_freed "clo_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
 may_change|1 6 0|fn main() { let x = 1; let g = @k@ { x = x + 5; may(k)?; }; try { g(0 - 1)?; } println(x); try { g(1)?; } println(x); 0 }
 clo_var|1 5 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); try { g(5); may(1)?; } println(x); 0 }
 clo_twice|1 3 0|fn ap(f) { f(1) } fn twice(f) { ap(f); ap(f) } fn main() { let x = 1; let g = @k@ { x = x + k; 0 }; try { twice(g); may(0 - 1)?; } println(x); try { twice(g); may(1)?; } println(x); 0 }

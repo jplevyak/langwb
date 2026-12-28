@@ -385,12 +385,21 @@ Found on the way:
 - **FV-14 (fixed). A false rule 4 error** when the analysis splits a closure into
   copies, by what its calls give: each copy counted as a second mutable borrow.
   Older than Step 24, but closures that may fail met it often.
-- **FV-13 (open). Two leaks, with or without `try`.** A variable a closure
-  assigns lives in a box of 16 bytes, which isn't freed; and a closure that only
-  borrows isn't freed in some programs that call it more than once.
+- **FV-13 (fixed after M4). Two leaks, with or without `try`.** A variable a
+  closure assigns lives in a box of 16 bytes, which was never freed; now
+  `variable_box(x)` gives it to Own, which frees it at the variable's end. And
+  a closure of copies only (`|k| y + k`), or a local `fn` with captures, was
+  never freed; now it is, at its scope's end. Both only when every use calls
+  the closure or lends it, through other closures too. **Still leaked:** a
+  closure of copies that is returned or stored, and the box of a variable it
+  has (`fn cnt() { let n = 0; |k| { n = n + k; n } }`): that needs a count.
+  A value that only a closure assigned to a variable was not dropped either.
+- **FV-15 (fixed after M4). A caller's string freed while in use,** when a
+  function's closure assigned the parameter that held it
+  (`fn f(s) { let g = |k| { s = st(k); 0 }; g(3); }`). Such a parameter now gets
+  a variable of its own.
 
 **Random programs.** `tests/own_undo_random.py` makes closures that change, may
 fail, are passed on, and are used in nested `try`s: 290 programs with
-the final checker, none with a wrong state and, apart from FV-13's boxes, no
-leak. Programs whose closures assign a variable are checked for lost strings
-and double frees only.
+M4's checker, none with a wrong state, and 140 more once FV-13 was fixed, with
+every closure and box counted too: none wrong, none leaking.

@@ -56,7 +56,6 @@ class Gen:
         self.funs = []
         self.uid = 0
         self.clo = None  # a closure made before the `try`: name, what it does, may it fail
-        self.leaky = False  # (FV-13: one that assigns a variable leaks its box.)
 
     def name(self, p):
         self.uid += 1
@@ -214,7 +213,7 @@ class Gen:
         r = self.r
         text, ds = '', []
         for _ in range(r.randint(1, 2)):
-            kind = r.choice(['n', 'n', 'name', 'new', 'z'] if r.random() < .3 else ['n', 'n', 'name'])
+            kind = r.choice(['n', 'n', 'name', 'new', 'z'] if r.random() < .6 else ['n', 'n', 'name'])
             if kind == 'n':
                 text += 'e.n = e.n + j; '
                 ds.append(lambda w, j: w.update(e=[w['e'][0], w['e'][1] + j]))
@@ -222,11 +221,9 @@ class Gen:
                 text += 'e.name = st(j); '
                 ds.append(lambda w, j: w.update(e=[f's{j}', w['e'][1]]))
             elif kind == 'new':
-                self.leaky = True
                 text += 'e = Acct(st(j), j); '
                 ds.append(lambda w, j: w.update(e=[f's{j}', j]))
             else:
-                self.leaky = True
                 text += 'z = z + j; '
                 ds.append(lambda w, j: w.update(z=w['z'] + j))
             if may and r.random() < .6:
@@ -309,8 +306,7 @@ def show(w):
 
 
 def one(i, a, d):
-    gen = Gen(random.Random(a.seed * 100003 + i))
-    text, want = gen.program()
+    text, want = Gen(random.Random(a.seed * 100003 + i)).program()
     src, exe = os.path.join(d, f'p{i}.own'), os.path.join(d, f'p{i}')
     with open(src, 'w') as f:
         f.write(text)
@@ -323,7 +319,7 @@ def one(i, a, d):
             return i, 'BAD: not compiled'
         if run([exe], LANGWB_FREE_SCRIBBLE='1').stdout.split() != want:
             return i, 'BAD: wrong output'
-        kinds = ('alloc string', 'alloc error') if gen.leaky else ('alloc record', 'alloc string', 'alloc partial', 'alloc error')
+        kinds = ('alloc record', 'alloc string', 'alloc partial', 'alloc error')
         left = [x for x in run([exe], LANGWB_ALLOC_STATS='1').stderr.split('\n')
                 if x.startswith(kinds) and not x.endswith('not_freed=0')]
         if left:

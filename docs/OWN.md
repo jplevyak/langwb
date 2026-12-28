@@ -262,8 +262,11 @@ fn main() {
   freed this way, with or without a `drop` (Step 19 M2): freeing is the
   compiler's, `drop` the program's. A `match` that moves an owned value's
   parts out frees its shell. A closure is freed after a call uses it up,
-  at the end of a local one that only lends its captures, and after a
-  call made with one the callee doesn't keep. A value rule 8 shares is
+  at the end of a local one that is only called or lent, and after a
+  call made with one the callee doesn't keep. The box of a variable a closure
+  assigns is freed at the variable's end, if no closure that has it may outlive
+  it. (A closure that keeps only numbers and is returned or stored isn't freed,
+  nor is such a box.) A value rule 8 shares is
   counted (Step 19 M4): each place that holds it (a variable, a
   parameter that keeps it, a field) is a holder, and the last frees it.
 - Strings and cell and mutex handles are copied, not moved, and counted
