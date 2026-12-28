@@ -6238,16 +6238,17 @@ expect_file "s21_assign_itself" "$STG/r21/self.own"
 printf '#lang mlite\ntype List = Nil | Cons(head, tail);\nfun len(xs) = case xs of Nil => 0 | Cons(_, t) => 1 + len(t) end;\nprintln(len(Cons(1, Cons(2, Nil))));\nprintln(len(Cons("x", Cons("y", Cons("z", Nil)))))\n' > "$STG/r21/len.mlite"
 # Step 21 M1: the ranges tested as the programs run: the same output, and no
 # value outside its range.
+_ranges_hold() {
+  local f="$1" exp="${1%.*}.expected" want got
+  want="$([[ -f "$exp" ]] && cat "$exp" || "$LANGWB" "$f" 2>&1)"
+  got="$(LANGWB_CHECK_RANGES=1 timeout 60 "$LANGWB" "$f" 2>&1)" || true
+  if [[ "$got" == "$want" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s21_ranges_hold $f]: expected '$want', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+}
 for f in "$STG/r21/calls.own" "$STG/r21/tests.own" "$STG/r21/len.mlite" examples/own/*.own examples/mlite/*.mlite; do
-  exp="${f%.*}.expected"
-  [[ "$f" == examples/* && ! -f "$exp" ]] && continue
-  (want="$([[ -f "$exp" ]] && cat "$exp" || "$LANGWB" "$f" 2>&1)"
-   got="$(LANGWB_CHECK_RANGES=1 timeout 60 "$LANGWB" "$f" 2>&1)"
-   [[ "$got" == "$want" ]] || echo "$(basename "$f"): got '$got'" > "$STG/r21/$(basename "$f").bad") &
+  [[ "$f" == examples/* && ! -f "${f%.*}.expected" ]] && continue
+  run_test_async _ranges_hold "$f"
 done
-wait
-if ! compgen -G "$STG/r21/*.bad" >/dev/null; then PASS=$((PASS + 1)); else
-  echo "FAIL [s21_ranges_hold]: $(cat "$STG"/r21/*.bad)" >&2; FAIL=$((FAIL + 1)); fi
 ranges21 "s21_ranges_test_p" "$STG/r21/tests.own" "in p: divisor [min, max]: may be zero"
 
 # M4: the oracle on lock order, with a checker that reports nothing.
@@ -7464,6 +7465,15 @@ deep_arg|s9 s9 s9 s5 0|type A = A(v); fn g(b) { println(b.v.v); 0 } fn main() { 
 deep_op|1 s9 s5 0|type A = A(v); fn main() { let a = A(A(A(st(9)))); println(if a.v.v.v == "s9" { 1 } else { 0 }); let z = st(5); println(a.v.v.v); println(z); 0 }
 call_field|s9 s5 0|type A = A(v); fn g(k) { A(st(k)) } fn main() { let r = g(9); println(r.v); println(st(5)); 0 }
 OWN
+# FV-12: a match's parts are apart from each other (rule 4) in code the
+# analysis never reached too, and what does conflict is still an error there.
+FV12_TYPES='type R = R(h, t) | End; type A = A(name, n);'
+expect_eval "constructor_field_name" \
+  'type T = Nope | Pair(left, right); macro k => syntax_parse("expr", string_concat(string_concat("\"", string_concat(syntax_constructor_field_name("Pair", 1), string_concat("|", string_concat(syntax_constructor_field_name("Pair", 2), syntax_constructor_field_name("Other", 0))))), "\"")); { println(k(0)); 0 }' "$(printf 'right|\n0')"
+expect_stdout "s24_unreached_parts" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { h.n = 1; f(t); 0 } } } fn main() { println(1); 0 }')" "$(printf '1\n0')"
+expect_stdout "s24_unreached_arm" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { h.n = 1; f(t); 0 } } } fn main() { let l = End; f(&mut l); println(2); 0 }')" "$(printf '2\n0')"
+expect_error "s24_unreached_same_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l.h = A("z", 1); h.n = 1; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l.h' while 'h' borrows it mutably (rule 4)"
+expect_error "s24_unreached_whole_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l = End; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l' while 't' borrows 'l.t' mutably (rule 4)"
 # FV-13: closures and the boxes of the variables they assign, freed; FV-15: a
 # parameter a closure assigns is not its caller's value.
 while IFS='|' read -r name want prog; do own24_freed "box_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
