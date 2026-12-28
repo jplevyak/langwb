@@ -2185,8 +2185,13 @@ for_syntax own_lent_owner => fn(u, moved) =>
   else syntax_property(u, "own_lent") != 0;
 # One moved into a variable (`x = b`, `let x = if c { b } else { .. }`)
 # would be dropped by it too. Rule 8 makes the variable one more holder.
+# (In a `let` that never runs: `u` is lent only because the code that does run
+# just reads it, so if this ran it would be this function's to move: no error,
+# FV-16.)
 for_syntax own_consume_lent => fn(u, into, moved) => {
   if own_shared_here(u) then own_retain_mark(u)
+  else if (if syntax_property(into, "own_never") == 0 then false
+           else if own_is_borrow_local(moved, u) then own_lent_by_mode(u, moved) else true) then 0
   else {
     own_unshared_notes(u);
     syntax_error(u, cat3(cat3("can't move ", own_q(syntax_text(u)), " into "), own_q(syntax_text(into)),
@@ -2194,6 +2199,11 @@ for_syntax own_consume_lent => fn(u, into, moved) => {
   };
   if own_is_borrow_local(moved, u) then own_borrow_use(u, moved) else own_use(u, moved)
 };
+# Whether borrow `u` is one only by what the function does with a parameter
+# (`let u = p`, `p` one it just reads: `own_param_match`), not by a `&`.
+for_syntax own_lent_by_mode => fn(u, moved) =>
+  let e = own_find(moved, u, 0) in
+  if is_nil(e) != 0 then false else syntax_property(own_nth(e, 0), "own_by_mode") != 0;
 # `let x = r` or `x = r`, with both borrows, lends again: no move.
 for_syntax own_consume_alias => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in { own_retain_mark(u); own_borrow_use(u, moved) };
@@ -2384,6 +2394,16 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
   else 0;
   # A borrow (of a lent parameter, or a part of a borrow) is a use, not a move.
   let both = own_binds_both(rhs, moved) in
+  # (Neither the variable nor what it is given has a type. An assigned
+  # variable nothing reads has none either, so this says nothing of `x = ..`.)
+  let nv = if (if analysis_type_count(id) != 0 then false else if syntax_is_identifier(own_unwrap(rhs)) then false
+               else analysis_type_count(own_unwrap(rhs)) == 0)
+           then syntax_annotate(id, "own_never", 1) else own_unmark(id, "own_never") in
+  let bm = if (if pm != 0 then true
+               else if own_is_borrow_alias(rhs, moved) then own_lent_by_mode(own_unwrap(rhs), moved)
+               else if own_binds_borrowed_part(rhs, moved) then own_lent_by_mode(own_unwrap(syntax_argument(own_unwrap(rhs), 0)), moved)
+               else false)
+           then syntax_annotate(id, "own_by_mode", 1) else own_unmark(id, "own_by_mode") in
   let kc = if both then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
   let m0 = if (if pm != 0 then true else if own_binds_borrowed_part(rhs, moved) then true else own_lets_shared_part(rhs, moved))
            then own_walk(rhs, moved)
@@ -3920,6 +3940,9 @@ for_syntax own_arg => fn(call, i, a, moved) =>
     # the function never reaches).
     if own_borrow_is_value(a) then
       (if (if mode == 2 then true else own_is_constructor_call(call)) then { own_shared_here(a); own_retain_mark(own_unwrap(a)); 0 } else 0)
+    # (Never run, and an owned value if it were: FV-16.)
+    else if (if analysis_type_count(call) != 0 then false else if own_is_constructor_call(call) == false then false
+             else if own_is_lend(a) then false else own_lent_by_mode(own_unwrap(a), moved)) then 0
     else if own_call_of(call, "OwnOk") then
       syntax_error(a, "a function that may fail can't return a borrow (its result would hold it, rule 3): return a value, or copy(...)")
     else if (if own_call_of(call, "OwnDone") then true else own_call_of(call, "OwnNames")) then
@@ -5547,7 +5570,7 @@ hook analysis_field =>
   # (Under the oracle too, now it frees: M5.)
   else if own_droppable_user(syntax_core_child(n, "obj")) == false then own_share_wrap(n, own_tmp_field(n))
   # (A value made for the read is dropped after it here too.)
-  else if own_is_fresh(own_unwrap(syntax_core_child(n, "obj"))) then own_tmp_field(n)
+  else if own_is_made(syntax_core_child(n, "obj")) then own_tmp_field(n)
   else
     syntax_replace(
       syntax_parse("expr", cat3(cat3("{ let __o__ = __obj__; if own_rt_state(__o__) == 2 ",
@@ -5559,12 +5582,15 @@ hook analysis_field =>
 # value is dropped once the field is read (a counted field is retained
 # first). A field that is an owned record is left (the temporary is not
 # dropped). Step 19 M3.
+# (Of a call whose arguments' drops its hook wrote, the call says: FV-18.)
+for_syntax own_made_src => fn(o) => let s = own_arg_src(o) in if s == o then own_arg_src(own_unwrap(o)) else s;
+for_syntax own_is_made => fn(o) => own_is_fresh(own_made_src(o));
 for_syntax own_tmp_field => fn(n) =>
-  let o = own_unwrap(syntax_core_child(n, "obj")) in
+  let o = syntax_core_child(n, "obj") in
   if own_frees(0) == false then n
-  else if own_is_fresh(o) == false then n
+  else if own_is_made(o) == false then n
   else
-    let src = own_arg_src(o) in
+    let src = own_made_src(o) in
     let text = own_drop_text(src, "__t__", "thrown", 0) in
     let fs = own_node_set(n, 0, "") in
     if string_length(text) == 0 then n

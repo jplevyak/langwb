@@ -4216,7 +4216,9 @@ void set_int_attrs(FA *fa, const NodeSymMap &node_syms, const CallSymMap &call_s
 
 std::unordered_map<EntrySet *, std::vector<ParamModeInfo>> g_param_modes;
 
-void compute_param_modes(FA *fa) {
+// `live_only`: what a value with no type gives (code the contour never runs) is
+// not followed.
+void compute_param_modes_in(FA *fa, bool live_only) {
   g_param_modes.clear();
   if (!fa) return;
   const bool debug = std::getenv("LANGWB_DEBUG_MODES") != nullptr;
@@ -4324,6 +4326,13 @@ void compute_param_modes(FA *fa) {
       if (static_cast<size_t>(i) < modes.size()) modes[static_cast<size_t>(i)].owned = owned(fv, es);
     }
     auto get = [&](Var *v) {
+      if (live_only && v && v->sym && !v->sym->is_constant) {
+        const int depth = v->sym->nesting_depth;
+        if (!depth || depth == es->fun->sym->nesting_depth + 1 || es->display.n >= depth) {
+          AVar *av = make_AVar(v, es);
+          if (av && av->out && !av->out->n) return Deriv{};
+        }
+      }
       auto it = d.find(v);
       return it == d.end() ? Deriv{} : it->second;
     };
@@ -4707,6 +4716,37 @@ void compute_param_modes(FA *fa) {
     const double ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
     std::fprintf(stderr, "modes: %d rounds, %zu contours, %.2f ms\n", rounds, all.size(), ms);
+  }
+}
+
+// FV-17: a parameter kept only by code that never runs (`if c > 1 { x } else
+// { F(7) }`, `c` always 1) has no type there, so the checker sees no move of
+// it: the function wouldn't drop it, and nor would its caller, which gave it
+// away. If no contour of the function keeps it where it has a type, it has
+// the mode of the code that runs.
+void compute_param_modes(FA *fa) {
+  compute_param_modes_in(fa, true);
+  auto live = std::move(g_param_modes);
+  compute_param_modes_in(fa, false);
+  std::map<const syntax::SyntaxObj *, std::vector<EntrySet *>> families;
+  for (auto &[es, modes] : g_param_modes) {
+    const syntax::SyntaxObj *n = es->fun->sym ? ast_node(es->fun->sym->ast) : nullptr;
+    if (n) families[n].push_back(es);
+  }
+  for (auto &[n, family] : families) {
+    size_t most = 0;
+    for (EntrySet *es : family) most = std::max(most, g_param_modes[es].size());
+    for (size_t i = 0; i < most; ++i) {
+      bool kept = false, live_kept = false;
+      for (EntrySet *es : family) {
+        const auto &all = g_param_modes[es], &ran = live[es];
+        kept = kept || (i < all.size() && all[i].mode == PM_Keep);
+        live_kept = live_kept || (i < ran.size() && ran[i].mode == PM_Keep);
+      }
+      if (!kept || live_kept) continue;
+      for (EntrySet *es : family)
+        if (i < g_param_modes[es].size() && i < live[es].size()) g_param_modes[es][i] = live[es][i];
+    }
   }
 }
 

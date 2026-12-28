@@ -7474,6 +7474,27 @@ expect_stdout "s24_unreached_parts" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 
 expect_stdout "s24_unreached_arm" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { h.n = 1; f(t); 0 } } } fn main() { let l = End; f(&mut l); println(2); 0 }')" "$(printf '2\n0')"
 expect_error "s24_unreached_same_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l.h = A("z", 1); h.n = 1; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l.h' while 'h' borrows it mutably (rule 4)"
 expect_error "s24_unreached_whole_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l = End; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l' while 't' borrows 'l.t' mutably (rule 4)"
+# FV-16: a move in code that never runs, of a parameter the code that runs only
+# reads, is no error. FV-17: what only such code keeps is still dropped once.
+# FV-18: so is the value a field is read from, `f(File(1)).k`, when the call
+# drops an argument too.
+OWN24_DEAD="$OWN24_UNDO"$'\ntype Res = Ok(v) | Failed; fn peek(x) { 0 }'
+while IFS='|' read -r name want prog; do own24_freed "dead_$name" "$want" "$OWN24_DEAD"$'\n'"$prog"; done <<'OWN'
+move|101 0|fn f(x, c) { if c > 1 { let y = if c > 0 { x } else { x }; Ok(y) } else { let z = x; if c > 1 { Ok(z) } else { Failed } } } fn main() { let a = File(1); let r = f(a, 1); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; 0 }
+move_read|101 0|fn f(x, c) { if c > 1 { let y = if c > 0 { x } else { x }; Ok(y) } else { peek(x); Failed } } fn main() { let a = File(1); let r = f(a, 1); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; 0 }
+part|1 101 0|fn f(o, c) { match o { Ok(v) => { if c > 1 { Ok(v) } else { println(v.k); Failed } }, Failed => Failed } } fn main() { let r = f(Ok(File(1)), 1); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; 0 }
+kept|107 7 101 0|fn f(x, c) { if c > 1 { x } else { File(7) } } fn main() { let a = File(1); println(f(a, 1).k); 0 }
+kept_assign|107 7 101 0|fn f(x, c) { let y = File(7); if c > 1 { y = x; 0 } else { 0 }; y } fn main() { let a = File(1); println(f(a, 1).k); 0 }
+kept_once|101 107 7 102 2 0|fn f(x, c) { if c > 1 { x } else { File(7) } } fn main() { let a = File(1); println(f(a, 1).k); let b = File(2); println(f(b, 2).k); 0 }
+field|101 107 7 0|fn f(x) { File(7) } fn main() { println(f(File(1)).k); 0 }
+field_nested|103 107 107 7 0|fn f(x) { File(7) } fn main() { println(f(f(File(3))).k); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_dead_${name}_bad" "$(printf '#lang own\n%s\n%s' "$OWN24_DEAD" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+ref|a borrow can't be stored in a new object (rule 3)|fn f(x, c) { let z = &x; if c > 1 { Ok(z) } else { println(z.k); Failed } } fn main() { let a = File(1); let r = f(a, 1); 0 }
+live|can't move 'x' into 'y': it is lent to this function|fn f(x, c) { let y = if c > 5 { x } else { x }; println(y.k); 0 } fn main() { let a = File(1); f(&a, 1); println(a.k); 0 }
+must|'a' may not be finished: a File must go to fin (rule 13)|must File by fin; fn fin(f) { println(f.k); drop(f) } fn f(x, c) { if c > 1 { x } else { File(7) } } fn main() { let a = File(1); fin(f(a, 1)); 0 }
+must_field|a File is thrown away here: it must go to fin (rule 13)|must File by fin; fn fin(f) { println(f.k); drop(f) } fn f(x) { File(7) } fn main() { println(f(Acct("a", 1)).k); 0 }
+OWN
 # FV-13: closures and the boxes of the variables they assign, freed; FV-15: a
 # parameter a closure assigns is not its caller's value.
 while IFS='|' read -r name want prog; do own24_freed "box_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'

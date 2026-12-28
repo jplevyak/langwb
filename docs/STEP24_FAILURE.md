@@ -360,6 +360,22 @@ from the types the analysis saw in `l`; with none, `h` borrowed all of `l`. The
 name is now the one the constructor declares
 (`syntax_constructor_field_name`).
 
+**FV-16 (fixed after M4): a false error for a move in code that never runs.**
+If the code of a function that does run only reads `x`, `x` counts as lent, and
+`let y = if c { x } else { x }`, or storing `x`, in a branch no call reaches was
+refused. Were it reached, `x` would be the function's to move. (An assignment
+`y = x` there is still refused: whether one runs can't be told. Found by
+`tests/own_mixed_random.py`, seed 811.) A borrow made with `&` is still one.
+
+**FV-17 (fixed after M4): a value dropped by no one.** In `fn f(x, c) { if c > 1
+{ x } else { File(7) } }`, called only with `c` 1, the analysis said that `f`
+keeps `x`, so the caller didn't drop it; in `f`, the `x` that is returned has no
+type, so neither did `f`. Rule 13 missed it too. A parameter is now kept only by
+code where it has a type.
+
+**FV-18 (fixed after M4): so was the value a field is read from,**
+`f(File(1)).k`, when the call drops an argument too. Rule 13 missed it too.
+
 `tests/own_undo_random.py` now replaces records, and changes a list of records
 in place: 150 programs with the final generator, all right.
 
