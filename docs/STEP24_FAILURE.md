@@ -4,8 +4,9 @@
 > fails, what it wrote is put back, and the program goes on as if it had
 > not been tried. What can't be put back is an error before it runs.
 >
-> **Status: M0, the spike, is done (2026-12-27): the step goes on.** Nothing
-> is in `own.lang` yet. The answers are in §9; §4 is the design after them.
+> **Status: M0, M1 and M2 are done (2026-12-27).** `try`, `fail` and `?` work,
+> and a failure undoes what was changed. §9 to §11 say what was found and built;
+> M3 (rule 14 whole) is next.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -156,8 +157,8 @@ Those M0 was for are answered in §9. Left for the milestones:
 
 ## 6. Target Programs (Written First)
 
-In [`examples/own/m0_failure/`](../examples/own/m0_failure/). They parse with
-M0's grammar and don't run yet.
+In [`examples/own/m0_failure/`](../examples/own/m0_failure/). All but
+`move_money_bad.own` (M3) do what the table says.
 
 | Program | Expected |
 |---|---|
@@ -176,7 +177,7 @@ M0's grammar and don't run yet.
 |---|---|---|
 | **M0** (done) | A spike on five questions (§9); the target programs; `move_money` lowered by hand as §4 says | questions 1 and 2 are answered, and the step goes on or stops |
 | **M1** (done, §10) | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
-| **M2** | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
+| **M2** (done, §11) | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
 | **M3** | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
 | **M4** | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
 
@@ -224,13 +225,14 @@ M1 is worth having alone: failure without a result type to `match`.
    `examples/own/` unchanged. A `try`'s block needs items of its own, as a
    `scope`'s has: it may end in a `let`, whose name `then` uses.
 
-**Bugs in today's Own,** found on the way. FV-1 and FV-2 are to be fixed before M2: they
-are in what saving by sharing does. FV-3 is fixed, and looking into it found
-FV-4 to FV-9: all but FV-7 (a crash of the compiler) gave wrong answers.
+**Bugs in today's Own,** found on the way. All are
+fixed. FV-1 and FV-2 were in what saving by sharing does. Looking into FV-3 found
+FV-4 to FV-9, and M2's random programs FV-10: of those, all but FV-7 (a crash of
+the compiler) gave wrong answers.
 
-- **FV-1. A leak.** `let l = Cons(1, Nil); let old = l; l = Cons(2, l);`
+- **FV-1 (fixed). A leak.** `let l = Cons(1, Nil); let old = l; l = Cons(2, l);`
   leaves one record unfreed; so does the same through a field.
-- **FV-2. A false alarm in the oracle.** `let old = s.items; push(s, 2);` is
+- **FV-2 (fixed). A false alarm in the oracle.** `let old = s.items; push(s, 2);` is
   right and runs, but `OWN_ORACLE=1` stops it: `a shared value written:
   's.items'`.
 - **FV-3. A leak of strings.** With `type Res = Ok(v) | Failed;`, a string
@@ -260,8 +262,13 @@ FV-4 to FV-9: all but FV-7 (a crash of the compiler) gave wrong answers.
 - **FV-9 (fixed). The same between calls,** when one call reaches the move and
   another doesn't. Now a parameter with a drop flag is its function's in
   every call, so using the value after such a call is an error.
+- **FV-10 (fixed). A string freed while in use,** when a call is given it by a
+  block or a branch (`println({ let c = 1; s })`) or by a path of two fields or
+  more (`println(a.b.name)`), or when `copy` made it (`let y = copy(s)`). The
+  call or the new name let go of a count it had not taken.
 
-Left as found, none a wrong answer: a record read straight off a call,
+Left as found, none a wrong answer: `let a = A(A(shared(3))); set(a.v.v, 4);`
+(one constructor holding both itself and a cell) leaks two records; a record read straight off a call,
 `f(x).v.k`, is not freed; a closure that returns a string it keeps
 (`fn f(x) { || x }`) leaks it when another use of `f` keeps a record; and
 `OWN_ORACLE=1` refuses `get(r.v)` as `'r.v' is moved out and never put back`.
@@ -285,3 +292,25 @@ Left as found, none a wrong answer: a record read straight off a call,
   output, and a `lock` in a function the `try` calls.
 
 Still to do here: hover for "may fail" (M3), `?` in a loop or an expression.
+
+## 11. M2: What Was Built
+
+`move_money.own`, `parse.own` and `try_nested.own` run. Before a `try`, each
+outside place its first block may write is saved; a failure puts them back. The
+design of §4 held, with these additions:
+
+- **Saving a place is a use of it.** A variable dropped before the `try` and
+  assigned in it is an error, as any other use would be.
+- **A place must be there before the `try`.** `h.o = W(1); h.o.v = 2;` writes a
+  place inside one it has just written, which is an error. So is a change inside
+  a variant that may be another one, or in a tree (§5's question 2).
+- **A variable that is a borrow** (`cur = &l`) is put back as a borrow.
+- **By type, not by group.** Below a call's argument, a field is saved if a
+  record of its type is written, so a call may save, or refuse, more than it
+  has to.
+- **Not yet undone:** a record the program writes elsewhere, which needs a copy
+  (M3), and anything changed through a closure.
+
+`tests/own_undo_random.py` compares random programs of nested `try`s with a
+model that really rolls back: over 240 programs, no wrong state and no leak. It
+is the start of M4.

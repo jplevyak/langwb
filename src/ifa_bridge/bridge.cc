@@ -2654,7 +2654,49 @@ bool prim_call_is_pure(Code *code) {
   return true;
 }
 
+// Step 24: the impure primitives (`println`, a guest `prim` not declared
+// `pure`) each contour calls itself, and through what it calls.
+std::unordered_map<EntrySet *, std::set<std::string>> g_es_prims_own, g_es_prims;
+
+static void compute_impure_prims(FA *fa) {
+  g_es_prims_own.clear();
+  g_es_prims.clear();
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    std::set<std::string> own;
+    for (PNode *pn : f->fa_all_PNodes) {
+      if (!pn || !pn->code || pn->code->kind != Code_SEND || !pn->prim) continue;
+      if (pn->prim->index != P_prim_primitive || prim_call_is_pure(pn->code)) continue;
+      if (pn->code->rvals.n > 1 && pn->code->rvals[1]->name) own.insert(pn->code->rvals[1]->name);
+    }
+    if (!own.empty())
+      for (EntrySet *es : f->ess) if (es) g_es_prims_own[es] = own;
+  }
+  g_es_prims = g_es_prims_own;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (Fun *f : fa->funs) {
+      if (!f) continue;
+      for (EntrySet *es : f->ess) {
+        if (!es) continue;
+        for (int i = 0; i < es->out_edge_map.n; ++i) {
+          Vec<AEdge *> *v = es->out_edge_map.v[i].value;
+          if (!es->out_edge_map.v[i].key || !v) continue;
+          for (AEdge *e : *v) {
+            if (!e || !e->to || e->to == es) continue;
+            auto it = g_es_prims.find(e->to);
+            if (it == g_es_prims.end()) continue;
+            const std::set<std::string> from = it->second;
+            for (const std::string &p : from) if (g_es_prims[es].insert(p).second) grew = true;
+          }
+        }
+      }
+    }
+  }
+}
+
 void compute_purity(FA *fa) {
+  if (fa) compute_impure_prims(fa);
   g_impure_funs.clear();
   if (!fa) return;
   const bool debug = std::getenv("LANGWB_DEBUG_PURITY") != nullptr;
@@ -2965,7 +3007,14 @@ struct EsEffect {
   // Step 20 M4: a read whose node the language marked (`effect_tag`): an
   // effect of its own, so a check can tell a lock from a drop's read.
   PNode *tagged = nullptr;
+  std::set<std::string> fields;  // written, by name (Step 24)
 };
+// The field a store writes; "[]" for an element.
+static std::string written_field(PNode *pn) {
+  if (pn->prim->index != P_prim_setter || pn->rvals.n < 5 || !pn->rvals[3] || !pn->rvals[3]->sym) return "[]";
+  const char *n = pn->rvals[3]->sym->name;
+  return n ? n : "[]";
+}
 static bool effect_tagged(PNode *pn);
 std::unordered_map<EntrySet *, std::map<CreationSet *, EsEffect>> g_es_direct, g_es_total;
 
@@ -3053,6 +3102,7 @@ void compute_unwritten(FA *fa) {
           if (rd && effect_tagged(pn)) { if (!e.tagged) e.tagged = pn; continue; }
           if (rd && !e.read) e.read = pn;
           if (wr && !e.write) e.write = pn;
+          if (wr) e.fields.insert(written_field(pn));
         }
       }
     }
@@ -3073,6 +3123,8 @@ void compute_unwritten(FA *fa) {
             if (ce.read && !x.read) { x.read = ce.read; grew = true; }
             if (ce.write && !x.write) { x.write = ce.write; grew = true; }
             if (ce.tagged && !x.tagged) { x.tagged = ce.tagged; grew = true; }
+            for (const std::string &fl : ce.fields)
+              if (x.fields.insert(fl).second) grew = true;
           }
         }
       }
@@ -5063,6 +5115,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       ef.group = cs->id;
       ef.type = cs->sym && cs->sym->name ? cs->sym->name : "?";
       ef.writes = x.write != nullptr;
+      for (const std::string &fl : x.fields) ef.fields += (ef.fields.empty() ? "" : " ") + fl;
       ef.site = code_node(x.write ? x.write : x.read);
       for (AVar *d : cs->defs)
         if (d && d->var && d->var->def) { ef.made = code_node(d->var->def); if (ef.made) break; }
@@ -5100,12 +5153,14 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
     std::map<Key, std::set<EntrySet *>> eff_es;  // the contours with it
     std::map<Sym *, std::set<EntrySet *>> fun_es;  // by function (clones joined)
     EntrySet *cur_es = nullptr;
-    auto add = [&](CreationSet *cs, bool tagged, PNode *rd, PNode *wr) {
+    std::set<std::string> prims_own, prims_all;  // Step 24
+    auto add = [&](CreationSet *cs, bool tagged, PNode *rd, PNode *wr, const std::set<std::string> &fields) {
       if (!rd && !wr) return;
       eff_es[{cs, tagged}].insert(cur_es);
       EsEffect &x = eff[{cs, tagged}];
       if (rd && !x.read) x.read = rd;
       if (wr && !x.write) x.write = wr;
+      x.fields.insert(fields.begin(), fields.end());
     };
     for (auto &[pn, f] : def_pnodes) {
       for (EntrySet *es : f->ess) {
@@ -5115,11 +5170,15 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         if (Vec<AEdge *> *edges = es->out_edge_map.get(pn)) {
           for (AEdge *e : *edges) {
             if (!e || !e->to) continue;
+            if (auto p = g_es_prims_own.find(e->to); p != g_es_prims_own.end())
+              prims_own.insert(p->second.begin(), p->second.end());
+            if (auto p = g_es_prims.find(e->to); p != g_es_prims.end())
+              prims_all.insert(p->second.begin(), p->second.end());
             auto it = g_es_total.find(e->to);
             if (it != g_es_total.end())
               for (auto &[cs, ce] : it->second) {
-                add(cs, false, ce.read, ce.write);
-                add(cs, true, ce.tagged, nullptr);
+                add(cs, false, ce.read, ce.write, ce.fields);
+                add(cs, true, ce.tagged, nullptr, {});
               }
           }
         }
@@ -5132,9 +5191,12 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         AVar *av = make_AVar(pn->rvals[1], es);
         if (!av || !av->out) continue;
         for (CreationSet *cs : *av->out)
-          if (is_record_cs(cs)) add(cs, rd && effect_tagged(pn), rd ? pn : nullptr, wr ? pn : nullptr);
+          if (is_record_cs(cs)) add(cs, rd && effect_tagged(pn), rd ? pn : nullptr, wr ? pn : nullptr,
+                                   wr ? std::set<std::string>{written_field(pn)} : std::set<std::string>{});
       }
     }
+    for (const std::string &p : prims_own) attr.call_prims_own += (attr.call_prims_own.empty() ? "" : " ") + p;
+    for (const std::string &p : prims_all) attr.call_prims += (attr.call_prims.empty() ? "" : " ") + p;
     std::vector<Key> order;
     for (auto &[key, x] : eff) order.push_back(key);
     std::sort(order.begin(), order.end(), [](const Key &a, const Key &b) {
@@ -5148,6 +5210,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
       ef.group = cs->id;
       ef.type = cs->sym && cs->sym->name ? cs->sym->name : "?";
       ef.writes = x.write != nullptr;
+      for (const std::string &fl : x.fields) ef.fields += (ef.fields.empty() ? "" : " ") + fl;
       ef.site = code_node(x.write ? x.write : x.read);
       for (AVar *d : cs->defs)
         if (d && d->var && d->var->def) { ef.made = code_node(d->var->def); if (ef.made) break; }
@@ -6758,6 +6821,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
         for (int j = 0; j < fv->out->n; ++j) {
           std::string n = value_type_name(fv->out->v[j]);
           if (!n.empty()) row[k].insert(n);
+          if (g_cs_written_deep.count(fv->out->v[j])) out_attrs->add_record_field_written(t->name, k);
         }
       }
     }

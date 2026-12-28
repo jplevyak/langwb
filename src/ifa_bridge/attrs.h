@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -116,6 +117,7 @@ struct NodeAttr {
     int group = 0;
     std::string type;
     bool writes = false;
+    std::string fields;  // the fields written, space-separated (Step 24)
     const syntax::SyntaxObj *site = nullptr;
     const syntax::SyntaxObj *made = nullptr;
     // When only some contours of the function have it: a call reaching one.
@@ -127,6 +129,9 @@ struct NodeAttr {
     bool tagged = false;
   };
   std::vector<Effect> effects;
+  // Step 24: for a call, the impure primitives its targets call themselves,
+  // and through what they call, by name.
+  std::string call_prims_own, call_prims;
   // Step 19: the record groups the node's value may be (ids, as an
   // effect's), with their types' names.
   std::vector<std::pair<int, std::string>> value_groups;
@@ -209,6 +214,10 @@ class AnalysisAttrs {
   void set_record_field_types(std::string type, std::vector<std::vector<std::string>> fields) {
     record_field_types_[std::move(type)] = std::move(fields);
   }
+  // Step 24: `type`'s fields that may hold a record that is written, or that
+  // reaches one, after construction.
+  void add_record_field_written(const std::string &type, size_t k) { record_fields_written_.insert({type, k}); }
+  bool record_field_written(const std::string &type, size_t k) const { return record_fields_written_.count({type, k}) != 0; }
   const std::vector<std::vector<std::string>> *record_field_types(const std::string &type) const {
     auto it = record_field_types_.find(type);
     return it != record_field_types_.end() ? &it->second : nullptr;
@@ -420,6 +429,7 @@ class AnalysisAttrs {
   std::unordered_set<uint64_t> binders_;
   std::unordered_map<uint64_t, int> call_target_counts_;
   std::unordered_map<std::string, std::vector<std::vector<std::string>>> record_field_types_;
+  std::set<std::pair<std::string, size_t>> record_fields_written_;
   std::unordered_map<std::string, ClosureCaptures> closure_captures_;
   std::unordered_map<std::string, std::vector<std::string>> record_field_names_;
   mutable int active_contour_ = -1;

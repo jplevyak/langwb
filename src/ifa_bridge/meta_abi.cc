@@ -914,6 +914,35 @@ extern "C" const char *_CG_attr_effect_type(int64_t h, int64_t i) {
   return gc_string(out);
 }
 
+// Step 24: the fields effect `i` writes, by name, space-separated ("[]": an
+// element).
+extern "C" const char *_CG_attr_effect_fields(int64_t h, int64_t i) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_effect_fields")) {
+    const auto *e = effect_at(h, i);
+    if (e) out = e->fields;
+  }
+  return gc_string(out);
+}
+
+// Step 24: the impure primitives call `h`'s targets call, by name,
+// space-separated: through any calls, or (`direct`) in their own bodies.
+extern "C" const char *_CG_attr_call_primitives(int64_t h, int64_t direct) {
+  std::string out;
+  if (!syntax_stage_reads_analysis("analysis_call_primitives") && g_meta_session && g_meta_session->macro_ctx &&
+      g_meta_session->macro_ctx->attrs()) {
+    auto *stx = g_meta_session->lookup(h);
+    const auto *attrs = g_meta_session->macro_ctx->attrs();
+    while (stx) {
+      const auto *a = attrs->get(stx);
+      if (a && !a->call_prims.empty()) { out = direct ? a->call_prims_own : a->call_prims; break; }
+      if (stx->is_terminal || stx->children.size() != 1) break;
+      stx = stx->children[0];
+    }
+  }
+  return gc_string(out);
+}
+
 // Step 18 (W1, rule 8): whether the value of `h` may be shared because
 // nothing in the program writes any object it may be, or reaches, after
 // construction (joined over contours): 1 yes, 0 no or not a record value.
@@ -1302,6 +1331,14 @@ extern "C" int64_t _CG_attr_record_field_type_count(const char *t, int64_t k) {
   const auto *r = record_fields_of(t);
   if (!r || k < 0 || static_cast<size_t>(k) >= r->size()) return 0;
   return static_cast<int64_t>((*r)[static_cast<size_t>(k)].size());
+}
+// Step 24: whether nothing writes, after construction, any record field `k` of
+// type `t` may hold, nor what one reaches (1 for a field that holds none).
+extern "C" int64_t _CG_attr_record_field_is_unwritten(const char *t, int64_t k) {
+  if (syntax_stage_reads_analysis("analysis_record_field_is_unwritten")) return 0;
+  const auto *r = record_fields_of(t);
+  if (!r || k < 0 || static_cast<size_t>(k) >= r->size()) return 0;
+  return g_meta_session->macro_ctx->attrs()->record_field_written(t, static_cast<size_t>(k)) ? 0 : 1;
 }
 extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k, int64_t j) {
   std::string out;
@@ -2058,13 +2095,14 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_type_field_count", true);
   reg_i64("attr_record_field_count", true);
   reg_i64("attr_record_field_type_count", true);
+  reg_i64("attr_record_field_is_unwritten", true);
   reg_i64("attr_closure_capture_count", true);
   reg_i64("attr_fn_id", true);
   reg_i64("attr_closure_fn_id", true);
   reg_i64("attr_closure_capture_type_count", true);
   reg_i64("attr_closure_capture_mode", true);
   for (const char *name : {"stx_location", "attr_type_name", "attr_record_field_type_name", "attr_closure_capture_type_name", "attr_closure_type_name", "attr_record_field_name",
-                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type",
+                           "attr_fn_param_name", "attr_fn_param_mode_reason", "attr_unwritten_reason", "attr_effect_type", "attr_effect_fields", "attr_call_primitives",
                            "attr_value_group_type"}) {
     reg.register_prim(name, PrimitiveHandler{
                                 .transfer =

@@ -334,10 +334,23 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   `then` doesn't use is dropped before `then` runs. A must-use value it began
   has to be finished on that path too (rule 13). `then` and `else` may each
   use up the same outside value: `then { commit(t); } else { rollback(t); }`.
-- **Rule 14.** What a `try` does before it fails must be possible to undo. Undo
-  is Step 24's M2, so for now the first block can't change, move or drop
-  anything outside it, or `lock` or open a `scope`; each is an error that says
-  so. Not checked yet: printing there, and a `lock` in a function it calls.
+- **A failure undoes what the first block changed outside it:** variables,
+  fields (`a.n`, `b.from.n`), and cells, there or in the functions it calls,
+  and by an inner `try` that succeeded. `else` sees them as they were.
+
+  ```text
+  fn withdraw(a, k) { a.n = a.n - k; if a.n < 0 { fail } }
+  fn deposit(a, k) { a.n = a.n + k; if a.n > 100 { fail } }
+  fn move_money(a, b, k) { try { withdraw(a, k)?; deposit(b, k)?; } then { 1 } else { 0 } }
+  ```
+
+- **Rule 14.** What a `try` does before it fails must be possible to undo. A
+  number, a string, or a record the program never writes (rule 8) can be put
+  back. These are errors, each with its reason: changing a place that holds a
+  value with a `drop`, or a record the program writes; a change inside a
+  variant or deep in a tree, or through a closure; moving or dropping an
+  outside value; a `lock` or a `scope`. Do it in `then`. Not checked yet:
+  printing there, and a `lock` in a function it calls.
 - `?` is a statement, a `let`'s or an assignment's value, a branch's value or a
   block's last value. Inside an expression (`g(f(x)?)`) or a loop it is an
   error: name the value first, or put the loop's body in a function or a
@@ -346,7 +359,9 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   in the first block can't be used in `then`.
 - A failure isn't a trap: a division by zero still stops the program.
 
-A call that may fail costs an allocation and a free more, about 35 ns.
+A call that may fail costs an allocation and a free more, about 35 ns. A `try`
+saves each place it may change before it starts, whatever it goes on to
+change: a number is copied, and a string or a record is held once more.
 
 ### Sharing (rule 8)
 
@@ -621,8 +636,13 @@ fail before anything else sees it: it returns `OwnOk(v)` or `OwnFailed`, and
 what follows a `?` is the branch where it didn't fail, so the checker and the
 glue meet only calls, `if`s and `let`s. A `try`'s first block gives
 `OwnDone(names)` or `OwnGaveUp`. Each asked call is marked, and
-`own_f_unasked` compares the marks with the types calls give; `own_f_tries`
-walks each first block for rule 14.
+`own_f_unasked` compares the marks with the types calls give. `own_f_tries`
+walks each first block for rule 14 and notes each outside place it may write:
+an assignment's variable, a store's path, and for a call the fields its effects
+say it writes (`analysis_effect_fields`), found from its arguments' types.
+`own_u_use` checks that each can be saved, as a use of it before the `try`, and
+`own_u_expand` adds the saves, the restores and the releases once the checks
+have run. A record is saved by making its type counted, as rule 8 does.
 
 **Sharing and tasks** (Step 18). Rule 8 asks the analysis whether a value
 is written (`analysis_is_unwritten`, with the write and the call that

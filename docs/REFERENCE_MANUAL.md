@@ -637,6 +637,7 @@ being expanded), unless it says otherwise.
 | `analysis_type_field_count(e, i)` | type `i`'s field count when it is a record or variant, else `-1` |
 | `analysis_record_field_count(t)` | record type `t`'s field count (by name, across the program), `-1` if `t` is not a record |
 | `analysis_record_field_type_count(t, k)`, `analysis_record_field_type_name(t, k, j)` | the types field `k` of record type `t` may hold, across the program |
+| `analysis_record_field_is_unwritten(t, k)` | whether nothing in the program writes, after construction, any record that field `k` of type `t` may hold, nor what one reaches (Step 24) |
 | `analysis_field_is_constant_int64(e, f)`, `analysis_field_constant_int64(e, f)` | field `f` is one `int64` constant in every record `e` may be |
 | `analysis_contour_count(e)` | how many contours the node has (merged over all copies) |
 | `analysis_contour_is_constant_int64(e, i)`, `analysis_contour_constant_int64(e, i)` | the same as above, in contour `i` |
@@ -662,6 +663,8 @@ being expanded), unless it says otherwise.
 | `analysis_int_zero_call(n)` | for a divisor that is perhaps zero: a call of its function in which it always is, for a note; else `0` |
 | `analysis_effect_count(n)` | how many object groups evaluating `n` reads or writes, through every function it calls (each contour's effects joined with its callees', over contours and targets). A field store's effect is on its field name (Step 18 W1) |
 | `analysis_effect_group(n, i)`, `analysis_effect_type(n, i)`, `analysis_effect_writes(n, i)` | effect `i`'s group (an id, the same for one group wherever it is asked), its type's name, and `1` when it is written |
+| `analysis_effect_fields(n, i)` | the fields effect `i` writes, by name, space-separated (`[]`: an element); `""` when it only reads (Step 24) |
+| `analysis_call_primitives(n, direct)` | the impure primitives call `n` may reach, by name, space-separated; with `direct` 1, those its targets call themselves (Step 24) |
 | `analysis_effect_site(n, i)`, `analysis_effect_made(n, i)` | an access (a node: the write, when there is one) and where the group is made |
 | `analysis_effect_via(n, i)` | when only some contours of `n`'s function have the effect: a call from outside the function (climbing its recursive calls) that reaches one of them; `0` otherwise (Step 18 M4) |
 | `analysis_value_group_count(n)`, `analysis_value_group(n, i)`, `analysis_value_group_type(n, i)` | the record groups `n`'s value may be (ids, as an effect's: by where they are made), and their types' names (Step 19) |
