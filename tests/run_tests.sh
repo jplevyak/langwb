@@ -7355,7 +7355,6 @@ unasked2|this call of 'half' may fail: write '?' after it|type File = File(k); d
 cannot|'?' after a call of 'sq', which can't fail|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn sq(k) { k * k } fn g(k) { let a = sq(k)?; a } fn main() { try { g(3)?; } 0 }
 main|'?' here would leave main: use a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { half(3)?; 0 }
 drop|'?' here would leave a 'drop'|type T = T(k); fn may(k) { if k < 0 { fail } } drop T(k) { may(k)?; println(k) } fn main() { let t = T(1); 0 }
-inner|a '?' inside an expression: give it a name first|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { 1 + half(k)? } fn main() { try { g(3)?; } 0 }
 loop|'?' here would leave a loop|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { while k > 0 { may(k)?; k = k - 1; } } fn main() { try { g(3)?; } 0 }
 move|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { drop(f); may(1)?; } 0 }
 move2|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { let g = f; may(1)?; } 0 }
@@ -7693,6 +7692,99 @@ for prog in "move_money|1 0 0 40 90 0" "parse|5 5 0" "try_nested|0 0 1 2 0"; do
   own24_freed "${prog%%|*}" "${prog#*|}" "$(sed 1d "examples/own/m0_failure/${prog%%|*}.own" | tr '|' '@')"; done
 got="$(python3 -I tests/own_undo_random.py --langwb "$LANGWB" --seed 1 --programs 8 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_undo_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# M5: `?` inside an expression. The parts run in order, each once, and one that
+# fails drops what those before it made.
+while IFS='|' read -r name want prog; do own24_freed "in_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
+ctor|3 0|fn mv(k) { may(k)?; k } type R = R(h, t); fn f(n) { let r = R(mv(n)?, mv(1)?); r.h + r.t } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+ctor_list|4 0|fn mv(k) { may(k)?; k } fn f(n) { let r = Cons(mv(n)?, Cons(mv(2)?, Nil)); match r { Nil => 0, Cons(a, b) => a + len(b) } } fn main() { try { let r = f(3)?; } then { println(r); } 0 }
+deep|6 0|fn mv(k) { may(k)?; k } fn f(n) { mv(mv(mv(n)? + 1)? + mv(1)?)? + 2 } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+drops|107 3 0|fn mv(k) { may(k)?; k } fn mk(k) { mv(k)?; File(k) } fn g(x, a) { a + 1 } fn f(n) { let r = g(File(7), mv(n)?); r } fn main() { let r = 0; try { r = f(2)?; } println(r); 0 }
+rd|109 9 109 5 0|fn mv(k) { may(k)?; k } fn mk(k) { mv(k)?; File(k) } fn main() { try { let a = mk(9)?.k + 0; } then { println(a); } try { let b = mk(9)?.k; } then { println(5); } 0 }
+lent_name|2 4 0|fn mv(k) { may(k)?; k } fn rd(x, a) { x.n + a } fn f(x, n) { rd(x, mv(n)?) + x.n - 0 } fn main() { let a = Acct("a", 1); println(2); try { let r = f(&a, 2)?; } then { println(r); } 0 }
+moved_name|1 0|fn mv(k) { may(k)?; k } fn f(n) { let x = Acct("a", 1); let r = Cons(x, Cons(mv(n)?, Nil)); len(r) - 1 } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+lend|3 1 0|fn mv(k) { may(k)?; k } fn rd(x, a) { x.n + a } fn f(n) { let x = Acct("a", 1); let r = rd(&x, mv(n)?); println2(x.n); r } fn println2(k) { 0 } fn main() { try { let r = f(2)?; } then { println(r); println(1); } 0 }
+iftest|5 6 7 0|fn mv(k) { may(k)?; k } fn f(n) { if mv(n)? > 1 { 5 } else if mv(n)? == 1 { 6 } else { mv(0 - n - 1)?; 8 } } fn main() { try { let r = f(2)?; } then { println(r); } try { let r = f(1)?; } then { println(r); } try { let r = f(0)?; } then { println(r); } else { println(7); } 0 }
+if1|1 2 0|fn mv(k) { may(k)?; k } fn f(n) { let r = 1; if mv(n)? > 1 { r = 2; } r } fn main() { try { let r = f(1)?; } then { println(r); } try { let r = f(2)?; } then { println(r); } 0 }
+match|s7 8 9 0|fn mv(k) { may(k)?; k } fn mk(k) { mv(k)?; if k > 5 { Cons(st(k), Nil) } else { Nil } } fn f(n) { match mk(n)? { Nil => "8", Cons(a, b) => a } } fn main() { try { let r = f(7)?; } then { println(r); } try { let r = f(0)?; } then { println(r); } try { let r = f(0 - 7)?; } then { println(r); } else { println(9); } 0 }
+match_arm|12 0|fn mv(k) { may(k)?; k } fn f(n) { match mv(n)? { 2 => mv(5)? + mv(7)?, _ => 0 } } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+andor|1 0 1 9 0|fn mv(k) { may(k)?; k } fn b(k) { if k < 0 { fail } k > 0 } fn f(x, y) { if b(x)? and b(y)? { 1 } else { 0 } } fn g(x, y) { if b(x)? or b(y)? { 1 } else { 0 } } fn main() { try { let r = f(1, 1)?; } then { println(r); } try { let r = f(0, 0 - 1)?; } then { println(r); } try { let r = g(1, 0 - 1)?; } then { println(r); } try { let r = g(0, 0 - 1)?; } then { println(r); } else { println(9); } 0 }
+not|4 0|fn mv(k) { may(k)?; k } fn b(k) { if k < 0 { fail } k > 0 } fn f(x) { if not b(x)? { 4 } else { 5 } } fn main() { try { let r = f(0)?; } then { println(r); } 0 }
+setf|8 1 0|fn mv(k) { may(k)?; k } fn f(a, n) { a.n = mv(n)? + 1; a.n } fn main() { let a = Acct("a", 1); let q = 0; try { q = f(&mut a, 7)?; } println(q); let b = Acct("b", 1); try { b.n = mv(0 - 1)? + 5; } println(b.n); 0 }
+assign|7 1 0|fn mv(k) { may(k)?; k } fn main() { let x = 1; let y = 1; try { x = 2 + mv(5)?; y = x + mv(0 - 1)?; } else { x = 7; } println(x); println(y); 0 }
+stmt|1 0|fn mv(k) { may(k)?; k } fn g(a) { a } fn main() { try { g(mv(1)?); g(File2(mv(2)?)); } then { println(1); } 0 } type F2 = File2(k);
+in_try_undo|1 a 0|fn mv(k) { may(k)?; k } fn main() { let a = Acct("a", 1); try { a.n = 5; a.name = st(mv(4)?); let z = 1 + mv(0 - 1)?; } then { println(z); } println(a.n); println(a.name); 0 }
+closure|9 1 0|fn mv(k) { may(k)?; k } fn main() { let x = 1; let g = @k@ { x = x + 1; mv(k)? + 2 }; try { let r = g(mv(7)?)? + 0; } then { println(r); } try { let r = 1 + g(0 - 1)?; } then { println(r); } else { println(x - 1); } 0 }
+clo_arg|6 0|fn mv(k) { may(k)?; k } fn ap(f, k) { f(k)? + 1 } fn main() { try { let r = ap(@k@ mv(k)? + 1, mv(4)?)?; } then { println(r); } 0 }
+ref_fresh|107 7 0|fn mv(k) { may(k)?; k } fn mk(k) { mv(k)?; File(k) } fn rd(x) { x.k } fn main() { let r = 0; try { r = rd(&mk(7)?); } println(r); 0 }
+nested_fail_drop|104 103 1 0|fn mv(k) { may(k)?; k } fn two(a, b, c) { 0 } fn main() { try { let r = two(File(3), File(4), mv(0 - 1)?); } then { println(r); } else { println(1); } 0 }
+own_moved_fail|105 1 0|fn mv(k) { may(k)?; k } fn two(a, c) { drop(a); 0 } fn f(k) { let a = File(5); two(a, mv(k)?) } fn main() { try { let r = f(0 - 1)?; } then { println(r); } else { println(1); } 0 }
+paren|9 0|fn mv(k) { may(k)?; k } fn f(n) { (mv(n)? + 1) * (mv(n)? + 1) } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+other_field|4 0|fn mv(k) { may(k)?; k } fn f(a, n) { a.n + mv(n + a.n)? } fn main() { let a = Acct("a", 1); try { let r = f(&a, 2)?; } then { println(r); } 0 }
+strs|xs2 0|fn mv(k) { may(k)?; k } fn sm(k) { mv(k)?; st(k) } fn f(s, k) { str_concat(s, sm(k)?) } fn main() { let s = "x"; try { let r = f(s, 2)?; } then { println(r); } 0 }
+mvfail|101 1 101 0 101 1 9 0|fn mv(k) { may(k)?; k } fn fin(f) { drop(f) } fn g(a, b) { fin(a); b } fn f(n) { g(File(1), mv(n)?) } fn main() { let i = 0 - 1; while i < 2 { try { let r = f(i)?; } then { println(r); } else { println(1); } i = i + 1; } println(9); 0 }
+mvfail2|102 101 1 0|fn mv(k) { may(k)?; k } fn g(a, c, b) { drop(a); drop(c); b } fn f(n) { g(File(1), File(2), mv(n)?) } fn main() { try { let r = f(0 - 1)?; } then { println(r); } else { println(1); } 0 }
+mvctor|101 1 0|fn mv(k) { may(k)?; k } fn f(n) { let l = Cons(File(1), Cons(mv(n)?, Nil)); 0 } fn main() { try { let r = f(0 - 1)?; } then { println(r); } else { println(1); } 0 }
+mvstr|1 s3 0|fn mv(k) { may(k)?; st(k) } fn f(n) { Cons(st(4), Cons(mv(n)?, Nil)) } fn main() { try { let r = f(0 - 1)?; } else { println(1); } try { let l = f(3)?; } then { match l { Nil => 0, Cons(a, b) => { match b { Nil => 0, Cons(c, d) => { println(c); 0 } } } } } 0 }
+sib|3 4 0|fn mv(k) { may(k)?; k } type W = W(v, n); fn rd(x) { may(x.n)?; x.n } fn main() { let w = W(Acct("a", 1), 2); try { let r = w.n + rd(w.v)?; } then { println(r); } try { let r = w.n + mv(w.n)?; } then { println(r); } 0 }
+refok|2 0|fn rd(x) { may(x.n)?; x.n } fn main() { let a = Acct("a", 1); try { let r = a.n + rd(&a)?; } then { println(r); } 0 }
+order1|1234 10 0|fn lg(a, k) { a.n = a.n * 10 + k; k } fn lq(a, k) { a.n = a.n * 10 + k; may(k)?; k } fn g(a, b, c, d) { a + b + c + d } fn main() { let a = Acct("a", 0); let q = 0; try { q = g(lg(a, 1), lq(a, 2)?, lg(a, 3), lq(a, 4)?); } println(a.n); println(q); 0 }
+order2|0 0 0|fn lg(a, k) { a.n = a.n * 10 + k; k } fn lq(a, k) { a.n = a.n * 10 + k; may(3 - k)?; k } fn g(a, b, c, d) { a + b + c + d } fn main() { let a = Acct("a", 0); let q = 0; try { q = g(lg(a, 1), lq(a, 2)?, lg(a, 3), lq(a, 4)?); } println(a.n); println(q); 0 }
+binmix|57 0|fn mv(k) { may(k)?; k } fn main() { try { let r = 2 + mv(3)? * (4 + mv(7)?) + 22 * mv(1)?; } then { println(r); } 0 }
+str_args|abc abc 0|fn cat(a, b) { str_concat(a, b) } fn sm(s) { may(1)?; s } fn f(s) { cat(s, cat("b", sm("c")?)) } fn main() { let s = "a"; try { let r = f(s)?; } then { println(r); println(str_concat(s, "bc")); } 0 }
+field_move|1 a 0|type W = W(v, n); fn mv(k) { may(k)?; k } fn f(w, k) { Acct(w.v, mv(k)?) } fn main() { let w = W("a", 1); try { let r = f(w, 1)?; } then { println(r.n); println(r.name); } 0 }
+clo_op|15 0|fn ap(k, f) { f(k) } fn mv(k) { may(k)?; k } fn main() { let y = 10; try { let r = ap(mv(5)?, @k@ k + y); } then { println(r); } 0 }
+fnval|6 0|fn pick(k) { may(k)?; @x@ x + 1 } fn main() { try { let r = pick(1)?(5); } then { println(r); } 0 }
+OWN
+while IFS='|' read -r name want prog; do
+  expect_error "s24_in_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$want"
+done <<'OWN'
+chg_mut|may change 'a.n'|fn mv(k) { may(k)?; k } fn bump(x) { x.n = x.n + 1; mv(x.n)? } fn main() { let a = Acct("a", 1); try { let r = a.n + bump(&mut a)?; } then { println(r); } 0 }
+chg_assign|may change 'x'|fn mv(k) { may(k)?; k } fn g(a, b) { a + b } fn main() { let x = 1; try { let r = g(x, { x = 5; mv(1)? }); } then { println(r); } 0 }
+chg_implicit|may change 'a.n'|fn mv(k) { may(k)?; k } fn bump(x) { x.n = x.n + 1; mv(x.n)? } fn main() { let a = Acct("a", 1); try { let r = a.n + bump(a)?; } then { println(r); } 0 }
+chg_clo|may change 'x'|fn mv(k) { may(k)?; k } fn main() { let x = 1; let g = @k@ { x = x + k; mv(x)? }; try { let r = x + g(2)?; } then { println(r); } 0 }
+chg_fn|may change 'x'|fn mv(k) { may(k)?; k } fn main() { let x = 1; fn g(k) { x = x + k; mv(x)? } try { let r = x + g(2)?; } then { println(r); } 0 }
+chg_lend|may change 'a'|fn mv(k) { may(k)?; k } fn bump(x) { x.n = x.n + 1; mv(x.n)? } fn rd(x, k) { x.n + k } fn main() { let a = Acct("a", 1); try { let r = rd(&a, bump(&mut a)?); } then { println(r); } 0 }
+fail_in|a 'fail' inside an expression|fn mv(k) { may(k)?; k } fn f(n) { 1 + fail } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+must|rule 13|fn mv(k) { may(k)?; k } must File by fin; fn fin(f) { drop(f) } fn g(a, b) { fin(a); b } fn f(n) { g(File(1), mv(n)?) } fn main() { try { let r = f(2)?; } then { println(r); } 0 }
+deep_set|may change 'w.v.n'|type W = W(v, n); fn mv(k) { may(k)?; k } fn main() { let w = W(Acct("a", 1), 1); let g = @k@ { w.v.n = k; mv(k)? }; try { let r = w.v.n + g(2)?; } then { println(r); } 0 }
+eaten|was moved|fn eat(a) { drop(a); may(1)?; 1 } fn g(a, b) { b } fn main() { let x = File(1); try { let r = g(x, eat(x)?); } then { println(r); } 0 }
+lend_twice|rule 4|fn bump(x) { x.n = x.n + 1; may(x.n)?; x.n } fn rd(x, k) { x.n + k } fn main() { let a = Acct("a", 1); try { let t = &a; let r = rd(t, bump(&mut a)?); } then { println(r); } 0 }
+prefix|may change 'w.v.n'|type W = W(v, n); fn bump(x) { x.n = x.n + 1; may(x.n)?; x.n } fn main() { let w = W(Acct("a", 1), 1); try { let r = w.v.n + bump(w.v)?; } then { println(r); } 0 }
+lent_field|may change 'a.n'|fn bump(x) { x.n = x.n + 1; may(x.n)?; x.n } fn rd(x, k) { x + k } fn main() { let a = Acct("a", 1); try { let r = rd(&a.n, bump(a)?); } then { println(r); } 0 }
+OWN
+own24_freed "in_calc" "17 11 -1 0 3 3 0" "$(sed 1d examples/own/m0_failure/calc.own | tr '|' '@')"
+# FV-19, FV-20: a variable moved, then assigned on one path or in a loop, is
+# dropped at its end, and once. FV-22: a shared value that was in a field which
+# holds a number in another value of its type is released.
+OWN24_AGAIN="$OWN24_UNDO"$'\n'"type Res = Ok(v) @ Bad;
+type Rj = Oj(v) @ Bj;
+fn sum(l) { match l { Nil => 0, Cons(h, t) => h + sum(t) } }
+fn mw(k) { if k < 0 { Bad } else { Ok(k) } }
+fn mv(k) { may(k)?; k }
+"
+while IFS='|' read -r name want prog; do own24_freed "again_$name" "$want" "$OWN24_AGAIN"$'\n'"$prog"; done <<'OWN'
+k1|107 108 107 0|fn f(k) { let l = File(7); drop(l); if k == 1 { l = File(8); } 0 } fn main() { f(1); f(2); 0 }
+k3|3 0|fn f(k) { let l = Cons(7, Nil); drop(l); if k == 1 { l = Cons(3, Nil); println(sum(&l)); } 0 } fn main() { f(1); f(2); 0 }
+k6|107 108 108 107 0|fn f(k) { let l = File(7); drop(l); while k > 0 { l = File(8); k = k - 1; } 0 } fn main() { f(2); f(0); 0 }
+k7|107 108 107 107 109 0|fn f(k) { let l = File(7); drop(l); match k { 1 => { l = File(8); 0 }, 2 => 0, _ => { l = File(9); 0 } }; 0 } fn main() { f(1); f(2); f(3); 0 }
+k8|107 109 1 107 108 109 2 107 108 109 0|fn f(c, d) { let l = File(7); drop(l); if c == 1 { l = File(8); if d == 1 { drop(l); } } l = File(9); 0 } fn main() { f(0, 0); println(1); f(1, 0); println(2); f(1, 1); 0 }
+k9|107 1 107 108 108 2 107 108 108 0|fn f(c, d) { let l = File(7); drop(l); while c > 0 { l = File(8); if d == 1 { drop(l); } c = c - 1; } 0 } fn main() { f(0, 0); println(1); f(2, 0); println(2); f(2, 1); 0 }
+ka|107 1 107 108 2 107 0|fn f(c, d) { let l = File(7); drop(l); while c > 0 { if d == c { l = File(8); } c = c - 1; } 0 } fn main() { f(0, 0); println(1); f(3, 2); println(2); f(1, 9); 0 }
+kc|107 1 107 102 122 101 121 0|fn f(c) { let l = File(7); drop(l); while c > 0 { l = File(c); drop(l); l = File(c + 20); c = c - 1; } 0 } fn main() { f(0); println(1); f(2); 0 }
+kd|7 2 1 7 0|fn f(c) { let l = Cons(7, Nil); let z = l; while c > 0 { l = Cons(c, Nil); println(sum(&l)); c = c - 1; } sum(&z) } fn main() { println(f(0)); println(f(2)); 0 }
+ja|107 108 1 0|fn f(k) { let l = File(7); match (match mw(k) { Ok(p) => Ok(Cons(p, l)), Bad => Bad }) { Ok(v) => { drop(v); l = File(8); Ok(1) }, Bad => Bad } } fn main() { match f(1) { Ok(v) => println(v), Bad => 0 }; 0 }
+y1|2 0|fn mk(k) { if k < 0 { Bad } else { Ok(Cons(k, Nil)) } } fn f(k) { match mk(k) { Bad => Bad, Ok(z) => { let y = z; Ok(sum(&z) + sum(&y)) } } } fn main() { match f(1) { Bad => 0, Ok(v) => println(v) }; 0 }
+y3|1 2 0|fn main() { let a = Ok(1); let b = Ok(Cons(1, Nil)); match a { Ok(v) => println(v), Bad => 0 }; match b { Ok(z) => { let y = z; println(sum(&z) + sum(&y)); 0 }, Bad => 0 }; 0 }
+z3|4 1 2 2 0|fn main() { let a = Ok(1); let q = Cons(2, Nil); let q2 = q; let b = Ok(q); let c = b; println(sum(&q) + sum(&q2)); match a { Ok(v) => println(v), Bad => 0 }; match c { Ok(v) => println(sum(&v)), Bad => 0 }; match b { Ok(v) => println(sum(&v)), Bad => 0 }; 0 }
+z4|4 1 5 0|fn main() { let a = Ok(1); let q = Cons(2, Nil); let q2 = q; let b = Ok(q); b = Ok(Cons(3, q)); println(sum(&q) + sum(&q2)); match a { Ok(v) => println(v), Bad => 0 }; match &b { Ok(v) => println(sum(&v)), Bad => 0 }; 0 }
+z5|2 3 103 1 0|fn main() { let a = Ok(1); let b = Ok(File(3)); let c = Ok(Cons(1, Nil)); match c { Ok(z) => { let y = z; println(sum(&z) + sum(&y)); 0 }, Bad => 0 }; match b { Ok(f) => { println(f.k); 0 }, Bad => 0 }; match a { Ok(v) => println(v), Bad => 0 }; 0 }
+zb|1 2 1 0|fn main() { let a = Ok(1); let b = Ok(Cons(1, Nil)); match &b { Ok(z) => { println(sum(&z)); 0 }, Bad => 0 }; match b { Ok(z) => { let y = z; println(sum(&z) + sum(&y)); 0 }, Bad => 0 }; match a { Ok(v) => println(v), Bad => 0 }; 0 }
+q1|8 0|fn f(k) { let l = Cons(7, Nil); l = { let p = mv(k)?; Cons(p, l) }; sum(&l) } fn main() { try { let r = f(1)?; } then { println(r); } 0 }
+v1|1 0|fn mk(k) { may(k)?; Cons(k, Nil) } fn main() { let l = Cons(7, Nil); try { l = mk(1)?; } println(sum(&l)); 0 }
+v8|1 0|fn mk(k) { may(k)?; Cons(k, Nil) } fn main() { let l = Nil; try { l = mk(1)?; may(0 - 1)?; } println(1); 0 }
+w3|1 0|fn mk(k) { may(k)?; Cons(k, Nil) } fn f(k) { let l = Cons(5, Nil); let q = l; let z = mk(k)?; l = z; sum(&l) + sum(&q) + sum(&z) } fn main() { try { let r = f(1)?; } println(1); 0 }
+OWN
+expect_error "s24_again_must_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" 'must File by fin; fn fin(f) { drop(f) } fn f(k) { let l = File(7); fin(l); if k == 1 { l = File(8); } 0 } fn main() { f(1); 0 }' | tr '@' '|')" "rule 13"
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

@@ -1,0 +1,17 @@
+#lang own
+# sum: prod ('+' prod)*; prod: atom ('*' atom)*; atom: '(' sum ')' | 1 | 2 | 3.
+# `?` where the value is used: no step needs a name of its own (M5).
+type In = In(text, at);
+fn next(i) { str_slice(i.text, i.at, i.at + 1) }
+fn char(i, c) { if str_eq(next(i), c) { i.at = i.at + 1; } else { fail } }
+fn digit(i, k) { if k > 3 { fail } else if str_eq(next(i), int_to_str(k)) { i.at = i.at + 1; k } else { digit(i, k + 1)? } }
+fn atom(i) { try { char(i, "(")?; let v = sum(i)?; char(i, ")")?; } then { v } else { digit(i, 1)? } }
+fn times(i, a) { if str_eq(next(i), "*") { char(i, "*")?; times(i, a * atom(i)?)? } else { a } }
+fn plus(i, a) { if str_eq(next(i), "+") { char(i, "+")?; plus(i, a + times(i, atom(i)?)?)? } else { a } }
+fn sum(i) { plus(i, times(i, atom(i)?)?)? }
+fn show(text) {
+  let i = In(text, 0);
+  try { let v = sum(i)?; } then { println(v); } else { println(0 - 1); }
+  println(i.at);
+}
+fn main() { show("1+2*(3+1)*2"); show("2*(1+"); show("(3)x"); 0 }

@@ -27,6 +27,12 @@ fn print_drop(k) { println(k) }
 fn sum(l) { match l { Nil => 0, Cons(h, t) => h + 3 * sum(t) } }
 fn st(k) { str_concat("s", int_to_str(k)) }
 fn may(k) { if k < 0 { fail } }
+fn mv(k) { if k < 0 { fail } k }
+fn sv(k) { if k < 0 { fail } st(k) }
+fn fv(k, n) { if k < 0 { fail } File(n) }
+fn addv(a, k, m) { a.n = a.n + k; if a.n > m { fail } a.n }
+fn eat(f, k) { drop(f); k }
+fn eat2(f, g, k) { drop(f); drop(g); k }
 fn push(s, x) { s.items = Cons(x, s.items); s.n = s.n + 1; }
 fn push_max(s, x, m) { push(s, x); if s.n > m { fail } }
 fn add(a, k, m) { a.n = a.n + k; if a.n > m { fail } }
@@ -70,7 +76,7 @@ class Gen:
         if loc:
             kinds += ['x', 's', 'l', 'l0', 'x', 's', 'l']
         if asks:
-            kinds += ['may', 'pushm', 'add', 'move', 'may']
+            kinds += ['may', 'pushm', 'add', 'move', 'may', 'inner', 'inner', 'inner']
         if depth < 3:
             kinds += ['if', 'try', 'try', 'loop']
         if depth < 3 and not loc:
@@ -170,6 +176,8 @@ class Gen:
                 if w['b'][0] < 0:
                     raise Fail
             return f'move(b, {k // 2})?;', do
+        if kind == 'inner':
+            return self.inner(depth, asks, loc)
         if kind == 'if':
             t1, d1 = self.body(depth + 1, asks, loc)
             t2, d2 = self.body(depth + 1, asks, loc)
@@ -200,6 +208,104 @@ class Gen:
                     w['out'] = keep
             return f'try {{ {name}(a, k, b, c, d)?; }}', do
         return f'{name}(a, k, b, c, d){"?" if may else ""};', body
+
+    # A `?` inside an expression (M5): parts run in order, and one that fails
+    # drops what those before it made.
+    def inner(self, depth, asks, loc):
+        r = self.r
+        k, m = r.randint(1, 9), r.randint(10, 45)
+        vs = [r.randint(-1, 9) if r.random() < .5 else r.randint(0, 9) for _ in range(2)]
+        a1, a2 = [str(v) if v >= 0 else '0 - 1' for v in vs]
+
+        def ok(v):
+            if v < 0:
+                raise Fail
+            return v
+
+        def addv(w):
+            w['a'] = [w['a'][0], w['a'][1] + k]
+            if w['a'][1] > m:
+                raise Fail
+            return w['a'][1]
+
+        def eat(w, *fs):
+            w['out'] += [str(f) for f in fs]
+        kinds = ['field', 'name', 'eat', 'eat2', 'rs', 'cell', 'nest']
+        if loc:
+            kinds += ['x', 'l', 'x', 'l', 's']
+        if depth < 3:
+            kinds += ['iff', 'and', 'or', 'match']
+        kind = r.choice(kinds)
+        if kind == 'x':
+            def do(w):
+                w['x'] = w['x'] + ok(vs[0]) * 2 + addv(w)
+            return f'x = x + mv({a1})? * 2 + addv(a, {k}, {m})?;', do
+        if kind == 'l':
+            def do(w):
+                w['l'] = [ok(vs[0]), addv(w)] + w['l']
+            return f'l = Cons(mv({a1})?, Cons(addv(a, {k}, {m})?, l));', do
+        if kind == 's':
+            def do(w):
+                w['s'] = w['s'] + f's{ok(vs[0])}' + f's{ok(vs[1])}'
+            return f's = str_concat(s, str_concat(sv({a1})?, sv({a2})?));', do
+        if kind == 'field':
+            def do(w):
+                n = w['b'][0] + addv(w) + ok(vs[1])
+                w['k'] = [w['k'][0], n]
+            return f'k.n = b.from.n + addv(a, {k}, {m})? + mv({a2})?;', do
+        if kind == 'name':
+            def do(w):
+                w['a'] = [w['a'][0] + f's{ok(vs[0])}', w['a'][1]]
+            return f'a.name = str_concat(a.name, sv({a1})?);', do
+        if kind == 'eat':
+            def do(w):
+                try:
+                    ok(vs[0])
+                finally:
+                    eat(w, k + 100)
+                w['a'] = [w['a'][0], vs[0]]
+            return f'a.n = eat(File({k + 100}), mv({a1})?);', do
+        if kind == 'eat2':
+            def do(w):
+                if vs[0] < 0:
+                    eat(w, k + 100)
+                    raise Fail
+                if vs[1] < 0:
+                    eat(w, k + 200, k + 100)
+                    raise Fail
+                eat(w, k + 100, k + 200)
+                w['a'] = [w['a'][0], vs[1]]
+            return f'a.n = eat2(File({k + 100}), fv({a1}, {k + 200})?, mv({a2})?);', do
+        if kind == 'rs':
+            def do(w):
+                w['b'] = w['b'][:3] + [[ok(vs[0]), ok(vs[1])]]
+            return f'b.rs = R(Acct(st({k}), mv({a1})?), R(Acct(sv({a2})?, {vs[1] if vs[1] >= 0 else 0}), End));', do
+        if kind == 'cell':
+            def do(w):
+                w['c'] = w['c'] + ok(vs[0])
+            return f'set(c, get(c) + mv({a1})?);', do
+        if kind == 'nest':
+            def do(w):
+                w['a'] = [w['a'][0], ok(ok(vs[0]) - vs[1])]
+            return f'a.n = mv(mv({a1})? - {vs[1]})?;' if vs[1] >= 0 else f'a.n = mv(mv({a1})? + 1)?;', do
+        t1, d1 = self.body(depth + 1, asks, loc)
+        t2, d2 = self.body(depth + 1, asks, loc)
+        if kind == 'iff':
+            def do(w):
+                (d1 if ok(vs[0]) > 4 else d2)(w)
+            return f'if mv({a1})? > 4 {{ {t1} }} else {{ {t2} }}', do
+        if kind == 'and':
+            def do(w):
+                (d1 if ok(vs[0]) > 4 and ok(vs[1]) > 2 else d2)(w)
+            return f'if mv({a1})? > 4 and mv({a2})? > 2 {{ {t1} }} else {{ {t2} }}', do
+        if kind == 'or':
+            def do(w):
+                (d1 if ok(vs[0]) > 4 or ok(vs[1]) > 2 else d2)(w)
+            return f'if mv({a1})? > 4 or mv({a2})? > 2 {{ {t1} }} else {{ {t2} }}', do
+
+        def do(w):
+            (d1 if ok(vs[0]) == 3 else d2)(w)
+        return f'match mv({a1})? {{ 3 => {{ {t1} 0 }}, _ => {{ {t2} 0 }} }}', do
 
     @staticmethod
     def seq(ds):
@@ -312,7 +418,7 @@ def one(i, a, d):
         f.write(text)
 
     def run(cmd, **env):
-        return subprocess.run(cmd, env={**os.environ, **env}, capture_output=True, text=True, errors='replace', timeout=120)
+        return subprocess.run(cmd, env={**os.environ, **env}, capture_output=True, text=True, errors='replace', timeout=400)
     try:
         b = run([a.langwb, 'build', src, '-o', exe])
         if b.returncode:

@@ -372,10 +372,12 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   { h }`), or one that changes a name bound more than once in the function: an
   error.
 - Hover on a function that may fail, or a call of one, says `May fail.`
-- `?` is a statement, a `let`'s or an assignment's value, a branch's value or a
-  block's last value. Inside an expression (`g(f(x)?)`) or a loop it is an
-  error: name the value first, or put the loop's body in a function or a
-  `try`. No failure leaves `main`, a task or a `drop`. One in a closure leaves
+- `?` can be anywhere in an expression: `g(a, f(x)?, b)`, `f(x)? + f(y)?`,
+  `if f(x)? > 1 { .. }`. The parts run left to right, and one that fails drops
+  what those before it made. If a later part that may fail may also change a
+  name used before it (`a.n + bump(&mut a)?`), it is an error: give the first
+  value a name. In a loop `?` is an error: put the loop's body in a function or
+  a `try`. No failure leaves `main`, a task or a `drop`. One in a closure leaves
   the closure, which then may fail: its calls need `?`.
 - A function that may fail can't return a borrow, and a name bound to a borrow
   in the first block can't be used in `then`.

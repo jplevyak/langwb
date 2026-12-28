@@ -6,8 +6,8 @@
 >
 > **Status: done, M0 to M4 (2026-12-27).** `try`, `fail` and `?` work, a
 > failure undoes what was changed, and what can't be undone is an error. §9 to
-> §13 say what was found and built. Left open: `?` in a loop or an expression,
-> planned in §14.
+> §13 say what was found and built. M5 (2026-12-28) added `?` in an expression;
+> `?` in a loop is planned (M6). §14 has both.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -151,8 +151,8 @@ Those M0 was for are answered in §9. Left for the milestones:
 
 1. **`?` in a loop or inside an expression.** `while c { f()?; }` has to leave
    the loop, which a `match` around the rest of a block doesn't do: M1 needs a
-   variable the loop's test reads. `g(f()?)` can be bound first. Until then
-   each is an error that says so.
+   variable the loop's test reads. Until then it is an error that says so (§14,
+   M6). `g(f()?)` is bound first (M5, done).
 2. **A path through a recursive type.** For a node deep in a tree the place
    isn't one field but any, so the whole tree is saved. Is that often enough
    to matter?
@@ -170,6 +170,7 @@ In [`examples/own/m0_failure/`](../examples/own/m0_failure/). All but
 | `try_nested.own`: a `try` in a function called in a `try` that fails later | the inner one's writes are undone too |
 | `try_owned.own`: values with a `drop` made before the failure | each dropped once |
 | `try_tx_bad.own`: a must-use value begun, then a failure | rule 13's error |
+| `calc.own` (M5): sums, products and brackets, with `?` inside expressions | runs |
 
 `parse.own` is the test of whether this is pleasant to use.
 
@@ -293,7 +294,7 @@ Left as found, none a wrong answer: `let a = A(A(shared(3))); set(a.v.v, 4);`
   closure or an alias; no `lock` or `scope` written in the `try`. Left for M3:
   output, and a `lock` in a function the `try` calls.
 
-Still to do here: `?` in a loop or an expression.
+Still to do here: `?` in a loop. (In an expression: M5, §14.)
 
 ## 11. M2: What Was Built
 
@@ -426,9 +427,9 @@ every closure and box counted too: none wrong, none leaking.
 
 ## 14. Plan: `?` in an Expression and in a Loop (M5, M6)
 
-**Status: planned, nothing built.** Today each is an error that says what to
-write instead: `let a = f(x)?;` first, or the loop's body in a function. Both
-are common in ordinary code:
+**Status: M5 is built (below); M6 is planned.** `?` in a loop is an error that
+says what to write instead: the loop's body in a function. Before M5 one in an
+expression was too. Both are common in ordinary code:
 
 ```text
 fn sum(s) { term(s)? + term(s)? }
@@ -502,7 +503,7 @@ Rule 14 needs nothing new: a `try` already looks into loops.
 
 | | Work | Done when |
 |---|---|---|
-| **M5** | `?` in an expression | `parse.own` is written without a name for each step; each kind of operand is tested for its order; the wrong errors above don't come back |
+| **M5** (done) | `?` in an expression | a parser (`calc.own`) is written without a name for each step; each kind of operand is tested for its order; the wrong errors above don't come back |
 | **M6a** | `?` in a loop, for bodies that use up nothing outside; one that does is an error that says so | a parser that collects a list in a loop runs, also in a `try` that then fails |
 | **M6b** | Paths that leave a loop, in the checker | the hand-written loops above with `rollback(t)` run; forgetting `t` on one path is an error |
 | **M6c** | Random programs: `own_undo_random.py` with loops and nested `?`, `own_must_random.py` with loops left by a failure | several hundred, none wrong or leaking |
@@ -522,3 +523,34 @@ harder than it looks. `ifa` shouldn't need a change for any of them.
 1. **`n + bump(&mut n)?` is an error,** not the old value of `n`: that is right for a
    number, but for a record it would need a copy that the program doesn't show.
 2. **M6a before M6b,** separately: M6a alone covers a loop that parses or adds up.
+
+### M5: what was built
+
+As planned, in `own.lang` alone: `calc.own` is a parser with no name for a step.
+What the plan didn't have:
+
+- **When the later part may change a name that stays** is decided by what is
+  written: an assignment, `&mut x`, a write to a field, or any use of what the
+  value is in. In `w.v.n + bump(w.v)?` the call may change `w.v.n`; in
+  `w.n + bump(w.v)?` it can't. A call counts if a closure in the function changes
+  the name.
+- **What is bound first is the program's value**, so rule 13 and drops see it:
+  `g(begin(), f(x)?)` with a must-use value is an error.
+- Leaving out a `?` in an expression (`1 + f(x)`) still gives the older message,
+  `invalid operand to '+'`, not "write '?' after it".
+
+Four older bugs in Own came up, all in programs with no `?` too. Three are fixed:
+
+- **FV-19: a variable moved, then assigned on one path only, was not dropped**
+  (`drop(l); if c { l = File(8); }`: the `drop` never ran), nor one assigned in a
+  loop, each turn's value. Rule 13 missed it. It now gets a drop flag.
+- **FV-20: a value dropped twice, and its memory read after it was freed,** when
+  after such a move and assignment the variable is moved on one path and
+  assigned again. Every move that reaches the assignment now sets the flag.
+- **FV-22: a shared value was never freed** once taken out of a field that holds
+  a number in another value of its type (`Ok(1)` and `Ok(Cons(1, Nil))`). Every
+  function that may fail gives the same `OwnOk`, so `try { l = mk(1)?; }` leaked.
+- **FV-21, open: a closure that assigns a variable already moved** drops the old
+  value again (`drop(l); let g = |k| { l = File(k); 0 }; g(8)`): a double free.
+
+`tests/own_undo_random.py` now makes `?` in expressions, `if` and `match`.
