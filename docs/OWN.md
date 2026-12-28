@@ -348,16 +348,29 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   number, a string or a record can be put back. These are errors, each with
   its reason, there or in a function it calls: printing; a `lock`; changing a
   place that holds a value with a `drop`, a must-use value, a closure, a cell
-  or a mutex; a change through a closure; moving or dropping an outside value.
-  So is a `scope` written in the `try`. Do it in `then`.
+  or a mutex; moving or dropping an outside value, or calling a closure that
+  does. So is a `scope` written in the `try`. Do it in `then`.
 - A parameter that is lent holds its caller's value: a `try` may change its
   fields, but not give it another record, nor change it inside if it may be one
   of several variants. Put the `try` in the caller.
+- What a closure changes is undone too, whether it is made in the `try` or
+  before it, called there or passed on:
+
+  ```text
+  let x = 1;
+  let g = |k| { x = x + k; may(k - 3)?; };
+  try { g(5)?; g(2)?; } else { println(x); }   # 1
+  ```
+
+  Not for a closure the function was given, one of several (`if c { g } else
+  { h }`), or one that changes a name bound more than once in the function: an
+  error.
 - Hover on a function that may fail, or a call of one, says `May fail.`
 - `?` is a statement, a `let`'s or an assignment's value, a branch's value or a
   block's last value. Inside an expression (`g(f(x)?)`) or a loop it is an
   error: name the value first, or put the loop's body in a function or a
-  `try`. No failure leaves `main`, a closure, a task or a `drop`.
+  `try`. No failure leaves `main`, a task or a `drop`. One in a closure leaves
+  the closure, which then may fail: its calls need `?`.
 - A function that may fail can't return a borrow, and a name bound to a borrow
   in the first block can't be used in `then`.
 - A failure isn't a trap: a division by zero still stops the program.
@@ -647,7 +660,8 @@ an assignment's variable, a store's path, and for a call the fields its effects
 say it writes (`analysis_effect_fields`), found from its arguments' types.
 `own_u_use` checks that each can be saved, as a use of it before the `try`, and
 `own_u_expand` adds the saves, the restores and the releases once the checks
-have run. `own_u_judge` picks how: a record nothing writes by making its type
+have run. (A closure's body is walked too, where it is made in the `try`, or where one
+made before it is called or passed on: `own_f_follow`.) `own_u_judge` picks how: a record nothing writes by making its type
 counted, as rule 8 does, another by `own_copy`, and a lent one field by field.
 `own_f_walk_does` finds output (`analysis_call_primitives`) and locks (effects on
 a mutex) in what is called.

@@ -250,12 +250,9 @@ for_syntax own_f_none => fn(n, why) =>
   else own_f_none_from(n, 0, why);
 for_syntax own_f_none_from => fn(n, i, why) =>
   if i >= syntax_child_count(n) then 0 else { own_f_none(syntax_child(n, i), why); own_f_none_from(n, i + 1, why) };
-# ... in the closures and tasks of `n`, which can't fail (closures: M4).
+# ... in the tasks of `n`, which can't fail.
 for_syntax own_f_inner => fn(n) => {
-  if syntax_core_form_is(n, "lambda") then
-    (if syntax_production_is(n, "fn_rhs") then 0
-     else own_f_none(syntax_core_child(n, "body"), "a closure, which can't fail: use a function, or a 'try' in it"))
-  else if (if syntax_production_is(n, "spawn_more") then true else syntax_production_is(n, "spawn_last")) then
+  if (if syntax_production_is(n, "spawn_more") then true else syntax_production_is(n, "spawn_last")) then
     own_f_none(syntax_child(n, 1), "a task: use a 'try' in it")
   else 0;
   if syntax_production_is(n, "fn_rhs") then 0 else own_f_inner_from(n, 0)
@@ -436,6 +433,19 @@ form_macro fn_rhs =>
     else {
       # (The block itself stays: Own names the parameters as it would.)
       syntax_annotate(syntax_child(own_f_bare(b), 1), "own_f_body", 1);
+      compile_time_set("own_f_any", 1);
+      syntax_set_property(syntax_replace_marked(n, "own_f_body", 1, own_f(b, 0)), "own_f_seen", 1)
+    }
+  };
+
+# A closure too.
+form_macro clo_body =>
+  let n = syntax_form() in
+  if own_fails(n) == false then n
+  else {
+    let b = own_f_bare(n) in
+    let part = if syntax_production_is(b, "block") then syntax_child(b, 1) else b in {
+      syntax_annotate(part, "own_f_body", 1);
       compile_time_set("own_f_any", 1);
       syntax_set_property(syntax_replace_marked(n, "own_f_body", 1, own_f(b, 0)), "own_f_seen", 1)
     }
@@ -2347,7 +2357,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
            else if own_is_borrow_alias(rhs, m0) then own_borrow(id, own_resolve(rhs, m0), own_borrow_kind(rhs, m0), m0)
            else if own_borrow_call(own_unwrap(rhs)) >= 0 then own_call_borrow(id, own_unwrap(rhs), m0)
            else if own_is_lambda(rhs) then
-             (let lam = own_unwrap(rhs) in own_closure_borrows(id, lam, 0, own_capture_count(lam), moved, m0))
+             (let lam = own_unwrap(rhs) in own_closure_borrows(id, lam, 0, own_capture_count(lam), moved, own_one_closure(id, lam, m0)))
            else m0 in
   let body = syntax_core_child(n, "body") in
   let vn = if own_assigned(body, id) then
@@ -2998,7 +3008,8 @@ for_syntax own_f_shows => fn(n) =>
             else if syntax_core_form_is(n, "letrec") then syntax_core_child(n, "rhs")
             else if syntax_core_form_is(n, "define") then syntax_core_child(n, "rhs") else 0 in
   if rhs == 0 then 0
-  else if syntax_has_property(own_unwrap(rhs), "own_f_seen") then { syntax_annotate(own_unwrap(syntax_core_child(n, "bind")), "hover:May fail.", 1); 0 }
+  else if (if syntax_has_property(own_unwrap(rhs), "own_f_seen") then true
+           else if syntax_core_form_is(own_unwrap(rhs), "lambda") then syntax_has_property(syntax_core_child(own_unwrap(rhs), "body"), "own_f_seen") else false) then { syntax_annotate(own_unwrap(syntax_core_child(n, "bind")), "hover:May fail.", 1); 0 }
   else 0;
 for_syntax own_f_unasked_from => fn(n, i) =>
   if i >= syntax_child_count(n) then 0 else { own_f_unasked(syntax_child(n, i)); own_f_unasked_from(n, i + 1) };
@@ -3032,7 +3043,8 @@ for_syntax own_f_tries_from => fn(n, i, body) =>
 for_syntax own_f_marks => fn(n, name) =>
   if syntax_core_form_is(n, "let") then syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), name) else false;
 for_syntax own_f_say => fn(n, what, does) => own_f_say_why(n, what, does, "which can't undo that");
-for_syntax own_f_say_why => fn(n, what, does, why) =>
+for_syntax own_f_say_why => fn(n0, what, does, why) =>
+  let n = own_f_at(n0) in
   if syntax_property(n, "own_f_said") != 0 then 0
   else {
     syntax_annotate(n, "own_f_said", 1);
@@ -3071,8 +3083,8 @@ for_syntax own_u_place => fn(e, env) =>
   if syntax_is_identifier(u) then
     (let p = own_u_find(env, u) in
      if is_nil(p) == 0 then p
-     # (An outside closure that changes what it keeps, by another name.)
-     else if own_f_closure_writes(u) then own_u_p(2, 0)
+     # (An outside closure, by another name.)
+     else if (if analysis_function_capture_count(u) > 0 then true else own_f_closure_writes(u)) then own_u_p(2, 0)
      else if own_f_is_var(u) then own_u_p(1, syntax_identifier_like(u, syntax_text(u))) else own_u_in(0))
   else if syntax_core_form_is(u, "field") then
     (let o = syntax_core_child(u, "obj") in
@@ -3104,12 +3116,16 @@ for_syntax own_u_lent => fn(c, i, env) =>
 # `set`: what it may hold; `shares`: nothing writes a record it may hold.
 for_syntax own_u_key => fn(what, id, i) => cat3(cat3(what, int64_to_string(id), ":"), int64_to_string(i), "");
 # `how`: 1 the place is given a value, 2 what it holds is changed.
-for_syntax own_u_note => fn(w, p, set, shares, how) =>
+for_syntax own_u_note => fn(w0, p, set, shares, how) =>
+  let w = own_f_at(w0) in
+  if (if compile_time_get("own_f_via") == 0 then false else own_f_seen_here(own_root(head(tail(p)))) == false) then
+    own_f_say_why(w, syntax_text(own_root(head(tail(p)))), "changed by a closure", "which can't undo that: the name is out of scope here, or bound more than once in this function")
+  else
   let id = compile_time_get("own_u_now") in
   let n = own_u_count(id) in
   let e = head(tail(p)) in
   let k = own_u_noted(id, 0, n, e) in
-  if k >= 0 then { own_u_how(id, k, how); 0 }
+  if k >= 0 then { own_u_how(id, k, how); own_u_via(id, k); 0 }
   else {
     compile_time_set(own_u_key("own_ucount:", id, 0), n + 1);
     compile_time_set_syntax(own_u_key("own_uw:", id, n), w);
@@ -3117,10 +3133,78 @@ for_syntax own_u_note => fn(w, p, set, shares, how) =>
     compile_time_set_syntax(own_u_key("own_us:", id, n), syntax_parse("expr", quote(set)));
     compile_time_set(own_u_key("own_ur:", id, n), if shares then 1 else 0);
     own_u_how(id, n, how);
+    own_u_via(id, n);
     0
   };
 for_syntax own_u_count => fn(id) => compile_time_get(own_u_key("own_ucount:", id, 0));
 for_syntax own_u_how => fn(id, i, how) => compile_time_set(own_u_key(if how == 1 then "own_ua:" else "own_ud:", id, i), 1);
+for_syntax own_u_via => fn(id, i) => if compile_time_get("own_f_via") == 0 then 0 else compile_time_set(own_u_key("own_uc:", id, i), 1);
+# A closure's body is walked where the closure is called or passed on, if it
+# was made before the `try` (`own_f_via`: that place, for messages), and where
+# it is made if that is in the `try`. (`own_f_in`: in either.)
+for_syntax own_f_at => fn(n) => if compile_time_get("own_f_via") == 0 then n else compile_time_get_syntax("own_f_where");
+for_syntax own_f_walk_in => fn(lam, env) =>
+  let was = compile_time_get("own_f_in") in {
+    compile_time_set("own_f_in", 1);
+    own_f_walk(syntax_core_child(lam, "body"), own_f_insides(own_ids(syntax_core_child(lam, "bind"), []), env));
+    compile_time_set("own_f_in", was)
+  };
+for_syntax own_f_insides => fn(ids, env) => if is_nil(ids) != 0 then env else own_u_env(head(ids), own_u_in(0), own_f_insides(tail(ids), env));
+# The closure `f`, called or passed on at `at`. False when what it changes
+# can't be named here.
+for_syntax own_f_follow => fn(at, f) =>
+  let fid = analysis_function_id(f) in
+  let key = own_u_key("own_fw:", compile_time_get("own_u_now"), fid) in
+  if fid == 0 then own_f_closure_writes(f) == false
+  else if analysis_function_capture_count(f) == 0 then true
+  else if compile_time_get(key) != 0 then true
+  else
+    let lam = own_f_made(compile_time_get_syntax("own_u_body"), fid) in
+    if lam == 0 then own_f_closure_writes(f) == false
+    else {
+      compile_time_set(key, 1);
+      if compile_time_get("own_f_via") != 0 then own_f_walk_in(lam, [])
+      else {
+        compile_time_set("own_f_via", 1);
+        compile_time_set_syntax("own_f_where", at);
+        own_f_walk_in(lam, []);
+        compile_time_set("own_f_via", 0)
+      };
+      true
+    };
+# The lambda numbered `fid` in `n`, in no other lambda; or 0.
+for_syntax own_f_made => fn(n, fid) =>
+  if syntax_core_form_is(n, "lambda") then (if analysis_function_id(n) == fid then n else 0)
+  else own_f_made_from(n, 0, fid);
+for_syntax own_f_made_from => fn(n, i, fid) =>
+  if i >= syntax_child_count(n) then 0
+  else let l = own_f_made(syntax_child(n, i), fid) in if l != 0 then l else own_f_made_from(n, i + 1, fid);
+# Whether `x`, a name in a closure made before the `try`, is the same where
+# the `try` is: bound once in the function, around the `try`.
+for_syntax own_f_seen_here => fn(x) =>
+  let b = compile_time_get_syntax("own_u_body") in
+  let k = own_f_binds(b, x) in
+  if k == 0 then own_param_index(compile_time_get_syntax("own_u_lam"), syntax_text(x), 0) >= 0
+  else if k > 1 then false
+  else if own_param_index(compile_time_get_syntax("own_u_lam"), syntax_text(x), 0) >= 0 then false
+  else own_f_around(b, x, compile_time_get("own_u_now"));
+for_syntax own_f_binds => fn(n, x) =>
+  let here = if (if syntax_core_form_is(n, "let") then true else if syntax_core_form_is(n, "letrec") then true else syntax_core_form_is(n, "lambda"))
+             then own_f_count(own_ids(syntax_core_child(n, "bind"), []), x) else 0 in
+  own_f_binds_from(n, 0, x, here);
+for_syntax own_f_binds_from => fn(n, i, x, k) =>
+  if i >= syntax_child_count(n) then k else own_f_binds_from(n, i + 1, x, k + own_f_binds(syntax_child(n, i), x));
+for_syntax own_f_count => fn(ids, x) =>
+  if is_nil(ids) != 0 then 0 else own_f_count(tail(ids), x) + (if string_equal(syntax_text(head(ids)), syntax_text(x)) then 1 else 0);
+for_syntax own_f_around => fn(n, x, id) =>
+  if (if syntax_core_form_is(n, "let") then syntax_free_identifiers_equal(own_unwrap(syntax_core_child(n, "bind")), x) else false)
+  then own_f_holds(syntax_core_child(n, "body"), id)
+  else own_f_around_from(n, 0, x, id);
+for_syntax own_f_around_from => fn(n, i, x, id) =>
+  if i >= syntax_child_count(n) then false else if own_f_around(syntax_child(n, i), x, id) then true else own_f_around_from(n, i + 1, x, id);
+for_syntax own_f_holds => fn(n, id) => if syntax_property(n, "own_undo") == id then true else own_f_holds_from(n, 0, id);
+for_syntax own_f_holds_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then false else if own_f_holds(syntax_child(n, i), id) then true else own_f_holds_from(n, i + 1, id);
 for_syntax own_u_noted => fn(id, i, n, e) =>  # its number, or -1
   if i >= n then 0 - 1
   else let o = own_u_at(id, i) in
@@ -3233,8 +3317,8 @@ for_syntax own_f_walk => fn(n, env) =>
   let locks = if syntax_property(u, "own_f_lock") == 0 then 0
               else { own_unmark(u, "own_f_lock"); syntax_error(u, "a 'lock' in a 'try': others could see what a failure then undoes (rule 14); do it in 'then', or put the 'try' inside") } in
   if syntax_is_identifier(u) then
-    (if is_nil(own_u_find(env, u)) == 0 then 0 else { syntax_annotate(own_leaf(u), "own_f_out", 1); syntax_annotate(u, "own_f_out", 1); 0 })
-  else if syntax_core_form_is(u, "lambda") then own_f_walk_lambda(u, 0, own_capture_count(u), env)
+    (if is_nil(own_u_find(env, u)) == 0 then 0 else if compile_time_get("own_f_in") != 0 then 0 else { syntax_annotate(own_leaf(u), "own_f_out", 1); syntax_annotate(u, "own_f_out", 1); 0 })
+  else if syntax_core_form_is(u, "lambda") then { own_f_walk_lambda(u, 0, own_capture_count(u), env); own_f_walk_in(u, env) }
   else if syntax_core_form_is(u, "let") then {
     let rhs = syntax_core_child(u, "rhs") in {
       # (A borrow bound to a name is followed by it.)
@@ -3243,7 +3327,10 @@ for_syntax own_f_walk => fn(n, env) =>
     }
   }
   else if syntax_core_form_is(u, "letrec") then
-    own_f_walk(syntax_core_child(u, "body"), own_u_env(own_unwrap(syntax_core_child(u, "bind")), own_u_in(0), env))
+    (let env = own_u_env(own_unwrap(syntax_core_child(u, "bind")), own_u_in(0), env) in {
+       own_f_walk(syntax_core_child(u, "rhs"), env);
+       own_f_walk(syntax_core_child(u, "body"), env)
+     })
   else {
     if syntax_core_form_is(u, "assign") then
       (let x = own_unwrap(syntax_core_child(u, "lhs")) in if is_nil(own_u_find(env, x)) == 0 then 0 else own_u_var(u, x))
@@ -3268,6 +3355,7 @@ for_syntax own_f_walk_from => fn(n, i, env) =>
 # What a call does that no one can undo: output, and a lock (others may see
 # what it protects before a failure puts it back).
 for_syntax own_f_walk_does => fn(c) =>
+  if compile_time_get("own_f_in") != 0 then 0 else  # (Its call has said it.)
   let f = syntax_text(syntax_core_child(c, "fn")) in
   let p = own_f_output(analysis_call_primitives(c, 0)) in
   if own_f_locks(c, 0) then own_f_say_why(c, f, "called", "and it locks a mutex: others could see what a failure then undoes")
@@ -3303,7 +3391,8 @@ for_syntax own_f_walk_args => fn(c, i, env) =>
     (let f = own_unwrap(syntax_core_child(c, "fn")) in
      if syntax_is_identifier(f) == false then 0
      else if own_u_kind(own_u_place(f, env)) == 0 then 0
-     else if own_f_closure_writes(f) then own_f_say(c, syntax_text(f), "called and changes what it keeps") else 0)
+     else if own_once_capture(c) >= 0 then own_f_say(c, syntax_text(f), "used up")
+     else if own_f_follow(c, f) then 0 else own_f_say(c, syntax_text(f), "called and changes what it keeps"))
   else {
     let a = syntax_argument(c, i) in
     let u = own_unwrap(a) in
@@ -3311,7 +3400,7 @@ for_syntax own_f_walk_args => fn(c, i, env) =>
     let p = own_u_place(a, env) in
     if own_is_constructor_call(c) then 0
     else if (if own_is_lend(c) then true else own_call_of(c, "variant_field")) then 0
-    else if (if syntax_is_identifier(u) then (if own_u_kind(p) == 0 then false else own_f_closure_writes(u)) else false) then
+    else if (if syntax_is_identifier(u) then (if own_u_kind(p) == 0 then false else own_f_follow(a, u) == false) else false) then
       own_f_say(a, syntax_text(u), "passed on and changes what it keeps")
     else if own_u_kind(p) == 0 then 0
     else
@@ -3334,7 +3423,6 @@ for_syntax own_f_walk_lambda => fn(lam, i, n, env) =>
     let m = analysis_function_param_mode(lam, i) in
     if x == 0 then 0
     else if own_u_kind(own_u_place(x, env)) == 0 then 0
-    else if (if m == 1 then true else own_f_closure_writes(x)) then own_f_say(lam, syntax_text(x), "changed by a closure made")
     else if (if m == 2 then own_owned(x) else false) then own_f_say(lam, syntax_text(x), "moved into a closure made")
     else 0;
     own_f_walk_lambda(lam, i + 1, n, env)
@@ -3363,14 +3451,17 @@ for_syntax own_u_judge => fn(id, i, moved) =>
     let borrow = if syntax_is_identifier(e) then own_is_borrow_local(moved, e) else false in
     # (A borrow, or a parameter that is lent, is of a value others have: what
     # is in it is put back in it, field by field.)
-    let lent = if borrow then true else if syntax_is_identifier(e) then own_u_is_lent(e) else false in
+    let param = if syntax_is_identifier(e) then own_u_is_lent(e) else false in
+    # (Or a closure made before the `try` has the value too.)
+    let kept = if syntax_is_identifier(e) then compile_time_get(own_u_key("own_uc:", id, i)) != 0 else false in
+    let lent = if borrow then true else if param then true else kept in
     if (if lent then deep else false) then
-      (let what = if borrow then "it is a borrow" else "it is a parameter" in
+      (let what = if borrow then "it is a borrow" else if param then "it is a parameter" else "a closure keeps it" in
        if given then own_f_say_why(w, syntax_text(e), "changed inside", cat3("which can't undo that: ", what, ", and is given another value there too"))
        else if own_u_split(w, e, set) == false then own_f_say_why(w, syntax_text(e), "changed inside", cat3("which can't undo that: ", what, ", and may hold one of several types"))
        else compile_time_set(own_u_key("own_uk:", id, i), 4))
     else if borrow then compile_time_set(own_u_key("own_uk:", id, i), 2)
-    else compile_time_set(own_u_key("own_uk:", id, i), own_u_can(w, e, set, shares, lent));
+    else compile_time_set(own_u_key("own_uk:", id, i), own_u_can(w, e, set, shares, if borrow then true else param));
     own_u_judge(id, i + 1, moved)
   };
 for_syntax own_u_set => fn(id, i) =>
@@ -3405,24 +3496,36 @@ for_syntax own_u_use => fn(id, i, moved) =>
       else if compile_time_get(own_u_key("own_uk:", id, o)) == 4 then 0
       else own_f_say(compile_time_get_syntax(own_u_key("own_uw:", id, i)), own_path_text(e), "changed");
       own_u_use(id, i + 1, if compile_time_get(own_u_key("own_uk:", id, i)) == 4 then moved
+                           # (A closure that may change it borrows it, and is used after this.)
+                           else if compile_time_get(own_u_key("own_uc:", id, i)) != 0 then { own_walk(syntax_copy_location(e, compile_time_get_syntax(own_u_key("own_uw:", id, i))), own_u_unborrowed(moved)); moved }
                            else own_walk(syntax_copy_location(e, compile_time_get_syntax(own_u_key("own_uw:", id, i))), moved))
     };
+for_syntax own_u_deeper => fn(e, id, i) =>
+  if i >= own_u_count(id) then false
+  else if own_u_inside_of(own_u_at(id, i), e) then true
+  else own_u_deeper(e, id, i + 1);
+for_syntax own_u_inside_of => fn(e, o) =>
+  let a = string_concat(own_path_text(o), ".") in
+  let t = own_path_text(e) in
+  if string_length(t) < string_length(a) then false
+  else if string_equal(string_slice(t, 0, string_length(a)), a) == false then false
+  else syntax_free_identifiers_equal(own_root(o), own_root(e));
+for_syntax own_u_unborrowed => fn(l) =>
+  if is_nil(l) != 0 then l
+  else if own_is_borrow_entry(l) then own_u_unborrowed(own_skip(l))
+  else own_copy_entry(l, own_u_unborrowed(own_skip(l)));
 for_syntax own_u_within => fn(e, id, i, n) =>
   if i >= n then 0 - 1
   else
     let o = own_u_at(id, i) in
-    let a = string_concat(own_path_text(o), ".") in
-    let t = own_path_text(e) in
-    if (if compile_time_get(own_u_key("own_uk:", id, i)) == 4 then false
-        else if string_length(t) < string_length(a) then false
-        else if string_equal(string_slice(t, 0, string_length(a)), a) == false then false
-        else syntax_free_identifiers_equal(own_root(o), own_root(e))) then i
+    if (if compile_time_get(own_u_key("own_uk:", id, i)) == 4 then false else own_u_inside_of(e, o)) then i
     else own_u_within(e, id, i + 1, n);
 for_syntax own_u_can => fn(w, e, set, shares, lent) =>
   let no = fn(why) => { own_f_say_why(w, own_path_text(e), "changed", cat3("which can't undo that: ", why, "")); 0 } in
   if own_u_plain(set) then 0
   else if own_copies(set) then 0
-  else if own_counted(set) then 0
+  # (Held once more, unless a place in it is written too: that changes it.)
+  else if (if own_counted(set) == false then false else if string_length(own_records_of(set)) == 0 then true else own_u_deeper(e, compile_time_get("own_u_now"), 0) == false) then 0
   else if own_set_needs_drop(set, "") then no("what it holds has a 'drop', or must be used")
   else if (if shares then (if string_equal(own_records_of(set), set) then own_any_text(set) == false else false) else false) then { own_note_shared(set); 0 }
   # What the program changes is copied: each `try` has its own.
@@ -4113,6 +4216,30 @@ for_syntax own_capture => fn(lam, i, u, moved) =>
   # shares it if it is used again (`own_report`).
   else if mode == 2 then own_entry(u, 0, u, lam, 0 - 3, own_touch(own_use(u, moved), u, 0, u, u, 3))
   else own_touch(own_walk_lent(u, moved), u, 0, u, u, if mode == 1 then 1 else 2);
+# FV-14: the analysis may split a closure into copies (`__c_g_0`, `__c_g_1`),
+# each with its own variable. They are one closure: making one is no conflict
+# with what another borrows.
+for_syntax own_one_closure => fn(id, lam, l) =>
+  if is_nil(l) != 0 then l
+  else
+    let rest = own_one_closure(id, lam, own_skip(l)) in
+    if (if own_is_borrow_entry(l) == false then false
+        else if own_nth(l, 5) == 0 then false
+        else if own_nth(l, 6) > 2 then false
+        else if own_same_closure(own_nth(l, 0), id) == false then false
+        else own_captures_at(lam, own_nth(l, 5), 0, own_capture_count(lam)))
+    then own_borrow(own_nth(l, 0), own_nth(l, 3), own_nth(l, 4), rest)
+    else own_copy_entry(l, rest);
+for_syntax own_same_closure => fn(a, b) =>
+  if string_equal(own_fn_name(syntax_text(a)), own_fn_name(syntax_text(b))) == false then false
+  else if string_equal(syntax_text(a), syntax_text(b)) then false
+  else string_equal(syntax_location(a), syntax_location(b));
+for_syntax own_captures_at => fn(lam, u, i, n) =>
+  if i >= n then false
+  else
+    let c = own_capture_at(lam, i) in
+    if (if c == 0 then false else if string_equal(syntax_text(c), syntax_text(u)) then string_equal(syntax_location(c), syntax_location(u)) else false) then true
+    else own_captures_at(lam, u, i + 1, n);
 # `let id = lam`: id borrows each place lam lends (`before` resolves
 # captures that are borrows themselves).
 for_syntax own_closure_borrows => fn(id, lam, i, n, before, moved) =>
@@ -5498,6 +5625,7 @@ grammar {
   must_names : must_name | must_names ',' must_name;
   must_name : "[a-zA-Z_][a-zA-Z0-9_]*";
   fn_rhs : '(' params? ')' block                                       core(lambda, bind=1, body=3);
+  clo_body : expr                                                      core(passthrough);
   expr := if_e                                                         core(passthrough)
         | if1_e                                                        core(passthrough)
         | while_e                                                      core(passthrough)
@@ -5505,7 +5633,7 @@ grammar {
         | lock_e                                                       core(passthrough)
         | match_e                                                      core(passthrough)
         | block                                                        core(passthrough)
-        | '|' params? '|' expr                               right(0)  core(lambda, bind=1, body=3)
+        | '|' params? '|' clo_body                           right(0)  core(lambda, bind=1, body=3)
         | assign_e                                                     core(passthrough)
         | setf_e                                                       core(passthrough)
         | expr eq_op expr                                              core(binop, lhs=0, op=1, rhs=2)

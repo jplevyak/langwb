@@ -4,9 +4,9 @@
 > fails, what it wrote is put back, and the program goes on as if it had
 > not been tried. What can't be put back is an error before it runs.
 >
-> **Status: M0 to M3 are done (2026-12-27).** `try`, `fail` and `?` work, a
+> **Status: done, M0 to M4 (2026-12-27).** `try`, `fail` and `?` work, a
 > failure undoes what was changed, and what can't be undone is an error. §9 to
-> §12 say what was found and built; M4 (closures, more random programs) is next.
+> §13 say what was found and built. Left open: `?` in a loop or an expression.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -70,7 +70,8 @@ test), so the form needs a word of its own.
   nothing is done there. Only the first block is undone: a failure in `then`
   belongs to the code around the `try`.
 - `fail` and `?` are allowed in a `try` and in a function's body. One that
-  can leave `main`, a task, a `drop` or a closure is an error (closures: M4).
+  can leave `main`, a task or a `drop` is an error. In a closure it leaves the
+  closure (M4).
 - **Failure isn't a trap.** A division by zero or a failed `match` still
   stops the program, as in Verse, whose run-time errors can't be caught.
 
@@ -179,7 +180,7 @@ In [`examples/own/m0_failure/`](../examples/own/m0_failure/). All but
 | **M1** (done, §10) | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
 | **M2** (done, §11) | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
 | **M3** (done, §12) | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
-| **M4** | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
+| **M4** (done, §13) | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
 
 M1 is worth having alone: failure without a result type to `match`.
 
@@ -345,7 +346,7 @@ What is still refused, with its reason:
   of several variants and is changed inside: its caller holds the value, and a
   copy can't be put where the caller has it. Put the `try` in the caller, or
   the value in a record's field;
-- a change through a closure (M4).
+- a change through a closure (allowed since M4).
 
 **FV-11 (fixed): `copy` of a record that holds a string** gave the copy the same
 string without counting it, so the string was freed twice, and could be read
@@ -358,3 +359,38 @@ conflict with `t`. The error goes once something calls the function; the cause
 
 `tests/own_undo_random.py` now replaces records, and changes a list of records
 in place: 150 programs with the final generator, all right.
+
+## 13. M4: What Was Built
+
+- **A closure may fail,** as a function may: `|x| { may(x)?; x }`. Its calls
+  need `?`, also where it is passed (`fn ap(f, k) { f(k)? }`).
+- **What a closure changes is undone.** Its body is walked as if it were
+  written where the closure is called or passed on, or where it is made if that
+  is in the `try`; each outside place it may write is saved like any other. The
+  save reads what the closure has borrowed, which rule 4 would refuse, but
+  nothing can happen in between.
+- **Still an error:** a change through a closure this function was given, or
+  through one of several closures; through one that changes a name that is bound
+  more than once in the function, or not visible at the `try`; and a value a
+  closure keeps that is changed inside when it may be one of several variants
+  (the closure has the old value, so no copy can take its place).
+
+Found on the way:
+
+- **Two holes in rule 14 (fixed).** A closure made before the `try` that uses up
+  an outside value (`|k| { drop(f); 0 }`) could be called in it, and a `fn` in a
+  block in a `try` wasn't looked into: there the value was dropped twice, and
+  changes were not undone. A closure that calls another that changes something
+  wasn't seen either.
+- **FV-14 (fixed). A false rule 4 error** when the analysis splits a closure into
+  copies, by what its calls give: each copy counted as a second mutable borrow.
+  Older than Step 24, but closures that may fail met it often.
+- **FV-13 (open). Two leaks, with or without `try`.** A variable a closure
+  assigns lives in a box of 16 bytes, which isn't freed; and a closure that only
+  borrows isn't freed in some programs that call it more than once.
+
+**Random programs.** `tests/own_undo_random.py` makes closures that change, may
+fail, are passed on, and are used in nested `try`s: 290 programs with
+the final checker, none with a wrong state and, apart from FV-13's boxes, no
+leak. Programs whose closures assign a variable are checked for lost strings
+and double frees only.

@@ -7351,14 +7351,11 @@ unasked|this call of 'half' may fail: write '?' after it|type File = File(k); dr
 unasked2|this call of 'half' may fail: write '?' after it|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { half(k) } fn main() { println(g(3)); 0 }
 cannot|'?' after a call of 'sq', which can't fail|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn sq(k) { k * k } fn g(k) { let a = sq(k)?; a } fn main() { try { g(3)?; } 0 }
 main|'?' here would leave main: use a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { half(3)?; 0 }
-closure|'?' here would leave a closure|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = @x@ half(x)?; f(1); 0 }
 drop|'?' here would leave a 'drop'|type T = T(k); fn may(k) { if k < 0 { fail } } drop T(k) { may(k)?; println(k) } fn main() { let t = T(1); 0 }
 inner|a '?' inside an expression: give it a name first|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { 1 + half(k)? } fn main() { try { g(3)?; } 0 }
 loop|'?' here would leave a loop|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { while k > 0 { may(k)?; k = k - 1; } } fn main() { try { g(3)?; } 0 }
 move|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { drop(f); may(1)?; } 0 }
 move2|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { let g = f; may(1)?; } 0 }
-clo|'f' is called and changes what it keeps in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); let f = @@ { a.n = 9; 0 }; try { f(); may(1)?; } println(a.n); 0 }
-clo2|'a' is changed by a closure made in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); try { let f = @@ { a.n = 9; 0 }; f(); may(1)?; } println(a.n); 0 }
 lock|a 'lock' in a 'try': others could see|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let m = mutex(Acct(1, 2)); try { lock m as x { x.n = 3; } may(1)?; } 0 }
 borrow|'q' is a borrow made in the 'try', so 'then' can't use it|type P = P(n); fn may(k) { if k < 0 { fail } } fn main() { let a = P(1); try { let q = &a; may(1)?; } then { println(q.n); } a.n = 2; println(a.n); }
 retborrow|a function that may fail can't return a borrow|type A = A(p); type P = P(n); fn part(o, k) { if k < 0 { fail } else { &o.p } } fn main() { let a = A(P(1)); try { let q = part(&a, 1)?; } then { println(q.n); } a.p.n = 2; println(a.p.n); }
@@ -7410,24 +7407,15 @@ while IFS='|' read -r name want prog; do
 done <<'OWN'
 drop_var|'f' is changed in a 'try', which can't undo that: what it holds has a 'drop'|fn main() { let f = File(1); try { f = File(2); may(0 - 1)?; } println(f.k); 0 }
 drop_field|has a 'drop'|type H = H(f); fn w(h) { h.f = File(2); may(0 - 1)?; } fn main() { let h = H(File(1)); try { w(h)?; } println(h.f.k); 0 }
-apply|in a 'try', which can't undo that|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); let g = @k@ { a.n = 9; 0 }; try { apply(g); may(0 - 1)?; } println(a.n); 0 }
-apply2|in a 'try', which can't undo that|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); try { apply(@k@ { a.n = 9; 0 }); may(0 - 1)?; } println(a.n); 0 }
-clo_var|in a 'try', which can't undo that|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); 0 }
 cell_in|in a 'try', which can't undo that|type H = H(c); fn s(h) { set(h.c, 4); } fn main() { let c = shared(1); try { let h = H(c); s(h); may(0 - 1)?; } println(get(c)); 0 }
 cell_in2|in a 'try', which can't undo that|type H = H(c); fn main() { let c = shared(1); try { let h = H(c); set(h.c, 5); may(0 - 1)?; } println(get(c)); 0 }
 cell_ret|in a 'try', which can't undo that|type H = H(c); fn id(h) { h } fn main() { let c = shared(1); try { let d = id(c); set(d, 5); may(0 - 1)?; } println(get(c)); 0 }
 cell_if|in a 'try', which can't undo that|fn main() { let c = shared(1); let e = shared(2); try { let d = if get(c) > 0 { c } else { e }; set(d, 5); may(0 - 1)?; } println(get(c)); 0 }
-cell_clo|in a 'try', which can't undo that|fn main() { let c = shared(1); let g = @k@ { set(c, k); 0 }; try { g(5); may(0 - 1)?; } println(get(c)); 0 }
 dropped|'x' was dropped|fn main() { let x = Cons(1, Nil); drop(x); try { x = Nil; may(0 - 1)?; } println(len(&x)); 0 }
 moved|'f' is moved in a 'try'|fn main() { let f = File(1); try { let g = f; may(1)?; } 0 }
 moved_f|in a 'try'|type H = H(f); fn main() { let h = H(File(1)); try { let g = h.f; h.f = File(2); may(1)?; } 0 }
 mutexcell|others could see|fn main() { let m = mutex(Acct("x", 1)); try { lock m as x { x.n = 3; } may(1)?; } 0 }
 apply3|in a 'try', which can't undo that|fn apply(f) { f(1) } fn go(h) { try { apply(h); may(0 - 1)?; } 0 } fn main() { let a = Acct("x", 1); go(@k@ { a.n = 9; 0 }); println(a.n); 0 }
-apply4|in a 'try', which can't undo that|fn apply(f) { f(1) } fn twice(f) { apply(f); apply(f) } fn main() { let x = 1; let g = @k@ { x = x + k; 0 }; try { twice(g); may(0 - 1)?; } println(x); 0 }
-clo_alias|in a 'try', which can't undo that|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = g; h(5); may(0 - 1)?; } println(a.n); 0 }
-clo_letfn|in a 'try', which can't undo that|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } try { w(5); may(0 - 1)?; } println(a.n); 0 }
-clo_letvar|in a 'try', which can't undo that|fn main() { let x = 1; fn w(k) { x = k; } try { w(5); may(0 - 1)?; } println(x); 0 }
-clo_wrap|in a 'try', which can't undo that|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = @k@ g(k + 1); h(5); may(0 - 1)?; } println(a.n); 0 }
 clo_if|in a 'try', which can't undo that|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; let g2 = @k@ { a.n = k + 1; 0 }; try { let h = if a.n > 0 { g } else { g2 }; h(5); may(0 - 1)?; } println(a.n); 0 }
 OWN
 # (FV-1, FV-2) A shared value's place given another; (FV-10) a string given to
@@ -7473,6 +7461,66 @@ deep_store|s9 s9 s5 0|type A = A(v); fn main() { let a = A(A(st(9))); let y = A(
 deep_arg|s9 s9 s9 s5 0|type A = A(v); fn g(b) { println(b.v.v); 0 } fn main() { let a = A(A(st(9))); println(a.v.v); g(a); let z = st(5); println(a.v.v); println(z); 0 }
 deep_op|1 s9 s5 0|type A = A(v); fn main() { let a = A(A(A(st(9)))); println(if a.v.v.v == "s9" { 1 } else { 0 }); let z = st(5); println(a.v.v.v); println(z); 0 }
 call_field|s9 s5 0|type A = A(v); fn g(k) { A(st(k)) } fn main() { let r = g(9); println(r.v); println(st(5)); 0 }
+OWN
+# M4: closures that may fail, and what a closure changes.
+while IFS='|' read -r name want prog; do own24_freed "clo_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
+may_clo|1 0 0|fn main() { let f = @x@ { may(x)?; x }; println(try { let v = f(1)?; } then { v } else { 0 }); println(try { let v = f(0 - 1)?; } then { v } else { 0 }); 0 }
+may_expr|3 -1 0|fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = @x@ half(x)?; let g = @x@ { if x > 50 { fail } half(x)? }; println(try { let v = f(6)?; } then { v } else { 0 - 1 }); println(try { let v = g(60)?; } then { v } else { 0 - 1 }); 0 }
+may_pass|5 -1 0|fn ap(f, k) { let r = f(k)?; r + 1 } fn main() { let g = @x@ { may(x)?; x }; println(try { let v = ap(g, 4)?; } then { v } else { 0 - 1 }); println(try { let v = ap(g, 0 - 4)?; } then { v } else { 0 - 1 }); 0 }
+may_keep|3 103 1 0|fn main() { { let f = File(3); let g = @k@ { may(k)?; f.k + k }; try { let v = g(0)?; } then { println(v); } } println(1); 0 }
+clo_rec|1 5 0|fn main() { let a = Acct(st(1), 1); let g = @k@ { a.n = k; 0 }; try { g(5); may(0 - 1)?; } println(a.n); let g2 = @k@ { a.n = k; 0 }; try { g2(5); may(1)?; } println(a.n); 0 }
+clo_str|s1 s5 0|fn main() { let a = Acct(st(1), 1); let g = @k@ { a.name = st(k); 0 }; try { g(5); may(0 - 1)?; } println(a.name); let g2 = @k@ { a.name = st(k); 0 }; try { g2(5); may(1)?; } println(a.name); 0 }
+clo_pass|1 9 0|fn ap(f) { f(9) } fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { ap(g); may(0 - 1)?; } println(a.n); let g2 = @k@ { a.n = k; 0 }; try { ap(g2); may(1)?; } println(a.n); 0 }
+clo_made|1 9 0|fn ap(f) { f(9) } fn main() { let a = Acct("x", 1); try { ap(@k@ { a.n = k; 0 }); may(0 - 1)?; } println(a.n); try { let h = @k@ { a.n = k; 0 }; h(9); may(1)?; } println(a.n); 0 }
+clo_cell|1 5 0|fn main() { let c = shared(1); let g = @k@ { set(c, k); 0 }; try { g(5); may(0 - 1)?; } println(get(c)); let g2 = @k@ { set(c, k); 0 }; try { g2(5); may(1)?; } println(get(c)); 0 }
+clo_alias|1 5 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = g; h(5); may(0 - 1)?; } println(a.n); let g2 = @k@ { a.n = k; 0 }; let h = g2; try { h(5); may(1)?; } println(a.n); 0 }
+clo_fn_in2|1 5 0|fn main() { let a = Acct("x", 1); try { { fn w(k) { a.n = k; } w(5); 0 }; may(0 - 1)?; } println(a.n); try { { fn w(k) { a.n = k; } w(5); 0 }; may(1)?; } println(a.n); 0 }
+clo_stack|0 1 1 0|fn push(s, x) { s.items = Cons(x, s.items); s.n = s.n + 1; } fn main() { let s = Stack(Nil, 0); let g = @k@ { push(s, k); 0 }; try { g(5); may(0 - 1)?; } println(s.n); let g2 = @k@ { push(s, k); 0 }; try { g2(5); may(1)?; } println(s.n); println(len(&s.items)); 0 }
+clo_param|1 5 0|fn f(a, k) { let g = @j@ { a.n = j; 0 }; try { g(5); may(k)?; } 0 } fn main() { let a = Acct("x", 1); f(a, 0 - 1); println(a.n); f(a, 1); println(a.n); 0 }
+clo_after|3 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = a.n + k; 0 }; try { g(5); may(0 - 1)?; } g(0); g(2); println(a.n); 0 }
+clo_tree|3 5 0|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } type B = B(t); fn main() { let b = B(Nd(Nd(Lf, N(1), Lf), N(2), Lf)); let g = @k@ { inc(&mut b.t); k }; try { g(1); may(0 - 1)?; } println(sum(&b.t)); let g2 = @k@ { inc(&mut b.t); k }; try { g2(1); may(1)?; } println(sum(&b.t)); 0 }
+as_apply|1 0|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); let g = @k@ { a.n = 9; 0 }; try { apply(g); may(0 - 1)?; } println(a.n); 0 }
+as_apply2|1 0|fn apply(f) { f(1) } fn main() { let a = Acct("x", 1); try { apply(@k@ { a.n = 9; 0 }); may(0 - 1)?; } println(a.n); 0 }
+as_cell_clo|1 0|fn main() { let c = shared(1); let g = @k@ { set(c, k); 0 }; try { g(5); may(0 - 1)?; } println(get(c)); 0 }
+as_clo_alias|1 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = g; h(5); may(0 - 1)?; } println(a.n); 0 }
+as_clo_wrap|1 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; try { let h = @k@ g(k + 1); h(5); may(0 - 1)?; } println(a.n); 0 }
+clo_copies|10 0|fn main() { let e = Acct("x", 1); { let g = @j@ { e.n = e.n + j; may(j - 2)?; 0 }; try { g(9)?; } try { g(1)?; } } println(e.n); 0 }
+OWN
+# (These leak a variable's box, or a closure, with no `try` too: FV-13.)
+while IFS='|' read -r name want prog; do
+  expect_stdout "s24_clo_$name" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$(tr ' ' '\n' <<<"$want")"
+done <<'OWN'
+may_change|1 6 0|fn main() { let x = 1; let g = @k@ { x = x + 5; may(k)?; }; try { g(0 - 1)?; } println(x); try { g(1)?; } println(x); 0 }
+clo_var|1 5 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); try { g(5); may(1)?; } println(x); 0 }
+clo_twice|1 3 0|fn ap(f) { f(1) } fn twice(f) { ap(f); ap(f) } fn main() { let x = 1; let g = @k@ { x = x + k; 0 }; try { twice(g); may(0 - 1)?; } println(x); try { twice(g); may(1)?; } println(x); 0 }
+clo_fn|1 5 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } try { w(5); may(0 - 1)?; } println(a.n); try { w(5); may(1)?; } println(a.n); 0 }
+clo_fnvar|1 5 0|fn main() { let x = 1; fn w(k) { x = k; } try { w(5); may(0 - 1)?; } println(x); try { w(5); may(1)?; } println(x); 0 }
+clo_fn_in|1 5 0|fn main() { let x = 1; try { { fn w(k) { x = k; } w(5); 0 }; may(0 - 1)?; } println(x); try { { fn w(k) { x = k; } w(5); 0 }; may(1)?; } println(x); 0 }
+clo_wrap|1 6 0|fn main() { let a = Acct("x", 1); let g = @k@ { a.n = k; 0 }; let h = @k@ g(k + 1); try { h(5); may(0 - 1)?; } println(a.n); let g2 = @k@ { a.n = k; 0 }; try { let i = @k@ g2(k + 1); i(5); may(1)?; } println(a.n); 0 }
+clo_list|1 2 0|fn main() { let l = Cons(1, Nil); let g = @k@ { l = Cons(k, l); 0 }; try { g(5); may(0 - 1)?; } println(len(&l)); try { g(5); may(1)?; } println(len(&l)); 0 }
+clo_newrec|1 s1 5 0|fn main() { let a = Acct(st(1), 1); let g = @k@ { a = Acct(st(k), k); 0 }; try { g(5); may(0 - 1)?; } println(a.n); println(a.name); try { g(5); may(1)?; } a.n = a.n + 0; println(a.n); 0 }
+as_clo_var|1 0|fn main() { let x = 1; let g = @k@ { x = k; 0 }; try { g(5); may(0 - 1)?; } println(x); 0 }
+as_apply4|1 0|fn apply(f) { f(1) } fn twice(f) { apply(f); apply(f) } fn main() { let x = 1; let g = @k@ { x = x + k; 0 }; try { twice(g); may(0 - 1)?; } println(x); 0 }
+as_clo_letfn|1 0|fn main() { let a = Acct("x", 1); fn w(k) { a.n = k; } try { w(5); may(0 - 1)?; } println(a.n); 0 }
+as_clo_letvar|1 0|fn main() { let x = 1; fn w(k) { x = k; } try { w(5); may(0 - 1)?; } println(x); 0 }
+clo_new_in|8 0|fn main() { let e = Acct("x", 1); let a = Acct("a", 1); { let g = @j@ { e = Acct(st(j), j); e.n = e.n + j; may(j - 1)?; 0 }; try { g(9)?; } try { g(4)?; a = Acct("b", 5); may(1)?; } } println(e.n); 0 }
+OWN
+while IFS='|' read -r name want prog; do
+  expect_error "s24_clo_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$want"
+done <<'OWN'
+clo_many|in a 'try'|fn go(g, h, k) { let f = if k > 0 { g } else { h }; try { f(5); may(0 - 1)?; } 0 } fn main() { let a = Acct("x", 1); go(@j@ { a.n = j; 0 }, @j@ { j }, 1); println(a.n); 0 }
+clo_shadow|bound more than once|fn main() { let x = 1; let g = @k@ { x = k; x }; let x = 7; try { g(5); may(0 - 1)?; } println(x); println(g(2)); 0 }
+clo_hidden|in a 'try'|fn main() { let g = { let z = Acct("z", 1); @k@ { z.n = z.n + k; z.n } }; try { g(5); may(0 - 1)?; } println(g(1)); 0 }
+clo_once|in a 'try'|fn main() { let f = File(1); let g = @k@ { drop(f); 0 }; try { g(5); may(0 - 1)?; } 0 }
+clo_tree_var|a closure keeps it|type N = N(v); type T = Lf @ Nd(l, n, r); fn inc(t) { match &mut t { Lf => 0, Nd(l, n, r) => { n.v = n.v + 1; inc(l); inc(r); 0 } } } fn sum(t) { match &t { Lf => 0, Nd(l, n, r) => sum(l) + n.v + sum(r) } } fn main() { let t = Nd(Nd(Lf, N(1), Lf), N(2), Lf); let u = Lf; inc(&mut u); if sum(&t) > 100 { t = Lf; } let g = @k@ { inc(&mut t); k }; try { g(1); may(0 - 1)?; } g(1); 0 }
+task|'?' here would leave a task|fn main() { scope { spawn { may(1)?; } } 0 }
+clo_unasked|may fail: write '?' after it|fn main() { let f = @x@ { may(x)?; x }; println(f(1)); 0 }
+clo_drop|what it holds has a 'drop'|type H = H(f); fn main() { let h = H(File(1)); let g = @k@ { h.f = File(k); 0 }; try { g(5); may(0 - 1)?; } 0 }
+once_pass|in a 'try'|fn ap(h) { h(2) } fn main() { let f = File(1); let g = @k@ { drop(f); 0 }; try { ap(g); may(0 - 1)?; } 0 }
+once_in|in a 'try'|fn main() { let f = File(1); try { let g = @k@ { drop(f); 0 }; g(1); may(0 - 1)?; } 0 }
+once_fn|in a 'try'|fn main() { let f = File(1); try { { fn w(k) { drop(f); } w(1); 0 }; may(0 - 1)?; } 0 }
+once_wrap|in a 'try'|fn main() { let f = File(1); let g = @k@ { drop(f); 0 }; let h = @k@ g(k); try { h(1); may(0 - 1)?; } 0 }
+clo_two|while 'g' borrows it mutably (rule 4)|fn main() { let e = Acct("x", 1); let g = @j@ { e.n = j; 0 }; let h = @j@ { e.n = j; 0 }; g(1); h(2); 0 }
 OWN
 # M3: what the program writes is copied; output and locks in what it calls.
 while IFS='|' read -r name want prog; do own24_freed "undo_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'

@@ -35,6 +35,8 @@ fn move(b, k) { b.from.n = b.from.n - k; b.to.n = b.to.n + k; if b.from.n < 0 { 
 fn grow(b, k) { b.rs = R(Acct(st(k), k), b.rs); }
 fn inc(l, k) { match &mut l { End => 0, R(h, t) => { h.n = h.n + k; inc(t, k); 0 } } }
 fn rsum(l) { match &l { End => 0, R(h, t) => h.n + 3 * rsum(t) } }
+fn ap(f, k) { f(k); }
+fn apf(f, k) { f(k)?; }
 fn bump(c, k) { set(c, get(c) + k); }
 fn show(a, k, b, c, d) { println(a.name); println(a.n); println(sum(&k.items)); println(k.n); println(b.from.n); println(b.to.n); println(b.from.name); println(rsum(&b.rs)); println(get(c)); println(get(d)); }
 '''
@@ -45,7 +47,7 @@ class Fail(Exception):
 
 
 def fresh():
-    return dict(x=1, s='q', l=[], a=['a', 1], k=[[], 0], b=[5, 5, 'f', [2, 3]], c=1, d='d')
+    return dict(x=1, s='q', l=[], a=['a', 1], k=[[], 0], b=[5, 5, 'f', [2, 3]], c=1, d='d', e=['e', 1], z=1)
 
 
 class Gen:
@@ -53,6 +55,8 @@ class Gen:
         self.r = rng
         self.funs = []
         self.uid = 0
+        self.clo = None  # a closure made before the `try`: name, what it does, may it fail
+        self.leaky = False  # (FV-13: one that assigns a variable leaks its box.)
 
     def name(self, p):
         self.uid += 1
@@ -74,6 +78,10 @@ class Gen:
             kinds += []
         if depth < 2 and self.funs:
             kinds += ['call', 'call']
+        if self.clo and loc and (asks or not self.clo[2]):
+            kinds += ['clo'] * 6
+        if loc and not self.clo:
+            kinds += ['clonow']
         kind = r.choice(kinds)
         m = r.randint(2, 14)
 
@@ -110,6 +118,14 @@ class Gen:
             if r.random() < .5:
                 return f'{{ let {q} = &mut a; {q}.n = {q}.n + {k}; }}', setk('a', lambda v: [v[0], v[1] + k])
             return f'{{ let {q} = &mut b.to; {q}.n = {k}; }}', setk('b', lambda v: [v[0], k, v[2], v[3]])
+        if kind == 'clo':
+            g, f, may = self.clo
+            q = '?' if may else ''
+            return r.choice([f'{g}({k}){q};', f'ap{"f" if may else ""}({g}, {k}){q};']), lambda w: f(w, k)
+        if kind == 'clonow':
+            text, f, _ = self.closure(False)
+            g = self.name('g')
+            return f'{{ let {g} = {text}; {g}({k}); }}', lambda w: f(w, k)
         if kind == 'newf':
             return f'b.from = Acct(st({k}), {k});', setk('b', lambda v: [k, v[1], f's{k}', v[3]])
         if kind == 'grow':
@@ -193,7 +209,52 @@ class Gen:
                 d(w)
         return do
 
+    # A closure that changes `e`, which only closures use (rule 4), or `z`.
+    def closure(self, may):
+        r = self.r
+        text, ds = '', []
+        for _ in range(r.randint(1, 2)):
+            kind = r.choice(['n', 'n', 'name', 'new', 'z'] if r.random() < .3 else ['n', 'n', 'name'])
+            if kind == 'n':
+                text += 'e.n = e.n + j; '
+                ds.append(lambda w, j: w.update(e=[w['e'][0], w['e'][1] + j]))
+            elif kind == 'name':
+                text += 'e.name = st(j); '
+                ds.append(lambda w, j: w.update(e=[f's{j}', w['e'][1]]))
+            elif kind == 'new':
+                self.leaky = True
+                text += 'e = Acct(st(j), j); '
+                ds.append(lambda w, j: w.update(e=[f's{j}', j]))
+            else:
+                self.leaky = True
+                text += 'z = z + j; '
+                ds.append(lambda w, j: w.update(z=w['z'] + j))
+            if may and r.random() < .6:
+                m = r.randint(1, 5)
+                text += f'may(j - {m})?; '
+
+                def fail(w, j, m=m):
+                    if j < m:
+                        raise Fail
+                ds.append(fail)
+        if may and 'may(' not in text:
+            text += 'may(1)?; '
+
+        def do(w, j):
+            for d in ds:
+                d(w, j)
+        return f'|j| {{ {text}0 }}', do, may
+
     def attempt(self, depth, asks, loc):
+        if loc and not self.clo and self.r.random() < .4:
+            text, f, may = self.closure(self.r.random() < .5)
+            self.clo = (self.name('g'), f, may)
+            # (Called once for sure: one nothing calls has no analysis.)
+            use = f'try {{ {self.clo[0]}(9)?; }}' if may else f'{self.clo[0]}(9);'
+            t, d = self.attempt(depth, asks, loc)
+            t = f'{{ let {self.clo[0]} = {text}; {use} {t} }}'
+            self.clo = None
+            return t, self.seq([lambda w: f(w, 9), d])
         t, d = self.body(depth + 1, True, loc)
         t1, d1 = self.body(depth + 1, asks, loc)
         t2, d2 = self.body(depth + 1, asks, loc)
@@ -224,9 +285,9 @@ class Gen:
             name = self.name('g')
             text += f'fn {name}(a, k, b, c, d) {{ {t} {"may(1)?;" if may else ""} }}\n'
             self.funs.append((name, d, may))
-        dump = 'show(a, k, b, c, d); println(x); println(s); println(sum(&l));'
+        dump = 'show(a, k, b, c, d); println(x); println(s); println(sum(&l)); println(e.name); println(e.n); println(z);'
         main = ('let x = 1; let s = "q"; let l = Nil; let a = Acct("a", 1); let k = Stack(Nil, 0); '
-                'let b = Bank(Acct("f", 5), Acct("t", 5), R(Acct("r", 2), R(Acct("r", 3), End))); let c = shared(1); let d = shared("d"); inc(&mut b.rs, 0);\n')
+                'let b = Bank(Acct("f", 5), Acct("t", 5), R(Acct("r", 2), R(Acct("r", 3), End))); let c = shared(1); let d = shared("d"); let e = Acct("e", 1); let z = 1; inc(&mut b.rs, 0);\n')
         w = fresh()
         w['out'] = []
         for _ in range(self.r.randint(2, 4)):
@@ -244,11 +305,12 @@ def total(l):
 def show(w):
     w['out'] += [w['a'][0], str(w['a'][1]), str(total(w['k'][0])), str(w['k'][1]), str(w['b'][0]), str(w['b'][1]),
                  w['b'][2], str(total(w['b'][3])),
-                 str(w['c']), w['d'], str(w['x']), w['s'], str(total(w['l']))]
+                 str(w['c']), w['d'], str(w['x']), w['s'], str(total(w['l'])), w['e'][0], str(w['e'][1]), str(w['z'])]
 
 
 def one(i, a, d):
-    text, want = Gen(random.Random(a.seed * 100003 + i)).program()
+    gen = Gen(random.Random(a.seed * 100003 + i))
+    text, want = gen.program()
     src, exe = os.path.join(d, f'p{i}.own'), os.path.join(d, f'p{i}')
     with open(src, 'w') as f:
         f.write(text)
@@ -261,8 +323,9 @@ def one(i, a, d):
             return i, 'BAD: not compiled'
         if run([exe], LANGWB_FREE_SCRIBBLE='1').stdout.split() != want:
             return i, 'BAD: wrong output'
+        kinds = ('alloc string', 'alloc error') if gen.leaky else ('alloc record', 'alloc string', 'alloc partial', 'alloc error')
         left = [x for x in run([exe], LANGWB_ALLOC_STATS='1').stderr.split('\n')
-                if x.startswith(('alloc record', 'alloc string', 'alloc partial', 'alloc error')) and not x.endswith('not_freed=0')]
+                if x.startswith(kinds) and not x.endswith('not_freed=0')]
         if left:
             return i, 'BAD: freed twice' if 'alloc error' in ' '.join(left) else 'BAD: leaks'
         if run([a.langwb, src], OWN_ORACLE='1').stdout.split() != want:
