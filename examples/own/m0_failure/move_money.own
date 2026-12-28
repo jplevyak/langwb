@@ -1,0 +1,13 @@
+#lang own
+# Two accounts change, or neither (docs/STEP24_FAILURE.md).
+type Acct = Acct(name, n);
+fn withdraw(a, k) { a.n = a.n - k; if a.n < 0 { fail } }
+fn deposit(a, k) { a.n = a.n + k; if a.n > 100 { fail } }
+fn move_money(a, b, k) { try { withdraw(a, k)?; deposit(b, k)?; } then { 1 } else { 0 } }
+fn main() {
+  let a = Acct("a", 50); let b = Acct("b", 80);
+  println(move_money(a, b, 10));    # 1
+  println(move_money(a, b, 30));    # 0: b would hold 120
+  println(move_money(a, b, 45));    # 0: a has 40
+  println(a.n); println(b.n);       # 40, 90
+}

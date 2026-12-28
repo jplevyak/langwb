@@ -1,0 +1,15 @@
+#lang own
+# sum : num '+' sum | num. Each rule that fails puts the position back.
+type In = In(text, at);
+fn digit(i) {
+  let c = str_slice(i.text, i.at, i.at + 1);
+  if str_eq(c, "1") { i.at = i.at + 1; 1 } else if str_eq(c, "2") { i.at = i.at + 1; 2 } else { fail }
+}
+fn char(i, c) { if str_eq(str_slice(i.text, i.at, i.at + 1), c) { i.at = i.at + 1; } else { fail } }
+fn sum(i) {
+  try { let a = digit(i)?; char(i, "+")?; let b = sum(i)?; } then { a + b } else { digit(i)? }
+}
+fn main() {
+  let i = In("1+2+2x", 0);
+  try { let v = sum(i)?; } then { println(v); println(i.at); } else { println(0 - 1); }
+}

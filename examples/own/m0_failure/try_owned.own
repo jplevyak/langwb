@@ -1,0 +1,7 @@
+#lang own
+# What an attempt made is dropped once, when it fails.
+type File = File(k);
+drop File(k) { println(100 + k) }
+fn open(k) { if k > 5 { fail } else { File(k) } }
+fn both(i, j) { try { let f = open(i)?; let g = open(j)?; } then { println(f.k + g.k); 1 } else { 0 } }
+fn main() { println(both(1, 2)); println(both(3, 9)); println(both(9, 4)); }

@@ -1,0 +1,7 @@
+#lang own
+type Tx = Tx(id);
+must Tx by commit;
+fn commit(t) { println(t.id); drop(t); }
+fn may(k) { if k < 0 { fail } }
+fn go(k) { try { let t = Tx(1); may(k)?; } then { commit(t); 1 } else { 0 } }
+fn main() { println(go(1)); println(go(0 - 1)); }

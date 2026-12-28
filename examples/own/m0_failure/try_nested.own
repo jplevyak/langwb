@@ -1,0 +1,8 @@
+#lang own
+# An attempt inside one that fails later is undone with it.
+type Stack = Stack(items, n);
+type List = Nil | Cons(head, tail);
+fn push(s, x) { if s.n == 3 { fail } else { s.items = Cons(x, s.items); s.n = s.n + 1; } }
+fn push_two(s, x) { try { push(s, x)?; push(s, x + 1)?; } then { 1 } else { 0 } }
+fn push_four(s, x) { try { push_two(s, x); push(s, x + 2)?; push(s, x + 3)?; } then { 1 } else { 0 } }
+fn main() { let s = Stack(Nil, 0); println(push_four(s, 1)); println(s.n); println(push_two(s, 7)); println(s.n); }

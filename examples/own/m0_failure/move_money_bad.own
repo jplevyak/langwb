@@ -1,0 +1,10 @@
+#lang own
+type Acct = Acct(name, n);
+type File = File(k);
+drop File(k) { println(k) }
+fn may(k) { if k < 0 { fail } }
+fn prints(k) { try { println(k); may(k)?; } then { 1 } else { 0 } }
+fn moves(f, k) { try { drop(f); may(k)?; } then { 1 } else { 0 } }
+fn locks(m, k) { try { lock m as x { x.n = k; } may(k)?; } then { 1 } else { 0 } }
+fn unmarked(k) { try { may(k); } then { 1 } else { 0 } }
+fn main() { println(prints(1)); println(moves(File(1), 1)); println(locks(mutex(Acct("a", 1)), 2)); println(unmarked(1)); }

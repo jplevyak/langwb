@@ -4,8 +4,8 @@
 > fails, what it wrote is put back, and the program goes on as if it had
 > not been tried. What can't be put back is an error before it runs.
 >
-> **Status: a plan (2026-12-27).** Nothing is built. §1 is what programs
-> run today showed.
+> **Status: M0, the spike, is done (2026-12-27): the step goes on.** Nothing
+> is in `own.lang` yet. The answers are in §9; §4 is the design after them.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -50,9 +50,9 @@ fn move_money(a, b, k) {
 | the program above, by hand | right | a target program, and what the step must beat |
 | save a list with `copy`, put it back on failure | right | saving by copying works for plain values |
 | the same for a field with a `drop` (`File`) | `close a` printed **twice** | a value with a `drop` can't be saved by copying (§3) |
-| a function giving a number or `Failed` | `match` rejects it | failure can't be a value beside the result (§4) |
+| a function giving a number or `Failed` | `match` rejects it | the result needs a wrapper: `Ok(v)` or `Failed` (§4) |
 | `analysis_effect_*` on a call that prints | **0 effects** (`analysis_is_pure`: false) | output isn't visible as an effect; new workbench work (§3) |
-| 2000 attempts on a list that grows to 2000 | 65 ms with copies, 2 ms without | copying everything is too slow for large values (§5) |
+| 2000 attempts on a list that grows to 2000 | 65 ms with copies, 2 ms without; 2 ms saved by sharing it (rule 8) | share what can be shared, copy the rest (§4) |
 
 Also `if { let a = f(); a > 0 } { … }` is already a program (a block as the
 test), so the form needs a word of its own.
@@ -102,48 +102,62 @@ Here it is an error, so the question doesn't arise.
 
 ## 4. How It Works
 
-**Leaving.** Own has no unwinding, and this adds none. `fail` sets a flag and
-gives a value that is never used (as `match_failure()` has no type today).
-After a call with `?`, the flag is tested, and the rest of the block goes in
-the branch where it is clear:
+**Leaving.** Own has no unwinding, and this adds none. A function whose own
+body has a `fail` or a `?` outside a `try` returns a hidden variant,
+`OwnOk(v)` or `OwnFailed`, and `?` is a `match` on it with the rest of the
+block in its arm:
 
 ```text
-{ let a = f(x)?; g(a) }   →   { let a = f(x); if <failed> { <no value> } else { g(a) } }
+{ let a = f(x)?; g(a) }   →   match f(x) { OwnFailed => OwnFailed, OwnOk(a) => OwnOk(g(a)) }
 ```
 
-Every scope then ends in the ordinary way, so drops, drop flags and frees are
-those Own already writes. This is how a nested `match` is lowered. The flag is
-per thread, so a task's `try` doesn't see another's.
+That is what a program writes by hand today, so moves, drops, frees, borrows
+and rule 13 need nothing new. Which functions these are is seen in their
+text; which *calls* reach one is known by the type of the result, so it works
+through closures and parameters too. A call whose result may be an `OwnOk`
+with no `?` is the error of §2.
 
-**Undoing.** Ownership makes this simple: a value has one owner, so what a
-`try` can change is what it names, and what it reaches from there. Before the
-`try`, each outside place it may write is saved in a hidden variable; on
-failure the saved value is put back, and on success dropped. Nested `try`s
-need nothing special: the outer one saved first.
+It costs an allocation and a free for each call that succeeds, about 35 ns.
+`OwnFailed` is a constant.
 
-**Who may fail.** `fail` writes a hidden object, as a lock reads its mutex,
-so "may fail" is an effect like any other and comes through calls by itself.
+**Undoing.** A value has one owner, so what a `try` can change is what it
+names, and what it reaches from there. Before the `try`, each outside place
+it may write is saved in a hidden variable; on failure the saved value is put
+back, and on success dropped. A place is saved the cheapest way it can be:
 
-## 5. Open Questions (for M0)
+| The field or variable written holds | Saved by |
+|---|---|
+| numbers, booleans, strings | its value |
+| records nothing writes, with no `drop` (rule 8) | one more holder: no copy |
+| other records that can be copied | `copy` |
+| anything else | not saved: rule 14's error |
 
-1. **Which places to save.** `analysis_effect_*` gives the type and group
-   written, not the field, though the analysis has it. Does the parameter's
-   mode plus a new `analysis_effect_field` give "`a.n`", not "all of `a`"?
-   This decides whether the step is worth doing: saving a whole list to
-   change its count would be useless.
-2. **Does the unused value stay unused?** A result with no type on the
-   failing path must not be dropped, counted or freed. Drop flags may be
-   needed where none are now.
-3. **Seeing output.** An effect for "does I/O", or a reason from
-   `analysis_is_pure`. It should be general: the roadmap's `total` and
-   `never_panics` need the same facts.
-4. **A `drop` that prints,** for a value the `try` made: allow it, as Rust
-   does, or count it as output? Allowing seems right: the file was opened, so
-   it should close.
-5. **Does `?` fit the grammar** only after a call, and `try`, `then`, `fail`
-   as reserved words? (No example uses them as names.)
+Nested `try`s need nothing special: the outer one saved first.
+
+**Which places.** A new query, `analysis_effect_fields(n, i)`, gives the
+fields effect `i` writes. With the groups an outside variable may be
+(`analysis_value_group`), that names `a.n`, or `b.from.n` through a call that
+is given `b`.
+
+**Output.** Another, `analysis_call_primitives(n, direct)`, names the impure
+primitives a call may reach (`println`), or that its targets call themselves.
+
+## 5. Open Questions
+
+Those M0 was for are answered in §9. Left for the milestones:
+
+1. **`?` in a loop or inside an expression.** `while c { f()?; }` has to leave
+   the loop, which a `match` around the rest of a block doesn't do: M1 needs a
+   variable the loop's test reads. `g(f()?)` can be bound first. Until then
+   each is an error that says so.
+2. **A path through a recursive type.** For a node deep in a tree the place
+   isn't one field but any, so the whole tree is saved. Is that often enough
+   to matter?
 
 ## 6. Target Programs (Written First)
+
+In [`examples/own/m0_failure/`](../examples/own/m0_failure/). They parse with
+M0's grammar and don't run yet.
 
 | Program | Expected |
 |---|---|
@@ -160,22 +174,19 @@ so "may fail" is an effect like any other and comes through calls by itself.
 
 | | Work | Done when |
 |---|---|---|
-| **M0** | A spike on §5's questions; the target programs; `move_money` lowered by hand as §4 says | questions 1 and 2 are answered, and the step goes on or stops |
-| **M1** | `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
-| **M2** | Undo for variables, fields and cells of plain values | `move_money.own`, `parse.own` and `try_nested.own` run |
+| **M0** (done) | A spike on five questions (§9); the target programs; `move_money` lowered by hand as §4 says | questions 1 and 2 are answered, and the step goes on or stops |
+| **M1** | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
+| **M2** | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
 | **M3** | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
 | **M4** | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
 
-M1 is worth having alone: failure without a result type to `match`. If M0
-finds that places can't be named closely enough, the step stops there, with
-every outside write in a `try` an error.
+M1 is worth having alone: failure without a result type to `match`.
 
 ## 8. Left Out
 
 - **An undo log** (record each write as it happens): it costs only what is
   written, but an old value would have to be kept alive through every move
-  and free until the attempt ends. Look again if copying proves too slow in a
-  real program.
+  and free until the attempt ends. Sharing covers most of what it would save.
 - **Choice and backtracking:** a `try` fails once and doesn't ask for another
   answer.
 - **Failing comparisons** (Verse's `x > 0` fails or gives `x`): Own's
@@ -185,3 +196,43 @@ every outside write in a `try` an error.
   are Own's answer.
 - **minilang and MLite:** they share objects freely, so what an attempt can
   change isn't known from its names.
+
+## 9. M0: What the Spike Found
+
+1. **Which places to save: yes, closely enough.** With the query of §4 in a
+   scratch build, `withdraw(&mut a, 5)` writes `Acct.n`, in the group of `a`
+   and not of another account; `push(&mut s, 1)` writes `Stack.{items n}`;
+   and `pay(&mut b, 1)`, which passes `b.from` and `b.log` on, writes those
+   two and not `b.to`. The analysis already had the field at each write; it
+   was left out of the summary. (Two accounts made at one place are one
+   group: both are then saved, which costs a number each.)
+2. **The unused value: there is none.** The first design had `fail` set a
+   flag and give a value with no type. It doesn't work: the analysis copies a
+   function by its callers, and in a copy that always fails nothing it returns
+   has a type, an error wherever the result goes. `void` is a type and no
+   better. The hidden variant of §4 has none of this. Written by hand in
+   today's Own, results that are records with a `drop`, numbers and strings,
+   and failures through two functions, all print the right thing, with and
+   without the oracle, each file closing once. A must-use value lost to a
+   failure is already rule 13's error: `'t' may not be finished`.
+3. **Seeing output: yes.** The purity pass knows which primitives a function
+   calls; per contour and through calls, a call of a function that calls one
+   that prints says `println`.
+4. **A `drop` that prints** is allowed, for a value the `try` made.
+5. **The grammar fits.** `try`, `then` and `fail` as reserved words and `?`
+   after an expression leave the output of all 69 programs in
+   `examples/own/` unchanged. A `try`'s block needs items of its own, as a
+   `scope`'s has: it may end in a `let`, whose name `then` uses.
+
+**Bugs in today's Own,** found on the way and to be fixed before M2 (FV-3 before M1). None
+gives a wrong answer; the first two are in what saving by sharing does.
+
+- **FV-1. A leak.** `let l = Cons(1, Nil); let old = l; l = Cons(2, l);`
+  leaves one record unfreed; so does the same through a field.
+- **FV-2. A false alarm in the oracle.** `let old = s.items; push(s, 2);` is
+  right and runs, but `OWN_ORACLE=1` stops it: `a shared value written:
+  's.items'`.
+- **FV-3. A leak of strings.** With `type Res = Ok(v) | Failed;`, a string
+  taken out of an `Ok` isn't freed when another `Ok` in the program holds a
+  number or a record. It matters more here, where every result that can fail
+  is one type.
