@@ -306,6 +306,9 @@ gives a call that passes it one.
   one (a list, a closure never called), and a `drop(t)` in another function.
 - It is by constructor: with `type Conn = Open(fd) | Closed(why)`,
   `must Open by close;` asks nothing of a `Closed`.
+- It never assumes that a loop runs: a `Tx` that only a loop finishes may
+  still be there after it, even after `while i < 2` with `i` 0. Finish it
+  after the loop (`match v { Some(t) => commit(t), None => 0 }`).
 - Functions that pass, hold or return a `Tx` declare nothing. A value moves
   out of what holds it with `match` or `replace`, as any other.
 - A `drop Tx(id) { ... }` still runs, at that `drop(t)`.

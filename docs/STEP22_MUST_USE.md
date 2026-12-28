@@ -428,6 +428,11 @@ soon as it was made.
 - **The tester's false errors, sorted.** `own_must_random.py` counts apart one
   that is accepted once the branches that can't run are cut (`if c1 > 0 { if
   c1 > 0 { .. } else { this } }`): the rule doesn't try to see them.
+- **Loops, sorted too (after Step 24).** About one program in a hundred was
+  still counted `false`: a loop finished a value and left `None`, and the
+  variable was dropped after it. The error is right, as the rule never
+  assumes that a loop runs. The tester now writes such a loop out as its two
+  turns, and counts it apart if that is accepted.
 
 **M3's result** (before MU-19 to MU-21 were fixed; after them, below).
 `tests/own_must_random.py` writes random functions that make,

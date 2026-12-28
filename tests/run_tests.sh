@@ -6785,6 +6785,7 @@ flag|1 5 0|fn main() { let t = Tx(1); if t.id > 0 { commit(t); t = Tx(5); } else
 id|1 0|fn main() { commit(id(Tx(1))); 0 }
 list|1 2 0|fn all(l) { match l { Nil => 0, Cons(h, t) => { commit(h); all(t) } } } fn main() { all(Cons(Tx(1), Cons(Tx(2), Nil))); 0 }
 loop|0 1 2 0|fn main() { let i = 0; while i < 3 { let t = Tx(i); commit(t); i = i + 1; }; 0 }
+loopafter|1 0|fn f(n) { let v = Some(Tx(1)); let i = 0; while i < n { match v { Some(t) => commit(t), None => 0 }; v = None; i = i + 1; }; match v { Some(t) => commit(t), None => 0 }; 0 } fn main() { f(2); 0 }
 mainconst|1 0|fn main() { let t = Tx(1); if 1 > 2 { println(5); } else { commit(t); }; 0 }
 mixed|2 3 0|fn main() { let a = Box(1, 2); let b = Box(Tx(3), 2); println(a.w); match b { Box(v, w) => commit(v) }; 0 }
 mixed2|3 0|fn main() { let a = Box(1, 2); drop(a); let b = Box(Tx(3), 2); match b { Box(v, w) => commit(v) }; 0 }
@@ -6842,6 +6843,7 @@ helper|11:17: error: this drop doesn't finish 't': a Tx must go to commit or rol
 ignored|11:28: error: this value is dropped after the call to 'z', which doesn't finish it: a Tx must go to commit or rollback (rule 13)|fn z(t) { 0 } fn main() { z(Tx(1)); 0 }
 list|11:16: error: 'l' may be dropped with a Tx in it, which must go to commit or rollback (rule 13)|fn main() { let l = Cons(Tx(1), Nil); println(3); 0 }
 loop|11:41: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let i = 0; while i < 3 { let t = Tx(i); i = i + 1; }; 0 }
+loopempty|11:14: error: 'v' may be dropped with a Tx in it, which must go to commit or rollback (rule 13)|fn f(n) { let v = Some(Tx(1)); let i = 0; while i < n { match v { Some(t) => commit(t), None => 0 }; v = None; i = i + 1; }; 0 } fn main() { f(2); 0 }
 loopmove|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); let i = 0; while i < 2 { if i == 5 { commit(t); t = Tx(2); } else { 0 }; i = i + 1; }; 0 }
 main|11:0: error: main's result may hold a Tx, which nothing finishes: it must go to commit or rollback (rule 13)|fn main() { Tx(1) }
 match|11:16: error: 't' may not be finished: a Tx must go to commit or rollback (rule 13)|fn main() { let t = Tx(1); match t.id { 1 => commit(t), _ => println(5) }; 0 }

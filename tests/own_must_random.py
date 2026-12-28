@@ -19,6 +19,10 @@ for the same program with the line (an error's line says which function).
             the same, but accepted once the branches that can't run are cut:
             `if c1 > 0 { if c1 > 0 { .. } else { this } }`. The rule doesn't
             try to see that one condition repeats another
+  false, loop that always runs
+            the same, but accepted once each loop is written out as its two
+            turns. The rule never assumes a loop runs, so a value that only a
+            loop finishes may still be there after it
   broken    the compiler or the program failed in some other way: a bug
 
 Exits 1 if anything is missed, broken or stopped by the oracle.
@@ -241,6 +245,18 @@ def cut(text, known=None):
     return "".join(out) + text[i:]
 
 
+def unroll(text):
+    """`text` with each loop (they all run twice) as two blocks."""
+    m = re.search(r"\bwhile (\w+) < 2 (?={)", text)
+    if not m: return text
+    d = 0
+    for e in range(m.end(), len(text)):
+        d += (text[e] == "{") - (text[e] == "}")
+        if d == 0: break
+    turn = f"{{ {unroll(text[m.end() + 1:e])} 0 }}"
+    return text[:m.start()] + f"{turn}; {turn}" + unroll(text[e + 1:])
+
+
 def program(funs, must):
     """The text, and each line's function (0-based lines after the head)."""
     head = HEAD % (MUST if must else "")
@@ -345,11 +361,14 @@ def main():
                 if real.get(k) is None: note("broken", [k], "did not run", text)
                 elif errs[k] and real[k] == "ok":
                     alone, what = {k: funs[k]}, "false"
-                    less = {k: funs[k][:-1] + [cut(funs[k][-1])]}
-                    if less != alone:
-                        plain = [run(f"c{i}", program(x, False)[0]) for x in (alone, less)]
-                        if plain[0][:2] != plain[1][:2]: note("broken", [k], "cutting branches changed what it does", program(less, False)[0])
-                        elif run(f"c{i}", program(less, True)[0])[:2] == plain[0][:2]: what = "false, impossible branch"
+                    f, plain = funs[k][-1], None
+                    for why, g in (("impossible branch", cut(f)), ("loop that always runs", unroll(cut(f)))):
+                        less = {k: funs[k][:-1] + [g]}
+                        if less == alone: continue
+                        plain = plain or run(f"c{i}", program(alone, False)[0])
+                        if run(f"c{i}", program(less, False)[0])[:2] != plain[:2]:
+                            note("broken", [k], f"rewritten for '{why}', it does something else", program(less, False)[0]); break
+                        if run(f"c{i}", program(less, True)[0])[:2] == plain[:2]: what = f"false, {why}"; break
                     note(what, [k], errs[k][0], program(alone, True)[0])
                 elif not errs[k] and real[k] != "ok": note("missed", [k], real[k], program({k: funs[k]}, True)[0])
                 else: note("right, accepted" if real[k] == "ok" else "right, rejected", [k], "", "")
