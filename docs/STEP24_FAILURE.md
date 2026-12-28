@@ -6,7 +6,8 @@
 >
 > **Status: done, M0 to M4 (2026-12-27).** `try`, `fail` and `?` work, a
 > failure undoes what was changed, and what can't be undone is an error. §9 to
-> §13 say what was found and built. Left open: `?` in a loop or an expression.
+> §13 say what was found and built. Left open: `?` in a loop or an expression,
+> planned in §14.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -422,3 +423,102 @@ Found on the way:
 fail, are passed on, and are used in nested `try`s: 290 programs with
 M4's checker, none with a wrong state, and 140 more once FV-13 was fixed, with
 every closure and box counted too: none wrong, none leaking.
+
+## 14. Plan: `?` in an Expression and in a Loop (M5, M6)
+
+**Status: planned, nothing built.** Today each is an error that says what to
+write instead: `let a = f(x)?;` first, or the loop's body in a function. Both
+are common in ordinary code:
+
+```text
+fn sum(s) { term(s)? + term(s)? }
+while more(s) { l = Cons(item(s)?, l); }
+```
+
+What already works: `f(x)?` as a statement, a `let`'s or an assignment's whole
+value, a block's last value, and in the branches of an `if` or a `match`.
+
+### What was tried
+
+By hand, as the source Own would have after expansion:
+
+| Tried | Result |
+|---|---|
+| A loop with a hidden flag its test reads, for a body that changes numbers or makes values with a `drop` | right: the failing turn's values are dropped once |
+| The same, where a turn that fails first uses up an outside value (`rollback(t); fail`) | **wrong error:** `'t' was moved into 'rollback' in an earlier iteration of the loop` |
+| The loop as a local `fn` that calls itself | 3,000,000 turns run; the outside value is still an error, and each variable the loop assigns goes to a heap box |
+| A loop without `?` in a `try` that fails after it | right: numbers, strings, a list and a record's field are put back |
+| Every operand bound to a name first | **wrong errors:** `let t = x` moves an `x` that the call would only have read, and `let t = &x` keeps a borrow across the next operand |
+
+### M5: in an expression
+
+`g(a, f(x)?, b)` becomes `{ let __v1__ = f(x)?; g(a, __v1__, b) }`, with what §4
+does for a `let`. Operands run left to right today and must still, so those
+before the last `?`:
+
+- **stay where they are** if they are a literal, a name, `&name`, `&mut name`, or
+  a field path from a name: they do nothing, and binding them is what gave the
+  wrong errors above;
+- **are bound first, in order,** if they do something (a call, a constructor).
+
+A name that stays is read after the `?` instead of before. That differs only if
+the later operand changes it, as in `n + bump(&mut n)?`. Where the later operand
+assigns the name, lends it with `&mut`, or calls a closure that assigns it, it is
+an error: name the value first.
+
+This covers calls, constructors, operators, `not`, a field's value (`b.n = f()?`), an
+`if`'s test and what a `match` looks at. The right side of `and` and `or` may not
+run, so they become the `if` they stand for before this.
+
+### M6: in a loop
+
+```text
+while c { S }   =>   { let __stop__ = 0;
+                       while if __stop__ == 0 { c } else { false } { S' }
+                       if __stop__ == 0 { rest } else { failed } }
+```
+
+`S'` is `S` where a failure does `__stop__ = 1` and skips the rest of the turn.
+`c` may have a `?` too. Nothing changes for a loop without one.
+
+The expansion is the small part. **The checker has to know that such a path
+leaves the loop:**
+
+- What it moves isn't carried to the next turn, nor to `rest`. It joins the
+  failing side of the `if` after the loop, and only that.
+- So `rollback(t); fail` in the loop and `commit(t)` after it are each the one
+  use of `t`. Two failing paths of which one forgets `t` are still rule 13's
+  error.
+- A value with a `drop` that a failing path uses up needs the drop flag a value
+  moved in one branch gets now.
+
+This is where a mistake would be a use after free and not a wrong error, so the
+exits are followed only for the `__stop__` that Own writes itself, and the oracle
+checks every test program.
+
+Rule 14 needs nothing new: a `try` already looks into loops.
+
+### Milestones
+
+| | Work | Done when |
+|---|---|---|
+| **M5** | `?` in an expression | `parse.own` is written without a name for each step; each kind of operand is tested for its order; the wrong errors above don't come back |
+| **M6a** | `?` in a loop, for bodies that use up nothing outside; one that does is an error that says so | a parser that collects a list in a loop runs, also in a `try` that then fails |
+| **M6b** | Paths that leave a loop, in the checker | the hand-written loops above with `rollback(t)` run; forgetting `t` on one path is an error |
+| **M6c** | Random programs: `own_undo_random.py` with loops and nested `?`, `own_must_random.py` with loops left by a failure | several hundred, none wrong or leaking |
+
+M5 is useful alone and doesn't touch the checker. M6a is too, if M6b turns out
+harder than it looks. `ifa` shouldn't need a change for any of them.
+
+### Left out
+
+- **`?` that leaves a `lock` or a `scope`:** still an error. The lock would have to
+  be let go of, and the tasks waited for, on the way out.
+- **`break` and `continue`:** M6b would make them easy (a second hidden flag), but
+  Own doesn't have them, and this doesn't need them.
+
+### Decided (2026-12-28)
+
+1. **`n + bump(&mut n)?` is an error,** not the old value of `n`: that is right for a
+   number, but for a record it would need a copy that the program doesn't show.
+2. **M6a before M6b,** separately: M6a alone covers a loop that parses or adds up.
