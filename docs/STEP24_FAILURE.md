@@ -567,12 +567,28 @@ M5:
   calls of the closure (`g(5); println(len(&l)); g(5)`) is an error, as it was
   when the closure read it first: make a new closure after the read.
 
-Two more are open. The same programs go wrong if the closure reads the variable
-too:
+Testing those found three more, all fixed. The programs went wrong if the closure
+only read the variable too:
 
-- **FV-24, open: a local `fn` is not seen to borrow what it captures**: `let r =
-  &l; fn g(k) { l = File(k); } g(8); println(r.k)` reads freed memory.
-- **FV-25, open: nor is a closure given to a call along with a borrow** of what it
-  changes: `two(|k| { l = File(k); 0 }, &l)`.
+- **FV-24: a local `fn` was not seen to have its captures.** One that borrows a
+  variable could outlive it, or have it moved or changed (`let r = &l; fn g(k) { l =
+  File(k); } g(8); println(r.k)`), and what one takes was dropped twice. It is
+  checked, and dropped, as the closure it is. A closure that calls another one
+  borrows what that one does, a `let`'s too.
+- **FV-25: nor was a closure in a call compared with the call's other
+  arguments**: `two(|k| { l = File(k); 0 }, &l)`.
+- **FV-26: a variable assigned after a closure took it was the closure's too**
+  (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
+  which was then dropped again. It is an error while the closure may be called.
+
+One is open:
+
+- **FV-27, open: a list a closure makes for a call is not freed**:
+  `let g = |k| Cons(k, l); len(g(3))` leaks what `g` gave; `let z = g(3); len(z)`
+  does not.
+
+`tests/own_closure_random.py` writes programs of closures and local `fn`s that
+assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
+four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if` and `match`.

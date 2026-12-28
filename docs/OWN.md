@@ -210,6 +210,12 @@ if it never reads it: the variable can't be used between two calls of the
 closure. It may be made while the variable holds no value, if it only assigns
 it, and must leave a value there when it ends.
 
+A `fn` inside a block that names a variable from outside is a closure too, and
+follows the same rules. A closure that calls another borrows what that one
+does. A closure made in a call's argument can't change what another argument
+borrows. A variable a closure took can be assigned again once the closure is
+used up, not before.
+
 ### Drops
 
 A type may say what dropping one of its values does:
