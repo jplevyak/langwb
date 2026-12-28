@@ -7273,6 +7273,108 @@ expect_stdout "s23_last_pass_route" "$(cat "$STG/s23/size2.ml")" $'1\n1\n5\n0'
 got="$(python3 -I tests/pattern_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs 4 --leaks 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s23_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 
+# Step 24 (docs/STEP24_FAILURE.md §9): code given a string in one call and a
+# number or a record in another (FV-3, FV-4); a shared value moved on one path
+# (FV-5), and a value moved twice on some paths and not on others (FV-6).
+# Freed memory is overwritten, and every record and string is freed.
+OWN24_TYPES='type B = B(k);
+type F = F(k);
+drop F(k) { println(100 + k) }
+type Res = Ok(v) @ Failed;
+type List = Nil @ Cons(head, tail);
+fn st(k) { str_concat("s", int_to_str(k)) }
+fn peek(x) { 0 }'
+# <name> <expected> <program, @ for |>: built and run, the same under the
+# oracle, with every record and string freed.
+_own24_freed() {
+  local f="$STG/own24_$1" got left oracle
+  printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
+  "$LANGWB" build "$f.own" -o "$f" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$f" 2>/dev/null | tr '\0\n' '? ')" || true
+  left="$(LANGWB_ALLOC_STATS=1 "$f" 2>&1 >/dev/null | grep -aE '^alloc (record|string|partial|error) ' | grep -v 'not_freed=0$' | tr '\n' ' ')" || true
+  oracle="$(OWN_ORACLE=1 "$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
+  if [[ "$got" == "$2 " && "$oracle" == "$2 " && -z "$left" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_$1]: expected '$2', got '$got', oracle '$oracle', left '$left'" >&2; FAIL=$((FAIL + 1)); fi
+}
+own24_freed() { run_test_async _own24_freed "$@"; }
+while IFS='|' read -r name want prog; do own24_freed "mixed_$name" "$want" "$OWN24_TYPES"$'\n'"$prog"; done <<'OWN'
+same|s9 s1 2 103 0|fn f(x) { x } fn main() { let a = f(st(1)); println(st(9)); println(a); println(f(2)); let b = f(F(3)); 0 }
+ok|s9 s1 2 s1 3 103 0|fn f(x) { Ok(x) } fn main() { let s = st(1); let a = f(s); let b = f(2); let c = f(F(3)); println(st(9)); println(a.v); println(b.v); println(s); println(c.v.k); 0 }
+dropped|s0 s1 0|fn f(x) { drop(x); 0 } fn main() { let a = st(1); f(a); println(st(0)); println(a); f(B(2)); 0 }
+passed_on|s9 s1 2 3 102 0|fn h(x) { Ok(x) } fn g(x) { h(x) } fn f(x) { g(x) } fn a(k) { let s = st(k); f(s) } fn main() { let r = a(1); let q = f(F(2)); let n = f(3); println(st(9)); println(r.v); println(q.v.k); println(n.v); 0 }
+recursive|s1 2 s9 s1 0|fn rep(x, n) { if n == 0 { x } else { rep(x, n - 1) } } fn main() { let s = st(1); println(rep(s, 5)); let b = rep(B(2), 4); println(b.k); println(st(9)); println(s); 0 }
+renamed|s1 2 0|fn f(x) { let y = x; y } fn g(x) { f(x) } fn main() { let r = g(st(1)); println(r); let q = g(B(2)); println(q.k); 0 }
+matched|s0 s1 s1 103 0|fn f(x) { peek(x); Cons(x, Nil) } fn main() { let a = st(1); let r = f(a); println(st(0)); println(a); match r { Nil => 0, Cons(v, t) => { println(v); 0 } }; f(B(2)); f(F(3)); 0 }
+one_path|s0 s0 s4 s4 0|fn f(x, c) { if c > 0 { Ok(x) } else { Failed } } fn main() { let i = 0; while i < 2 { f(B(7), i); let s = st(4); let a = f(s, i); println(st(0)); if i > 0 { match a { Ok(v) => { println(v); 0 }, Failed => 0 }; println(s); 0 } else { 0 }; i = i + 1; }; 0 }
+constant|s0 s9 s0 s9 0|fn f(x, c) { drop(x); 0 } fn main() { let i = 0; while i < 2 { let a = st(9); f(a, i); println(st(0)); println(a); f(B(8), 1); i = i + 1; }; 0 }
+handle|1 4 s2 9 0|fn f(x) { x } fn a(k) { let c = shared(k); f(c) } fn main() { let r = a(1); let n = f(4); let s = f(st(2)); let z = shared(9); println(get(r)); println(n); println(s); println(get(z)); 0 }
+shared_one_path|5 50 6 50 6 0|fn f(x, c) { if c > 0 { Ok(x) } else { Failed } } fn main() { let i = 0; while i < 2 { let b = B(5 + i); let r = f(b, i); let z = B(50); println(b.k); println(z.k); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; i = i + 1; }; 0 }
+unreached_move|112 s0 s9 112 s0 s9 0|fn f(x, c) { if c > 0 { Failed } else { let y = if c > 0 { x } else { x }; Ok(y) } } fn main() { let i = 0; while i < 2 { f(F(12), i); let a = st(9); f(a, 1); println(st(0)); println(a); i = i + 1; }; 0 }
+never_moved|174 5 175 5 0|fn f(x, c) { if c > 0 { peek(x); if c > 1 { Ok(x) } else { Failed } } else { Failed } } fn main() { let i = 0; while i < 2 { let r = f(F(74 + i), 1); let z = B(5); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; println(z.k); i = i + 1; }; 0 }
+kept_by_other_calls|12 112 112 0|fn f(x, c) { if c > 0 { Failed } else { Ok(x) } } fn main() { let i = 0; while i < 2 { let a = F(12); let r = f(a, i); if i == 0 { match r { Ok(v) => { println(v.k); 0 }, Failed => 0 } } else { drop(r); 0 }; let b = B(66); let q = f(b, 1); match q { Ok(v) => { println(v.k); 0 }, Failed => 0 }; i = i + 1; }; 0 }
+moved_twice|86 0|fn f(x, c) { if c > 1 { Ok(x) } else { if c > 5 { Ok(x) } else { Failed } } } fn main() { let i = 0; while i < 3 { let r = f(B(84 + i), i); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; i = i + 1; }; 0 }
+moved_twice_drop|100 101 86 186 0|fn f(x, c) { if c > 1 { Ok(x) } else { if c > 5 { Ok(x) } else { Failed } } } fn main() { let i = 0; while i < 3 { let r = f(F(if i > 1 { 86 } else { i }), i); match r { Ok(v) => { println(v.k); 0 }, Failed => 0 }; i = i + 1; }; 0 }
+OWN
+# (FV-7) A function with many `match`es in a row: the list of its moves doubled
+# at each, and the compiler ran out of stack.
+{ printf '#lang own\ntype Res = Ok(v) | Failed;\nfn f(x, c) { if c > 0 { Ok(x) } else { Failed } }\ntype B = B(k);\nfn main() { let i = 1;\n'
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do printf 'let r%s = f(B(%s), i); match r%s { Ok(v) => { println(v.k); 0 }, Failed => 0 };\n' $n $n $n; done; printf '0 }\n'; } > "$STG/own24_many.own"
+got="$("$LANGWB" "$STG/own24_many.own" 2>&1 | tr '\n' ' ')" || true
+if [[ "$got" == "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 0 " ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s24_many_matches]: got '${got:0:300}'" >&2; FAIL=$((FAIL + 1)); fi
+got="$(python3 -I tests/own_mixed_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_mixed_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+
+# M1: `fail`, `f(x)?` and `try`: right, the same under the oracle, and every
+# record and string freed.
+while IFS='|' read -r name want prog; do own24_freed "try_$name" "$want" "$prog"; done <<'OWN'
+field_then|41 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); try { let v = half(a.n)?; } then { a.n = v + 40; } println(a.n); 0 }
+fnin|3 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { fn d(x) { x + 1 } let a = half(k)?; d(a) } fn main() { try { let v = g(4)?; } then { println(v); } 0 }
+ifs|1 2 4 -1 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { if k > 3 { may(5 - k)?; } let x = if k > 1 { half(k)? } else { 1 }; let y = 0; y = half(k)?; x + y } fn main() { let i = 0; while i < 8 { println(try { let v = g(i)?; } then { v } else { 0 - 1 }); i = i + 2; } 0 }
+local|7 11 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { try { let a = Acct(1, 2); a.n = a.n + 5; let x = a.n; x = x + 1; may(0 - 1)?; } then { println(a.n) } else { println(7) } try { let a = Acct(1, 2); a.n = 5; let x = a.n; x = x + 1; may(x)?; } then { println(a.n + x) } 0 }
+match|4 9 8 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } type O = S(v) @ N; fn g(o) { match o { S(v) => { let a = half(v)?; a + 1 }, N => fail } } fn main() { try { let x = g(S(6))?; } then { println(x); } try { let x = g(N)?; } then { println(x); } else { println(9); } try { let x = g(S(60))?; } then { println(x); } else { println(8); } 0 }
+mixed|none 100 none s1 1 101 7 0|type File = File(k); drop File(k) { println(100 + k) } fn or_fail(v, c) { if c > 0 { v } else { fail } } fn main() { let i = 0; while i < 2 { try { let a = or_fail(str_concat("s", int_to_str(i)), i)?; } then { println(a); } else { println("none"); } try { let b = or_fail(File(i), i)?; } then { println(b.k); } else { println("none"); } try { let c = or_fail(7, i)?; } then { println(c); } i = i + 1; } 0 }
+must|5 1 -6 0 0|type Tx = Tx(id); must Tx by commit, rollback; fn commit(t) { println(t.id); drop(t); } fn rollback(t) { println(0 - t.id); drop(t); } fn may(k) { if k < 0 { fail } } fn go(t, k) { try { may(k)?; } then { commit(t); 1 } else { rollback(t); 0 } } fn main() { println(go(Tx(5), 1)); println(go(Tx(6), 0 - 1)); 0 }
+nested|12 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { println(try { let a = half(4)?; let b = try { let c = half(40)?; } then { c } else { a + 10 }; may(b - 11)?; } then { b } else { 0 }); 0 }
+noelse|0 0 4 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { println(try { half(4)?; }); println(try { half(40)?; }); println(try { let a = half(8)?; } then { a } else { 0 - 1 }); 0 }
+outer|-1 0 1 3 4 -1 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { try { may(k)?; } then { half(k)? } else { may(k + 2)?; 50 } } fn main() { let i = 0 - 3; while i < 13 { println(try { let v = g(i)?; } then { v } else { 0 - 1 }); i = i + 3; } 0 }
+rec|75 0 0|fn dn(k) { if k == 0 { fail } else { if k == 7 { 70 } else { let r = dn(k - 1)?; r + 1 } } } fn main() { println(try { let v = dn(12)?; } then { v } else { 0 }); println(try { let v = dn(5)?; } then { v } else { 0 }); 0 }
+shadow|6 2 d 102 101 7 102 101 7 0|type File = File(k); drop File(k) { println(100 + k) } fn may(k) { if k < 0 { fail } } fn main() { let a = 7; try { let a = File(1); let b = File(2); let c = 3; may(1)?; let c = c + 1; let d = "d"; } then { c = c + 1; println(a.k + c); println(b.k); println(d); } else { println(a); } println(a); try { let a = File(1); let b = File(2); may(0 - 1)?; } then { println(a.k); println(b.k); } else { println(a); } }
+share|1 2 1 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } type List = Nil @ Cons(h, t); fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn main() { let l = Cons(1, Nil); let i = 0 - 1; while i < 2 { try { let m = Cons(i, l); may(i)?; } then { println(len(m)); } else { println(len(l)); } i = i + 2; } println(len(l)); 0 }
+strings|s2s3 no 0|fn nm(k) { if k > 5 { fail } else { str_concat("s", int_to_str(k)) } } fn main() { try { let a = nm(2)?; let b = nm(3)?; } then { println(str_concat(a, b)); } else { println("no"); } try { let a = nm(2)?; let b = nm(9)?; } then { println(a); } else { println("no"); } 0 }
+then_uses|9 -1 99 101 1 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let i = 0 - 1; while i < 2 { let f = File(i); try { may(i)?; } then { drop(f); } else { println(9); } println(i); i = i + 2; } 0 }
+through|101 -2 4 104 -10 0|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { let a = half(k)?; let f = File(a); may(k - 4)?; f } fn h(k) { let f = g(k)?; f.k = f.k + 1; f } fn main() { let i = 2; while i < 12 { try { let f = h(i)?; } then { println(f.k); } else { println(0 - i); } i = i + 4; } 0 }
+OWN
+while IFS='|' read -r name want prog; do
+  expect_error "s24_try_${name}_bad" "$(printf '#lang own\n%s\n' "$prog" | tr '@' '|')" "$want"
+done <<'OWN'
+unasked|this call of 'half' may fail: write '?' after it|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { half(3); 0 }
+unasked2|this call of 'half' may fail: write '?' after it|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { half(k) } fn main() { println(g(3)); 0 }
+cannot|'?' after a call of 'sq', which can't fail|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn sq(k) { k * k } fn g(k) { let a = sq(k)?; a } fn main() { try { g(3)?; } 0 }
+main|'?' here would leave main: use a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { half(3)?; 0 }
+closure|'?' here would leave a closure|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = @x@ half(x)?; f(1); 0 }
+drop|'?' here would leave a 'drop'|type T = T(k); fn may(k) { if k < 0 { fail } } drop T(k) { may(k)?; println(k) } fn main() { let t = T(1); 0 }
+inner|a '?' inside an expression: give it a name first|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { 1 + half(k)? } fn main() { try { g(3)?; } 0 }
+loop|'?' here would leave a loop|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(k) { while k > 0 { may(k)?; k = k - 1; } } fn main() { try { g(3)?; } 0 }
+assign|'x' is changed in a 'try', which can't undo that yet (rule 14)|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let x = 0; try { x = 1; may(x)?; } println(x); 0 }
+field|'a.n' is changed in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); try { a.n = 1; may(1)?; } println(a.n); 0 }
+call|'a' is changed by 'w' in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn w(a) { a.n = 3; } fn main() { let a = Acct(1, 2); try { w(a); may(1)?; } println(a.n); 0 }
+alias|'b.n' is changed in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn g(a) { try { let b = a; b.n = 7; may(1)?; } } fn main() { let a = Acct(1, 2); g(a); println(a.n); 0 }
+mut|'a' is lent to be changed in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); try { let b = &mut a; b.n = 7; may(1)?; } println(a.n); 0 }
+move|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { drop(f); may(1)?; } 0 }
+move2|'f' is moved in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let f = File(1); try { let g = f; may(1)?; } 0 }
+cellcall|'c' is changed by 's' in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn s(c) { set(c, 5); } fn main() { let c = shared(1); try { s(c); may(1)?; } println(get(c)); 0 }
+cell|is changed in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let c = shared(1); try { set(c, 2); may(1)?; } println(get(c)); 0 }
+clo|'f' is called and changes what it keeps in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); let f = @@ { a.n = 9; 0 }; try { f(); may(1)?; } println(a.n); 0 }
+clo2|'a' is changed by a closure made in a 'try'|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let a = Acct(1, 2); try { let f = @@ { a.n = 9; 0 }; f(); may(1)?; } println(a.n); 0 }
+lock|a 'lock' in a 'try': others could see|type File = File(k); drop File(k) { println(100 + k) } type Acct = Acct(name, n); fn may(k) { if k < 0 { fail } } fn half(k) { if k > 9 { fail } else { k / 2 } } fn main() { let m = mutex(Acct(1, 2)); try { lock m as x { x.n = 3; } may(1)?; } 0 }
+borrow|'q' is a borrow made in the 'try', so 'then' can't use it|type P = P(n); fn may(k) { if k < 0 { fail } } fn main() { let a = P(1); try { let q = &a; may(1)?; } then { println(q.n); } a.n = 2; println(a.n); }
+retborrow|a function that may fail can't return a borrow|type A = A(p); type P = P(n); fn part(o, k) { if k < 0 { fail } else { &o.p } } fn main() { let a = A(P(1)); try { let q = part(&a, 1)?; } then { println(q.n); } a.p.n = 2; println(a.p.n); }
+OWN
+expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
+expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
+expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
+
 wait_for_tests
 
 rm -rf "$STG"

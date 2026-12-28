@@ -311,6 +311,43 @@ gives a call that passes it one.
 - It says that no value is *forgotten*, not that `commit` is reached: a
   program that stops (a division by zero) or never ends finishes nothing.
 
+### Failure: `fail`, `?` and `try`
+
+Code may give up part way (Step 24;
+[`parse_m1.own`](../examples/own/m0_failure/parse_m1.own) is a small parser):
+
+```text
+fn half(k) { if k > 9 { fail } else { k / 2 } }
+fn quarter(k) { let h = half(k)?; half(h)? }
+fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("too big"); } }
+```
+
+- **`fail`** gives up. **`f(x)?`** calls a function that may fail, and gives up
+  if it does. A function with either in its own body may fail; nothing is
+  declared. Calling one without `?` is an error, and so is a `?` after a call
+  that can't fail.
+- **`try { … } then { … } else { … }`**: `then` runs if the first block didn't
+  fail, and can use the names it bound; `else` runs if it did. The value is
+  that branch's, or 0 if either is left out. A failure in `then` or `else`
+  belongs to the code around the `try`.
+- What the first block made is dropped, once, when it fails; on success, what
+  `then` doesn't use is dropped before `then` runs. A must-use value it began
+  has to be finished on that path too (rule 13). `then` and `else` may each
+  use up the same outside value: `then { commit(t); } else { rollback(t); }`.
+- **Rule 14.** What a `try` does before it fails must be possible to undo. Undo
+  is Step 24's M2, so for now the first block can't change, move or drop
+  anything outside it, or `lock` or open a `scope`; each is an error that says
+  so. Not checked yet: printing there, and a `lock` in a function it calls.
+- `?` is a statement, a `let`'s or an assignment's value, a branch's value or a
+  block's last value. Inside an expression (`g(f(x)?)`) or a loop it is an
+  error: name the value first, or put the loop's body in a function or a
+  `try`. No failure leaves `main`, a closure, a task or a `drop`.
+- A function that may fail can't return a borrow, and a name bound to a borrow
+  in the first block can't be used in `then`.
+- A failure isn't a trap: a division by zero still stops the program.
+
+A call that may fail costs an allocation and a free more, about 35 ns.
+
 ### Sharing (rule 8)
 
 A value that nothing in the program writes, nor anything it reaches, and
@@ -578,6 +615,14 @@ program. A `drop(x)` in a function that `must` names (`check core define`
 marks them) leaves none. A marker is analyzed per call, so a `Box(1, 2)`
 isn't blamed for another `Box`'s `Tx`. One that isn't reported has no code
 to run, so it can't go unnoticed.
+
+**Failure** (Step 24). `form_macro`s on `fn`s and `try` rewrite a body that may
+fail before anything else sees it: it returns `OwnOk(v)` or `OwnFailed`, and
+what follows a `?` is the branch where it didn't fail, so the checker and the
+glue meet only calls, `if`s and `let`s. A `try`'s first block gives
+`OwnDone(names)` or `OwnGaveUp`. Each asked call is marked, and
+`own_f_unasked` compares the marks with the types calls give; `own_f_tries`
+walks each first block for rule 14.
 
 **Sharing and tasks** (Step 18). Rule 8 asks the analysis whether a value
 is written (`analysis_is_unwritten`, with the write and the call that

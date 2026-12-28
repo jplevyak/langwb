@@ -1,0 +1,15 @@
+#lang own
+# parse.own as M1 runs it: the position is passed and returned, not written.
+type At = At(v, at);
+fn digit(t, at) {
+  let c = str_slice(t, at, at + 1);
+  if str_eq(c, "1") { At(1, at + 1) } else if str_eq(c, "2") { At(2, at + 1) } else { fail }
+}
+fn char(t, at, c) { if str_eq(str_slice(t, at, at + 1), c) { at + 1 } else { fail } }
+fn sum(t, at) {
+  try { let a = digit(t, at)?; let p = char(t, a.at, "+")?; let b = sum(t, p)?; } then { At(a.v + b.v, b.at) } else { digit(t, at)? }
+}
+fn main() {
+  try { let v = sum("1+2+2x", 0)?; } then { println(v.v); println(v.at); } else { println(0 - 1); }
+  try { let v = sum("x", 0)?; } then { println(v.v); } else { println(0 - 1); }
+}

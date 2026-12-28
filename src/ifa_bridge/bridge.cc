@@ -5311,6 +5311,43 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
             .is_visible = true,
         });
   }
+  // `value_is_string(v)` (FV-4): a value may be a string in one copy of a
+  // function and a number or a record in another, so each copy knows. (A
+  // value that may be either in one copy is an error elsewhere: 0 here.)
+  if (!reg->has("value_is_string")) {
+    reg->register_prim("value_is_string",
+                       PrimitiveHandler{
+                           .transfer =
+                               [](PNode *pn, EntrySet *es) {
+                                 AType *t = make_abstract_type(sym_bool);
+                                 if (pn->rvals.n >= 3 && pn->rvals[2]) {
+                                   AVar *av = make_AVar(pn->rvals[2], es);
+                                   bool any = false, all = true;
+                                   if (av && av->out && av->out->n) {
+                                     for (CreationSet *cs : *av->out) {
+                                       if (!cs || !cs->sym) continue;
+                                       Sym *ty = cs->sym->is_constant && cs->sym->type ? cs->sym->type : cs->sym;
+                                       if (ty == sym_string) any = true;
+                                       else all = false;
+                                     }
+                                     if (!any) t = pdb->fa->type_world.false_type;
+                                     else if (all) t = pdb->fa->type_world.true_type;
+                                   }
+                                 }
+                                 prim_emit_result(pn, es, t);
+                               },
+                           .emit_llvm =
+                               [](PNode *pn, Fun * /*f*/) {
+                                 if (pn->rvals.n < 3 || !pn->rvals[2] || pn->lvals.n < 1) return;
+                                 llvm::Type *t = llvm_emit_type(sym_bool);
+                                 if (!t) t = llvm::Type::getInt1Ty(*TheContext);
+                                 llvm_emit_put_result(pn->lvals[0],
+                                                      llvm::ConstantInt::get(t, pn->rvals[2]->type == sym_string ? 1 : 0));
+                               },
+                           .is_functional = true,
+                           .is_visible = true,
+                       });
+  }
   // FO-40: `closure_is(v, id)`: is `v` a function, or a closure of one,
   // written at node `id` (`analysis_function_id`)? IFA narrows `v` on it
   // (WbCallbacks::narrowing_test), so a branch reads that closure's

@@ -61,8 +61,8 @@ test), so the form needs a word of its own.
 
 - **`fail`** gives up. It has no value, so it fits where any value does.
 - **`f(x)?`** calls a function that may fail; if it does, so does the code
-  around it. A call that may fail with no `?` is an error, and `?` on one
-  that can't is a warning. Which functions may fail is inferred and shown on
+  around it. A call that may fail with no `?` is an error, and so is `?`
+  on one that can't. Which functions may fail is inferred and shown on
   hover; the `?` is so a reader sees where control may leave.
 - **`try { … } then { … } else { … }`** tries the first block. The names it
   binds are visible in `then`, not in `else`. Without `then` or `else`,
@@ -175,7 +175,7 @@ M0's grammar and don't run yet.
 | | Work | Done when |
 |---|---|---|
 | **M0** (done) | A spike on five questions (§9); the target programs; `move_money` lowered by hand as §4 says | questions 1 and 2 are answered, and the step goes on or stops |
-| **M1** | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
+| **M1** (done, §10) | FV-3 (§9). `fail`, `?` and `try`, for attempts that write nothing outside; who may fail, inferred | `parse.own` without its position; an outside write is an error |
 | **M2** | FV-1 and FV-2 (§9). Undo for variables, fields and cells, by value or by sharing | `move_money.own`, `parse.own` and `try_nested.own` run |
 | **M3** | Rule 14 whole, with its messages; copied records; hover | every `_bad` program is rejected; OWN.md |
 | **M4** | Random programs against a run-time check: the state after a failed `try` equals the state before. Closures that may fail | several hundred programs, none wrong or leaking |
@@ -224,8 +224,9 @@ M1 is worth having alone: failure without a result type to `match`.
    `examples/own/` unchanged. A `try`'s block needs items of its own, as a
    `scope`'s has: it may end in a `let`, whose name `then` uses.
 
-**Bugs in today's Own,** found on the way and to be fixed before M2 (FV-3 before M1). None
-gives a wrong answer; the first two are in what saving by sharing does.
+**Bugs in today's Own,** found on the way. FV-1 and FV-2 are to be fixed before M2: they
+are in what saving by sharing does. FV-3 is fixed, and looking into it found
+FV-4 to FV-9: all but FV-7 (a crash of the compiler) gave wrong answers.
 
 - **FV-1. A leak.** `let l = Cons(1, Nil); let old = l; l = Cons(2, l);`
   leaves one record unfreed; so does the same through a field.
@@ -236,3 +237,51 @@ gives a wrong answer; the first two are in what saving by sharing does.
   taken out of an `Ok` isn't freed when another `Ok` in the program holds a
   number or a record. It matters more here, where every result that can fail
   is one type.
+  *Fixed*, with FV-4.
+- **FV-4 (fixed). A string freed while in use,** in code given a string by one
+  call and a number or a record by another (`fn id(x) { x }`,
+  `fn wrap(x) { Ok(x) }`). A call lends a string, which is counted, and gives a
+  record away; where a parameter might be either, the code did what is right
+  for a record, so the string was let go once too often. Now such a function
+  takes a count of a string on entry and owns what it has either way, its
+  drops ask which it is (`value_is_string`), and a place that holds only
+  copied values (strings, handles and numbers) is counted. Of 60 random
+  programs of this shape (`tests/own_mixed_random.py`) 4 were right before, and
+  all are now.
+- **FV-5 (fixed). A shared record freed while in use,** when a function given
+  it moved it on one path and not another: both its drop flag and its count
+  let it go.
+- **FV-6 (fixed). A record freed while in use,** when a parameter was moved
+  on two paths and not on a third: only the last move set its drop flag.
+- **FV-7 (fixed). The compiler ran out of stack** on a function with some 15
+  `match`es or `if`s in a row: the checker's list of moves doubled at each.
+- **FV-8 (fixed). A `drop` run twice,** when a function moves a parameter on a
+  path none of its calls reaches: the callers dropped it, and so did its flag.
+- **FV-9 (fixed). The same between calls,** when one call reaches the move and
+  another doesn't. Now a parameter with a drop flag is its function's in
+  every call, so using the value after such a call is an error.
+
+Left as found, none a wrong answer: a record read straight off a call,
+`f(x).v.k`, is not freed; a closure that returns a string it keeps
+(`fn f(x) { || x }`) leaks it when another use of `f` keeps a record; and
+`OWN_ORACLE=1` refuses `get(r.v)` as `'r.v' is moved out and never put back`.
+
+## 10. M1: What Was Built
+
+`fail`, `f(x)?` and `try`, as §2 has them, in `own.lang` alone.
+`try_owned.own` and `try_tx_bad.own` do what §6 says; `parse_m1.own` is
+`parse.own` with its position passed and returned. Different from the plan:
+
+- **`then` is not inside the attempt.** §4's nesting put it there, where the
+  names are in scope. But then `then { commit(t) } else { rollback(t) }`, the
+  use this is for, is an error: `t` seems used up before the `else`. The
+  attempt's result holds the names `then` uses instead. The price: a name
+  bound to a borrow can't go to `then`, and two names or more cost an
+  allocation each.
+- **`?` on a call that can't fail is an error,** not a warning: what `?`
+  becomes needs a result to look at.
+- **Rule 14 so far:** no outside write or move, directly, through a call, a
+  closure or an alias; no `lock` or `scope` written in the `try`. Left for M3:
+  output, and a `lock` in a function the `try` calls.
+
+Still to do here: hover for "may fail" (M3), `?` in a loop or an expression.

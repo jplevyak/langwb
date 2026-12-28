@@ -711,6 +711,7 @@ all of them).
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
 | `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9). `variant_matches(v, "C")`, with no arity, asks it of a value of any type: a number is no `C`, and not an error (Step 22) |
 | `closure_is(v, id)` | whether `v` is a function, or a closure of one, written at node `id` (`analysis_function_id`); the analysis narrows `v` on it, so a branch can read that closure's captures (`closure_capture(v, k)`). Known at compile time when every value `v` may be agrees |
+| `value_is_string(v)` | whether `v` is a string. Known at compile time in each copy of a function, since one copy never has a value that is a string or something else; code written once for all the copies (Own's drops) asks it |
 
 The runtime library also has an **object side table** for a language's
 run-time checks, which a language binds with `prim … c_call` (Own's oracle
