@@ -1,0 +1,23 @@
+#lang own
+# list: digit (',' digit)*. A `?` in a loop leaves the loop and the function (M6).
+type In = In(text, at);
+type List = Nil | Cons(head, tail);
+fn next(i) { str_slice(i.text, i.at, i.at + 1) }
+fn digit(i) {
+  let k = 0;
+  while str_eq(next(i), int_to_str(k)) == false { if k == 9 { fail } k = k + 1; }
+  i.at = i.at + 1;
+  k
+}
+fn items(i) {
+  let l = Cons(digit(i)?, Nil);
+  while str_eq(next(i), ",") { i.at = i.at + 1; l = Cons(digit(i)?, l); }
+  l
+}
+fn sum(l) { match l { Nil => 0, Cons(h, r) => h + sum(r) } }
+fn show(text) {
+  let i = In(text, 0);
+  try { let l = items(i)?; } then { println(sum(l)); } else { println(0 - 1); }
+  println(i.at);
+}
+fn main() { show("1,2,9"); show("4,5,x"); show(""); 0 }

@@ -6,8 +6,9 @@
 >
 > **Status: done, M0 to M4 (2026-12-27).** `try`, `fail` and `?` work, a
 > failure undoes what was changed, and what can't be undone is an error. §9 to
-> §13 say what was found and built. M5 (2026-12-28) added `?` in an expression;
-> `?` in a loop is planned (M6). §14 has both.
+> §13 say what was found and built. M5 (2026-12-28) added `?` in an expression,
+> and M6a in a loop, if no turn uses up a value from outside it on a path that
+> fails (M6b, planned). §14 has both.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -151,8 +152,8 @@ Those M0 was for are answered in §9. Left for the milestones:
 
 1. **`?` in a loop or inside an expression.** `while c { f()?; }` has to leave
    the loop, which a `match` around the rest of a block doesn't do: M1 needs a
-   variable the loop's test reads. Until then it is an error that says so (§14,
-   M6). `g(f()?)` is bound first (M5, done).
+   variable the loop's test reads. It has one since M6a (§14). `g(f()?)` is bound
+   first (M5).
 2. **A path through a recursive type.** For a node deep in a tree the place
    isn't one field but any, so the whole tree is saved. Is that often enough
    to matter?
@@ -427,9 +428,9 @@ every closure and box counted too: none wrong, none leaking.
 
 ## 14. Plan: `?` in an Expression and in a Loop (M5, M6)
 
-**Status: M5 is built (below); M6 is planned.** `?` in a loop is an error that
-says what to write instead: the loop's body in a function. Before M5 one in an
-expression was too. Both are common in ordinary code:
+**Status: M5 and M6a are built (below); M6b and M6c are planned.** Before, `?` in
+a loop was an error that said what to write instead, the loop's body in a
+function, and so was one in an expression. Both are common in ordinary code:
 
 ```text
 fn sum(s) { term(s)? + term(s)? }
@@ -539,6 +540,21 @@ What the plan didn't have:
 - Leaving out a `?` in an expression (`1 + f(x)`) still gives the older message,
   `invalid operand to '+'`, not "write '?' after it".
 
+### M6a: what was built
+
+In `own.lang` alone; `items.own` reads a list in a loop. What the plan didn't have:
+
+- **A turn that uses up a value and gives it back** (`l = Cons(item(s)?, l)`) would
+  have left `l` moved on the path that fails, if the new list were made first and
+  assigned after. The assignment is made with the list, so that path never moves
+  `l`.
+- **A second `?` around it** (`l = Cons(f(x)?, Cons(g(x)?, l))`), when what the list
+  holds has a `drop`, is still an error: Own can't tell yet that the path moves
+  nothing. Name the parts first.
+- That error, and the one for a turn that uses up an outside value and then fails,
+  says that a turn which a failure ends counts as one with a next.
+- **No record is made for each turn:** a failure sets `__stop__` where it happens.
+
 Older bugs in Own came up, all in programs with no `?` too. Three were fixed with
 M5:
 
@@ -591,4 +607,4 @@ One is open:
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
 four it wrote went wrong.
 
-`tests/own_undo_random.py` now makes `?` in expressions, `if` and `match`.
+`tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.

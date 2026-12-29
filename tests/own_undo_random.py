@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Random Own programs with `try`s that change what is outside them, against a
-model (docs/STEP24_FAILURE.md, M2): after a `try` that fails, every variable,
+model (docs/STEP24_FAILURE.md, M2 and M6): after a `try` that fails, every variable,
 field and cell is as it was. Each program is built and run with freed memory
 overwritten, run under the oracle, and must free every record and string.
 
@@ -186,13 +186,19 @@ class Gen:
                 (d1 if w['a'][1] > m else d2)(w)
             return f'if a.n > {m} {{ {t1} }} else {{ {t2} }}', do
         if kind == 'loop':
-            t, d = self.body(depth + 1, False, loc)
+            # (A failure in it, or in its test, leaves it: M6.)
+            asked = asks and r.random() < .8
+            t, d = self.body(depth + 1, asked, loc)
             i = self.name('i')
+            test = r.choice([f'{i} < 2', f'{i} < mv(2)?', f'mv({k - 2 if k > 1 else "0 - 1"} - {i})? >= 0 and {i} < 2']) if asked else f'{i} < 2'
 
             def do(w):
-                d(w)
-                d(w)
-            return f'let {i} = 0; while {i} < 2 {{ {t} {i} = {i} + 1; }}', do
+                for turn in range(3):
+                    if '>= 0' in test and (k - 2 if k > 1 else -1) - turn < 0:
+                        raise Fail
+                    if turn < 2:
+                        d(w)
+            return f'let {i} = 0; while {test} {{ {t} {i} = {i} + 1; }}', do
         if kind == 'try':
             return self.attempt(depth, asks, loc)
         name, body, may = r.choice(self.funs)

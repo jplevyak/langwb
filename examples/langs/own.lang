@@ -209,9 +209,31 @@ for_syntax own_match_lower => fn(c, k) =>
 type OwnResult = OwnOk(val) | OwnFailed;
 type OwnTry = OwnDone(val) | OwnGaveUp;
 type OwnNames = OwnNames(val, rest);
+# (`k`: 0 in a function, 1 in a `try`; in a loop's body 2n, and in its test
+# 2n + 1: there a failure sets the loop's `__stop<n>__`, M6.)
 for_syntax own_f_ctor => fn(k) => if k == 0 then "OwnOk" else "OwnDone";
-for_syntax own_f_fail => fn(k) => syntax_parse("expr", if k == 0 then "OwnFailed" else "OwnGaveUp");
-for_syntax own_f_ok => fn(k, e) => if k == 0 then syntax_template("expr", "OwnOk($1)", e) else syntax_template("expr", "OwnDone($1)", e);
+for_syntax own_f_fail => fn(k) =>
+  if k >= 2 then syntax_parse("expr", cat3(cat3("{ ", own_f_stop(k / 2), " = 1; "), if k == k / 2 * 2 then "0" else "false", " }"))
+  else syntax_parse("expr", if k == 0 then "OwnFailed" else "OwnGaveUp");
+for_syntax own_f_ok => fn(k, e) =>
+  if k >= 2 then syntax_template("expr", "{ $1; 0 }", e)
+  else if k == 0 then syntax_template("expr", "OwnOk($1)", e) else syntax_template("expr", "OwnDone($1)", e);
+for_syntax own_f_stop => fn(n) => cat3("__stop", int64_to_string(n), "__");
+# `while c { S } rest`, where `c` or `S` may fail (M6):
+#   { let __stop__ = 0; while if __stop__ == 0 { c } else { false } { S };
+#     if __stop__ == 0 { rest } else { failed } }
+# where a failure in `c` or `S` sets `__stop__`, and what follows it is skipped.
+for_syntax own_f_loop => fn(n, rest, k) =>
+  let i = compile_time_get("own_f_loops") + 1 in {
+    compile_time_set("own_f_loops", i);
+    let c = syntax_child(n, 1) in
+    let v = own_f_new(c) in
+    let test = if own_fails(c) then own_f_bind(c, v, v, 2 * i + 1) else c in
+    syntax_replace(
+      syntax_template("expr", "{ let __S__ = 0; while if __S__ == 0 { $1 } else { false } { $2 }; if __S__ == 0 { $3 } else { $4 } }",
+                      test, own_f(syntax_child(n, 2), 2 * i), rest, own_f_fail(k)),
+      "__S__", syntax_parse("expr", own_f_stop(i)))
+  };
 for_syntax own_f_zero => fn(k) => own_f_ok(k, syntax_parse("expr", "0"));
 # `e?`
 for_syntax own_asks => fn(n) =>
@@ -271,9 +293,13 @@ for_syntax own_f_call => fn(n) =>
 # dropped before `rest`).
 for_syntax own_f_bind => fn(e, id, rest, k) =>
   let u = own_f_bare(e) in
+  if (if id == 0 then syntax_production_is(u, "while_e") else false) then own_f_loop(u, rest, k)
+  else
   let asks = if own_asks(u) then own_fails(syntax_child(u, 0)) == false else false in
-  let ctor = syntax_parse("expr", quote(own_f_ctor(if asks then 0 else k))) in
-  let v = if asks then own_f_call(u) else own_f(u, k) in
+  # (In a loop, what a part gives is a `try`'s.)
+  let kv = if k >= 2 then 1 else k in
+  let ctor = syntax_parse("expr", quote(own_f_ctor(if asks then 0 else kv))) in
+  let v = if asks then own_f_call(u) else own_f(u, kv) in
   let test = syntax_template("expr", "variant_matches(__m__, $1, 1, \"\")", ctor) in
   let test = if asks then syntax_describe(test, cat3("'?' after a call of '", syntax_text(syntax_core_child(own_unwrap(syntax_child(u, 0)), "fn")), "', which can't fail: its value")) else test in
   if id == 0 then
@@ -316,19 +342,21 @@ for_syntax own_f => fn(n0, k) =>
        own_f_bind(e, v, own_match_lower(own_f_put(n, e, v), k), k))
   else if syntax_production_is(n, "block") then own_f_items(syntax_child(n, 1), k, 0)
   else if syntax_production_is(n, "try_e") then own_try_lower(n, k)
+  else if (if syntax_production_is(n, "assign_e") then own_f_reuses(syntax_child(n, 2), syntax_child(n, 0)) else false) then
+    own_f_lift(n, own_f_operands(own_f_inner_e(syntax_child(n, 2))), k)
   else if syntax_production_is(n, "assign_e") then
     (let v = syntax_identifier_like(n, "__v__") in
      own_f_bind(syntax_child(n, 2), v, syntax_template("expr", "{ $1 = $2; $3 }", syntax_child(n, 0), v, own_f_zero(k)), k))
   else if syntax_production_is(n, "setf_e") then
     (let e = syntax_child(n, 4) in
      if own_fails(syntax_child(n, 0)) then { own_f_plain(syntax_child(n, 0)); own_f_fail(k) }
+     else if own_f_reuses(e, syntax_child(n, 0)) then own_f_lift(n, own_f_operands(own_f_inner_e(e)), k)
      else
        let v = own_f_new(n) in
        own_f_bind(e, v, syntax_template("expr", "{ $1; $2 }", own_f_put(n, e, v), own_f_zero(k)), k))
-  else if (if syntax_production_is(n, "while_e") then true else if syntax_production_is(n, "scope_e") then true
-           else syntax_production_is(n, "lock_e")) then {
-    own_f_none(n, if syntax_production_is(n, "while_e") then "a loop: put the loop's body in a 'try', or in a function of its own"
-                  else if syntax_production_is(n, "scope_e") then "a 'scope': use a 'try' in it" else "a 'lock': use a 'try' in it");
+  else if syntax_production_is(n, "while_e") then own_f_loop(n, own_f_zero(k), k)
+  else if (if syntax_production_is(n, "scope_e") then true else syntax_production_is(n, "lock_e")) then {
+    own_f_none(n, if syntax_production_is(n, "scope_e") then "a 'scope': use a 'try' in it" else "a 'lock': use a 'try' in it");
     own_f_fail(k)
   }
   else if is_nil(own_f_operands(n)) == 0 then own_f_lift(n, own_f_operands(n), k)
@@ -347,6 +375,18 @@ for_syntax own_f_new => fn(at) =>
     compile_time_set("own_f_vn", k);
     syntax_identifier_like(at, cat3("__v", int64_to_string(k), "__"))
   };
+# `l = Cons(f(x)?, l)` uses up what it assigns: the assignment is made where the
+# whole value is, so that no path leaves it moved. (`e`, no `?` itself, is a call
+# or an operator, and names what `to` starts at.)
+for_syntax own_f_inner_e => fn(e) =>
+  let u = own_f_bare(e) in if own_asks(u) then own_unwrap(syntax_child(u, 0)) else u;
+for_syntax own_f_reuses => fn(e, to) =>
+  let u = own_f_bare(e) in
+  let x = own_f_path(to) in
+  if x == 0 then false
+  else if own_asks(u) then false
+  else if own_f_names_it(u, syntax_text(x)) == false then false
+  else is_nil(own_f_operands(u)) == 0;
 # `n` with its part `e` replaced by `v`.
 for_syntax own_f_put => fn(n, e, v) =>
   let k = compile_time_get("own_f_vn") + 1 in {
@@ -4863,13 +4903,24 @@ for_syntax own_call_once => fn(call, moved) =>
 # A loop's second look: `carried` are the places the body moved and did not
 # put back; using one before assigning it is a use after a move in an
 # earlier iteration.
+for_syntax own_loop_how => fn(u) =>
+  if compile_time_get("own_f_leaves") == 0 then " in an earlier iteration of the loop,"
+  else " in an earlier iteration of the loop (one that a failure ends counts too),";
+# (Whether the loop with test `t` is one a failure may leave, `own_f_loop`.)
+for_syntax own_loop_leaves => fn(t) =>
+  let u = own_unwrap(t) in
+  if syntax_core_form_is(u, "if") then own_f_names_stop(syntax_core_child(u, "test")) else false;
+for_syntax own_f_names_stop => fn(n) =>
+  if syntax_is_identifier(n) then string_equal(string_slice(cat3(syntax_text(n), "      ", ""), 0, 6), "__stop") else own_f_names_stop_from(n, 0);
+for_syntax own_f_names_stop_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then false else if own_f_names_stop(syntax_child(n, i)) then true else own_f_names_stop_from(n, i + 1);
 for_syntax own_loop => fn(n, carried) =>
   if is_nil(carried) != 0 then carried
   else if syntax_is_identifier(n) then
     let e = own_find(carried, n, 0) in
     let ef = own_find_field(carried, n) in
-    if is_nil(e) == 0 then { own_report(n, e, " in an earlier iteration of the loop,"); own_remove_var(carried, n) }
-    else if is_nil(ef) == 0 then { own_report(n, ef, " in an earlier iteration of the loop,"); own_remove_var(carried, n) }
+    if is_nil(e) == 0 then { own_report(n, e, own_loop_how(0)); own_remove_var(carried, n) }
+    else if is_nil(ef) == 0 then { own_report(n, ef, own_loop_how(0)); own_remove_var(carried, n) }
     else carried
   else if syntax_core_form_is(n, "lambda") then carried
   else if own_is_var_field(n) then
@@ -4877,8 +4928,8 @@ for_syntax own_loop => fn(n, carried) =>
     let f = syntax_core_child(n, "field") in
     let e = own_find(carried, id, 0) in
     let ef = own_find(carried, id, f) in
-    if is_nil(e) == 0 then { own_report(id, e, " in an earlier iteration of the loop,"); own_remove_var(carried, id) }
-    else if is_nil(ef) == 0 then { own_report(f, ef, " in an earlier iteration of the loop,"); own_remove(carried, id, f) }
+    if is_nil(e) == 0 then { own_report(id, e, own_loop_how(0)); own_remove_var(carried, id) }
+    else if is_nil(ef) == 0 then { own_report(f, ef, own_loop_how(0)); own_remove(carried, id, f) }
     else carried
   else if syntax_core_form_is(n, "field") then own_loop(syntax_core_child(n, "obj"), carried)
   else if syntax_core_form_is(n, "assign") then
@@ -5010,6 +5061,7 @@ for_syntax own_walk => fn(n, moved) =>
     let m2 = own_walk(syntax_core_child(n, "body"), m1) in
     let asked = own_loop_assigns(moved, moved, m2, syntax_core_child(n, "body")) in
     let carried = own_new_moves(m2, moved) in
+    let leaves = compile_time_set("own_f_leaves", if own_loop_leaves(syntax_core_child(n, "test")) then 1 else 0) in
     let c = own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "test"), carried)) in
     own_append(m2, moved)
   else own_walk_children(n, 0, moved);
