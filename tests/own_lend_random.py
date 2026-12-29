@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Random Own programs that lend through branches and blocks (FV-34, 37, 40).
+"""Random Own programs that lend through branches and blocks (FV-34, 37, 40, 41).
 
     tests/own_lend_random.py --langwb ./langwb --seed 1 --programs 60
 
 Lists of `File`s, which have a `drop`, are given to calls that read them: as an
 `if`'s, a `match`'s or a block's value, each branch lending one (`&a`, a borrow),
 or each making one. Variables borrow lists, and closures borrow them, from other
-blocks or by a branch. The generator knows what each program prints, and whether
+blocks or by a branch, or while a later argument of the call ends one. The generator knows what each program prints, and whether
 a borrow is used after what it borrows ended: Own must refuse such a program, for
 rule 3 or 4, and no other. One it takes must print each length right and drop
 each `File` once, with freed memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), free
@@ -27,7 +27,8 @@ type List = Nil | Cons(head, tail);
 fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } }
 fn first(l) { &l }
 fn both(a, b) { len(a) * 10 + len(b) }
-fn ap(f) { f(0) }
+fn eat(l) { let n = len(l); drop(l); n }
+fn at(f, n) { f(0) * 10 + n }
 fn yes(k) { str_len(int_to_str(k)) > 0 }
 '''
 
@@ -162,7 +163,9 @@ class Gen:
                     out.append(f'let {g} = if {c} {{ {a} }} else {{ let {x} = 0; {b} }};')
                     env.append((g, 'closure', ka if t else kb))
             elif depth < 2:
-                if kind == 'inner' and r.random() < 0.35 and not self.bad:
+                if kind == 'inner' and r.random() < 0.3 and not self.bad:
+                    out.append(self.ends(env, run))
+                elif kind == 'inner' and r.random() < 0.35 and not self.bad:
                     out.append(self.across(env, run))
                 elif kind == 'while':
                     i = self.name('i')
@@ -199,6 +202,27 @@ class Gen:
         return (f'let {b} = {lend(v[0])}; {use} {{ let {l} = {s}; {b} = {lend(l)}; {use} '
                 f'{b + " = " + lend(v[0]) + ";" if back else ""} 0 }}; {use if late else ""}')
 
+    # A call whose second argument drops, moves or replaces a list: the first may
+    # lend it (FV-41), itself, by a branch, a block, a borrow or a closure.
+    def ends(self, env, run):
+        r = self.r
+        l, m = self.name('l'), self.name('r')
+        s, k = self.new(run)
+        v = r.choice([x for x in env if x[1] == 'list'])
+        hit = r.random() < 0.35
+        n, kn = (l, k) if hit else (v[0], v[2])
+        how = r.choice(['lend', 'if', 'block', 'alias', 'closure', 'closure if'])
+        a = {'lend': f'&{n}', 'if': f'if yes(1) {{ &{n} }} else {{ &{v[0]} }}', 'block': f'{{ let {m} = &{n}; {m} }}', 'alias': m,
+             'closure': f'|k| len({n}) + k', 'closure if': f'if yes(1) {{ |k| len({n}) + k }} else {{ |k| len({v[0]}) }}'}[how]
+        b = r.choice([f'eat({l})', f'if yes(1) {{ eat({l}) }} else {{ 0 }}', f'{{ let e{m} = len({l}); drop({l}); e{m} }}',
+                      f'{{ let e{m} = len({l}); {l} = Nil; e{m} }}'][:3 if how == 'closure if' else 4])  # (FV-42 leaks.)
+        if hit:
+            self.late(run and k > 0)
+        if run:
+            self.lens.append(kn * 10 + k)
+        call = f'at({a}, {b})' if 'closure' in how else f'both({a}, {{ let q{m} = {b}; if q{m} == 2 {{ Cons(1, Cons(1, Nil)) }} else {{ if q{m} == 1 {{ Cons(1, Nil) }} else {{ Nil }} }} }})'
+        return f'let {l} = {s}; {f"let {m} = &{n};" if how == "alias" else ""} println({call});'
+
     def program(self):
         a, ka = self.new(True)
         b, kb = self.new(True)
@@ -219,7 +243,7 @@ def one(args):
     b = sh([langwb, 'build', f + '.own', '-o', f + '.bin'])
     if b.returncode != 0:
         errors = [x for x in b.stderr.split('\n') if 'error:' in x]
-        if g.bad and errors and all('(rule 3)' in x or '(rule 4)' in x or 'a borrow from a branch or a block' in x for x in errors):
+        if g.bad and errors and all(any(w in x for w in ('(rule 3)', '(rule 4)', 'a borrow from a branch or a block', 'before this call uses it')) for x in errors):
             return i, 'right, refused'
         return i, 'BAD: refused: ' + (errors or ['?'])[0]
     if g.runs_bad:

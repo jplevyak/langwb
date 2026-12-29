@@ -645,14 +645,13 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-Three are open:
+Two are open:
 
-- **FV-41, open:** an argument that is a closure a branch gives doesn't borrow for the
-  rest of the call: `ap(if c { |k| len(l) } else { |k| 0 }, eat(l))` reads `l` after
-  its drop. (FV-37 follows such a closure only once it is bound to a variable.)
-- **FV-38, open:** `match &s { x => ... }`, `s` a string, leaks one count of it.
-- **FV-39, open:** the oracle says a value was never dropped for
-  `{ let f = File(1); Acct(f, 7) }.n`; it is dropped.
+- **FV-42, open:** a closure that a branch gives a call directly leaks its 16 bytes
+  (`ap(if c { |k| len(l) } else { |k| 0 })`), and the cell of a variable it captured
+  that is assigned later.
+- **FV-43, open:** `(if c { Acct(f, 8) } else { &x }).n`, a field of a value that one
+  branch makes and another lends, leaks the one made.
 
 Fixed after M6:
 
@@ -677,6 +676,18 @@ Fixed after M6:
   (`len(if c { &a } else { &b })`), a double free that FV-34's fix brought. One
   branch that lends and one that makes a value is an error; so is lending so to a
   function that keeps the value, or into a new object, which was a double free before.
+
+- **FV-41: an argument's borrow didn't last until the call.** The arguments after it
+  could drop, move or replace what it borrowed, and the function read freed memory:
+  `f(&l, eat(l))`, `f(&l, l)`, `str_concat(s, { s = g(); "x" })`, and the same by a
+  borrow, a closure, a branch or a block. Now it is borrowed until the call runs. A
+  change inside a variable lent whole does no harm (`add(&mut b, add(&mut b, 1))`),
+  so it is allowed.
+- **FV-38: a borrow of a string bound to a borrow leaked one count** (`let y = x`,
+  or `match &s { x => .. }`): it counted a holder that nothing drops.
+- **FV-39: a field read of what a block or an `if` made** could leak it:
+  `{ let q = File(3); Acct(File(1), 7) }.n`, `(if c { Acct(..) } else { Acct(..) }).n`.
+  The oracle's report of `{ let f = File(1); Acct(f, 7) }.n` had the same cause.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.

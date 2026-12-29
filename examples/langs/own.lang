@@ -2286,7 +2286,7 @@ for_syntax own_report_error => fn(n, e, how) =>
     if own_nth(e, 4) == 0 - 4 then 0
     else if (if own_nth(e, 4) >= 0 then own_call_of(own_nth(e, 3), "own_drop") else false) then 0
     else own_unshared_notes(site);
-    syntax_error_note(n, cat3(what, how, where), own_why_at(e), own_why(e))
+    syntax_error_note(n, if string_equal(string_slice(how, 0, 8), ", before") then cat3(what, where, how) else cat3(what, how, where), own_why_at(e), own_why(e))
   };
 
 # Single-child wrappers (passthrough, paren) are transparent.
@@ -2353,6 +2353,14 @@ for_syntax own_borrow_kind => fn(rhs, moved) =>
 # records it, unless one is already recorded. `via` is the action's own
 # variable: a borrow is not in conflict with itself.
 for_syntax own_conflicts => fn(e, ck) => if ck == 2 then own_nth(e, 4) == 1 else if ck == 5 then own_nth(e, 4) == 1 else true;
+# (Held for a call, kind 2: what ends the value, or could replace it.)
+for_syntax own_conflicts_at => fn(e, f, ck) =>
+  if own_nth(e, 4) != 2 then own_conflicts(e, ck)
+  else if ck == 3 then true
+  else if ck == 6 then true
+  else if own_pfield(own_nth(e, 3)) == 0 then (if ck == 4 then f == 0 else false)
+  else if ck == 4 then true
+  else if ck == 1 then f == 0 else false;
 for_syntax own_touch => fn(l, r, f, via, act, ck) =>
   if is_nil(l) != 0 then l
   else
@@ -2360,7 +2368,7 @@ for_syntax own_touch => fn(l, r, f, via, act, ck) =>
     if (if own_is_borrow_entry(l) then
           (if own_nth(l, 5) != 0 then false
            else if (if via == 0 then false else own_is_id(l, via)) then false
-           else if own_conflicts(l, ck) then own_overlap_rf(own_nth(l, 3), r, f)
+           else if own_conflicts_at(l, f, ck) then own_overlap_rf(own_nth(l, 3), r, f)
            else false)
         else false)
     then own_entry7(own_nth(l, 0), own_nth(l, 1), own_nth(l, 2), own_nth(l, 3), own_nth(l, 4), act, ck, rest)
@@ -2408,7 +2416,8 @@ for_syntax own_conflict_report => fn(id, e) =>
          cat3(cat3(" while ", own_who(id), " borrows "),
               if string_equal(acted, held) then "it" else own_q(held),
               cat3(if own_nth(e, 4) == 1 then " mutably" else "", " (rule 4)", ""))),
-    id, if own_is_task(id) then "spawned here: it may run until its scope ends (rule 9)"
+    id, if own_is_arg_id(id) then "lent here, until the call runs"
+        else if own_is_task(id) then "spawned here: it may run until its scope ends (rule 9)"
         else cat3(own_q(syntax_text(id)), " is used here, later", ""));
 # A closure's reason, for a task's closure: "the task spawned at 22:4 ...",
 # not "the function at 22:4 ...".
@@ -2424,6 +2433,9 @@ for_syntax own_is_task => fn(id) =>
   let t = syntax_text(id) in
   if string_length(t) > 7 then string_equal(string_slice(t, 0, 7), "__task_") else false;
 for_syntax own_who => fn(id) =>
+  if own_is_arg_id(id) then
+    (let x = syntax_text(id) in cat3("argument ", string_slice(x, 5, own_index(x, "_", 5)), " of the same call"))
+  else
   if own_is_task(id) then
     let at = string_slice(syntax_text(id), 7, string_length(syntax_text(id))) in
     let i = own_index(at, "_", 0) in
@@ -2509,6 +2521,7 @@ for_syntax own_lent_by_mode => fn(u, moved) =>
   let e = own_find(moved, u, 0) in
   if is_nil(e) != 0 then false else syntax_property(own_nth(e, 0), "own_by_mode") != 0;
 # `let x = r` or `x = r`, with both borrows, lends again: no move.
+for_syntax own_unretain => fn(u) => { own_unmark(u, "own_retain"); own_unmark(own_leaf(u), "own_retain") };
 for_syntax own_consume_alias => fn(rhs, moved) =>
   let u = own_unwrap(rhs) in { own_retain_mark(u); own_borrow_use(u, moved) };
 
@@ -2862,7 +2875,8 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
   let m0 = if (if pm != 0 then true else if own_binds_borrowed_part(rhs, moved) then true else own_lets_shared_part(rhs, moved))
            then own_walk(rhs, moved)
            else if own_moves_both(rhs, moved) then own_move_both(rhs, id, 0 - 1, moved)
-           else if own_is_borrow_alias(rhs, moved) then own_consume_alias(rhs, moved)
+           # (`x` is a borrow too, which nothing drops: no count for it, FV-38.)
+           else if own_is_borrow_alias(rhs, moved) then { own_unretain(own_unwrap(rhs)); own_borrow_use(own_unwrap(rhs), moved) }
            else own_consume(rhs, id, 0 - 1, moved) in
   let m1 = if pm != 0 then own_borrow(id, own_resolve(rhs, m0), pm - 1, m0)
            else if own_is_lend(rhs) then own_lend_local(id, rhs, m0)
@@ -4464,7 +4478,120 @@ for_syntax own_walk_children => fn(n, i, moved) =>
   else own_walk_children(n, i + 1, own_walk(syntax_child(n, i), moved));
 for_syntax own_walk_args => fn(call, i, moved) =>
   if i >= syntax_argument_count(call) then moved
-  else own_walk_args(call, i + 1, own_arg(call, i, syntax_argument(call, i), moved));
+  else
+    let a = syntax_argument(call, i) in
+    let m = own_arg(call, i, a, moved) in
+    if own_is_constructor_call(call) then own_walk_args(call, i + 1, m)
+    else if own_args_act(call, i + 1) == false then own_walk_args(call, i + 1, m)
+    else
+      let u = own_unwrap(a) in
+      if (if syntax_is_identifier(u) then own_is_borrow_local(m, u) else false) then {
+        own_args_assign(call, i, i + 1, u);
+        own_borrow_use(u, own_walk_args(call, i + 1, m))
+      }
+      else
+        let t = own_arg_id(a, i) in
+        let h = own_hold(t, call, i, a, m, m) in
+        if is_nil(own_find(h, t, 0)) != 0 then own_walk_args(call, i + 1, m)
+        else own_hold_end(t, h, own_walk_args(call, i + 1, h));
+# FV-41: what an argument borrows is borrowed until the call runs, so while the
+# arguments after it do. A borrow's name is used once more then; any other
+# argument's borrows get a name of their own, `__arg<i>_<n>`, for that time.
+for_syntax own_arg_id => fn(a, i) =>
+  let n = compile_time_get("own_arg_n") + 1 in {
+    compile_time_set("own_arg_n", n);
+    syntax_identifier_like(a, cat3(cat3("__arg", int64_to_string(i + 1), "_"), int64_to_string(n), ""))
+  };
+for_syntax own_is_arg_id => fn(id) => string_equal(string_slice(syntax_text(id), 0, 5), "__arg");
+# Whether an argument from `i` on may do something to a variable.
+for_syntax own_args_act => fn(call, i) =>
+  if i >= syntax_argument_count(call) then false
+  else
+    let u = own_unwrap(syntax_argument(call, i)) in
+    if (if syntax_is_identifier(u) then own_owned(u) else if own_is_lend(u) then false else syntax_child_count(u) != 0) then true
+    else own_args_act(call, i + 1);
+for_syntax own_args_assign => fn(call, i, j, id) =>
+  if j >= syntax_argument_count(call) then 0
+  else if own_assigned(syntax_argument(call, j), id) then
+    syntax_error_note(syntax_argument(call, j),
+      cat3(cat3("can't assign to ", own_q(syntax_text(id)), " here: argument "), int64_to_string(i + 1), " of the same call is the borrow it holds (rule 4)"),
+      id, "passed here")
+  else own_args_assign(call, i, j + 1, id);
+for_syntax own_hold_matters => fn(e) => if own_owned(e) then true else own_lent_counted(e);
+# `t` borrows what `e` gives argument `i` of `call` (`call` 0: what a branch or a
+# block gives) if that is lent. `before` resolves names. A variable, or a field of
+# one, is held as itself (kind 2): a change inside it does no harm.
+for_syntax own_hold => fn(t, call, i, e, before, m) =>
+  let u = own_unwrap(e) in
+  if own_is_lend(u) then own_hold_place(t, own_unwrap(syntax_argument(u, 0)), before, m)
+  else if syntax_core_form_is(u, "lambda") then own_hold_captures(t, u, 0, own_capture_count(u), before, m)
+  else if (if syntax_is_identifier(u) then true else own_root(u) != 0) then
+    (if (if syntax_is_identifier(u) then own_is_borrow_local(before, u) else false) then own_hold_as(t, u, before, before, m)
+     else if (if own_lent_counted(u) then true else if call == 0 then own_lent_owner(u, before) else own_implicit_lend(call, i, u, before) != 0)
+     then own_hold_place(t, u, before, m)
+     else m)
+  else if syntax_core_form_is(u, "app") then own_hold_call(t, u, 0, before, m)
+  else if syntax_core_form_is(u, "if") then
+    own_hold(t, 0, 0, syntax_core_child(u, "then"), before, own_hold(t, 0, 0, syntax_core_child(u, "else"), before, m))
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then m else own_hold(t, 0, 0, syntax_child(u, syntax_child_count(u) - 1), before, m))
+  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then
+    let b = own_unwrap(syntax_core_child(u, "bind")) in
+    let rhs = own_unwrap(syntax_core_child(u, "rhs")) in
+    let part = if own_call_of(rhs, "variant_field") then own_root(syntax_argument(rhs, 0)) else 0 in
+    own_hold(t, 0, 0, syntax_core_child(u, "body"),
+             if part != 0 then own_borrow(b, own_resolve(part, before), 0, before) else own_hold(b, 0, 0, rhs, before, before), m)
+  else m;
+for_syntax own_hold_place => fn(t, x, before, m) =>
+  if own_root(x) == 0 then m
+  else if own_hold_matters(x) == false then m
+  else if own_is_borrow_local(before, own_root(x)) then own_hold_as(t, own_root(x), before, before, m)
+  else own_borrow(t, x, if (if syntax_is_identifier(x) then true else own_is_var_field(x)) then 2 else 0, m);
+for_syntax own_hold_as => fn(t, from, l, before, m) =>
+  if is_nil(l) != 0 then m
+  else
+    let rest = own_hold_as(t, from, own_skip(l), before, m) in
+    if (if own_is_id(l, from) then own_is_borrow_entry(l) else false) then own_borrow(t, own_nth(l, 3), if own_nth(l, 4) == 2 then 2 else 0, rest)
+    else rest;
+for_syntax own_hold_captures => fn(t, lam, i, n, before, m) =>
+  if i >= n then m
+  else
+    let rest = own_hold_captures(t, lam, i + 1, n, before, m) in
+    let c = own_capture_at(lam, i) in
+    if c == 0 then rest
+    else if analysis_function_param_mode(lam, i) == 2 then rest
+    else if own_is_borrow_local(before, c) then own_hold_as(t, c, before, before, rest)
+    else if own_lends_capture(lam, i) then own_hold_place(t, c, before, rest)
+    else rest;
+# (A borrow a call returns may be of a part.)
+for_syntax own_hold_call => fn(t, call, k, before, m) =>
+  if k >= syntax_argument_count(call) then m
+  else
+    let rest = own_hold_call(t, call, k + 1, before, m) in
+    if analysis_result_borrow(call, k) <= 0 then rest
+    else own_hold_parts(t, own_hold(t, call, k, syntax_argument(call, k), before, rest));
+for_syntax own_hold_parts => fn(t, l) =>
+  if is_nil(l) != 0 then l
+  else if (if own_is_id(l, t) then own_nth(l, 4) == 2 else false) then own_borrow(t, own_nth(l, 3), 0, own_hold_parts(t, own_skip(l)))
+  else own_copy_entry(l, own_hold_parts(t, own_skip(l)));
+# The call runs: what `t` holds (`h`, from its entries on) is used. One moved for
+# good is a use after a move, which may make it shared (rule 8).
+for_syntax own_hold_end => fn(t, h, m) =>
+  let m1 = own_hold_moved(t, h, m) in
+  own_remove_var(own_borrow_use(t, m1), t);
+for_syntax own_hold_moved => fn(t, h, m) =>
+  if is_nil(h) != 0 then m
+  else if own_is_id(h, t) == false then own_hold_moved(t, own_skip(h), m)
+  else
+    let r = own_root(own_nth(h, 3)) in
+    let e = own_find(m, r, 0) in
+    if (if is_nil(e) != 0 then true else own_is_borrow_entry(e)) then own_hold_moved(t, own_skip(h), m)
+    else own_hold_moved(t, own_skip(h), { own_report(r, e, ", before this call uses it"); own_unconflict(t, r, own_remove_var(m, r)) });
+for_syntax own_unconflict => fn(t, r, l) =>
+  if is_nil(l) != 0 then l
+  else
+    let rest = own_unconflict(t, r, own_skip(l)) in
+    if (if own_is_id(l, t) then (if own_is_borrow_entry(l) then syntax_free_identifiers_equal(own_root(own_nth(l, 3)), r) else false) else false) then rest
+    else own_copy_entry(l, rest);
 
 # Rule 3: a borrow is never stored. `a` is a lend, or a local bound to one.
 for_syntax own_is_borrow_arg => fn(a, moved) =>
@@ -6588,8 +6715,27 @@ for_syntax own_tmp_field => fn(n) =>
         own_reach_of(src)) in { syntax_annotate(w, "own_born", k); w };
 # A value no place holds: a call's (not a borrow it returns), a block's
 # last value, a constructor's.
+# (Its hook may have wrapped it, as the oracle's does a constructor's: FV-39.)
+# Text a hook wrote is as parsed, with its braces and `;`: the block's last value,
+# or its `let`.
+for_syntax own_parsed => fn(u) =>
+  if syntax_production_is(u, "block") then (if syntax_child_count(u) == 3 then own_parsed(own_unwrap(syntax_child(u, 1))) else u)
+  else if syntax_production_is(u, "bseq") then (if syntax_child_count(u) == 3 then own_parsed(own_unwrap(syntax_child(u, 2))) else u)
+  else u;
+for_syntax own_gives_name => fn(e, id) =>
+  let u = own_parsed(own_unwrap(e)) in
+  if syntax_is_identifier(u) then syntax_free_identifiers_equal(u, id)
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_gives_name(syntax_child(u, syntax_child_count(u) - 1), id))
+  else if syntax_core_form_is(u, "let") then own_gives_name(syntax_core_child(u, "body"), id)
+  else false;
+for_syntax own_made_under => fn(o) =>
+  if syntax_property(o, "own_born") != 0 then own_arg_src(o)
+  else if syntax_is_identifier(o) then o
+  else if syntax_core_form_is(o, "paren") then own_made_under(syntax_core_child(o, "inner"))
+  else if syntax_child_count(o) == 1 then own_made_under(syntax_child(o, 0))
+  else o;
 for_syntax own_is_fresh => fn(o) =>
-  let u = own_unwrap(o) in
+  let u = own_parsed(own_unwrap(own_made_under(o))) in
   if syntax_core_form_is(u, "app") then
     (if own_call_of(u, "variant_field") then false
      else if own_call_of(u, "own_kept") then false
@@ -6597,8 +6743,14 @@ for_syntax own_is_fresh => fn(o) =>
      else own_borrow_call(u) < 0)
   else if syntax_core_form_is(u, "seq") then
     (if syntax_child_count(u) == 0 then false else own_is_fresh(syntax_child(u, syntax_child_count(u) - 1)))
-  else if syntax_core_form_is(u, "let") then own_is_fresh(syntax_core_child(u, "body"))
+  else if syntax_core_form_is(u, "let") then
+    # (`let __r__ = { .. }; <drops>; __r__`, as a scope's drops are written.)
+    (let b = own_unwrap(syntax_core_child(u, "bind")) in
+     let body = syntax_core_child(u, "body") in
+     if (if syntax_text_is(b, "__r__") then own_gives_name(body, b) else false) then own_is_fresh(syntax_core_child(u, "rhs")) else own_is_fresh(body))
   else if syntax_core_form_is(u, "letrec") then own_is_fresh(syntax_core_child(u, "body"))
+  else if syntax_core_form_is(u, "if") then
+    (if own_is_fresh(syntax_core_child(u, "then")) then own_is_fresh(syntax_core_child(u, "else")) else false)
   else false;
 for_syntax own_arg_name => fn(i) => cat3("__a", int64_to_string(i), "__");
 for_syntax own_arg_hole => fn(i) => cat3("__A", int64_to_string(i), "__");

@@ -8143,6 +8143,66 @@ r7|a borrow can't be stored in a new object|fn main() { let a = Cons(File(1), Ni
 OWN
 got="$(python3 -I tests/own_lend_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_lend_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# FV-41: what an argument borrows is borrowed until the call runs. FV-38: a borrow
+# bound to a borrow holds no count. FV-39: a field read of what a block or an `if` makes.
+while IFS='|' read -r name want prog; do own24_freed "own_until_call_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+v1|2 3 0|fn two(a, n) { len(a) + n } fn main() { let l = Cons(1, Cons(2, Nil)); println(two(l, eat(l))); let k = Cons(1, Nil); println(two(&k, { let j = k; len(j) + 1 })); 0 }
+u4|s1x 0|fn main() { let s = st(1); println(str_concat(s, { drop(s); "x" })); 0 }
+u8|4 101 0|type B = B(l, n); fn add(b, k) { b.n = b.n + k; b.n } fn main() { let b = B(Cons(File(1), Nil), 1); println(add(&mut b, add(&mut b, len(&b.l)))); 0 }
+u9|3 101 0|type B = B(l, n); fn add(b, k) { b.n = b.n + k; b.n } fn main() { let b = B(Cons(File(1), Nil), 1); println(add(&mut b, len(&b.l) + b.n)); 0 }
+u12|101 1 0|fn two(a, n) { a + n } fn main() { let l = Cons(File(1), Nil); println(two(len(&l), eat(l))); 0 }
+v2|2 101 0|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(l, len(l))); 0 }
+v5|101 2 102 0|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); let k = Cons(File(2), Cons(3, Nil)); println(two(&k, eat(l))); 0 }
+v7|101 102 0 0|fn two(a, n) { len(a) + n } fn main() { let k = 2; while k > 0 { let l = Cons(File(3 - k), Nil); let q = 0; q = two(&l, k); k = k - 1; } println(0); 0 }
+m1|s1 0|fn main() { let s = st(1); match &s { x => println(x) }; 0 }
+m2|s1 s1 0|fn main() { let s = st(1); match &s { x => println(x) }; println(s); 0 }
+m6|s1 0|type R = R(s); fn main() { let r = R(st(1)); match &r.s { x => println(x) }; 0 }
+m8|s1 0|fn main() { let s = st(1); match &s { "q" => println("no"), x => println(x) }; 0 }
+m11|s1 0|fn main() { let s = st(1); let x = &s; let y = x; println(y); 0 }
+m13|2 3 0|fn main() { let l = Cons(1, Cons(2, Nil)); let r = &l; let y = r; println(len(y)); let k = Cons(5, l); println(len(k)); 0 }
+m15|s1 s1 0|fn g(p) { let y = p; println(y); y } fn main() { let s = st(1); println(g(s)); 0 }
+m16|s1 s1 0|fn g(p) { let x = &p; let y = x; println(y); y } fn main() { let s = st(1); println(g(s)); 0 }
+m17|s1 0|fn main() { let k = { let s = st(1); let x = &s; let y = x; Cons(y, Nil) }; match k { Nil => 0, Cons(h, t) => println(h) }; 0 }
+m18|s1 s1 0|fn main() { let s = st(1); let x = &s; let y = x; let g = |k| y; println(g(1)); println(s); 0 }
+m20|s1 s1 0|fn main() { let k = 2; let s = st(1); while k > 0 { match &s { x => println(x) }; k = k - 1; } 0 }
+m21|s1 0|fn main() { let s = st(1); let r = match &s { x => x }; println(r); 0 }
+m22|s1 0|fn main() { let q = st(1); let x = &q; let z = "a"; if str_len("a") > 0 { let y = x; z = y; } else { 0 }; println(z); 0 }
+o1|101 7 0|type Acct = Acct(f, n); fn main() { println({ let f = File(1); Acct(f, 7) }.n); 0 }
+o4|101 7 0|type Acct = Acct(f, n); fn main() { println((if str_len("a") > 0 { Acct(File(1), 7) } else { Acct(File(2), 8) }).n); 0 }
+o5|101 7 0|type Acct = Acct(f, n); fn main() { println({ let x = Acct(File(1), 7); x }.n); 0 }
+o9|101 7 0|type Acct = Acct(f, n); fn main() { let c = 1; println((if c == 1 { let k = 7; Acct(File(1), k) } else { if c == 2 { Acct(File(2), 8) } else { Acct(File(3), 9) } }).n); 0 }
+o10|101 s7 0|type Acct = Acct(f, n); fn main() { println((if str_len("a") > 0 { Acct(File(1), st(7)) } else { Acct(File(2), st(8)) }).n); 0 }
+o11|103 101 7 0|type Acct = Acct(f, n); fn main() { println({ let q = File(3); Acct(File(1), 7) }.n); 0 }
+o12|101 7 0|type Acct = Acct(f, n); fn main() { println({ let q = { let z = 2; Acct(File(1), 5 + z) }; q }.n); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_own_until_call_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+t1|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); println(ap(if str_len("a") > 0 { |k| len(l) } else { |k| 0 }, eat(l))); 0 }
+t2|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(if str_len("a") > 0 { &l } else { &l }, eat(l))); 0 }
+t3|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two({ let m = &l; m }, eat(l))); 0 }
+t4|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); println(ap({ let m = &l; |k| len(m) }, eat(l))); 0 }
+t5|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); println(ap({ let g = |k| len(l); g }, eat(l))); 0 }
+t6|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(&l, eat(l))); 0 }
+t7|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(&l, if str_len("a") > 0 { eat(l) } else { 0 })); 0 }
+t8|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(&l, { drop(l); 3 })); 0 }
+t9|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); println(ap(|k| len(l), { drop(l); 3 })); 0 }
+t10|before this call uses it|fn first(l) { &l } fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(first(&l), eat(l))); 0 }
+t12|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(match &l { Nil => Nil, Cons(h, t) => &t }, eat(l))); 0 }
+t14|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); let g = |k| len(l); println(ap(if str_len("a") > 0 { g } else { |k| 0 }, eat(l))); 0 }
+t13|can't move 'l' while 'g' borrows it (rule 4)|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); let g = |k| len(l); println(ap(g, eat(l))); 0 }
+u1|before this call uses it|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(l, eat(l))); 0 }
+u2|before this call uses it|fn two(a, b) { let n = len(a); drop(b); n } fn main() { let l = Cons(File(1), Nil); println(two(&l, l)); 0 }
+u11|before this call uses it|fn two(a, n) { a.k + n } fn main() { let f = File(1); println(two(f, eat(f))); 0 }
+u3|can't assign to 's' while argument 1 of the same call borrows it (rule 4)|fn main() { let s = st(1); println(str_concat(s, { s = st(2); "x" })); 0 }
+u5|can't assign to 'l' while argument 1 of the same call borrows it (rule 4)|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(&l, { l = Nil; 3 })); 0 }
+u6|can't move 'l' while 'r' borrows it (rule 4)|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); let r = &l; println(two(r, eat(l))); 0 }
+u7|can't lend 'b' mutably while argument 1 of the same call borrows 'b.l' (rule 4)|type B = B(l); fn two(a, n) { len(a) + n } fn cut(b) { b.l = Nil; 0 } fn main() { let b = B(Cons(File(1), Nil)); println(two(&b.l, cut(&mut b))); 0 }
+u10|can't assign to 'b.l' while argument 1|type B = B(l); fn two(a, n) { len(a) + n } fn main() { let b = B(Cons(File(1), Nil)); println(two(&b.l, { b.l = Nil; 1 })); 0 }
+u13|can't assign to 's' while 'r' borrows it (rule 4)|fn main() { let s = st(1); let r = &s; println(str_concat(r, { s = st(2); "x" })); 0 }
+u14|can't move 'l' while 'h' borrows 'l.head' (rule 4)|fn fst(l) { match l { Nil => 0, Cons(h, t) => h.k } } fn two(a, n) { a.k + n } fn main() { let l = Cons(File(1), Nil); println(match &l { Nil => 0, Cons(h, t) => two(h, eat(l)) }); 0 }
+v3|can't move 'l' while argument 1|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); println(two(l, { drop(l); l = Nil; 0 })); 0 }
+v4|can't assign to 'r' here: argument 1 of the same call is the borrow it holds (rule 4)|fn two(a, n) { len(a) + n } fn main() { let l = Cons(File(1), Nil); let k = Cons(File(2), Nil); let r = &l; println(two(r, { r = &k; eat(l) })); 0 }
+h20|before this call uses it|fn ap(f, n) { f(n) } fn main() { let l = Cons(File(1), Nil); println(ap(if str_len("a") > 0 { |k| len(l) } else { |k| 0 }, eat(l))); 0 }
+OWN
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
