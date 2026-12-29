@@ -7343,7 +7343,14 @@ struct KeyHash {
     a = (a ^ 0xff) * 1099511628211ull;  // a separator, so "ab","c" != "a","bc"
     b = (b ^ 0xff) * 0x100000001b3ull;
   }
-  void add(int64_t v) { add(std::string_view(reinterpret_cast<const char *>(&v), sizeof v)); }
+  // A word at a time: a syntax node has some twenty.
+  void add(int64_t v) {
+    const uint64_t w = static_cast<uint64_t>(v);
+    a = (a ^ w) * 0x9fb21c651e98df25ull;
+    a ^= a >> 32;
+    b = (b ^ (w + 0x632be59bd9b4e019ull)) * 0xd6e8feb86659fd93ull;
+    b ^= b >> 29;
+  }
   std::string hex() const {
     char buf[40];
     std::snprintf(buf, sizeof(buf), "%016llx%016llx", (unsigned long long)a, (unsigned long long)b);
@@ -7451,7 +7458,7 @@ MetaCacheEntry meta_cache_entry(const syntax::SyntaxObj *root, const PrimRegistr
   const std::string &id = build_identity();
   if (id.empty()) return {};
   KeyHash h;
-  h.add("langwb-meta-v2");
+  h.add("langwb-meta-v3");
   h.add(static_cast<int64_t>(g_lower_phase));
   h.add(g_for_syntax_depth);
   h.add(g_helper_api);

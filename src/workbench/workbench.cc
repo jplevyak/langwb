@@ -3571,6 +3571,8 @@ void Workbench::init_builtin_prims() {
       });
 }
 
+// The result shares `body_stx` and the helpers' own trees: it is only for
+// `MacroExpander::expand`, which copies what it reads.
 syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx, size_t declared) const {
   if (!body_stx || for_syntax_defs_.empty()) return body_stx;
   // Helpers declared after the body, under a name it could already see,
@@ -3670,7 +3672,7 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx, s
       let_stx->symbol = "for_syntax_def";
       let_stx->core = parse::CoreRuleMeta{
           .kind = parse::CoreFormKind::Let, .bind = 0, .rhs = 1, .body = 2};
-      let_stx->children = {make_binder(name, rhs_stx), rhs_stx->clone()};
+      let_stx->children = {make_binder(name, rhs_stx), rhs_stx};
       segments.push_back(Segment{.let = let_stx});
       segments.emplace_back();
       continue;
@@ -3680,7 +3682,7 @@ syntax::SyntaxObj *Workbench::wrap_for_syntax_stx(syntax::SyntaxObj *body_stx, s
     locate(def, rhs_stx);
     def->symbol = "for_syntax_def";
     def->core = parse::CoreRuleMeta{.kind = parse::CoreFormKind::Define, .bind = 0, .rhs = 1};
-    def->children = {make_binder(name, rhs_stx), rhs_stx->clone()};
+    def->children = {make_binder(name, rhs_stx), rhs_stx};
     segments.back().defs.push_back(def);
   }
   syntax::SyntaxObj *cur = body_stx;
@@ -3909,7 +3911,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
-          wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
+          wrapped_stx, ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
@@ -4402,7 +4404,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
-          wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
+          wrapped_stx, ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return false;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
@@ -4467,7 +4469,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
       syntax::SyntaxObj *mstx = syntax_stage_.expand(
-          wrapped_stx->clone(), ctx.grammar(), m_scopes, nullptr, 64,
+          wrapped_stx, ctx.grammar(), m_scopes, nullptr, 64,
           /*run_hooks=*/false, /*run_module_begin=*/false, ctx.active_grammar_def());
       if (!mstx) return nullptr;
       ifa_bridge::ScopedAnalysisPurpose run_purpose(purpose, defining);
@@ -4529,7 +4531,7 @@ bool Workbench::register_guest_prim_stx(std::string name, std::string c_sym,
     if (!wrapped) return false;
     syntax::ScopeAllocator t_scopes;
     syntax::SyntaxObj *tstx =
-        syntax_stage_.expand(wrapped->clone(), *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
+        syntax_stage_.expand(wrapped, *gram, t_scopes, nullptr, 64, /*run_hooks=*/false);
     if (!tstx) return false;
     ifa_bridge::ScopedAnalysisPurpose run_purpose("prim-transfer " + name, defining_module_);
     ifa_bridge::ScopedLowerPhase lower_phase(ifa_bridge::LowerPhase::Transfer);

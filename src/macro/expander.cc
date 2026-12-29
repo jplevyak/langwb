@@ -213,6 +213,27 @@ const syntax::SyntaxObj *unwrap_ident(const syntax::SyntaxObj *node) {
   return (node && node->is_terminal) ? node : nullptr;
 }
 
+// A copy of `node` whose children at `replaced` are null, for the caller to
+// fill in; the others are copied whole. (Copying the whole subtree at each
+// level, to replace most of it, costs its size times its depth.)
+syntax::SyntaxObj *copy_except(const syntax::SyntaxObj *node, std::initializer_list<size_t> replaced) {
+  syntax::SyntaxObj *out = node->clone_shallow();
+  out->children.reserve(node->children.size());
+  for (size_t i = 0; i < node->children.size(); ++i) {
+    const syntax::SyntaxObj *c = node->children[i];
+    const bool skip = std::find(replaced.begin(), replaced.end(), i) != replaced.end();
+    out->children.push_back(c && !skip ? c->clone() : nullptr);
+  }
+  return out;
+}
+
+// The same, with every child to be filled in.
+syntax::SyntaxObj *copy_no_children(const syntax::SyntaxObj *node) {
+  syntax::SyntaxObj *out = node->clone_shallow();
+  out->children.resize(node->children.size(), nullptr);
+  return out;
+}
+
 // One macro or hook step, reported to the allocator's observer (Step 13 R3)
 // when there is one. A step that is not ended as rewritten or declined is
 // reported as failed.
@@ -273,9 +294,9 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
   if (record_hook_ && node->core.kind == CoreFormKind::Record && node->core.fields >= 0 &&
       static_cast<size_t>(node->core.fields) < node->children.size()) {
     size_t fidx = static_cast<size_t>(node->core.fields);
-    syntax::SyntaxObj *with_children = node->clone();
+    syntax::SyntaxObj *with_children = copy_except(node, {fidx});
     with_children->children[fidx] = apply_datum_and_app_hooks(
-        with_children->children[fidx], grammar, scopes, attrs, active_gdef);
+        node->children[fidx], grammar, scopes, attrs, active_gdef);
     if (!with_children->children[fidx]) return nullptr;
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "record", with_children, intro);
@@ -292,9 +313,9 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
   if (field_hook_ && node->core.kind == CoreFormKind::Field && node->core.obj >= 0 &&
       static_cast<size_t>(node->core.obj) < node->children.size()) {
     size_t oidx = static_cast<size_t>(node->core.obj);
-    syntax::SyntaxObj *with_children = node->clone();
+    syntax::SyntaxObj *with_children = copy_except(node, {oidx});
     with_children->children[oidx] = apply_datum_and_app_hooks(
-        with_children->children[oidx], grammar, scopes, attrs, active_gdef);
+        node->children[oidx], grammar, scopes, attrs, active_gdef);
     if (!with_children->children[oidx]) return nullptr;
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "field", with_children, intro);
@@ -313,14 +334,15 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     const syntax::SyntaxObj *callee_id = unwrap_ident(node->children[fn_idx]);
     bool is_call_macro = find_call_macro(callee_id) != nullptr;
     if (!is_call_macro) {
-      syntax::SyntaxObj *with_children = node->clone();
+      const bool has_args = node->core.args >= 0 && static_cast<size_t>(node->core.args) < node->children.size();
+      const size_t args_idx = has_args ? static_cast<size_t>(node->core.args) : fn_idx;
+      syntax::SyntaxObj *with_children = copy_except(node, {fn_idx, args_idx});
       with_children->children[fn_idx] = apply_datum_and_app_hooks(
-          with_children->children[fn_idx], grammar, scopes, attrs, active_gdef);
+          node->children[fn_idx], grammar, scopes, attrs, active_gdef);
       if (!with_children->children[fn_idx]) return nullptr;
-      if (node->core.args >= 0 && static_cast<size_t>(node->core.args) < node->children.size()) {
-        size_t args_idx = static_cast<size_t>(node->core.args);
+      if (has_args && args_idx != fn_idx) {
         with_children->children[args_idx] = apply_datum_and_app_hooks(
-            with_children->children[args_idx], grammar, scopes, attrs, active_gdef);
+            node->children[args_idx], grammar, scopes, attrs, active_gdef);
         if (!with_children->children[args_idx]) return nullptr;
       }
       syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
@@ -334,10 +356,10 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     }
   }
 
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_no_children(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
     out->children[i] =
-        apply_datum_and_app_hooks(out->children[i], grammar, scopes, attrs, active_gdef);
+        apply_datum_and_app_hooks(node->children[i], grammar, scopes, attrs, active_gdef);
     if (!out->children[i]) return nullptr;
   }
   return out;
@@ -350,7 +372,7 @@ syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, cons
   if (!node) return nullptr;
   using parse::CoreFormKind;
   if (node->core.kind == CoreFormKind::Ident) {
-    if (!ident_hook_) return node;
+    if (!ident_hook_) return node->clone();
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "ident", node, intro);
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
@@ -375,10 +397,13 @@ syntax::SyntaxObj *MacroExpander::apply_ident_hook(syntax::SyntaxObj *node, cons
       default: return node->symbol == "field_init" && i == 0;
     }
   };
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_no_children(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
-    if (skips(i)) continue;
-    out->children[i] = apply_ident_hook(out->children[i], grammar, scopes, attrs, active_gdef);
+    if (skips(i)) {
+      if (node->children[i]) out->children[i] = node->children[i]->clone();
+      continue;
+    }
+    out->children[i] = apply_ident_hook(node->children[i], grammar, scopes, attrs, active_gdef);
     if (!out->children[i]) return nullptr;
   }
   if (lambda_hook_ && node->core.kind == CoreFormKind::Lambda) {
@@ -820,8 +845,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     if (surviving.size() == 1) {
       return surviving[0];
     }
-    syntax::SyntaxObj *out = node->clone();
-    out->children.clear();
+    syntax::SyntaxObj *out = node->clone_shallow();
     for (syntax::SyntaxObj *s : surviving) out->children.push_back(s);
     // Exclusive when every reading's rule says so (`core(..., exclusive)`,
     // anywhere on its chain of single children); Tier 3 sees only the
@@ -843,18 +867,18 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     size_t ri = static_cast<size_t>(node->core.rhs);
     size_t bodyi = static_cast<size_t>(node->core.body);
     if (bi < node->children.size() && ri < node->children.size() && bodyi < node->children.size()) {
-      syntax::SyntaxObj *out = node->clone();
-      out->children[ri] = expand_node(out->children[ri], grammar, scopes, attrs, depth, max_depth,
+      syntax::SyntaxObj *out = copy_except(node, {bi, ri, bodyi});
+      out->children[ri] = expand_node(node->children[ri], grammar, scopes, attrs, depth, max_depth,
                                       active_gdef, lexical_env);
       if (!out->children[ri]) return nullptr;
 
       syntax::ScopeId let_scope = scopes.fresh(syntax::ScopeKind::Let);
-      out->children[bi] = out->children[bi]->add_scope(let_scope);
+      out->children[bi] = node->children[bi]->add_scope(let_scope);
       syntax::BindingEnv<uint64_t> inner_env = lexical_env;
       if (const syntax::SyntaxObj *bid = unwrap_ident(out->children[bi])) {
         inner_env.bind(bid->text, bid->scopes, bid->node_id);
       }
-      syntax::SyntaxObj *scoped_body = out->children[bodyi]->add_scope(let_scope);
+      syntax::SyntaxObj *scoped_body = node->children[bodyi]->add_scope(let_scope);
       out->children[bodyi] = expand_node(scoped_body, grammar, scopes, attrs, depth, max_depth,
                                          active_gdef, inner_env);
       if (!out->children[bodyi]) return nullptr;
@@ -869,18 +893,18 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     size_t ri = static_cast<size_t>(node->core.rhs);
     size_t bodyi = static_cast<size_t>(node->core.body);
     if (bi < node->children.size() && ri < node->children.size() && bodyi < node->children.size()) {
-      syntax::SyntaxObj *out = node->clone();
+      syntax::SyntaxObj *out = copy_except(node, {bi, ri, bodyi});
       syntax::ScopeId rec_scope = scopes.fresh(syntax::ScopeKind::LetRec);
-      out->children[bi] = out->children[bi]->add_scope(rec_scope);
+      out->children[bi] = node->children[bi]->add_scope(rec_scope);
       syntax::BindingEnv<uint64_t> inner_env = lexical_env;
       if (const syntax::SyntaxObj *bid = unwrap_ident(out->children[bi])) {
         inner_env.bind(bid->text, bid->scopes, bid->node_id);
       }
-      syntax::SyntaxObj *scoped_rhs = out->children[ri]->add_scope(rec_scope);
+      syntax::SyntaxObj *scoped_rhs = node->children[ri]->add_scope(rec_scope);
       out->children[ri] = expand_node(scoped_rhs, grammar, scopes, attrs, depth, max_depth,
                                       active_gdef, inner_env);
       if (!out->children[ri]) return nullptr;
-      syntax::SyntaxObj *scoped_body = out->children[bodyi]->add_scope(rec_scope);
+      syntax::SyntaxObj *scoped_body = node->children[bodyi]->add_scope(rec_scope);
       out->children[bodyi] = expand_node(scoped_body, grammar, scopes, attrs, depth, max_depth,
                                          active_gdef, inner_env);
       if (!out->children[bodyi]) return nullptr;
@@ -893,16 +917,16 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     size_t pi = static_cast<size_t>(node->core.bind);
     size_t bodyi = static_cast<size_t>(node->core.body);
     if (pi < node->children.size() && bodyi < node->children.size()) {
-      syntax::SyntaxObj *out = node->clone();
+      syntax::SyntaxObj *out = copy_except(node, {pi, bodyi});
       syntax::ScopeId fn_scope = scopes.fresh(syntax::ScopeKind::Lambda);
-      out->children[pi] = out->children[pi]->add_scope(fn_scope);
+      out->children[pi] = node->children[pi]->add_scope(fn_scope);
       syntax::BindingEnv<uint64_t> inner_env = lexical_env;
       std::vector<syntax::SyntaxObj *> pbinders;
       collect_param_binders(out->children[pi], pbinders);
       for (syntax::SyntaxObj *pb : pbinders) {
         inner_env.bind(pb->text, pb->scopes, pb->node_id);
       }
-      syntax::SyntaxObj *scoped_body = out->children[bodyi]->add_scope(fn_scope);
+      syntax::SyntaxObj *scoped_body = node->children[bodyi]->add_scope(fn_scope);
       out->children[bodyi] = expand_node(scoped_body, grammar, scopes, attrs, depth, max_depth,
                                          active_gdef, inner_env);
       if (!out->children[bodyi]) return nullptr;
@@ -943,17 +967,16 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       partial.push_back(head);
     }
 
-    auto *out = node->clone();
+    auto *out = node->clone_shallow();
     out->core = parse::CoreRuleMeta{.kind = CoreFormKind::Seq, .inner = -1};
-    out->children.clear();
     out->children.reserve(partial.size());
     for (syntax::SyntaxObj *s : partial) {
       if (s->core.kind == CoreFormKind::Define && s->core.bind >= 0 && s->core.rhs >= 0 &&
           static_cast<size_t>(s->core.bind) < s->children.size() &&
           static_cast<size_t>(s->core.rhs) < s->children.size()) {
-        syntax::SyntaxObj *def_out = s->clone();
         size_t ri = static_cast<size_t>(s->core.rhs);
-        def_out->children[ri] = expand_node(def_out->children[ri], grammar, scopes, attrs, depth,
+        syntax::SyntaxObj *def_out = copy_except(s, {ri});
+        def_out->children[ri] = expand_node(s->children[ri], grammar, scopes, attrs, depth,
                                             max_depth, active_gdef, inner_env);
         if (!def_out->children[ri]) return nullptr;
         out->children.push_back(def_out);
@@ -968,9 +991,9 @@ syntax::SyntaxObj *MacroExpander::expand_node(
   }
 
   // 4. Default: recursively expand children.
-  syntax::SyntaxObj *out = node->clone();
+  syntax::SyntaxObj *out = copy_no_children(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
-    out->children[i] = expand_node(out->children[i], grammar, scopes, attrs, depth, max_depth,
+    out->children[i] = expand_node(node->children[i], grammar, scopes, attrs, depth, max_depth,
                                    active_gdef, lexical_env);
     if (!out->children[i]) return nullptr;
   }
