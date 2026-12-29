@@ -4959,7 +4959,7 @@ S16_EXCL='grammar {
 s16_amb_runs() {  # $1 program, $2 db; prints "<batches> <probes> <result>"
   rm -f "$2"
   local out
-  out="$("$LANGWB" explore --record "$2" -e "$1" 2>&1 | head -1)"
+  out="$("$LANGWB" explore --record "$2" -e "$1" 2>&1 | sed -n 1p)"
   echo "$("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-batch%'" "$2") $("$LANGWB" explore --query "select count(*) from analysis_run where purpose like 'amb-probe%'" "$2") $out"
 }
 got="$(s16_amb_runs "${S16_EXCL}$(for i in $(seq 1 10); do printf '(@p) + (@n) + '; done)0" "$AOT_TMP_DIR/s16_batch.db")"
@@ -5255,7 +5255,7 @@ if "$LANGWB" build examples/own/drop_flags.own -o "$AOT_TMP_DIR/s17_drop_flags" 
 # LANGWB_ALLOC_STATS=1: a built program reports what it allocated and what
 # its drops freed (with the collector off, the rest would leak); under the
 # JIT, which shares langwb's heap, nothing is reported.
-got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null | head -1)"
+got="$(GC_DONT_GC=1 LANGWB_ALLOC_STATS=1 "$AOT_TMP_DIR/s17_drop_flags" 2>&1 >/dev/null | sed -n 1p)"
 if [[ "$got" =~ ^alloc\ bytes=[1-9][0-9]*\ freed_by_drops=[1-9][0-9]*\ \(60\ blocks\)\ not_freed=[0-9]+\ collections=0$ ]]; then
   PASS=$((PASS + 1)); else echo "FAIL [alloc_stats_built]: got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 got="$(LANGWB_ALLOC_STATS=1 "$LANGWB" examples/own/drop_flags.own 2>&1 >/dev/null)"
@@ -8041,6 +8041,51 @@ w6|can't assign to 'l' while 'c' borrows it|fn main() { let l = Cons(File(9), Co
 OWN
 got="$(python3 -I tests/own_fail_random.py --must --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_fail_random_must]: $got" >&2; FAIL=$((FAIL + 1)); }
+# FV-27: what a call that uses its closure up gives another call is dropped after
+# it; so is a block's, an `if`'s or a `match`'s value (FV-34), and that of
+# `match &f(x)` (FV-35). FV-36: a variable's box, when a call used its closure up.
+while IFS='|' read -r name want prog; do own24_freed "own_made_for_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+a1|2 105 0|fn main() { let l = Cons(File(5), Nil); let r = { let g = |k| Cons(k, Nil); len(g(3)) + 1 }; println(r); 0 }
+a2|2 0|fn main() { let l = Cons(1, Nil); let g = |k| Cons(k, l); println(len(g(3))); 0 }
+a7|103 101 2 0|fn main() { let l = Cons(File(1), Nil); let g = |k| Cons(File(k), l); println(len(g(3))); 0 }
+a9|2 0|fn main() { let l = Cons(1, Nil); let g = || Cons(3, l); println(len(g())); 0 }
+n3|101 102 0|fn ap(f) { f(1) } fn main() { let x = File(1); ap(|k| { drop(x); k }); x = File(2); 0 }
+n8|101 1 102 0|fn main() { let x = File(1); let g = |k| Cons(x, Nil); println(len(g(1))); x = File(2); 0 }
+n9|101 102 0|fn main() { let x = File(1); let g = |k| { drop(x); k }; drop(g); x = File(2); 0 }
+c1|2 0|fn main() { let l = Cons(1, Nil); let g = |k| Cons(k, l); len(g(3)); println(2); 0 }
+c2|103 101 2 0|fn main() { let l = Cons(File(1), Nil); let g = |k| Cons(File(k), l); let z = len(g(3)); println(z); 0 }
+c5|101 1 0|fn h(f) { len(f(3)) } fn main() { let l = Cons(File(1), Nil); let g = |k| l; println(h(g)); 0 }
+c6|101 1 0|fn main() { let l = Cons(File(1), Nil); let g = |k| l; println(len(g(3))); 0 }
+c7|103 101 2 0|fn main() { let l = Cons(File(1), Nil); println(len({ let g = |k| Cons(File(k), l); g(3) })); 0 }
+c8|103 101 2 0|fn main() { let l = Cons(File(1), Nil); let g = |k| Cons(File(k), l); println(match &g(3) { Nil => 0, Cons(h, t) => 1 + len(t) }); 0 }
+c10|101 1 0|fn main() { let f = File(1); let g = |k| Cons(f, Nil); let h = |z| len(g(z)); println(h(3)); 0 }
+d1|102 101 1 0|fn h(f) { f(); Cons(File(1), Nil) } fn main() { let x = File(2); let i = 0; if i < 1 { println(len(h(|| drop(x)))); } else { i = 2; } 0 }
+d3|101 1 0|fn mk(s) { |k| Cons(s, Nil) } fn main() { let g = mk(File(1)); println(len(g(3))); 0 }
+d4|103 101 2 0|fn main() { let l = Cons(File(1), Nil); let g = |k| Cons(File(k), l); println(len(&g(3))); 0 }
+d5|1 101 1 0|fn main() { let l = Cons(File(1), Nil); let g = |a| { println(len(a)); l }; println(len(g(Cons(4, Nil)))); 0 }
+d6|105 101 1 0|fn main() { let l = Cons(File(1), Nil); let g = |a| { len(a); l }; println(len(g(&Cons(File(5), Nil)))); 0 }
+d8|101 1 0|fn f(l) { let g = |k| l; len(g(3)) } fn main() { println(f(Cons(File(1), Nil))); 0 }
+e1|102 101 1 0|fn main() { println(len({ let f = File(2); Cons(File(1), Nil) })); 0 }
+e2|101 1 0|fn mk(k) { Cons(File(k), Nil) } fn main() { println(match &mk(1) { Nil => 0, Cons(h, t) => 1 + len(t) }); 0 }
+e3|101 1 0|fn main() { let g = |k| Cons(File(k), Nil); println(match &g(1) { Nil => 0, Cons(h, t) => 1 + len(t) }); 0 }
+e4|101 1 0|fn main() { println(len({ let g = |k| Cons(File(k), Nil); g(1) })); 0 }
+e5|102 101 1 0|fn main() { println(len({ let f = File(2); let g = |k| { drop(f); Cons(File(k), Nil) }; g(1) })); 0 }
+e6|101 1 0|fn main() { let l = Cons(File(1), Nil); println(len({ let g = |k| l; g(1) })); 0 }
+e8|101 1 0|fn main() { let l = Cons(File(1), Nil); let k = len(l); println(if k > 0 { let g = |k| l; len(g(1)) } else { 5 }); 0 }
+g2|101 1 0|fn main() { println(len({ 3; Cons(File(1), Nil) })); 0 }
+g4|101 1 0|fn main() { let l = Cons(File(1), Nil); println(len(if str_len("a") > 0 { l } else { Nil })); 0 }
+g5|101 1 0|fn main() { println(len(if str_len("a") > 0 { let z = 1; Cons(File(z), Nil) } else { Nil })); 0 }
+g6|101 1 0|fn main() { let k = Cons(1, Nil); println(len(match k { Nil => Nil, Cons(h, t) => Cons(File(h), Nil) })); 0 }
+m1|101 1 101 0|type R = R(l); fn main() { let r = R(Cons(File(1), Nil)); println(match &copy(&r.l) { Nil => 0, Cons(h, t) => 1 }); drop(r); 0 }
+m2|1 101 0|fn first(l) { &l } fn main() { let l = Cons(File(1), Nil); println(match &first(&l) { Nil => 0, Cons(h, t) => 1 }); 0 }
+m3|1 101 5 0|fn mk(k) { Cons(File(k), Nil) } fn main() { let r = match &mk(1) { Nil => 0, Cons(h, t) => { println(h.k); 5 } }; println(r); 0 }
+m5|101 7 0|fn mk(k) { Acct(File(k), 7) } fn main() { let r = match &mut mk(1) { Acct(f, n) => n }; println(r); 0 }
+n14|101 102 0|fn put(l, f) { l.head = f; 0 } fn main() { let x = File(1); let l = Cons(|k| k, Nil); put(&mut l, |k| { drop(x); k }); x = File(2); 0 }
+n15|3 102 0|fn ap(f, n) { f(n) } fn main() { let x = 1; let r = ap(|k| x + k, 2); let y = File(2); x = 4; println(r); 0 }
+n16|101 3 102 0|fn ap(f, n) { f(n) } fn main() { let x = File(1); println(ap(|k| { drop(x); k }, 3)); x = File(2); 0 }
+p6|1 0|fn main() { let k = 1; println(match &(if k > 0 { Cons(1, Nil) } else { Nil }) { Nil => 0, Cons(h, t) => h }); 0 }
+p9|3 0|fn main() { let k = 1; println(len(match Cons(k, Nil) { Nil => Nil, Cons(h, t) => Cons(st(1), Cons(st(2), Cons(st(3), t))) })); 0 }
+OWN
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

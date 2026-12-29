@@ -645,11 +645,30 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-One is open:
+Three are open:
 
-- **FV-27, open: a list a closure makes for a call is not freed**:
-  `let g = |k| Cons(k, l); len(g(3))` leaks what `g` gave; `let z = g(3); len(z)`
-  does not.
+- **FV-37, open: a borrow may outlive what it borrows, unseen.** A borrow or a
+  closure that leaves a block (`{ let s = st(3); |k| str_concat(s, "x") }`, also as
+  an argument), one assigned to a variable from outside the block
+  (`{ let l = f(); r = &l; }`), and a closure that a branch gives, or that is
+  assigned, when what it borrows is dropped before it is called. Each reads freed
+  memory; a function's result is checked (rule 3), these are not. Older than Step 24.
+- **FV-38, open:** `match &s { x => ... }`, `s` a string, leaks one count of it.
+- **FV-39, open:** the oracle says a value was never dropped for
+  `{ let f = File(1); Acct(f, 7) }.n`; it is dropped.
+
+Fixed after M6:
+
+- **FV-27: what a closure makes for a call was not dropped,** if the call used the
+  closure up: `let g = |k| Cons(k, l); len(g(3))` leaked, and a `drop` in the list
+  never ran. The code that frees the closure wrapped the call, and hid from the call
+  around it that the value was its to drop.
+- **FV-34: nor was the value of a block, an `if` or a `match` given to a call that
+  only reads it** (`len({ let z = 1; Cons(File(z), Nil) })`), with no closure at all.
+- **FV-35: nor the value of `match &f(x) { ... }`.** It is dropped after the match.
+- **FV-36: the box of a variable** whose closure is given to a call that uses it up
+  (`ap(|k| { drop(x); k }); x = File(2);`), or is dropped by name, is freed, if the
+  call has nowhere to keep the closure. One stored in a record still leaks its box.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
