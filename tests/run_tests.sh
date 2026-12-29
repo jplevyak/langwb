@@ -8303,6 +8303,185 @@ d22|the block's value borrows 'x'|fn f(l) { &l } fn main() { println(len({ let x
 d25|can't move 'x' while 'y' borrows it (rule 4)|fn f(l) { &l } fn main() { let x = Acct(Cons(File(1), Nil), 2); let y = f(&x).name; drop(x); println(len(y)); 0 }
 d37|'y' was moved into a value whose field is read|fn main() { let y = Acct(File(2), st(9)); println((if str_len("a") > 5 { let x = Acct(File(1), st(7)); x } else { y }).n); println(y.n); 0 }
 OWN
+# FV-47 to 57, found by `tests/own_wide_random.py`: what is made and lent, thrown away or
+# read in one expression, a copy of a string just made, a closure that ends in a `match`.
+while IFS='|' read -r name want prog; do own24_freed "own_made_here_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+e1|s3 0|fn rf(x) { &x } fn main() { println(rf(st(3))); 0 }
+e2|s3 0|fn rf(x) { &x } fn main() { let a = rf(st(3)); println(a); 0 }
+e3|0 0|fn rf(x) { &x } fn main() { rf(st(3)); println(0); 0 }
+e4|s3 s3 0|fn rf(x) { &x } fn main() { let s = st(3); println(rf(rf(&s))); println(s); 0 }
+e5|s3 0|fn rf(x) { &x } fn main() { println(rf(rf(st(3)))); 0 }
+e6|s3 s4 0|fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { let s = st(3); println(pk(s, st(4), 1)); println(pk(&s, &st(4), 0)); 0 }
+e7|s3 0|fn rf(x) { &x } fn main() { println(rf(if str_len("a") > 0 { st(3) } else { "b" })); 0 }
+i1|101 0 0|fn main() { if str_len("a") > 0 { File(1) } else { File(2) }; println(0); 0 }
+i2|101 0 0|fn main() { { let q = 2; File(1) }; println(0); 0 }
+i3|101 101 0|fn main() { let k = 2; while k > 0 { k = k - 1; File(1) } 0 }
+i4|101 0 0|fn main() { let l = Cons(1, Nil); match &l { Nil => File(2), Cons(h, t) => File(h) }; println(0); 0 }
+j1|101 1 0|type B = B(l, s); fn main() { println(len(B(Cons(File(1), Nil), st(2)).l)); 0 }
+j3|101 7 0|type B = B(l, s); fn main() { println(B(Acct(File(1), 7), st(3)).l.n); 0 }
+j4|101 s7 0|type B = B(l, s); fn main() { println(B(Acct(File(1), st(7)), st(3)).l.n); 0 }
+j5|3 101 0|type B = B(l, s); fn main() { let f = B(File(1), st(3)).l; println(3); 0 }
+j6|101 1 0|type B = B(l, s); type C = C(b, n); fn main() { println(len(C(B(Cons(File(1), Nil), st(2)), 2).b.l)); 0 }
+j8|2 0|type B = B(l, s); fn main() { println(str_len({ let x = B(Cons(1, Nil), st(2)); x }.s)); 0 }
+l2|s1 0|fn main() { let x = &st(1); println(x); 0 }
+n2|1 101 0|fn shf(x) { x.k } fn rf(x) { &x } fn main() { println(shf(rf(&File(1)))); 0 }
+n3|1 102 101 0|fn shf(x) { x.k } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { println(shf(pk(&File(1), &File(2), 1))); 0 }
+n4|s2 101 0|fn rf(x) { &x } fn main() { println(rf(&Acct(File(1), st(2))).n); 0 }
+n5|s2 101 0|fn rf(x) { &x } fn sh(x) { x } fn main() { println(sh(rf(&Acct(File(1), st(2))).n)); 0 }
+n6|s2 101 0|fn rf(x) { &x } fn main() { println(rf(rf(&Acct(File(1), st(2))).n)); 0 }
+n7|1 101 0|fn shf(x) { x.k } fn rf(x) { &x } fn main() { { println(shf(rf(&File(1)))); 0 }; 0 }
+n8|101 s2 0|fn main() { println((Acct(File(1), st(2))).n); 0 }
+n9|101 0 0|fn mkA(f, s) { Acct(f, s) } fn main() { (mkA(File(1), st(2))).n; println(0); 0 }
+n10|101 1 0|fn shf(x) { x.k } fn main() { println(shf({ &File(1) })); 0 }
+n11|101 1 0|fn shf(x) { x.k } fn main() { println(shf(if str_len("a") > 0 { &File(1) } else { &File(2) })); 0 }
+n12|101 s2 0|fn main() { println((&Acct(File(1), st(2))).n); 0 }
+n13|101 0 0|fn main() { Acct(File(1), st(2)).name; println(0); 0 }
+q3|102 1 101 0|fn two(a, b) { &a } fn shf(x) { x.k } fn main() { let a = File(1); let b = File(2); println(shf(two(&a, eat(b)))); 0 }
+A1|101 7 0|type B = B(r, s); fn main() { println((match B(Acct(File(1), 7), st(2)) { B(a, b) => a }).n); 0 }
+A2|101 s7 0|type B = B(r, s); fn main() { let x = B(Acct(File(1), st(7)), st(2)); println((match x { B(a, b) => a }).n); 0 }
+A3|s7 s7 101 0|type B = B(r, s); fn main() { let x = B(Acct(File(1), st(7)), st(2)); println((match &x { B(a, b) => a }).n); println(x.r.n); 0 }
+A5|101 7 0|fn main() { let x = Acct(File(1), 7); println({ let g = |k| x; g(1) }.n); 0 }
+A6|101 0|fn f(c) { let x = Acct(File(1), 7); if c > 0 { { let g = |k| x; g(1) }.n; 0 }; 0 } fn main() { f(1); 0 }
+A7|101 0|fn f(c) { let x = Acct(File(1), 7); if c > 0 { { let g = |k| x; g(1) }.n; 0 }; 0 } fn main() { f(0); 0 }
+A8|1 101 0|fn rf(x) { &x } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { let x = Acct(File(1), 7); println(match rf(pk(&x, &x, 1)) { m => m.name.k }); 0 }
+A9|1 101 0|fn rf(x) { &x } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { let x = Acct(File(1), 7); match rf(pk(&x, &x, 1)) { m => 1 }; println(1); 0 }
+A10|s7 0|type B = B(r, s); fn rf(x) { &x } fn main() { let q = &(rf(&B(1, st(7)))).s; println(q); 0 }
+A11|1 101 0|fn main() { let x = Acct(File(1), 7); let y = { let g = |k| x; g(1) }; println(y.name.k); 0 }
+A12|1 101 0|fn rf(x) { &x } fn main() { let x = Acct(File(1), 7); match rf(&x) { m => 1 }; println(1); 0 }
+A13|1 101 0|fn main() { let x = Acct(File(1), 7); match &x { m => 1 }; println(1); 0 }
+A14|1 101 0|fn rf(x) { &x } fn main() { let x = Acct(File(1), 7); println(match rf(&x) { m => 1 }); 0 }
+A15|s7 0|type B = B(r, s); fn rf(x) { &x } fn main() { let q = rf(&B(1, st(7))).s; println(q); 0 }
+C1|s2 s2 0|fn main() { let s = st(2); let b = Cons(&s, Nil); println(s); println(match &b { Nil => "", Cons(h, t) => h }); 0 }
+C2|101 102 0 0|type R = R(f, l); type B = B(r, s); fn main() { B(R(File(1), File(2)), 16).r.l; println(0); 0 }
+C3|101 0 0|type R = R(f, l); type B = B(r, s); fn main() { B(R(File(1), 5), 16).r.f; println(0); 0 }
+C4|101 0 102 0|type R = R(f, l); type B = B(r, s); fn main() { let x = B(R(File(1), File(2)), 16).r.l; println(0); 0 }
+C5|1 102 101 0|fn f(a, b) { 1 } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { println(f(3, pk(&File(1), &File(2), 1))); 0 }
+C6|102 101 0 0|fn f(a, b) { 1 } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { { f(3, pk(&File(1), &File(2), 1)); 0 }; println(0); 0 }
+C8|101 7 0|type B = B(r, s); fn main() { println(match &B(Acct(File(1), 7), st(2)) { B(a, b) => a.n }); 0 }
+C9|s2 0|type B = B(r, s); fn main() { println(match &B(Acct(1, 7), st(2)) { B(a, b) => b }); 0 }
+C10|103 1 102 101 0|fn f(a, b) { 1 } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { println(f(Cons(File(3), Nil), pk(&File(1), &File(2), 1))); 0 }
+C11|101 0 0|fn f(a, b) { 1 } fn main() { f(3, &File(1)); println(0); 0 }
+C12|101 0 0|fn f(a, b) { 1 } fn main() { f(3, File(1)); println(0); 0 }
+C13|103 1 0|fn f(a, b) { 1 } fn main() { println(f(Cons(File(3), Nil), 5)); 0 }
+C14|103 1 0|fn f(a, b) { 1 } fn main() { println(f(File(3), 5)); 0 }
+C15|103 1 102 101 0|fn f(a, b) { len(a) } fn pk(a, b, c) { if c > 0 { &a } else { &b } } fn main() { println(f(Cons(File(3), Nil), pk(&File(1), &File(2), 1))); 0 }
+C16|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(File(3), rf(&File(1)))); 0 }
+D1|103 101 1 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { let r = f(File(3), rf(&File(1))); println(r); 0 }
+D2|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(File(3), rf(&File(1)).k)); 0 }
+D3|1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(st(3), rf(&File(1)))); 0 }
+D4|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(&File(3), rf(&File(1)))); 0 }
+D5|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(rf(&File(1)), File(3))); 0 }
+D6|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn mk(x) { File(x) } fn main() { println(f(mk(3), rf(&File(1)))); 0 }
+D7|103 1 101 0|fn f(a, b) { 1 } fn rf(x) { &x } fn main() { println(f(if str_len("a") > 0 { File(3) } else { File(4) }, rf(&File(1)))); 0 }
+D8|103 1 101 0|fn f(a, b, c) { 1 } fn rf(x) { &x } fn main() { println(f(Cons(File(3), Nil), st(2), rf(&File(1)))); 0 }
+D9|101 3 0 103 0|fn f(a, b) { a } fn rf(x) { &x } fn main() { { let r = f(File(3), rf(&File(1))); println(r.k); println(0); 0 }; 0 }
+D10|101 3 103 0|fn f(a, b) { a } fn rf(x) { &x } fn main() { let r = f(File(3), rf(&File(1))); println(r.k); 0 }
+D11|101 s3 0|fn f(a, b) { a } fn rf(x) { &x } fn main() { let r = f(st(3), rf(&File(1))); println(r); 0 }
+E1|101 0 0|type R = R(f, s, l, n); fn main() { let c = 2; { R(if c > 1 { File(1) } else { File(2) }, copy(st(31)), Nil, 1); 0 }; println(0); 0 }
+E2|101 0 0|type R = R(f, s); fn main() { let c = 2; { R(if c > 1 { File(1) } else { File(2) }, 1) }; println(0); 0 }
+E3|0 0|type R = R(f, s); fn main() { { R(1, copy(st(31))) }; println(0); 0 }
+E4|101 0 0|type R = R(f, s); fn main() { let c = 2; R(1, if c > 1 { Cons(File(1), Nil) } else { Cons(File(3), Cons(File(2), Nil)) }); println(0); 0 }
+E5|101 0 0|type R = R(f, s); fn main() { let c = 2; { R(1, if c > 1 { Cons(File(1), Nil) } else { Cons(File(3), Cons(File(2), Nil)) }) }; println(0); 0 }
+E6|101 102 0 0|type R = R(f, s); fn main() { let c = 2; R(if c > 1 { File(1) } else { File(3) }, if c > 1 { Cons(File(2), Nil) } else { Nil }); println(0); 0 }
+F1|101 102 1 0|type R = R(f, l); type B = B(r, s); fn main() { println(len(B(R(File(1), Cons(File(2), Nil)), 16).r.l)); 0 }
+F2|101 102 1 0|type R = R(f, l); type B = B(r, s); fn main() { println(len((&B(R(File(1), Cons(File(2), Nil)), 16)).r.l)); 0 }
+F3|101 102 1 0|type R = R(f, l); type B = B(r, s); fn main() { println(len((&(&B(R(File(1), Cons(File(2), Nil)), 16)).r).l)); 0 }
+F4|101 102 1 0|type R = R(f, l); type B = B(r, s); fn main() { println(len((&B(R(File(1), Cons(File(2), Nil)), 16).r).l)); 0 }
+F6|101 0|type R = R(f, l); type B = B(r, s); fn main() { let x = &(&B(R(File(1), Nil), "a")).r.l; 0 }
+F7|101 0|type R = R(f, l); type B = B(r, s); fn main() { let x = (&B(R(File(1), Nil), "a").r).l; 0 }
+G1|s2 0|type B = B(r, s); fn main() { let x = B(1, st(2)); println({ let g = |k| { match Nil { Nil => x, m => x } }; g(1) }.s); 0 }
+G2|s2 0|type B = B(r, s); fn main() { let x = B(1, st(2)); let g = |k| { match Nil { Nil => x, m => x } }; let y = g(1); println(y.s); 0 }
+G3|s2 0|type B = B(r, s); fn main() { let x = B(1, st(2)); let g = |k| { if k > 0 { x } else { x } }; let y = g(1); println(y.s); 0 }
+G4|1 101 0|fn main() { let x = File(1); let g = |k| { match Nil { Nil => x, m => x } }; let y = g(1); println(y.k); 0 }
+G5|1 101 0|fn main() { let x = File(1); let y = match Nil { Nil => x, m => x }; println(y.k); 0 }
+G6|1 101 0|fn main() { let x = File(1); let g = |k| { match k { 3 => x, m => x } }; let y = g(1); println(y.k); 0 }
+G7|1 101 0|fn main() { let x = File(1); let l = Cons(1, Nil); let g = |k| { match &l { Nil => x, Cons(a, b) => x } }; let y = g(1); println(y.k); 0 }
+E7|s3 0|type R = R(f, s); fn main() { let x = R(1, copy(st(3))); println(x.s); 0 }
+E8|0 0|type R = R(f, s); fn main() { R(1, copy(st(31))); println(0); 0 }
+E9|0 0|type R = R(f, s); fn main() { let s = st(31); { R(1, copy(s)) }; println(0); 0 }
+E10|0 0|type R = R(f, s); fn main() { { R(1, st(31)) }; println(0); 0 }
+E11|0 0|type R = R(f, s); fn main() { if str_len("a") > 0 { R(1, copy(st(31))) } else { R(1, "a") }; println(0); 0 }
+E12|0 0|fn main() { copy(st(31)); println(0); 0 }
+E13|0 0|fn main() { { copy(st(31)) }; println(0); 0 }
+E14|0 0|fn main() { { Cons(copy(st(31)), Nil) }; println(0); 0 }
+E15|s31 0|fn main() { println(copy(st(31))); 0 }
+E16|s31 0|type R = R(f, s); fn main() { println(R(1, copy(st(31))).s); 0 }
+E17|0 0|type R = R(f, s); fn main() { let b = { R(1, copy(st(31))) }; println(0); 0 }
+E18|0 0|type R = R(f, s); fn main() { let b = R(1, { copy(st(31)) }); println(0); 0 }
+E19|1 0|type R = R(f, s); fn g(r) { 1 } fn main() { println(g({ R(1, copy(st(31))) })); 0 }
+G8|1 101 0|fn main() { let x = File(1); let g = |k| { let q = k; x }; let y = g(1); println(y.k); 0 }
+G9|1 101 0|fn main() { let x = File(1); let g = |k| { match Cons(k, Nil) { Nil => File(4), Cons(a, b) => x } }; let y = g(1); println(y.k); 0 }
+G10|1 101 0|fn main() { let x = File(1); let g = |k| { if k > 0 { let q = k; x } else { x } }; let y = g(1); println(y.k); 0 }
+G11|1 101 0|fn f(x, k) { match k { 3 => x, m => x } } fn main() { let y = f(File(1), 1); println(y.k); 0 }
+G12|1 101 0|fn main() { let x = File(1); let g = |k| { let z = x; match k { 3 => z, m => z } }; let y = g(1); println(y.k); 0 }
+H1|1 101 0|fn main() { let x = File(1); let g = |k| { let z = Nil; match z { Nil => x } }; let y = g(1); println(y.k); 0 }
+H2|1 101 0|fn main() { let x = File(1); let g = |k| { let m = k; if m > 0 { x } else { let q = m; x } }; let y = g(1); println(y.k); 0 }
+H3|101 1 0|fn main() { let x = File(1); let g = |k| { match k { 3 => x, m => x } }; g(1); println(1); 0 }
+H4|101 1 0|fn main() { let x = File(1); let g = |k| { match k { 3 => eat(x), m => eat(x) } }; g(1); println(1); 0 }
+H5|5 1 101 0|fn main() { let x = File(1); { let g = |k| { match k { 3 => x, m => x } }; println(5); 0 }; println(1); 0 }
+H6|1 101 0|fn main() { let x = File(1); let g = |k| { match k { 3 => x, m => x } }; println(1); 0 }
+H7|1 101 0|fn main() { let x = File(1); let g = |k| { match k { m => x } }; let y = g(1); println(1); 0 }
+I1|101 1 0|fn main() { let x = File(1); match str_len("abc") { 3 => eat(x), m => 0 }; println(1); 0 }
+I2|1 101 0|fn main() { let x = File(1); match str_len("ab") { 3 => eat(x), m => 0 }; println(1); 0 }
+I3|101 1 102 0|fn main() { let x = File(1); match str_len("abc") { 3 => eat(x), m => 0 }; x = File(2); println(1); 0 }
+I4|101 1 102 0|fn main() { let x = File(1); match str_len("ab") { 3 => eat(x), m => 0 }; x = File(2); println(1); 0 }
+I7|101 1 102 0|fn main() { let x = File(1); let g = |k| { match k { 3 => { x = File(2); 0 }, m => m } }; g(3); println(1); 0 }
+I8|-1 101 0|fn main() { let x = File(1); let g = |k| { match k { 3 => x.k, m => m } }; println(g(3) - 2); 0 }
+I9|101 1 102 0|fn main() { let x = File(1); let g = |k| { match k { 3 => { eat(x); x = File(2); 0 }, m => m } }; g(3); println(1); 0 }
+I10|101 1 0|fn f(x, k) { match k { 3 => eat(x), m => 0 } } fn main() { f(File(1), 3); println(1); 0 }
+I11|101 1 0|fn f(x, k) { match k { 3 => eat(x), m => 0 } } fn main() { f(File(1), 2); println(1); 0 }
+I13|101 1 0|fn main() { let x = File(1); let l = Cons(2, Nil); let g = |k| { match &l { Nil => 0, Cons(x, t) => x }; x }; println(g(3).k); 0 }
+I14|101 1 0|fn main() { let x = File(1); let l = Cons(2, Nil); let g = |k| { match &l { Nil => x, Cons(a, t) => x } }; let h = g; println(h(3).k); 0 }
+I15|101 102 0|fn main() { let x = File(1); let i = 2; while i > 0 { i = i - 1; match i { 1 => { x = File(2); 0 }, m => 0 } } 0 }
+I16|101 102 0|fn main() { let x = File(1); let i = 2; while i > 0 { i = i - 1; match i { 1 => { eat(x); x = File(2); 0 }, m => 0 } } 0 }
+K1|s2 0|fn main() { let x = Acct(5, st(2)); x.n = match 16 { m => &x.n }; println(x.n); 0 }
+K3|s3 s3 0|fn main() { let x = Acct(5, st(2)); let s = st(3); x.n = if str_len("a") > 0 { &s } else { st(4) }; println(x.n); println(s); 0 }
+M1|101 1 0|type B = B(r, s); fn f(a) { 1 } fn main() { println(f({ let q = 1; &(B(Acct(File(1), 2), 3)).r })); 0 }
+M2|101 1 0|type B = B(r, s); fn f(a) { 1 } fn main() { println(f({ let q = 1; (B(Acct(File(1), 2), 3)).r })); 0 }
+M3|101 1 0|type B = B(r, s); fn f(a) { 1 } fn main() { println(f(&(B(Acct(File(1), 2), 3)).r)); 0 }
+M7|101 2 0|type B = B(r, s); fn main() { println({ let q = 1; &(B(Acct(File(1), 2), 3)).r }.n); 0 }
+L1|s2 s2 0|fn main() { let x = st(2); println(&(if str_len("a") > 0 { x } else { x })); println(x); 0 }
+L2|s2 s2 0|fn main() { let x = st(2); println(&({ let q = 1; x })); println(x); 0 }
+L3|s2 0|fn main() { println(&(if str_len("a") > 0 { st(2) } else { st(3) })); 0 }
+L4|101 1 102 0|fn shf(x) { x.k } fn main() { let x = File(1); let y = File(2); println(shf(&(if str_len("a") > 0 { x } else { y }))); 0 }
+L6|101 1 0|fn shf(x) { x.k } fn main() { println(shf(&({ let x = File(1); x }))); 0 }
+L7|101 1 102 0|fn shf(x) { x.k } fn main() { let y = File(2); println(shf(&(if str_len("a") > 0 { File(1) } else { y }))); 0 }
+L8|s2 s2 0|fn main() { let x = Acct(1, st(2)); println(&(if str_len("a") > 0 { x.n } else { x.n })); println(x.n); 0 }
+L9|s2 s2 0|fn sh(s) { s } fn main() { let x = st(2); println(sh(&(if str_len("a") > 0 { x } else { x }))); println(x); 0 }
+L10|s2x s2 0|fn main() { let x = st(2); println(str_concat(&({ let q = 1; x }), "x")); println(x); 0 }
+L11|1 1 101 0|fn main() { let x = Acct(File(1), 2); println((&(if str_len("a") > 0 { x } else { x })).name.k); println(x.name.k); 0 }
+L12|s2 s2 0|fn main() { let x = Acct(1, st(2)); println((&({ let q = 1; x })).n); println(x.n); 0 }
+p60|101 1 0|fn main() { println(match &(if str_len("a") > 0 { Cons(File(1), Nil) } else { Nil }) { Nil => 0, Cons(h, t) => h.k }); 0 }
+p61|101 1 0|fn main() { println(match &(if str_len("a") > 0 { File(1) } else { File(2) }) { m => m.k }); 0 }
+p62|101 1 0|fn main() { println(match &({ let q = 1; File(q) }) { m => m.k }); 0 }
+p63|101 1 102 0|fn main() { let y = File(2); println(match &(if str_len("a") > 0 { File(1) } else { y }) { m => m.k }); 0 }
+p64|s1 0|fn main() { println(match &(if str_len("a") > 0 { st(1) } else { st(2) }) { m => str_concat(m, "") }); 0 }
+p65|1 101 0|fn main() { match &(if str_len("a") > 0 { Acct(File(1), 1) } else { Acct(File(2), 1) }) { Acct(a, b) => println(a.k) }; 0 }
+p66|101 1 0|fn main() { println(match &(match str_len("a") { 1 => File(1), m => File(2) }) { m => m.k }); 0 }
+p67|1 101 0 0|fn main() { println(match &{ println(1); let z = 3; File(1) } { m => 0 * m.k }); 0 }
+p68|105 5 0|fn f(x) { x.k = 5; 0 } fn main() { println(match &mut (if str_len("a") > 0 { File(1) } else { File(2) }) { m => { f(m); m.k } }); 0 }
+p69|101 1 102 0|fn main() { let y = File(2); let x = File(1); println(match &(if str_len("a") > 0 { x } else { y }) { m => m.k }); 0 }
+M4|101 1 0|type B = B(r, s); fn f(a) { 1 } fn main() { println(f(if str_len("a") > 0 { &(B(Acct(File(1), 2), 3)).r } else { &Acct(File(2), 1) })); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_own_made_here_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+j2|out of a value nothing holds|type B = B(l, s); fn main() { println(len(B(Cons(File(1), Nil), Cons(File(3), Nil)).l)); 0 }
+j7|out of a value nothing holds|type B = B(l, s); drop B(l, s) { println(9) } fn main() { println(len(B(Cons(File(1), Nil), st(2)).l)); 0 }
+l1|a borrow of a value made here, which nothing would drop|fn main() { let x = &File(1); println(3); 0 }
+n1|returns a borrow of it, which would outlive|fn shf(x) { x.k } fn rf(x) { &x } fn main() { println(shf(rf(File(1)))); 0 }
+n14|a borrow of a temporary|fn shf(x) { x.k } fn rf(x) { &x } fn main() { let g = |k| shf(rf(&File(k))); println(g(1)); 0 }
+n15|a borrow of a temporary|fn shf(x) { x.k } fn rf(x) { &x } fn main() { println(if str_len("a") > 0 { shf(rf(&File(1))) } else { 0 }); 0 }
+q1|'b' was moved into 'eat'|fn two(a, b) { &a } fn shf(x) { x.k } fn main() { let a = File(1); let b = File(2); println(shf(two(&a, eat(b)))); println(b.k); 0 }
+q2|before this call uses it|fn two(a, b) { &a } fn shf(x) { x.k } fn main() { let a = File(1); println(shf(two(&a, eat(a)))); 0 }
+C7|borrows a part of what the 'match' takes apart|type B = B(r, s); fn main() { println((match &B(Acct(File(1), 7), st(2)) { B(a, b) => a }).n); 0 }
+F5|out of a value nothing holds|type R = R(f, l); fn main() { println(len((&R(File(1), Cons(File(2), Nil))).l)); 0 }
+I5|can't move 'x' while 'g' borrows it|fn main() { let x = File(1); let g = |k| { match k { 3 => x.k, m => m } }; eat(x); println(g(3)); 0 }
+I6|can't use 'x' while 'g' borrows it mutably|fn main() { let x = File(1); let g = |k| { match k { 3 => { x = File(2); 0 }, m => m } }; let y = &x; g(3); println(y.k); 0 }
+M5|one branch lends a value and another makes one|type B = B(r, s); fn f(a) { 1 } fn main() { let y = Acct(File(3), 1); println(f(if str_len("a") > 0 { &(B(Acct(File(1), 2), 3)).r } else { &y })); 0 }
+M6|one branch lends a value and another makes one|type B = B(r, s); fn f(a) { 1 } fn main() { let y = Acct(File(3), 1); println(f(if str_len("a") > 0 { &Acct(File(1), 2) } else { &y })); 0 }
+L5|'x' was moved into 'shf'|fn shf(x) { x.k } fn main() { let x = File(1); let y = File(2); println(shf(&(if str_len("a") > 0 { x } else { y }))); println(x.k); 0 }
+OWN
+got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 6 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

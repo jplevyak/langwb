@@ -645,13 +645,15 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-Two are open:
+Three are open:
 
 - **FV-45, open:** an operator doesn't let go of a string made for it:
   `Acct(1, g()).n == "s7"` leaks the string.
 - **FV-46, open:** a closure leaks its 16 bytes when a function returns it
   (`id(|k| k + n)` with a branch's closure, or a variable that a branch gave one),
   or when it is assigned.
+- **FV-58, open:** a string lent out of a value just made leaks in a call:
+  `println(&Acct(1, g()).n)` (not without the `&`).
 
 Fixed after M6:
 
@@ -703,8 +705,43 @@ Fixed after M6:
   variable (`{ let x = ..; x }.n`) was dropped before its field was read; it is now
   moved out of the block, and dropped after.
 
+- **FV-47: a string a function made and gave back as `&x` was freed twice:** `fn f(x)
+  { &x }`, `println(f(g()))`. The result of a function is counted, and a lent one
+  wasn't. It is now, as `x` is.
+  So was one a branch lent to a field (`x.n = if c { &s } else { g() }`).
+- **FV-48: `let r = &File(1)`** never dropped the file. It is an error: `let r = File(1)`
+  has the value. (A string so is the variable's.)
+- **FV-49: what a branch or a block makes, thrown away,** leaked, and its `drop` never
+  ran: `if c { File(1) } else { File(2) };`, and a loop's body that ends in one. So did
+  a field read and thrown away.
+- **FV-50: a record taken out of a value just made** (`Box(l, s).l`) leaked the rest of
+  that one: its other fields are dropped, and its shell freed.
+- **FV-51: what is inside a call that returns a borrow, given to another call, wasn't
+  checked** (`f(ref(&a, eat(b)))`): `b` could be used after, and what was made there
+  leaked.
+- **FV-52: nor did a variable bound to such a call borrow** what the call inside it
+  does (`let r = ref(pick(&x, &y))`). And what a `match` on a value made for it takes
+  apart may not be lent out of it.
+- **FV-53: an argument evaluated before a temporary leaked:** `f(File(3), ref(&File(1)))`
+  binds both first, and the mark that says `f`'s caller drops `File(3)` was lost.
+- **FV-54: a copy of a string just made was freed twice:** `let x = Acct(1, copy(g()))`,
+  and then `x.n` read freed memory. The copy is the string itself, with its one count.
+- **FV-55: a closure that ends in a `match` that gives a variable it captured dropped
+  it twice:** `|k| match k { 1 => x, _ => x }`. In an arm the name has the macro's
+  scopes, and the capture wasn't found; nor were its borrows seen.
+- **FV-56: `match &(if c { f() } else { g() })`** (or `&` a block or a `match`) never
+  dropped what it was given: FV-35 was only for a call.
+- **FV-57: `f(&(if c { x } else { y }))` freed what the branches give twice,** and so
+  with a block. What those give is a value of its own, so `&` before one now says
+  nothing more: it is as `f(if c { x } else { y })`, which moves a record.
+
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
+
+`tests/own_wide_random.py` puts any expression anywhere: made, lent, taken apart,
+thrown away or given to a call, in branches, blocks, closures and `match`es, with
+many small cases in a program. It found FV-47 to 55, and 57. A case the checker refuses is
+left out; `--why` counts the reasons.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in

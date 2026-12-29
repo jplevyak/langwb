@@ -114,6 +114,9 @@ stack_bad.own:10:17: note: push stores it into field 'head' of a new object
    block's value can't be a borrow of the block's own variables.
    What an argument borrows is borrowed until the call runs, so a later argument
    can't move it or replace it: `f(&l, eat(l))` is an error.
+   A variable can't borrow a value nothing has: `let r = &File(1)` is an error
+   (`let r = File(1)` has the value), and so is a part lent out of a value that a
+   `match` was given to take apart.
 4. **One writer.** While a `&mut` borrow of a place is in use, nothing else
    may use the place or any place overlapping it: `f(&mut s, &s)` is an
    error, and so is reading `s.n` while a borrow of `s` taken earlier is
