@@ -64,6 +64,10 @@ fn two(a, b, n) { a + b + n }
 fn ap(f) { f(1) }
 fn pick(a, b, c) { if c > 0 { &a } else { &b } }
 fn wrap(f, s) { Rec(f, s, Nil, 1) }
+fn mkc(n) { |k| k + n }
+fn mkd(n) { let g = if n > 1 { |k| k + n } else { |k| k - n }; g }
+fn idc(f) { f }
+fn comp(f, g) { |k| f(g(k)) }
 '''
 FIELDS = {'R': [('f', 'F'), ('s', 'S'), ('l', 'L'), ('n', 'N')], 'B': [('r', 'R'), ('s', 'S')], 'F': [('k', 'N')]}
 OWNED = 'SFLRB'
@@ -225,7 +229,7 @@ class Case:
         r = self.r
         if d <= 0:
             return str(r.randint(0, 9))
-        k = r.choice(['sh', 'sh', 'sh', 'eat', 'field', 'two', 'if', 'block', 'match', 'eq', 'ap', 'set'])
+        k = r.choice(['sh', 'sh', 'sh', 'eat', 'field', 'two', 'if', 'block', 'match', 'eq', 'eq', 'ap', 'set', 'clo'])
         t = r.choice(OWNED)
         sub = lambda e: self.num(e, d - 1)
         if k == 'eat':
@@ -241,6 +245,12 @@ class Case:
             return self.block(env, d, sub)
         if k == 'match':
             return self.arms(env, d, sub)
+        if k == 'clo':
+            f, g = self.clo(env, d - 1), self.nm('g')
+            return r.choice([f'ap({f})', f'{{ let {g} = {f}; {g}(1) + {g}(2) }}', f'({f})(1)' if not f.startswith('|') else f'ap({f})',
+                             f'{{ let {g} = {f}; {g} = {self.clo(env, 0)}; {g}(1) }}', f'{{ let {g} = {f}; ap({g}) + {g}(1) }}'])
+        if k == 'eq' and r.random() < .6:
+            return f'(if {self.few(env, d)} == {self.few(env, d)} {{ 1 }} else {{ 2 }})'
         if k == 'eq':
             return f'(if {self.lend(env, "S", d - 1)} == {self.lend(env, "S", d - 1)} {{ 1 }} else {{ 2 }})'
         if k == 'ap':
@@ -249,6 +259,37 @@ class Case:
         if k == 'set':
             return self.set(env, d)
         return f'sh{t}({self.lend(env, t, d - 1)})'
+
+    # What two strings are compared as: often the same.
+    def few(self, env, d):
+        r = self.r
+        k = r.randint(1, 3)
+        t = r.choice([f'st({k})', f'"s{k}"', f'Rec(mk({self.nm("")}), st({k}), Nil, 1).s', f'&Box({self.make("R")}, st({k})).s',
+                      f'{{ let {self.nm("q")} = {self.num(env, 0)}; st({k}) }}', f'{{ let z{self.n} = st({k}); z{self.n} }}', f'refS(&st({k}))',
+                      f'copy(st({k}))', f'(if {self.cond()} {{ st({k}) }} else {{ "s{k}" }})'])
+        vs = self.vars(env, 'S', ('own',))
+        if vs and r.random() < .3:
+            v = r.choice(vs)[0]
+            t = r.choice([v, f'{{ {v} = st({k}); {v} }}', f'{{ {v} = {t}; "s{k}" }}'])
+        return t
+
+    # A closure of a number (one that owns nothing).
+    def clo(self, env, d):
+        r = self.r
+        sub = lambda: self.clo(env, d - 1)
+        g = self.nm('g')
+        k = r.choice(['lam', 'mkc', 'mkd'] if d <= 0 else ['lam', 'mkc', 'mkc', 'mkd', 'idc', 'comp', 'if', 'block'])
+        if k == 'lam':
+            return f'|{g}| {g} + c'
+        if k in ('mkc', 'mkd'):
+            return f'{k}({r.choice(["c", "2", "c + 1"])})'
+        if k == 'idc':
+            return f'idc({sub()})'
+        if k == 'comp':
+            return f'comp({sub()}, {sub()})'
+        if k == 'if':
+            return f'if {self.cond()} {{ {sub()} }} else {{ {sub()} }}'
+        return f'{{ let {g} = {sub()}; {r.choice([g, f"idc({g})", f"comp({g}, {sub()})"])} }}'
 
     def set(self, env, d):
         t = self.r.choice('RB')

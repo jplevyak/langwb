@@ -1818,11 +1818,17 @@ for_syntax own_must_declared_by => fn(ctor, i) =>
     own_must_declared_by(ctor, i + 1)
   };
 
+for_syntax own_turn_code => fn(k, x) => syntax_replace(compile_time_get_syntax(own_free_key(k, 0 - 2)), "__f__", x);
+for_syntax own_let_turns => fn(n, b, rhs, body) =>
+  syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; $4; __r__ }", b, rhs, body, own_turn_code(syntax_property(n, "own_drop") - 1000, own_unwrap(b)));
 # A `let` the checker marked: `{ let x = e; let r = { body }; drop(x); r }`.
 # `x = e` the checker marked: the old value is dropped once `e` is made.
 analysis_form_macro assign_e =>
   let n = syntax_form() in
   let lhs = syntax_core_child(n, "lhs") in
+  if syntax_property(n, "own_turn") != 0 then
+    syntax_template("expr", "{ let __n__ = $2; $3; $1 = __n__ }", lhs, syntax_core_child(n, "rhs"), own_turn_code(syntax_property(n, "own_turn"), own_unwrap(lhs)))
+  else
   # (In a closure, `own_dcl`: by the flag its variable's scope declares, FV-21.)
   let dc = syntax_property(n, "own_dcl") != 0 in
   let d = if dc then 1 else syntax_property(n, "own_dassign") in
@@ -2562,8 +2568,9 @@ for_syntax own_moves_both => fn(e, moved) =>
 for_syntax own_consume => fn(e, into, k, moved) =>
   let note = if k < 0 then 0 else own_tail_note(e, into, k, moved) in
   # (A branch lends a string: it is one more holder's, as `s` itself is.)
-  # (So does a function that ends in `&s`: the result is counted, FV-47. So is a field.)
-  if (if (if k < 0 then (if k == 0 - 5 then false else k != 0 - 2) else false) then false else if own_is_lend(e) then own_lent_counted(syntax_argument(own_unwrap(e), 0)) else false)
+  # (So does a function that ends in `&s`: the result is counted, FV-47. So is a field,
+  # and an operand.)
+  if (if (if k < 0 then (if k == 0 - 5 then false else if k == 0 - 6 then false else k != 0 - 2) else false) then false else if own_is_lend(e) then own_lent_counted(syntax_argument(own_unwrap(e), 0)) else false)
   then own_consume(own_lent_place(e), into, k, moved)
   # (Where it is a string in one call, and a record, lent, in another.)
   else if (if k == 0 - 5 then (if own_is_lend(e) then own_owns_text(own_node_set(own_lent_place(e), 0, "")) else false) else false)
@@ -2993,8 +3000,10 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
       syntax_annotate(n, "own_drop", 3);
       syntax_annotate(n, "own_wild_flag", if is_nil(own_find(m2, id, 0)) == 0 then 1 else if own_wild_whole(body) then 1 else 0)
     }
-    else if own_closure_frees(id, rhs, body) then syntax_annotate(n, "own_drop", 4)
-    else if (if given then own_given_frees(id, rhs, body) else false) then syntax_annotate(n, "own_drop", 6)
+    else if own_closure_frees(id, rhs, body) then { own_unonce(body, id); syntax_annotate(n, "own_drop", 4) }
+    else if (if given then own_given_frees(id, rhs, body) else if own_clo_call(rhs) then own_given_frees(id, rhs, body) else false)
+    then syntax_annotate(n, "own_drop", 1000 + compile_time_get("own_free_n"))
+    else if own_turns_free(id, rhs, body) then syntax_annotate(n, "own_drop", 1000 + compile_time_get("own_free_n"))
     else if (if da then true else own_dflagged(m2, id)) then
       (let ok = own_drops_flagged(id, rhs, body, m1) in {
          own_dflag_moves(m2, id, ok, false);
@@ -3204,19 +3213,87 @@ for_syntax own_closure_frees => fn(id, rhs, body) =>
              else if own_is_task(id) then false
              else own_only_lent(body, id) == false) then false
     else own_keeps_none(lam, 0, n);
+# (Freed there, so not by a call that uses it up, FV-61.)
+for_syntax own_unonce => fn(n, id) => {
+  if (if syntax_core_form_is(n, "app") then own_reads_var(syntax_core_child(n, "fn"), id) else false) then own_unmark(n, "own_once_free") else 0;
+  own_unonce_from(n, 0, id)
+};
+for_syntax own_unonce_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then 0 else { own_unonce(syntax_child(n, i), id); own_unonce_from(n, i + 1, id) };
 # One a branch or a block gives (FV-42).
 for_syntax own_given_frees => fn(id, rhs, body) =>
   if own_frees(0) == false then false
   else if own_assigned(body, id) then false
   else if own_passed_up(body, id) then false
   else if (if own_tails_lend(rhs) then false else own_only_lent(body, id) == false) then false
-  else own_free_tails(rhs);
+  else own_free_site(rhs);
+# FV-46: a variable given one closure after another, each made for it, frees each
+# when it is given the next, and the last at its end.
+for_syntax own_turns_free => fn(id, rhs, body) =>
+  if own_frees(0) == false then false
+  else if own_assigned(body, id) == false then false
+  else if own_all_closures(own_node_set(rhs, 0, "")) == false then false
+  # (A closure that has the variable shares its box; a `try` may put the old one back.)
+  else if own_captured(body, id) then false
+  else if own_has_undo(body, 0) then false
+  else if own_passed_up(body, id) then false
+  else if own_only_lent(body, id) == false then false
+  else if own_turns_clear(body, id) == false then false
+  else
+    let k = compile_time_get("own_free_n") + 1 in {
+      compile_time_set("own_free_n", k);
+      own_free_tails(rhs, k);
+      let ts = own_turns_tails(body, id, k, own_node_set(rhs, 0, "")) in
+      if (if compile_time_get(own_free_key(k, 0 - 1)) != 0 then true else string_length(own_free_text(ts, "__f__", k)) == 0) then false
+      # (What it frees, any of them: a use of the variable has the types of one.)
+      else { compile_time_set_syntax(own_free_key(k, 0 - 2), syntax_parse("expr", cat3("{ ", own_free_text(ts, "__f__", k), " }"))); compile_time_set(own_free_key(k, 0 - 3), 1); own_turns_mark(body, id, k); true }
+    };
+# (No other name has it, and no call that has it gives the variable another before it runs.)
+for_syntax own_turns_clear => fn(n, id) =>
+  if (if syntax_core_form_is(n, "let") then own_gives_var(syntax_core_child(n, "rhs"), id) else false) then false
+  else if (if syntax_core_form_is(n, "app") == false then false else if own_call_has(n, id) then own_assigned(n, id) else false) then false
+  else own_turns_clear_from(n, 0, id);
+for_syntax own_turns_clear_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then true
+  else if own_turns_clear(syntax_child(n, i), id) then own_turns_clear_from(n, i + 1, id) else false;
+for_syntax own_call_has => fn(u, id) => if own_reads_var(syntax_core_child(u, "fn"), id) then true else own_call_has_arg(u, 0, id);
+for_syntax own_call_has_arg => fn(u, i, id) =>
+  if i >= syntax_argument_count(u) then false else if own_gives_var(syntax_argument(u, i), id) then true else own_call_has_arg(u, i + 1, id);
+# Whether `e`'s value may be `id`'s.
+for_syntax own_gives_var => fn(e, id) =>
+  let u = own_unwrap(e) in
+  if syntax_is_identifier(u) then syntax_free_identifiers_equal(u, id)
+  else if own_is_lend(u) then own_gives_var(syntax_argument(u, 0), id)
+  else if syntax_core_form_is(u, "if") then (if own_gives_var(syntax_core_child(u, "then"), id) then true else own_gives_var(syntax_core_child(u, "else"), id))
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_gives_var(syntax_child(u, syntax_child_count(u) - 1), id))
+  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_gives_var(syntax_core_child(u, "body"), id)
+  else false;
+for_syntax own_has_undo => fn(n, i) =>
+  if syntax_property(n, "own_undo") != 0 then true
+  else if i >= syntax_child_count(n) then false
+  else if own_has_undo(syntax_child(n, i), 0) then true else own_has_undo(n, i + 1);
+# The types of what is assigned to it, added to `ts`; each noted for place `k`.
+for_syntax own_turns_tails => fn(n, id, k, ts) =>
+  let t1 = if own_sets(n, id) == false then ts
+           else (let r = syntax_core_child(n, "rhs") in { own_free_tails(r, k); own_add_word_all(ts, own_node_set(r, 0, "")) }) in
+  own_turns_tails_from(n, 0, id, k, t1);
+for_syntax own_turns_tails_from => fn(n, i, id, k, ts) =>
+  if i >= syntax_child_count(n) then ts
+  else own_turns_tails_from(n, i + 1, id, k, own_turns_tails(syntax_child(n, i), id, k, ts));
+for_syntax own_turns_mark => fn(n, id, k) => {
+  if own_sets(n, id) then { syntax_annotate(n, "own_turn", k); 0 } else 0;
+  own_turns_mark_from(n, 0, id, k)
+};
+for_syntax own_turns_mark_from => fn(n, i, id, k) =>
+  if i >= syntax_child_count(n) then 0 else { own_turns_mark(syntax_child(n, i), id, k); own_turns_mark_from(n, i + 1, id, k) };
 # Whether every use of `id` in `n` calls it, or passes it to a parameter
 # that only reads it (and whose call's result doesn't borrow it).
 # (In a closure, one that is only called or lent too; or by a second name.)
 for_syntax own_only_lent => fn(n, id) =>
   if own_reads_var(n, id) then false
   else if syntax_core_form_is(n, "lambda") then own_mentions(n, id) == false
+  # (Given another: `own_turns_free` looks at which.)
+  else if own_sets(n, id) then (if own_reads_var(syntax_core_child(n, "rhs"), id) then false else own_only_lent(syntax_core_child(n, "rhs"), id))
   else if (if syntax_core_form_is(n, "let") then true else syntax_core_form_is(n, "letrec")) then
     (let rhs = syntax_core_child(n, "rhs") in
      let b = own_unwrap(syntax_core_child(n, "bind")) in
@@ -3354,7 +3431,31 @@ for_syntax own_lends_arg => fn(call, i) =>
   if mode < 0 then (if string_length(own_node_set(call, 0, "")) == 0 then own_uses_up(call, i) == false else false)
   else if mode > 1 then false
   else if own_uses_up(call, i) then false
+  else if own_arg_held(call, i) then false
   else analysis_result_borrow(call, i) == 0;
+# FV-60: whether closure argument `i` may still be held after the call: in what it
+# gives (`fn comp(f, g) { |k| f(g(k)) }`), or in what another argument holds.
+for_syntax own_arg_held => fn(call, i) =>
+  let set = own_node_set(syntax_argument(call, i), 0, "") in
+  if own_reaches_any(own_node_set(call, 0, ""), set, " ", true) then true else own_arg_held_in(call, i, 0, set);
+for_syntax own_arg_held_in => fn(call, i, j, set) =>
+  if j >= syntax_argument_count(call) then false
+  else if (if i == j then false else own_reaches_any(own_node_set(syntax_argument(call, j), 0, ""), set, " ", false)) then true
+  else own_arg_held_in(call, i, j + 1, set);
+# Whether a value of `ts` may hold a closure of `set` (or, `top`, be one).
+for_syntax own_reaches_any => fn(ts, set, seen, top) =>
+  if string_length(ts) == 0 then false
+  else
+    let t = own_first(ts, " ") in
+    if (if own_has_word(seen, t, " ") then false
+        else if (if top then (if own_is_closure_type(t) then own_has_word(set, t, " ") else false) else false) then analysis_closure_capture_count(t) > 0
+        else own_parts_reach(t, 0, set, own_add_word(seen, t, " "))) then true
+    else own_reaches_any(own_rest(ts, " "), set, seen, top);
+# (A closure's captures, lent ones too.)
+for_syntax own_parts_reach => fn(t, k, set, seen) =>
+  if k >= own_part_count(t) then false
+  else if own_reaches_any(if own_is_closure_type(t) then own_capture_set(t, k, 0, "") else own_field_set(t, k, 0, ""), set, seen, true) then true
+  else own_parts_reach(t, k + 1, set, seen);
 for_syntax own_only_lent_from => fn(n, i, id) =>
   if i >= syntax_child_count(n) then true
   else if own_only_lent(syntax_child(n, i), id) then own_only_lent_from(n, i + 1, id)
@@ -4846,7 +4947,8 @@ for_syntax own_tail_note => fn(e, into, k, moved) =>
         else if syntax_is_identifier(u) then (if own_is_borrow_local(moved, u) then true else own_lent_owner(u, moved)) else if own_lent_part(u) then true else own_is_borrowing_closure(u, moved)) then compile_time_set("own_tail_lent", 1)
     else if own_droppable(u) then compile_time_set("own_tail_made", 1) else 0;
 for_syntax own_arg => fn(call, i, a, moved) =>
-  if own_is_tail_form(a) == false then own_arg_at(call, i, a, moved)
+  if own_is_tail_form(a) == false then
+    (let m = own_arg_at(call, i, a, moved) in { if own_clo_call(a) then own_free_given(call, i, a) else 0; m })
   else
     let l0 = compile_time_get("own_tail_lent") in
     let m0 = compile_time_get("own_tail_made") in {
@@ -4862,27 +4964,108 @@ for_syntax own_arg => fn(call, i, a, moved) =>
     };
 # FV-42: a closure made in a branch, or at a block's end, for a call that only
 # reads it is freed after it. Another branch may give one that is not the
-# call's to free, so which it was is asked then (`own_free_text`): mark 6.
+# call's to free, so which it was is asked then (`own_free_text`): the mark is
+# 1000 and the place's number, by which the closures to free there are noted.
 for_syntax own_free_given => fn(call, i, a) =>
   let d = syntax_property(a, "own_drop") in
-  if (if d == 0 then false else d != 6) then 0
+  if (if d == 0 then false else d < 1000) then 0
   else
     let mode = own_call_mode(call, i) in
-    if (if (if (if mode >= 0 then mode <= 1 else false) then own_uses_up(call, i) == false else false) then own_free_tails(a) else false)
-    then own_mark_arg(a, 6)
-    else if d == 6 then { own_unmark(a, "own_drop"); own_unmark(own_bare(a), "own_drop") }
+    if (if (if (if mode >= 0 then mode <= 1 else false) then (if own_uses_up(call, i) then false else own_arg_held(call, i) == false) else false) then own_free_site(a) else false)
+    then own_mark_arg(a, 1000 + compile_time_get("own_free_n"))
+    else if d >= 1000 then { own_unmark(a, "own_drop"); own_unmark(own_bare(a), "own_drop") }
     else 0;
-for_syntax own_free_key => fn(id) => cat3("own_free_fn:", int64_to_string(id), "");
-# The closures `e` gives, noted: whether each is to be freed; whether any is.
-for_syntax own_free_tails => fn(e) =>
+for_syntax own_free_key => fn(site, id) => cat3(cat3("own_free_fn:", int64_to_string(site), ":"), int64_to_string(id), "");
+# Whether `e` gives a closure to be freed here (`own_free_n` is then the place's
+# number): one made there, or by a call there (FV-46). Not if one of the same function
+# may come from elsewhere (a variable, say), as they couldn't be told apart.
+for_syntax own_free_site => fn(e) =>
+  let k = compile_time_get("own_free_n") + 1 in {
+    compile_time_set("own_free_n", k);
+    let any = own_free_tails(e, k) in
+    if any then compile_time_get(own_free_key(k, 0 - 1)) == 0 else false
+  };
+# (1: made there; 2: from elsewhere. Of function -1: whether some is both.)
+for_syntax own_free_note => fn(k, id, how) =>
+  let key = own_free_key(k, id) in
+  let was = compile_time_get(key) in
+  if was == 0 then compile_time_set(key, how)
+  else if was == how then was
+  else compile_time_set(own_free_key(k, 0 - 1), 1);
+for_syntax own_free_note_set => fn(k, set, how) =>
+  if string_length(set) == 0 then false
+  else
+    let t = own_first(set, " ") in
+    let rest = own_free_note_set(k, own_rest(set, " "), how) in
+    if own_is_closure_type(t) == false then rest
+    else if analysis_closure_capture_count(t) <= 0 then rest
+    else { own_free_note(k, analysis_closure_function_id(t), how); true };
+for_syntax own_free_tails => fn(e, k) =>
   let u = own_unwrap(e) in
   if syntax_core_form_is(u, "lambda") then
-    (let ok = own_lent_closure(u) in { compile_time_set(own_free_key(analysis_function_id(u)), if ok then 1 else 0); ok })
+    (let ok = own_lent_closure(u) in { own_free_note(k, analysis_function_id(u), if ok then 1 else 2); ok })
   else if syntax_core_form_is(u, "if") then
-    (let a = own_free_tails(syntax_core_child(u, "then")) in let b = own_free_tails(syntax_core_child(u, "else")) in if a then true else b)
-  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_free_tails(syntax_child(u, syntax_child_count(u) - 1)))
-  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_free_tails(syntax_core_child(u, "body"))
+    (let a = own_free_tails(syntax_core_child(u, "then"), k) in let b = own_free_tails(syntax_core_child(u, "else"), k) in if a then true else b)
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_free_tails(syntax_child(u, syntax_child_count(u) - 1), k))
+  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_free_tails(syntax_core_child(u, "body"), k)
+  else if (if own_clo_call(u) then own_clo_made(u, 0) else false) then own_free_note_set(k, own_node_set(u, 0, ""), 1)
+  else { own_free_note_set(k, own_node_set(u, 0, ""), 2); false };
+# FV-46: a call that gives a closure that owns nothing (a number, say, is copied).
+for_syntax own_clo_call => fn(e) =>
+  let u = own_unwrap(e) in
+  if own_frees(0) == false then false
+  else if syntax_core_form_is(u, "app") == false then false
+  else if own_is_lend(u) then false
+  else if own_all_closures(own_node_set(u, 0, "")) == false then false
+  else if own_owned(u) then false
+  else if own_droppable(u) then false
+  else if own_set_assigns(own_node_set(u, 0, "")) then false
+  else own_borrow_call(u) < 0;
+# (One that assigns a variable has its box, which nothing here can free: left alone.)
+for_syntax own_set_assigns => fn(set) =>
+  if string_length(set) == 0 then false
+  else if own_type_assigns(own_first(set, " "), 0) then true else own_set_assigns(own_rest(set, " "));
+for_syntax own_type_assigns => fn(t, k) =>
+  if k >= analysis_closure_capture_count(t) then false
+  else if analysis_closure_capture_mode(t, k) == 1 then true else own_type_assigns(t, k + 1);
+# Whether it was made for this call: by the function called, which has no other to
+# give (it captures nothing, and there are no global variables), or in an argument.
+for_syntax own_clo_made => fn(u, i) =>
+  if own_set_plain(own_node_set(syntax_core_child(u, "fn"), 0, "")) == false then false
+  else own_clo_made_args(u, i);
+for_syntax own_clo_made_args => fn(u, i) =>
+  if i >= syntax_argument_count(u) then true
+  else if own_clo_new(syntax_argument(u, i)) then own_clo_made_args(u, i + 1) else false;
+for_syntax own_set_plain => fn(set) =>
+  if string_length(set) == 0 then false
+  else if own_is_closure_type(own_first(set, " ")) == false then false
+  else if analysis_closure_capture_count(own_first(set, " ")) > 0 then false
+  else if string_length(own_rest(set, " ")) == 0 then true else own_set_plain(own_rest(set, " "));
+# Whether `e` has no closure in it but new ones.
+for_syntax own_clo_new => fn(e) =>
+  let u = own_unwrap(e) in
+  # (A number's own node, under this one, has no type.)
+  if own_set_holds_clo(own_node_set(e, 0, ""), "") == false then true
+  else if own_set_holds_clo(own_node_set(u, 0, ""), "") == false then true
+  else if syntax_core_form_is(u, "lambda") then own_lent_closure(u)
+  else if syntax_core_form_is(u, "if") then (if own_clo_new(syntax_core_child(u, "then")) then own_clo_new(syntax_core_child(u, "else")) else false)
+  else if syntax_core_form_is(u, "app") then (if own_clo_call(u) then own_clo_made(u, 0) else false)
   else false;
+# (`seen`: the types on the way. One with no types: unknown.)
+for_syntax own_set_holds_clo => fn(set, seen) =>
+  if string_length(set) == 0 then true else own_types_hold_clo(set, seen);
+for_syntax own_types_hold_clo => fn(ts, seen) =>
+  if string_length(ts) == 0 then false
+  else
+    let t = own_first(ts, " ") in
+    if (if own_has_word(seen, t, " ") then false
+        else if own_is_closure_type(t) then analysis_closure_capture_count(t) > 0
+        else own_fields_hold_clo(t, 0, own_add_word(seen, t, " "))) then true
+    else own_types_hold_clo(own_rest(ts, " "), seen);
+for_syntax own_fields_hold_clo => fn(t, k, seen) =>
+  if k >= analysis_record_field_count(t) then false
+  else if own_types_hold_clo(own_field_set(t, k, 0, ""), seen) then true
+  else own_fields_hold_clo(t, k + 1, seen);
 for_syntax own_tails_lend => fn(e) =>
   let u = own_unwrap(e) in
   if syntax_core_form_is(u, "lambda") then own_lent_captures(u, 0, own_capture_count(u)) != 0
@@ -4891,15 +5074,15 @@ for_syntax own_tails_lend => fn(e) =>
   else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_tails_lend(syntax_core_child(u, "body"))
   else false;
 # The free of closure `v`, of set `set`, if it is one of those ("" for none).
-for_syntax own_free_text => fn(set, v) =>
+for_syntax own_free_text => fn(set, v, site) =>
   if string_length(set) == 0 then ""
   else
     let t = own_first(set, " ") in
-    let rest = own_free_text(own_rest(set, " "), v) in
+    let rest = own_free_text(own_rest(set, " "), v, site) in
     if own_is_closure_type(t) == false then rest
     else
       let id = analysis_closure_function_id(t) in
-      if compile_time_get(own_free_key(id)) == 0 then rest
+      if compile_time_get(own_free_key(site, id)) != 1 then rest
       else cat3(cat3("if closure_is(", v, cat3(", ", int64_to_string(id), ") { own_rt_free(")), v,
                 cat3(") } else { ", if string_length(rest) == 0 then "0" else rest, " }"));
 # A branch of argument `a` lends; `made`: another gives a value of its own.
@@ -4923,7 +5106,7 @@ for_syntax own_arg_at => fn(call, i, a, moved) =>
   # (Decided here, if the analysis reached it: else the call's hook does.)
   let ck = if analysis_type_count(a) > 0 then syntax_annotate(a, "own_checked", 1) else 0 in
   let fr = if (if (if (if mode >= 0 then mode <= 1 else false) then own_lent_closure(a) else false)
-               then own_uses_up(call, i) == false else false)
+               then (if own_uses_up(call, i) then false else own_arg_held(call, i) == false) else false)
            then { syntax_annotate(a, "own_drop", 2); syntax_annotate(own_unwrap(a), "own_drop", 2) } else 0 in
   if own_call_of(call, "own_drop") then
     (if own_moves_both(a, moved) then own_move_both(a, call, i, moved)
@@ -4961,6 +5144,15 @@ for_syntax own_arg_at => fn(call, i, a, moved) =>
     else if mode == 2 then own_mode_error(call, i, a, "needs an owned value, not a borrow")
     else if (if mode == 1 then shared else false) then own_mode_error(call, i, a, "needs &mut, not &")
     else own_check_mut_through(a, moved);
+    # (A string lent out of a value made here, `&Acct(1, g()).n`: this call's to let
+    # go of, FV-58.)
+    (let x = own_lent_place(a) in
+     if own_is_lend(a) == false then 0
+     else if own_lent_counted(x) == false then 0
+     else if own_is_place(x) then 0
+     else if own_is_string_literal(x) then 0
+     else if own_is_constructor_call(call) then 0
+     else { own_mark_down_arg(a); own_mark_arg(syntax_argument(own_unwrap(a), 0), 1) });
     own_lent_temporary(call, i, a, mode);
     if own_is_lend(a) then own_walk_lent(syntax_argument(own_unwrap(a), 0), moved)
     else if own_is_lambda(a) then own_walk(own_unwrap(a), moved)
@@ -5807,12 +5999,41 @@ prim own_drop_counted transfer => transfer_result_int64();
 analysis_macro own_drop_counted =>
   let x = syntax_argument(syntax_form(), 0) in
   if own_counted_node(x) then own_drop_of(x, x, "old", 0) else syntax_parse("expr", "0");
+# An operand of an operator (FV-45, FV-59): a string made for it is let go of after,
+# as one made for a call is; and one in a variable or a field is counted once more,
+# if the operand after it may change that (`acts`).
+for_syntax own_operand => fn(e, n, acts, moved) =>
+  if own_lent_counted(e) == false then own_walk(e, moved)
+  else if own_is_string_literal(e) then own_walk(e, moved)
+  else if own_is_place(e) then {
+    if acts then { own_retain_mark(own_unwrap(own_lent_place(e))); syntax_annotate(n, "own_ops", 1); syntax_annotate(e, "own_op", 1) } else 0;
+    own_walk(e, moved)
+  }
+  else {
+    syntax_annotate(n, "own_ops", 1);
+    syntax_annotate(e, "own_op", 1);
+    if own_is_tail_form(e) then own_consume(e, n, 0 - 6, moved) else own_walk(e, moved)
+  };
+# Whether `e` may do something to a variable.
+for_syntax own_acts => fn(e) =>
+  let u = own_unwrap(e) in
+  if syntax_is_identifier(u) then false
+  else if syntax_core_form_is(u, "lambda") then false
+  else if syntax_core_form_is(u, "field") then own_acts(syntax_core_child(u, "obj"))
+  else if own_is_lend(u) then own_acts(syntax_argument(u, 0))
+  else if syntax_core_form_is(u, "binop") then (if own_acts(syntax_core_child(u, "lhs")) then true else own_acts(syntax_core_child(u, "rhs")))
+  else syntax_child_count(u) != 0;
 for_syntax own_walk => fn(n, moved) =>
   if syntax_is_identifier(n) then own_use(n, moved)
   else if syntax_core_form_is(n, "lambda") then own_closure_actions(n, 0, own_capture_count(n), moved)
   else if syntax_core_form_is(n, "app") then {
     own_lend_pairs(n, 0, 1, moved);
     own_clo_args(n, 0, moved);
+    # (`mk(1)(2)`: the closure made for this call.)
+    (let f = syntax_core_child(n, "fn") in
+     if (if own_clo_call(f) == false then false else if own_reaches_any(own_node_set(n, 0, ""), own_node_set(f, 0, ""), " ", true) then false
+         else if own_arg_held_in(n, 0 - 1, 0, own_node_set(f, 0, "")) then false else own_free_site(f))
+     then syntax_annotate(n, "own_fn_site", compile_time_get("own_free_n")) else own_unmark(n, "own_fn_site"));
     own_call_once(n, own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, own_call_actions(n, 0, moved))))
   }
   else if syntax_core_form_is(n, "if") then
@@ -5838,6 +6059,10 @@ for_syntax own_walk => fn(n, moved) =>
     then { own_mark_out(o, moved); own_mixed_part(n); own_consume(o, n, 0 - 6, moved) }
     else { own_mixed_part(n); own_walk(syntax_core_child(n, "obj"), moved) }
   }
+  else if syntax_core_form_is(n, "binop") then
+    let l = syntax_core_child(n, "lhs") in
+    let r = syntax_core_child(n, "rhs") in
+    own_operand(r, n, false, own_operand(l, n, own_acts(r), moved))
   else if syntax_core_form_is(n, "set_field") then
     let rhs = syntax_core_child(n, "rhs") in {
     if own_is_borrow_arg(rhs, moved) then own_store_error(rhs, "in a field") else 0;
@@ -6598,8 +6823,9 @@ for_syntax own_let_expand => fn(n) =>
     own_stay_moves(syntax_set_property(n, "own_cdrop", 0))
   else if syntax_property(n, "own_drop") == 0 then
     (if mv == 0 then n else syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body)))
-  else if syntax_property(n, "own_drop") == 6 then
-    (let t = own_free_text(own_node_set(rhs, 0, ""), "__f__") in
+  else if syntax_property(n, "own_drop") >= 1000 then
+    if compile_time_get(own_free_key(syntax_property(n, "own_drop") - 1000, 0 - 3)) != 0 then own_let_turns(n, b, rhs, flags(body)) else
+    (let t = own_free_text(own_node_set(rhs, 0, ""), "__f__", syntax_property(n, "own_drop") - 1000) in
      if string_length(t) == 0 then syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body))
      else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; $4; __r__ }", b, rhs, flags(body),
                           syntax_replace(syntax_parse("expr", cat3("{ ", t, " }")), "__f__", own_unwrap(b))))
@@ -6679,6 +6905,28 @@ analysis_form_macro bitems =>
         syntax_template("expr", "{ let __r__ = { $1 }; own_rt_free($2); __r__ }", syntax_set_property(body, "own_fn_body", 0), b))
     }
   };
+# The operands `own_operand` marked are let go of once they are compared.
+analysis_form_macro eq_e =>
+  let n = syntax_form() in
+  if syntax_property(n, "own_ops") == 0 then n
+  else
+    let l = syntax_core_child(n, "lhs") in
+    let r = syntax_core_child(n, "rhs") in
+    let ol = syntax_property(l, "own_op") != 0 in
+    let or_ = syntax_property(r, "own_op") != 0 in
+    let bare = fn(e) => syntax_set_property(e, "own_op", 0) in
+    let gone = fn(on, e, name) =>
+      let t = if on then own_drop_text(e, name, "lent", 0) else "" in if string_length(t) == 0 then "" else cat3(t, "; ", "") in
+    let t = syntax_parse("expr", cat3("{ let __l__ = __L__; let __g__ = __R__; let __r__ = __EQ__; ",
+                                      gone(ol, l, "__l__"), cat3(gone(or_, r, "__g__"), "__r__ }", ""))) in
+    let eq = { syntax_annotate(l, "own_opl", 1); syntax_annotate(r, "own_opr", 1);
+               syntax_replace_marked(syntax_replace_marked(syntax_set_property(n, "own_ops", 0), "own_opl", 1, syntax_identifier_like(n, "__l__")),
+                                     "own_opr", 1, syntax_identifier_like(n, "__g__")) } in
+    own_keep_marks(n, own_bind_drops(own_bind_drops(
+      syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(t, "__l__", syntax_identifier_like(n, "__l__")),
+        "__g__", syntax_identifier_like(n, "__g__")), "__EQ__", eq),
+        "__L__", syntax_set_property(bare(l), "own_opl", 0)), "__R__", syntax_set_property(bare(r), "own_opr", 0)),
+      own_reach_of(l)), own_reach_of(r)));
 # The parameters whose boxes it frees ("a b"): their assignments are marked.
 for_syntax own_bparams_mark => fn(body, ps, fid) =>  # (whether any)
   if is_nil(ps) != 0 then false
@@ -7170,7 +7418,7 @@ for_syntax own_call_drops => fn(c, i) =>
     let a = own_arg_src(syntax_argument(c, i)) in
     let k = own_arg_drop(c, i) in
     let d = if k == 2 then cat3("own_rt_free(", own_arg_name(i), ")")
-            else if k == 6 then own_free_text(own_node_set(a, 0, ""), own_arg_name(i))
+            else if k >= 1000 then own_free_text(own_node_set(a, 0, ""), own_arg_name(i), k - 1000)
             else if k == 5 then own_when_string(own_node_set(a, 0, ""), own_arg_name(i))
             else if k != 0 then own_drop_text(a, own_arg_name(i), "lent", c) else "" in
     cat3(d, if string_length(d) > 0 then "; " else "", own_call_drops(c, i + 1));
@@ -7181,7 +7429,7 @@ for_syntax own_call_reach => fn(t, c, i) =>
   if i >= syntax_argument_count(c) then t
   else
     let a = own_arg_src(syntax_argument(c, i)) in
-    own_call_reach(if (let k = own_arg_drop(c, i) in if k == 2 then false else if k == 5 then false else if k == 6 then false else k != 0)
+    own_call_reach(if (let k = own_arg_drop(c, i) in if k == 2 then false else if k == 5 then false else if k >= 1000 then false else k != 0)
                    then own_bind_drops(t, own_reach_of(a))
                    else t, c, i + 1);
 # A call whose value a statement throws away: `{ let r = call; drop(r); 0 }`.
@@ -7221,6 +7469,7 @@ for_syntax own_call_names => fn(t, c, i) =>
   else own_call_names(syntax_replace(t, own_arg_name(i), syntax_identifier_like(c, own_arg_name(i))), c, i + 1);
 hook analysis_app =>
   own_keep_marks(syntax_form(),
+  own_fn_given(own_fn_mark(syntax_form()),
   if syntax_property(syntax_form(), "own_join") != 0 then own_once_free(syntax_form(), own_task_join(syntax_form()))
   else if (if own_call_of(syntax_form(), "own_kept") then true else own_is_lend(syntax_form())) then
     (if (if syntax_property(syntax_form(), "own_retain_text") == 0 then true else own_has_word(own_node_set(syntax_argument(syntax_form(), 0), 0, ""), "string", " ") == false)
@@ -7228,7 +7477,26 @@ hook analysis_app =>
      else syntax_template("expr", "{ let __rt__ = $1; if value_is_string(__rt__) { own_rt_retain(__rt__) } else { 0 }; __rt__ }", syntax_argument(syntax_form(), 0))) else
   own_retain_wrap(syntax_form(),
   own_once_free(syntax_form(),
-  own_lam_args_call(syntax_form(), own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form())))))));
+  own_lam_args_call(syntax_form(), own_drop_result(syntax_form(), own_app_drops(own_born(syntax_form()))))))));
+# The closure called was made for this call: freed after it (FV-46).
+# (Marked before the call is wrapped, as what wraps it copies it.)
+for_syntax own_fn_mark => fn(n) => {
+  if syntax_property(n, "own_fn_site") == 0 then 0 else { syntax_annotate(syntax_core_child(n, "fn"), "own_fnc", syntax_property(n, "own_fn_site")); 0 };
+  n
+};
+for_syntax own_fn_given => fn(n, c) =>
+  let site = syntax_property(n, "own_fn_site") in
+  if site == 0 then c
+  else
+    let f = syntax_core_child(n, "fn") in
+    let t = own_free_text(own_node_set(own_arg_src(f), 0, ""), "__c__", site) in
+    if string_length(t) == 0 then c
+    else
+      let k = own_wraps_call(c) in
+      let c1 = syntax_replace_marked(c, "own_fnc", site, syntax_identifier_like(n, "__c__")) in
+      own_wrapped(k, syntax_replace(syntax_replace(syntax_replace(
+        syntax_parse("expr", cat3("{ let __c__ = __F__; let __r__ = __CALL__; ", t, "; __r__ }")),
+        "__c__", syntax_identifier_like(n, "__c__")), "__CALL__", c1), "__F__", syntax_set_property(f, "own_fnc", 0)));
 # A call that used its closure up frees it (Step 19 M2).
 # (The closure by its variable's name: the call's `fn` may be the oracle's
 # wrapper by now, `{ checks; f }`, which mustn't run, or count, twice.)
@@ -7368,7 +7636,7 @@ grammar {
         | '|' params? '|' clo_body                           right(0)  core(lambda, bind=1, body=3)
         | assign_e                                                     core(passthrough)
         | setf_e                                                       core(passthrough)
-        | expr eq_op expr                                              core(binop, lhs=0, op=1, rhs=2)
+        | eq_e                                                         core(passthrough)
         | expr rel_op expr                                             core(binop, lhs=0, op=1, rhs=2)
         | expr add_op expr                                             core(binop, lhs=0, op=1, rhs=2)
         | expr mul_op expr                                             core(binop, lhs=0, op=1, rhs=2)
@@ -7384,6 +7652,7 @@ grammar {
         | "[a-zA-Z_][a-zA-Z0-9_]*"                                     core(ident)
         | ref_e core(passthrough) | mut_e core(passthrough)
         | and_e core(passthrough) | or_e core(passthrough) | not_e core(passthrough);
+  eq_e   : expr eq_op expr                                             core(binop, lhs=0, op=1, rhs=2);
   eq_op  : '==' op_left(4) | '!=' op_left(4);
   rel_op : '<' op_left(5) | '<=' op_left(5) | '>' op_left(5) | '>=' op_left(5);
   add_op : '+' op_left(6) | '-' op_left(6);

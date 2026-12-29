@@ -227,6 +227,8 @@ class Gen:
                 made = f'Pair({s2}, int_to_str({j}))'
                 if r.random() < 0.4:
                     made = f'let v{m} = {made}; v{m}'
+                # (Here a bare `p`, beside a value made, gives `p` away: Own refuses its use after.)
+                lent = lent.replace(f'{{ {p} }}', f'{{ &{p} }}')
                 obj = f'(if {c} {{ {made} }} else {{ {lent} }})'
                 shown = len(str(j)) if t else shown
             out += r.choice([f'println(str_len({obj}.s));', f'let s{m} = {obj}.s; println(str_len(s{m}));', f'println(str_len(str_concat({obj}.s, "")));'])

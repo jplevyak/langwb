@@ -8480,6 +8480,95 @@ M5|one branch lends a value and another makes one|type B = B(r, s); fn f(a) { 1 
 M6|one branch lends a value and another makes one|type B = B(r, s); fn f(a) { 1 } fn main() { let y = Acct(File(3), 1); println(f(if str_len("a") > 0 { &Acct(File(1), 2) } else { &y })); 0 }
 L5|'x' was moved into 'shf'|fn shf(x) { x.k } fn main() { let x = File(1); let y = File(2); println(shf(&(if str_len("a") > 0 { x } else { y }))); println(x.k); 0 }
 OWN
+# FV-45, 46, 58 to 61: what an operator, or a call given a part of a new value, lets go
+# of; and closures that functions give.
+while IFS='|' read -r name want prog; do own24_freed "own_let_go_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+eq_a1|1 0|fn main() { if Acct(1, st(7)).n == "s7" { println(1) } else { println(0) }; }
+eq_a4|1 0|fn main() { if st(7) == st(7) { println(1) } else { println(0) }; }
+eq_a5|1 0|fn main() { let a = Acct(1, st(7)); if a.n == st(7) { println(1) } else { println(0) }; }
+eq_a8|1 0|fn main() { let k = 3; if (if k > 2 { st(7) } else { "x" }) == "s7" { println(1) } else { println(0) }; }
+eq_a9|1 0|fn main() { let k = 3; let a = Acct(1, st(7)); if (if k > 2 { a.n } else { st(1) }) == "s7" { println(1) } else { println(0) }; }
+eq_a12|1 0|fn main() { if copy(st(7)) == copy(st(7)) { println(1) } else { println(0) }; }
+eq_a14|101 1 0|fn mk() { let f = File(1); st(7) } fn main() { if mk() == "s7" { println(1) } else { println(0) }; }
+eq_a17|1 1 0|fn main() { let i = 0; while i < 2 { if Acct(1, st(i)).n == st(i) { println(1) } else { println(0) }; i = i + 1; }; }
+eq_b1|1 0|fn main() { let b = { let z = st(1); z } == "s1"; println(if b { 1 } else { 0 }); }
+eq_b2|1 0|fn main() { println(if ({ let z = st(1); z }) == "s1" { 1 } else { 0 }); }
+eq_b5|1 0|fn main() { println(if "s1" == (if len(Nil) == 0 { let z = st(1); z } else { "q" }) { 1 } else { 0 }); }
+eq_b6|1 0|fn f(z) { z } fn main() { println(if f(st(1)) == "s1" { 1 } else { 0 }); }
+eq_b8|1 0|fn main() { println(if (match Cons(st(1), Nil) { Nil => "", Cons(h, t) => h }) == "s1" { 1 } else { 0 }); }
+eq_b9|1 0|fn main() { let a = Acct(1, st(1)); println(if { let z = a.n; z } == "s1" { 1 } else { 0 }); }
+eq_b10|1 0|fn main() { println(if { let z = st(1); let y = 2; z } == "s1" { 1 } else { 0 }); }
+eq_h1|1 0|fn main() { let s = st(1); println(if s == { s = st(2); "s1" } { 1 } else { 0 }); }
+eq_h2|1 0|fn main() { let a = Acct(1, st(1)); println(if a.n == { a.n = st(2); "s1" } { 1 } else { 0 }); }
+eq_h5|1 0|fn main() { let a = Acct(1, st(1)); println(if a.n == { drop(a); "s1" } { 1 } else { 0 }); }
+eq_h11|0 0|fn rf(s) { &s } fn main() { let s = st(1); println(if rf(&s) == rf(&st(2)) { 1 } else { 0 }); }
+eq_h12|1 0|fn main() { let s = st(1); println(if (if len(Nil) == 0 { &s } else { st(3) }) == "s1" { 1 } else { 0 }); }
+lent_r1|s7 0|fn main() { println(&Acct(1, st(7)).n); }
+lent_r5|s7 0|fn main() { println(&(if len(Nil) == 0 { Acct(1, st(7)) } else { Acct(2, st(8)) }).n); }
+lent_r8|s7 1 0|fn main() { let a = Acct(1, st(7)); println(&(if a.name > 0 { &a } else { Acct(2, st(8)) }).n); println(a.name); }
+lent_r10|s7s7 0|fn main() { println(str_concat(&Acct(1, st(7)).n, &Acct(1, st(7)).n)); }
+lent_r11|s7 0|fn rf(s) { &s } fn main() { println(rf(&Acct(1, st(7)).n)); }
+lent_r12|101 s7 0|fn main() { println(&Acct(File(1), st(7)).n); }
+lent_r7|2 2 0|fn sl(s) { str_len(s) } fn main() { let a = Acct(1, st(7)); println(sl(&a.n)); println(sl(&Acct(1, st(7)).n)); }
+clo_c2|4 0|fn id(f) { f } fn mk(c, n) { id(if c > 0 { |k| k + n } else { |k| k }) } fn main() { let g = mk(str_len("a"), str_len("a")); println(g(3)); }
+clo_c3|4 0|fn mk(n) { |k| k + n } fn main() { let g = mk(str_len("a")); println(g(3)); }
+clo_c8|4 0|fn mk(n) { let g = |k| k + n; g } fn main() { println(mk(str_len("a"))(3)); }
+clo_c9|4 0|fn mk(n) { if n > 0 { |k| k + n } else { |k| k - n } } fn main() { let g = mk(str_len("a")); println(g(3)); }
+clo_c14|4 0|fn mk(n) { let g = if n > 0 { |k| k + n } else { |k| k - n }; g } fn main() { let g = mk(str_len("a")); println(g(3)); }
+clo_c16|4 5 0|fn mk(n) { |k| k + n } fn main() { let g = mk(str_len("a")); println(g(3)); println(g(4)); }
+clo_c17|4 0|fn id(f) { f } fn mk(n) { |k| k + n } fn main() { let g = id(id(mk(str_len("a")))); println(g(3)); }
+clo_c20|4 0|fn ap(f) { f(3) } fn mk(n) { |k| k + n } fn main() { println(ap(mk(str_len("a")))); }
+clo_c21|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = if n > 0 { mk(n) } else { mk(2) }; g(3) } fn main() { println(go(str_len("a"))); }
+clo_c23|4 7 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let i = 0; while i < 2 { println(g(3)); g = mk(n + 3); i = i + 1; } } fn main() { go(str_len("a")); }
+clo_c27|4 0|fn ap(f) { f(3) } fn id(f) { f } fn go(n) { ap(id(|k| k + n)) } fn main() { println(go(str_len("a"))); }
+clo_u1|5 4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(2); println(g(3)); let h = mk(n); h(3) } fn main() { println(go(str_len("a"))); }
+clo_u4|4 6 0|fn mk(n) { |k| k + n } fn go(n) { println(mk(n)(3)); let h = mk(n + 2); println(h(3)); } fn main() { go(str_len("a")); }
+clo_u6|4 0|fn mk(n) { let f = |k| k + n; let g = |i| f; g(0) } fn main() { let h = mk(str_len("a")); println(h(3)); }
+clo_u9|2 0|fn mk(n) { |s| str_len(s) + n } fn main() { println(mk(str_len(""))(st(7))); }
+clo_u10|101 2 0|fn mk(n) { |f| f.k + n } fn main() { println(mk(str_len("a"))(File(1))); }
+clo_k12|4 5 0|fn mk(n) { |k| k + n } fn go(n) { let i = 0; while i < 2 { let g = mk(n + i); println(g(3)); i = i + 1; } } fn main() { go(str_len("a")); }
+clo_k14|4 4 0|fn mk(n) { |k| k + n } fn w(f) { println(f(3)); f } fn go(n) { let h = w(mk(n)); println(h(3)); } fn main() { go(str_len("a")); }
+clo_a2|4 5 0|fn go(n) { let g = |k| k + n; println(g(3)); g = |k| k + n + 1; println(g(3)); } fn main() { go(str_len("a")); }
+clo_a3|4 0|fn go(n) { let g = |k| k; if n > 0 { g = |k| k + n; 0 } else { 0 }; g(3) } fn main() { println(go(str_len("a"))); }
+clo_a6|5 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); g = mk(g(n)); g(3) } fn main() { println(go(str_len("a"))); }
+clo_a11|5 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); { g = mk(n + 1); 0 }; g(3) } fn main() { println(go(str_len("a"))); }
+clo_a12|7 0|fn mk(n) { |k| k + n } fn ap(f) { f(3) } fn go(n) { let g = mk(n); ap(g) + { g = mk(n - 1); ap(g) } } fn main() { println(go(str_len("a"))); }
+clo_c13|101 1 0|fn id(f) { f } fn mk(x) { id(|k| { let n = x.k + k; drop(x); n }) } fn main() { let g = mk(File(1)); println(g(0)); }
+OWN
+# Closures something else may hold: not freed, or not all, and never too soon.
+_own24_held() {
+  local bin="$AOT_TMP_DIR/s24_held_$1" got
+  printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$3" | tr '@' '|' > "$bin.own"
+  "$LANGWB" build "$bin.own" -o "$bin" >/dev/null 2>&1
+  got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 timeout 60 "$bin" 2>&1 | grep -aE '^-?[0-9]+$|freed_twice' | tr '\n' ' ')"
+  if [[ "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else echo "FAIL [s24_own_held_$1]: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+}
+while IFS='|' read -r name want prog; do run_test_async _own24_held "$name" "$want" "$prog"; done <<'OWN'
+m1|9 0|fn comp(f, g) { |k| f(g(k)) } fn go(n) { let h = comp(|k| k + n, |k| k + n + 4); println(h(3)); } fn main() { go(str_len("a")); }
+m2|9 0|fn comp(f, g) { |k| f(g(k)) } fn mk(n) { let a = |k| k + n; let b = |k| k + n + 4; comp(a, b) } fn go(n) { let h = mk(n); println(h(3)); } fn main() { go(str_len("a")); }
+m4|4 4 0|fn go(n) { let f = |k| k + n; let g = |i| f; let h = g(0); println(h(3)); println(f(3)); } fn main() { go(str_len("a")); }
+m6|4 0|fn w(f) { |k| f(k) } fn go(n) { let h = w(|k| k + n); println(h(3)); } fn main() { go(str_len("a")); }
+m7|4 0|fn w(f) { |k| f(k) } fn go(n) { let h = { let f = |k| k + n; w(f) }; println(h(3)); } fn main() { go(str_len("a")); }
+m8|4 0|fn w(b, f) { b.n = |k| f(k); 0 } fn go(n) { let b = Acct(1, |k| k); w(&mut b, |k| k + n); println((b.n)(3)); } fn main() { go(str_len("a")); }
+m11|4 0|fn w(f) { let g = |k| f(k); g } fn go(n) { println((w(|k| k + n))(3)); } fn main() { go(str_len("a")); }
+k5|5 4 5 0|fn ap(f) { f(3) } fn mk(n) { |k| k + n } fn go(n) { let a = mk(n); let g = mk(n + 1); println(g(3)); println(ap(if n > 0 { a } else { |k| k - n })); println(g(3)); } fn main() { go(str_len("a")); }
+k6|4 4 0|fn ap(f) { f(3) } fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); println(ap(if n > 0 { g } else { mk(5) })); println(g(3)); } fn main() { go(str_len("a")); }
+k7|4 4 0|fn keep(b, g) { b.n = g; g } fn go(n) { let b = Acct(1, |k| k); let h = keep(&mut b, |k| k + n); println(h(3)); println((b.n)(3)); } fn main() { go(str_len("a")); }
+k9|4 4 0|fn mk(n) { |k| k + n } fn get(a) { a.n } fn go(n) { let a = Acct(1, mk(n)); let h = get(&a); println(h(3)); let i = get(&a); println(i(3)); } fn main() { go(str_len("a")); }
+k10|4 4 0|fn mk(n) { |k| k + n } fn go(n) { let h = mk(n); let a = Acct(1, h); println((a.n)(3)); println(h(3)); } fn main() { go(str_len("a")); }
+k13|4 4 0|fn mk(n) { |k| k + n } fn pick(f, g, c) { if c > 0 { f } else { g } } fn go(n) { let h = pick(mk(n), mk(2), n); println(h(3)); println(h(3)); } fn main() { go(str_len("a")); }
+a4|4 4 0|fn go(n) { let f = |k| k + n; let g = |k| k; g = f; println(g(3)); println(f(3)); } fn main() { go(str_len("a")); }
+a5|4 5 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let h = g; g = mk(n + 1); println(h(3)); println(g(3)); } fn main() { go(str_len("a")); }
+a7|4 0|fn mk(n) { |k| k + n } fn id(f) { f } fn go(n) { let g = mk(n); g = id(g); g(3) } fn main() { println(go(str_len("a"))); }
+a13|7 0|fn mk(n) { |k| k + n } fn ap2(f, x) { f(3) + x } fn go(n) { let g = mk(n); ap2(g, { g = mk(n - 1); 3 }) } fn main() { println(go(str_len("a"))); }
+a14|7 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); g({ g = mk(9); 6 }) } fn main() { println(go(str_len("a"))); }
+b2|4 5 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let r = { let z = 1; g }; g = mk(n + 1); println(r(3)); println(g(3)); } fn main() { go(str_len("a")); }
+b3|7 0|fn mk(n) { |k| k + n } fn ap2(f, x) { f(3) + x } fn go(n) { let g = mk(n); ap2(if n > 0 { g } else { mk(2) }, { g = mk(n - 1); 3 }) } fn main() { println(go(str_len("a"))); }
+b4|7 0|fn mk(n) { |k| k + n } fn ap2(f, x) { f(3) + x } fn go(n) { let g = mk(n); ap2({ let h = g; h }, { g = mk(n - 1); 3 }) } fn main() { println(go(str_len("a"))); }
+b5|5 0|fn mk(n) { |k| k + n } fn comp(f, g) { |k| f(g(k)) } fn go(n) { let g = mk(n); let h = comp(g, g); g = mk(n + 5); println(h(3)); } fn main() { go(str_len("a")); }
+b6|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let a = Acct(1, g); g = mk(n + 5); println((a.n)(3)); } fn main() { go(str_len("a")); }
+b7|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let x = match n { 0 => mk(3), _ => g }; g = mk(n + 5); println(x(3)); } fn main() { go(str_len("a")); }
+OWN
 got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 6 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'

@@ -645,15 +645,11 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-Three are open:
-
-- **FV-45, open:** an operator doesn't let go of a string made for it:
-  `Acct(1, g()).n == "s7"` leaks the string.
-- **FV-46, open:** a closure leaks its 16 bytes when a function returns it
-  (`id(|k| k + n)` with a branch's closure, or a variable that a branch gave one),
-  or when it is assigned.
-- **FV-58, open:** a string lent out of a value just made leaks in a call:
-  `println(&Acct(1, g()).n)` (not without the `&`).
+Not freed still (16 bytes and up each, and never a memory error): a closure that owns
+nothing and that something else may hold: one stored in a record, captured by another
+closure (`fn comp(f, g) { |k| f(g(k)) }`), given a second name that an assignment
+or a call's result has (`h = g`, `let h = id(g)`), or assigned by a closure; and one
+a function gives that assigns a variable of its own, with that variable's box.
 
 Fixed after M6:
 
@@ -735,12 +731,31 @@ Fixed after M6:
   with a block. What those give is a value of its own, so `&` before one now says
   nothing more: it is as `f(if c { x } else { y })`, which moves a record.
 
+- **FV-45: an operator didn't let go of a string made for it:** `Acct(1, g()).n == "s7"`
+  leaked the string. It is let go of once the two are compared.
+- **FV-58: a string lent out of a value just made leaked in a call:**
+  `println(&Acct(1, g()).n)` (not without the `&`).
+- **FV-59: an operator read freed memory** when a block made its operand (`{ let z = g();
+  z } == "s1"` was false), and when the second operand changed the first (`s == { s =
+  g(); "s1" }`): the first is now counted once more until they are compared.
+- **FV-60: a closure was freed while another held it:** `comp(|k| k + n, |k| k * n)`, with
+  `fn comp(f, g) { |k| f(g(k)) }`, freed both after the call, and the closure it gave
+  then read freed memory. One is freed after the call only if neither the result nor
+  another argument can hold it, by their types.
+- **FV-61: a closure that gives another was freed twice** (`let g = |i| f; g(0)`): by the
+  call, which used it up, and at its variable's end.
+- **FV-46: a closure that a function gives leaked:** `let g = mk(1)`, `ap(mk(1))`,
+  `mk(1)(2)`, `id(|k| k + n)`. It is freed as one written there is, if the function
+  can't have it from elsewhere: it captures nothing, and no argument has a closure
+  in it but new ones. A variable given one new closure after another frees each.
+
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
 
 `tests/own_wide_random.py` puts any expression anywhere: made, lent, taken apart,
 thrown away or given to a call, in branches, blocks, closures and `match`es, with
-many small cases in a program. It found FV-47 to 55, and 57. A case the checker refuses is
+many small cases in a program. It found FV-47 to 55, and 57; it now compares strings that
+are often equal, and makes, joins and assigns closures of numbers. A case the checker refuses is
 left out; `--why` counts the reasons.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
