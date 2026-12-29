@@ -8,7 +8,9 @@ Each program has many small cases, a function each, over strings, a type with a
 call (that makes it, passes it on, or returns a borrow), a branch, a block, a
 `match`, a closure or a copy; it goes to a `let`, an assignment, a field, an
 argument (read, written or kept), a new record, a `match`, a capture or a
-result. The generator doesn't know which cases Own must refuse: those with an
+result. Some of it is in a `try` (which may give up, and put things back), a
+`scope`'s tasks or a `lock`, and some goes through shared cells. Two of the types,
+`Pt` and `Strs`, are never written, so Own shares their values (rule 8). The generator doesn't know which cases Own must refuse: those with an
 error are left out, and the rest built again. What is left is run with freed
 memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), and as it is when nothing is freed
 (`OWN_FREE=0`): each case must print the same, nothing may be freed twice, and
@@ -68,9 +70,27 @@ fn mkc(n) { |k| k + n }
 fn mkd(n) { let g = if n > 1 { |k| k + n } else { |k| k - n }; g }
 fn idc(f) { f }
 fn comp(f, g) { |k| f(g(k)) }
+type Pt = Pt(s, q);
+type Strs = End | Str(h, t);
+fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } }
+fn shP(p) { str_len(p.s) + slen(p.q) }
+fn shQ(q) { slen(q) }
+fn refP(x) { &x }
+fn refQ(x) { &x }
+fn idP(x) { x }
+fn idQ(x) { x }
+fn eatP(x) { drop(x); 1 }
+fn eatQ(x) { drop(x); 1 }
+fn getq(p) { &p.q }
+fn setq(p, x) { p.q = x; 1 }
+fn may(k) { if k > 0 { fail } }
+fn may_(x, k) { if k > 0 { fail } x }
+fn putc(c, x) { set(c, x); 1 }
 '''
-FIELDS = {'R': [('f', 'F'), ('s', 'S'), ('l', 'L'), ('n', 'N')], 'B': [('r', 'R'), ('s', 'S')], 'F': [('k', 'N')]}
+FIELDS = {'R': [('f', 'F'), ('s', 'S'), ('l', 'L'), ('n', 'N')], 'P': [('s', 'S'), ('q', 'Q')], 'B': [('r', 'R'), ('s', 'S')], 'F': [('k', 'N')]}
 OWNED = 'SFLRB'
+PLAIN = 'SPQ'  # (With no `drop` in it: a `try` can put it back, a cell can copy it.)
+ALL = 'SSFLRBPQ'
 DROP = re.compile(r'2\d{5}')
 
 
@@ -78,6 +98,8 @@ class Case:
     def __init__(self, rng):
         self.r, self.n = rng, 0
         self.fns = []
+        # In a `try` nothing prints or locks; and whether `?` can be written here.
+        self.quiet = self.fails = False
 
     def nm(self, p):
         self.n += 1
@@ -97,7 +119,11 @@ class Case:
         if t == 'S':
             return self.r.choice([f'st({k})', f'st({k})', f'"a{k}"'])
         if t == 'F':
-            return f'mk({k})'
+            return f'File({5000 + k})' if self.quiet else f'mk({k})'
+        if t == 'P':
+            return f'Pt({self.make("S")}, {self.make("Q")})'
+        if t == 'Q':
+            return self.r.choice(['End', f'Str({self.make("S")}, End)', f'Str({self.make("S")}, Str({self.make("S")}, End))'])
         if t == 'L':
             return self.r.choice(['Nil', f'Cons({self.make("F")}, Nil)', f'Cons({self.make("F")}, Cons({self.make("F")}, Nil))'])
         if t == 'R':
@@ -112,7 +138,7 @@ class Case:
 
     def arms(self, env, d, tail):
         """A `match`: on a record, a list or a box, lent or given."""
-        t = self.r.choice('RLB')
+        t = self.r.choice('RLBPQ')
         lent = self.r.random() < .75
         of = self.lend(env, t, d - 1) if lent else self.own(env, t, d - 1)
         kind = 'ref' if lent else 'own'
@@ -120,6 +146,10 @@ class Case:
         if t == 'R':
             e = env + [[a, 'F', kind, False], [b, 'S', kind, False], [c, 'L', kind, False]]
             return f'match {of} {{ Rec({a}, {b}, {c}, _) => {tail(e)} }}'
+        if t == 'P':
+            return f'match {of} {{ Pt({a}, {b}) => {tail(env + [[a, "S", kind, False], [b, "Q", kind, False]])} }}'
+        if t == 'Q':
+            return f'match {of} {{ End => {tail(list(env))}, Str({a}, {b}) => {tail(env + [[a, "S", kind, False], [b, "Q", kind, False]])} }}'
         if t == 'B':
             return f'match {of} {{ Box({a}, {b}) => {tail(env + [[a, "R", kind, False], [b, "S", kind, False]])} }}'
         e = env + [[a, 'F', kind, False], [b, 'L', kind, False]]
@@ -127,6 +157,47 @@ class Case:
 
     def branch(self, env, d, tail):
         return f'if {self.cond()} {{ {tail(list(env))} }} else {{ {tail(list(env))} }}'
+
+    def fail(self):
+        """What a call that may fail is given: more than 0 fails."""
+        return self.r.choice(['c', '1 - c', 'c - 1', '0', '0 - c'])
+
+    # What a `try`, or a task, sees of what is outside it: not to be moved.
+    def outer(self, env):
+        return [[v[0], v[1], 'out' if v[2] == 'own' and v[1] != 'S' else v[2], v[3]] for v in env]
+
+    def attempt(self, env, d, tail):
+        """`try { .. } then { tail } else { tail }`."""
+        q, f = self.quiet, self.fails
+        self.quiet = self.fails = True
+        e = self.outer(env)
+        n = len(e)
+        ss = [self.r.choice([self.stmt, self.let])(e, d - 1) for _ in range(self.r.randint(1, 2))]
+        ss.insert(self.r.randint(0, len(ss)), f'may({self.fail()})?;')
+        self.quiet, self.fails = q, f
+        inner = [v for v in e[n:] if v[2] != 'ref']
+        a = tail(list(env) + inner)
+        return f'try {{ {" ".join(ss)} }} then {{ {a} }} else {{ {tail(list(env))} }}'
+
+    def lock(self, env, d, tail):
+        """A mutex, new or a variable's, locked."""
+        ms = [v for v in env if v[2] == 'mutex']
+        x = self.nm('x')
+        if ms and self.r.random() < .7:
+            m, t = (v := self.r.choice(ms))[0], v[1]
+            e = [w for w in env if w is not v]
+        else:
+            t = self.r.choice('FRPQL')
+            m, e = f'mutex({self.own(env, t, 0)})', env
+        return f'lock {m} as {x} {{ {self.stmt(e + [[x, t, "out", False]], d - 1)} {tail(e + [[x, t, "out", False]])} }}'
+
+    def tasks(self, env, d, tail):
+        """`scope { spawn { .. } spawn { .. } tail }`."""
+        f, self.fails = self.fails, False
+        a = ' '.join(f'spawn {{ {self.stmt(self.outer(env), d - 1)} 0 }}' for _ in range(self.r.randint(1, 2)))
+        s = f'scope {{ {a} {tail(self.outer(env))} }}'
+        self.fails = f
+        return s
 
     def own(self, env, t, d):
         """A value of its own."""
@@ -141,8 +212,22 @@ class Case:
                     v[3] = t != 'S'
                 return v[0]
             return self.make(t)
-        k = r.choice(['make', 'id', 'if', 'block', 'match', 'copy', 'closure', 'part', 'lent', 'new', 'fn'])
+        k = r.choice(['make', 'id', 'if', 'block', 'match', 'copy', 'closure', 'part', 'lent', 'new', 'fn', 'try', 'lock', 'scope', 'get', 'get'] +
+                     ['may', 'may', 'fail'] * self.fails)
         sub = lambda e: self.own(e, t, d - 1)
+        if k == 'try':
+            return self.attempt(env, d, sub)
+        if k == 'may':
+            return f'may_({sub(env)}, {self.fail()})?'
+        if k == 'fail':
+            return f'if {self.cond()} {{ fail }} else {{ {sub(env)} }}'
+        if k == 'lock' and not self.quiet and t in PLAIN:
+            return self.lock(env, d, lambda e: self.own([v for v in e if v[2] != 'out'], t, d - 1))
+        if k == 'scope' and not self.quiet:
+            return self.tasks(env, d, lambda e: self.own([v for v in e if v[2] != 'out'], t, d - 1))
+        if k == 'get' and t in PLAIN:
+            cs = [v for v in env if v[2] == 'cell' and v[1] == t]
+            return f'get({r.choice(cs)[0]})' if cs and r.random() < .8 else f'get(shared({sub(env)}))'
         if k == 'id':
             return f'id{t}({sub(env)})'
         if k == 'if':
@@ -151,17 +236,25 @@ class Case:
             return self.block(env, d, sub)
         if k == 'match':
             return self.arms(env, d, sub)
-        if k == 'copy' and t == 'S':  # (A copied `File` is dropped too.)
+        if k == 'copy' and t in PLAIN:  # (A copied `File` is dropped too.)
             return f'copy({self.lend(env, t, d - 1)})'
         if k == 'closure':
-            g = self.nm('g')
-            return f'{{ let {g} = |{self.nm("k")}| {{ {sub(env)} }}; {g}(1) }}'
+            g, f = self.nm('g'), self.fails
+            q = '?' if f and r.random() < .4 else ''
+            self.fails = q == '?'
+            s = f'{{ let {g} = |{self.nm("k")}| {{ {f"may({self.fail()})?;" if q else ""} {sub(env)} }}; {g}(1){q} }}'
+            self.fails = f
+            return s
         if k == 'part':
-            of, f = r.choice([(o, f) for o in 'RB' for f, ft in FIELDS[o] if ft == t] or [(None, None)])
+            of, f = r.choice([(o, f) for o in 'RBP' for f, ft in FIELDS[o] if ft == t] or [(None, None)])
             if of:
                 return f'({self.own(env, of, d - 1)}).{f}'
         if k == 'lent' and t == 'S':
             return self.lend(env, t, d - 1)
+        if k == 'new' and t == 'P':
+            return f'Pt({self.own(env, "S", d - 1)}, {self.own(env, "Q", d - 1)})'
+        if k == 'new' and t == 'Q':
+            return f'Str({self.own(env, "S", d - 1)}, {self.own(env, "Q", d - 1)})'
         if k == 'new' and t in 'RB':
             return f'Rec({self.own(env, "F", d - 1)}, {self.own(env, "S", d - 1)}, {self.own(env, "L", d - 1)}, 1)' if t == 'R' else \
                 f'Box({self.own(env, "R", d - 1)}, {self.own(env, "S", d - 1)})'
@@ -172,22 +265,28 @@ class Case:
     def fn(self, env, t, d, how):
         """A call of a function written for it."""
         f, p, q = self.nm('f'), self.nm('p'), self.nm('p')
-        tp, tq = self.r.choice(OWNED), self.r.choice(OWNED)
+        tp, tq = self.r.choice(ALL), self.r.choice(ALL)
         if how == 'lend':
-            tp = self.r.choice([x for x in 'RB' if any(y == t for _, y in FIELDS[x])] + [t])
+            tp = self.r.choice([x for x in 'RBP' if any(y == t for _, y in FIELDS[x])] + [t])
         e = [[p, tp, 'own' if how == 'own' else 'ref', False], [q, tq, 'ref', False]]
+        f0 = self.fails
+        may = '?' if f0 and how == 'own' and self.r.random() < .5 else ''
+        self.fails = may == '?'
         body = self.own(e, t, d - 1) if how == 'own' else self.lend(e, t, d - 1)
         pre = self.stmt(e, d - 1) if self.r.random() < .3 else ''
+        if may:
+            pre = self.r.choice([f'may({self.fail()})?; {pre}', f'{pre} may({self.fail()})?;'])
+        self.fails = f0
         self.fns.append(f'fn {f}({p}, {q}, c) {{ {pre} {body} }}')
         a = self.own(env, tp, d - 1) if how == 'own' else self.lend(env, tp, d - 1)
-        return f'{f}({a}, {self.lend(env, tq, d - 1)}, c)'
+        return f'{f}({a}, {self.lend(env, tq, d - 1)}, c){may}'
 
     def lend(self, env, t, d):
         """A borrow, or a value where one will do."""
         r = self.r
         if t == 'N':
             return self.num(env, d)
-        vs = self.vars(env, t, ('own', 'ref'))
+        vs = self.vars(env, t, ('own', 'ref', 'out'))
         if d <= 0 or r.random() < .35:
             if vs:
                 v = r.choice(vs)
@@ -204,7 +303,7 @@ class Case:
         if k == 'match':
             return self.arms(env, d, sub)
         if k == 'part':
-            of, f = r.choice([(o, f) for o in 'RB' for f, ft in FIELDS[o] if ft == t] or [(None, None)])
+            of, f = r.choice([(o, f) for o in 'RBP' for f, ft in FIELDS[o] if ft == t] or [(None, None)])
             if of:
                 o = self.lend(env, of, d - 1)
                 if o.startswith('&') and re.fullmatch(r'&\w+', o):
@@ -215,13 +314,19 @@ class Case:
             g = {'F': 'getf({})', 'L': 'getl({})', 'R': 'getr({})', 'S': 'gets({})'}.get(t)
             if g:
                 return g.format(self.lend(env, 'B' if t == 'R' else 'R', d - 1))
+            if t == 'Q':
+                return f'getq({self.lend(env, "P", d - 1)})'
         if k == 'pick':
             return f'pick({sub(env)}, {sub(env)}, c)'
         if k == 'fn':
             return self.fn(env, t, d, 'lend')
         if k == 'closure':
-            g = self.nm('g')
-            return f'{{ let {g} = |{self.nm("k")}| {{ {sub(env)} }}; {g}(1) }}'
+            g, f = self.nm('g'), self.fails
+            q = '?' if f and r.random() < .4 else ''
+            self.fails = q == '?'
+            s = f'{{ let {g} = |{self.nm("k")}| {{ {f"may({self.fail()})?;" if q else ""} {sub(env)} }}; {g}(1){q} }}'
+            self.fails = f
+            return s
         o = self.own(env, t, d - 1)
         return o if r.random() < .5 else f'&({o})'
 
@@ -229,9 +334,17 @@ class Case:
         r = self.r
         if d <= 0:
             return str(r.randint(0, 9))
-        k = r.choice(['sh', 'sh', 'sh', 'eat', 'field', 'two', 'if', 'block', 'match', 'eq', 'eq', 'ap', 'set', 'clo'])
-        t = r.choice(OWNED)
+        k = r.choice(['sh', 'sh', 'sh', 'eat', 'field', 'two', 'if', 'block', 'match', 'eq', 'eq', 'ap', 'set', 'clo', 'try', 'lock', 'scope'] + ['may'] * self.fails)
+        t = r.choice(ALL)
         sub = lambda e: self.num(e, d - 1)
+        if k == 'try':
+            return self.attempt(env, d, sub)
+        if k == 'may':
+            return f'may_({sub(env)}, {self.fail()})?'
+        if k == 'lock' and not self.quiet:
+            return self.lock(env, d, sub)
+        if k == 'scope' and not self.quiet:
+            return self.tasks(env, d, sub)
         if k == 'eat':
             return f'eat{t}({self.own(env, t, d - 1)})'
         if k == 'field':
@@ -254,8 +367,10 @@ class Case:
         if k == 'eq':
             return f'(if {self.lend(env, "S", d - 1)} == {self.lend(env, "S", d - 1)} {{ 1 }} else {{ 2 }})'
         if k == 'ap':
+            f0, self.fails = self.fails, False
             f = f'|{self.nm("k")}| {{ {sub(env)} }}'
-            return f'ap({f})' if r.random() < .6 else f'ap(if {self.cond()} {{ {f} }} else {{ |{self.nm("k")}| {{ {sub(env)} }} }})'
+            self.fails = f0
+            return f'ap({f})' if r.random() < .6 else f'ap(if {self.cond()} {{ {f} }} else {{ |{self.nm("k")}| 7 }})'
         if k == 'set':
             return self.set(env, d)
         return f'sh{t}({self.lend(env, t, d - 1)})'
@@ -292,19 +407,28 @@ class Case:
         return f'{{ let {g} = {sub()}; {r.choice([g, f"idc({g})", f"comp({g}, {sub()})"])} }}'
 
     def set(self, env, d):
-        t = self.r.choice('RB')
-        vs = self.vars(env, t, ('own',))
+        t = self.r.choice('RBP')
+        vs = self.vars(env, t, ('own', 'out'))
         if not vs:
             return self.num(env, d - 1)
         v = self.r.choice(vs)[0]
-        f, ft = self.r.choice([('r', 'R')] if t == 'B' else [('f', 'F'), ('s', 'S'), ('l', 'L')])
+        f, ft = self.r.choice([('r', 'R')] if t == 'B' else [('q', 'Q')] if t == 'P' else [('f', 'F'), ('s', 'S'), ('l', 'L')])
         return f'set{f}(&mut {v}, {self.own(env, ft, d - 1)})'
 
     def let(self, env, d):
         r = self.r
-        t = r.choice(OWNED)
+        t = r.choice(ALL)
         x = self.nm('x')
         k = r.random()
+        if r.random() < .12:
+            t = r.choice(PLAIN)
+            env.append([x, t, 'cell', False])
+            cs = [v for v in env[:-1] if v[2] == 'cell' and v[1] == t]
+            return f'let {x} = {r.choice(cs)[0] if cs and r.random() < .3 else f"shared({self.own(env[:-1], t, d)})"};'
+        if r.random() < .06 and not self.quiet:
+            t = r.choice('FRPQL')
+            env.append([x, t, 'mutex', False])
+            return f'let {x} = mutex({self.own(env[:-1], t, d)});'
         if k < .55:
             s = f'let {x} = {self.own(env, t, d)};'
             env.append([x, t, 'own', False])
@@ -313,25 +437,40 @@ class Case:
             env.append([x, t, 'ref', False])
         else:
             t2 = r.choice('NNS')
+            f0, self.fails = self.fails, False
             b = self.num(env, d) if t2 == 'N' else self.lend(env, 'S', d)
+            self.fails = f0
             s = f'let {x} = |{self.nm("k")}| {{ {b} }};'
             env.append([x, t2, 'fun', False])
         return s
 
     def stmt(self, env, d):
         r = self.r
-        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw'])
-        t = r.choice(OWNED)
+        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw', 'cell', 'cell', 'try', 'lock', 'scope'] + ['fail', 'fail'] * self.fails)
+        t = r.choice(ALL)
         if k == 'let':
             return self.let(env, d)
+        if k == 'cell':
+            cs = [v for v in env if v[2] == 'cell']
+            if cs:
+                v = r.choice(cs)
+                return r.choice([f'set({v[0]}, {self.own(env, v[1], d)});', f'putc({v[0]}, {self.own(env, v[1], d)});'])
+        if k == 'try' and d > 0:
+            return self.attempt(env, d, lambda e: self.stmt(e, d - 1) + ' 0')
+        if k == 'lock' and d > 0 and not self.quiet:
+            return self.lock(env, d, lambda e: '0')
+        if k == 'scope' and d > 0 and not self.quiet:
+            return self.tasks(env, d, lambda e: self.stmt(e, d - 1) + ' 0')
+        if k == 'fail':
+            return f'if {self.cond()} {{ fail }}'
         if k == 'assign':
-            vs = self.vars(env, t, ('own', 'ref'))
+            vs = self.vars(env, t, ('own', 'ref') + (('out',) if t in PLAIN or not self.quiet else ()))
             if vs:
                 v = r.choice(vs)
-                return f'{v[0]} = {self.own(env, t, d) if v[2] == "own" else self.lend(env, t, d)};'
+                return f'{v[0]} = {self.own(env, t, d) if v[2] != "ref" else self.lend(env, t, d)};'
         if k == 'field':
-            o = r.choice('RB')
-            vs = self.vars(env, o, ('own',))
+            o = r.choice('RBP')
+            vs = self.vars(env, o, ('own', 'out'))
             if vs:
                 f, ft = r.choice(FIELDS[o])
                 return f'{r.choice(vs)[0]}.{f} = {self.own(env, ft, d)};'
@@ -346,7 +485,7 @@ class Case:
         if k == 'while' and d > 0:
             i = self.nm('i')
             return f'let {i} = 2; while {i} > 0 {{ {self.stmt(list(env), d - 1)} {i} = {i} - 1; }}'
-        if k == 'call':
+        if k == 'call' and not self.quiet:
             vs = [v for v in env if v[2] == 'fun']
             if vs:
                 return f'println({r.choice(vs)[0]}(1));'
@@ -354,6 +493,8 @@ class Case:
             return self.arms(env, d, lambda e: f'{{ {self.stmt(e, d - 1)} 0 }}') + ';'
         if k == 'throw' and d > 0:
             return f'{self.own(env, t, d)};'
+        if self.quiet:
+            return self.num(env, d) + ';'
         return f'println({self.num(env, d) if r.random() < .7 else self.lend(env, "S", d)});'
 
     def text(self, name):
@@ -361,7 +502,10 @@ class Case:
         s = [self.let(env, 1) for _ in range(self.r.randint(1, 2))]
         s += [self.stmt(env, self.r.randint(1, 3)) for _ in range(self.r.randint(1, 3))]
         for v in env:
-            if not v[3] and v[1] in OWNED and self.r.random() < .5:
+            if v[2] == 'cell':
+                if self.r.random() < .7:
+                    s.append(f'println(sh{v[1]}(get({v[0]})));')
+            elif not v[3] and v[2] != 'mutex' and self.r.random() < .5:
                 s.append(f'println({v[0]}(1));' if v[2] == 'fun' else f'println(sh{v[1]}({v[0]}));')
         return ''.join(f.replace('fn f', f'fn {name}_f', 1) + '\n' for f in self.fns).replace('\n', ' ') + \
             f'fn {name}(c) {{ {" ".join(s)} 0 }}'
@@ -374,7 +518,10 @@ def case(seed, i, j):
 
 
 def sh(cmd, **env):
-    return subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=120, env={**os.environ, **env})
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=60, env={**os.environ, **env})
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 99, '', 'took over a minute')
 
 
 def parts(out, js):
@@ -408,7 +555,10 @@ def one(args):
         if b.returncode == 0:
             break
         out = set()
-        for m in re.finditer(r'\.own:(\d+):\d+: error: (.*)', b.stderr):
+        ms = list(re.finditer(r'\.own:(\d+):\d+: error: (.*)', b.stderr))
+        if ms and all(int(m[1]) <= n for m in ms):  # (In what every case has: a note says which called it.)
+            ms = list(re.finditer(r'\.own:(\d+):\d+: note: (called from here)', b.stderr))
+        for m in ms:
             k = int(m[1]) - n - 1
             if 0 <= k < len(js):
                 if js[k] not in out:
@@ -447,7 +597,7 @@ def one(args):
             continue
         v = [int(x) for x in pr[j] if x.lstrip('-').isdigit()]
         made = Counter(x - 100000 for x in v if 100000 <= x < 200000)
-        gone = Counter(x - 200000 for x in v if x >= 200000)
+        gone = Counter(x - 200000 for x in v if 200000 <= x < 205000)
         if gone - made:
             bad.append((i, j, f'TWICE: dropped twice: {dict(gone - made)}'))
         elif made - gone:

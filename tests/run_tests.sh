@@ -8535,6 +8535,131 @@ clo_a11|5 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); { g = mk(n + 1); 0 
 clo_a12|7 0|fn mk(n) { |k| k + n } fn ap(f) { f(3) } fn go(n) { let g = mk(n); ap(g) + { g = mk(n - 1); ap(g) } } fn main() { println(go(str_len("a"))); }
 clo_c13|101 1 0|fn id(f) { f } fn mk(x) { id(|k| { let n = x.k + k; drop(x); n }) } fn main() { let g = mk(File(1)); println(g(0)); }
 OWN
+# FV-62 to 68: records rule 8 shares, in branches and taken apart; copies of new
+# values; a `let` in a `scope`; a place of several types that a `try` puts back.
+while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+branch_a1|1 1 0|type Pt = Pt(s, q); fn g(k, p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(0, if len(Nil) > 1 { x1 } else { &x1 })); println(g(0, 2)); }
+branch_a2|1 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) > 1 { x1 } else { &x1 })); }
+branch_a3|1 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) > 1 { &x1 } else { x1 })); }
+branch_a4|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) > 1 { x1 } else { &x1 })); println(x1.s); }
+branch_a5|1 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g({ let z = 1; x1 })); }
+branch_a6|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g({ let z = 1; x1 })); println(x1.s); }
+branch_a7|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) > 1 { Pt(st(4), 1) } else { &x1 })); println(x1.s); }
+branch_a8|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) == 0 { Pt(st(4), 1) } else { &x1 })); println(x1.s); }
+branch_b1|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) > 1 { &x1 } else { &x1 })); println(x1.s); }
+branch_b2|s3 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), 1); let y = Acct(if len(Nil) > 1 { x1 } else { &x1 }, 1); println(y.name.s); println(x1.s); }
+branch_b3|s3 s3 0|type Pt = Pt(s, q); fn id(p) { p } fn main() { let x1 = Pt(st(3), 1); let y = id(if len(Nil) > 1 { Pt(st(4), 1) } else { &x1 }); println(y.s); println(x1.s); }
+branch_b4|s3 s3 0|type Pt = Pt(s, q); fn id(p) { p } fn main() { let x1 = Pt(st(3), 1); let y = id({ let z = 1; &x1 }); println(y.s); println(x1.s); }
+branch_b5|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn rf(p) { &p } fn main() { let x1 = Pt(st(3), 1); println(g(if len(Nil) == 1 { Pt(st(4), 1) } else { rf(&x1) })); println(x1.s); }
+branch_b6|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Acct(Pt(st(3), 1), 1); println(g(match &x1 { Acct(a, b) => if len(Nil) == 1 { Pt(st(4), 1) } else { a } })); println(x1.name.s); }
+branch_b7|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); let r = &x1; println(g(if len(Nil) == 1 { Pt(st(4), 1) } else { r })); println(x1.s); }
+branch_b8|1 s3 0|type Pt = Pt(s, q); fn g(p) { 1 } fn main() { let x1 = Pt(st(3), 1); drop(if len(Nil) == 1 { Pt(st(4), 1) } else { &x1 }); println(1); println(x1.s); }
+branch_s1|102 1 0|fn main() { scope { spawn { println(1); } let x = File(2); 0 }; }
+branch_s2|102 1 0|fn main() { scope { let x = File(2); spawn { println(1); } let y = x; 0 }; }
+branch_s3|3 2 102 5 0|fn main() { println(scope { let x = File(2); spawn { println(x.k); } spawn { println(3); } let z = 5; z }); }
+taken_a1|5 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), 1); println(match x1 { Pt(a, b) => 5 }); println(x1.s); }
+taken_a2|5 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Nil); println(match x1 { Pt(a, b) => 5 }); println(x1.s); }
+taken_a3|5 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(1, Nil)); println(match x1 { Pt(a, b) => 5 }); println(x1.s); }
+taken_a4|5 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(1, Nil)); println(match x1 { Pt(a, b) => len(b) + 4 }); println(x1.s); }
+taken_a5|5 s3 0|type Pt = Pt(s, q); fn sh(p) { p.s } fn main() { let x1 = Pt(st(3), Cons(1, Nil)); println(match x1 { Pt(a, b) => 5 }); println(sh(x1)); }
+taken_a6|5 s3 1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(1, Nil)); println(match x1 { Pt(a, b) => 5 }); println(x1.s); println(len(x1.q)); }
+taken_a7|5 1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(st(1), Nil)); println(match x1 { Pt(a, b) => 5 }); println(len(x1.q)); }
+taken_a8|5 1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(1, Nil)); println(match x1 { Pt(a, _) => 5 }); println(len(x1.q)); }
+taken_a9|2 1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), Cons(1, Nil)); let y = match x1 { Pt(a, b) => Pt(a, Cons(2, b)) }; println(len(y.q)); println(len(x1.q)); }
+taken_c1|1 2 0|fn main() { let l = Cons(Cons(1, Nil), Nil); println(match l { Nil => 0, Cons(h, t) => len(h) }); println(len(l) + len(l)); }
+taken_c2|3 1 0|fn main() { let l = Cons(Cons(1, Nil), Nil); let a = match l { Nil => Nil, Cons(h, t) => Cons(5, Cons(6, h)) }; println(len(a)); println(len(l)); }
+taken_c3|1 1 s1 0|type Pt = Pt(s, q); fn main() { let p = Pt(1, Pt(2, Pt(3, Cons(st(1), Nil)))); println(match p { Pt(a, b) => match b { Pt(c, d) => match d { Pt(e, f) => len(f) } } }); println(len(p.q.q.q)); println(p.q.q.q.head); }
+taken_c4|s1 s1 0|fn f(a) { match a { Acct(x, n) => x } } fn main() { let a = Acct(Acct(st(1), 1), 2); let x = f(a); println(x.name); println(a.name.name); }
+new_c2|1 0|fn main() { println(len(copy(Cons(st(4), Nil)))); }
+new_c3|s4 0|fn main() { println(copy(Acct(1, st(4))).n); }
+new_c4|1 0|fn main() { println(len(copy(&Cons(st(4), Nil)))); }
+new_c5|1 0|fn mk(k) { Cons(st(k), Nil) } fn main() { let x = copy(mk(1)); println(len(x)); }
+new_c6|1 0|fn mk(k) { Cons(st(k), Nil) } fn main() { let x = copy(if len(Nil) == 0 { mk(1) } else { mk(2) }); println(len(x)); }
+new_c7|2 0|fn main() { let y = Cons(1, Nil); let x = copy(if len(Nil) == 0 { Cons(st(1), Cons(2, Nil)) } else { y }); println(len(x)); }
+new_c8|1 0|fn main() { let x = copy({ let z = Cons(st(1), Nil); z }); println(len(x)); }
+new_c9|1 0|fn main() { let x = copy(copy(Cons(st(1), Nil))); println(len(x)); }
+new_c10|1 0|fn main() { let y = Acct(Cons(st(1), Nil), 1); let x = copy(y.name); println(len(x)); }
+new_c11|1 0|fn main() { let x = copy(Acct(Cons(st(1), Nil), 1).name); println(len(x)); }
+new_g2|1 0|fn main() { let c = shared(Cons(st(1), Nil)); println(len(get(c))); }
+new_g3|1 0|fn main() { let c = shared(Cons(st(1), Nil)); let x = get(c); println(len(x)); }
+new_g4|1 0|fn main() { println(len(get(shared(Cons(st(1), Nil))))); }
+new_g5|s1 0|fn main() { let c = shared(Acct(1, st(1))); println(get(c).n); }
+new_g9|1 0|fn main() { let c = shared(Cons(st(1), Nil)); set(c, Cons(st(2), Nil)); println(len(get(c))); }
+new_s1|s2 0|fn main() { let x = st(2); scope { spawn { println((copy(x))); } 0 }; }
+new_s2|s2 0|fn main() { let x = st(2); scope { spawn { println(copy(x)); } 0 }; }
+new_s3|s2 0|fn main() { let x = st(2); println((copy(x))); }
+new_s4|s2 s2 0|fn main() { let x = st(2); println((copy(x))); println(x); }
+new_s5|s2 0|fn main() { let x = st(2); let g = |k| println((copy(x))); g(1); }
+new_s6|1 s2 0|fn main() { let x = st(2); scope { spawn { println(x); } spawn { println(1); } 0 }; }
+new_s7|1 s2 0|fn main() { let x = st(2); scope { spawn { println((copy(x))); } spawn { println(1); } 0 }; }
+new_s8|s2 0|fn main() { let x = st(2); scope { spawn { println((copy(x))); } scope { 0 } }; }
+new_s9|s2 0 0|fn main() { let x = st(2); scope { spawn { println((copy(x))); 0 } spawn { 0 } scope { 0 } 0 } println(0); }
+new_t1|1 0|fn main() { let c = shared(Cons(st(1), Nil)); get(c); println(1); }
+new_t2|1 0|fn main() { let c = shared(st(1)); get(c); println(1); }
+new_t3|1 0|fn main() { copy(Cons(st(1), Nil)); println(1); }
+new_t4|1 0|fn main() { let x = Cons(st(1), Nil); copy(x); copy(&x); println(len(x)); }
+new_t5|a a 0|fn main() { println((copy("a"))); println(copy("a")); }
+new_t6|1 0|fn main() { let s = st(1); println(if (copy(s)) == (copy(&s)) { 1 } else { 0 }); }
+new_t7|s1 s1 0|fn main() { let s = st(1); let y = str_concat((copy(s)), ""); println(y); println(s); }
+new_t8|1 1 0|fn main() { let x = Cons(st(1), Nil); let a = Acct(copy(x), 1); println(len(a.name)); println(len(x)); }
+new_t9|1 1 0|fn mk(k) { copy(Cons(st(k), Nil)) } fn main() { let x = mk(1); println(len(x)); println(len(if len(x) > 0 { copy(x) } else { copy(mk(2)) })); }
+new_u1|101 1 101 0|fn main() { let x = copy(Acct(File(1), 1)); println(x.name.k * 0 + 1); }
+new_v1|1 0|fn f(p) { p } fn main() { let x = f(&Cons(st(1), Nil)); println(len(x)); }
+new_v2|1 0|fn main() { let x = Acct(&Cons(st(1), Nil), 1); println(len(x.name)); }
+new_v3|1 1 0|fn f(p) { p } fn main() { let y = Cons(st(1), Nil); let x = f(&y); println(len(x)); println(len(y)); }
+new_v4|1 0|fn mc(k) { shared(Cons(st(k), Nil)) } fn main() { println(len(get(mc(1)))); }
+new_v5|1 0|fn main() { let a = Acct(shared(Cons(st(1), Nil)), 2); println(len(get(a.name))); }
+new_v6|1 0|fn main() { println(get(shared(1))); }
+new_v7|1 0|fn f(p) { p } fn main() { let x = f(&(if len(Nil) == 0 { Cons(st(1), Nil) } else { Nil })); println(len(x)); }
+new_v8|s1 0|fn main() { println(get(shared(st(1)))); }
+new_w1|s3 0|fn main() { println(&get(shared(st(3)))); }
+new_w2|s3 s3 0|fn main() { let c = shared(st(3)); println(&get(c)); println(get(c)); }
+new_w3|1 0|fn main() { println(len(&get(shared(Cons(st(1), Nil))))); }
+new_w4|1 0|fn main() { println(match &get(shared(Cons(st(1), Nil))) { Nil => 0, Cons(h, t) => 1 }); }
+new_w6|101 1 0|fn f(x) { 1 } fn main() { println(f(&(scope { spawn { let z = 1; 0 } File(1) }))); }
+new_w7|101 1 0|fn f(x) { 1 } fn main() { println(match &(try { may(0)?; } then { File(1) } else { File(2) }) { q => q.k }); }
+new_w8|102 2 0|fn f(x) { 1 } fn main() { println((try { may(0 - 1)?; } then { File(1) } else { File(2) }).k); }
+try_a1|1 s2 0|fn putc(c, x) { set(c, x); 1 } fn main() { let y = shared(Nil); let c = shared(st(1)); try { putc(c, st(2)); } println(1); println(get(c)); }
+try_a2|1 s2 0|fn putc(c, x) { set(c, x); 1 } fn main() { let y = shared(Nil); let c = shared(st(1)); putc(c, st(2)); println(1); println(get(c)); }
+try_a3|1 s2 0|fn putc(c, x) { set(c, x); 1 } fn main() { let c = shared(st(1)); try { putc(c, st(2)); } println(1); println(get(c)); }
+try_a4|1 s2 0|fn main() { let y = shared(Nil); let c = shared(st(1)); try { set(c, st(2)); } println(1); println(get(c)); }
+try_a5|1 1 0|fn putc(c, x) { set(c, x); 1 } fn main() { let y = shared(st(1)); let c = shared(Nil); try { putc(c, Cons(1, Nil)); } println(1); println(len(get(c))); }
+try_a6|1 s1 0|fn putc(c, x) { set(c, x); 1 } fn main() { let y = shared(Nil); let c = shared(st(1)); try { putc(c, st(2)); may(0 - 1)?; } println(1); println(get(c)); }
+try_a7|1 s2 1|fn putc(c, x) { set(c, x); 1 } fn main() { let y = shared(Cons(1, Nil)); let c = shared(st(1)); try { putc(c, st(2)); } println(1); println(get(c)); putc(y, Nil) }
+try2_k1|1 s2 0|fn main() { let y = shared(Nil); let c = shared(st(1)); set(c, st(2)); println(1); println(get(c)); }
+try2_k2|1 s2 0|fn main() { let y = shared(3); let c = shared(st(1)); try { set(c, st(2)); } println(1); println(get(c)); }
+try2_k3|1 s2 0|fn main() { let y = shared(st(5)); let c = shared(st(1)); try { set(c, st(2)); } println(1); println(get(c)); }
+try2_k4|1 s2 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); try { c.name = st(2); } println(1); println(c.name); }
+try2_k5|1 s2 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); c.name = st(2); println(1); println(c.name); }
+try2_k6|1 s1 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); try { c.name = st(2); may(0 - 1)?; } println(1); println(c.name); }
+cp_m1|s1 s1 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); let z = copy(c.name); println(z); println(c.name); }
+cp_m2|s1 s1 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); { let z = copy(c.name); println(z); 0 }; println(c.name); }
+cp_m3|s1 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); { let z = copy(c.name); 0 }; println(c.name); }
+cp_m4|s2 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); { let z = copy(c.name); c.name = st(2); 0 }; println(c.name); }
+cp_m5|s1 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); let d = copy(c); c.name = st(2); println(d.name); }
+cp2_n1|s2 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); { let z = copy(c.name); c.name = st(2); drop(z); 0 }; println(c.name); }
+cp2_n2|s2 0|fn main() { let y = Acct(Nil, 1); let c = Acct(st(1), 2); { let z = copy(c.name); { c.name = st(2); 0 }; if c.n == 1 { let o = c.name; c.name = z; 0 } else { drop(z); 0 } }; println(c.name); }
+bor_r5|3 0|fn main() { let x = 1; let g = |k| { x = 3; 0 }; g(1); println(x); }
+bor_r6|101 2 102 0|fn main() { let x = File(1); let g = |k| { x = File(2); 0 }; g(1); println(x.k); }
+bor_r7|7 0|fn main() { let a = Acct(st(1), 2); { let y = &mut a; let g = |k| { y.n = 7; 0 }; g(1); 0 }; println(a.n); }
+bor_r8|s5 0|fn main() { let a = Acct(st(1), 2); { let y = &mut a; let g = |k| { y.name = st(5); 0 }; g(1); 0 }; println(a.name); }
+OWN
+# FV-68: a closure or a task may not assign a borrow a value of its own.
+while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+try_b1|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { scope { spawn { y = File(2); 0 } 0 } }; }
+try_b2|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { y = File(2); 0 }; }
+try_b3|a value of its own: it borrows|fn main() { let x = File(1); let z = &mut x; scope { spawn { z = File(2); 0 } 0 }; }
+try_b4|a value of its own: it borrows|fn main() { lock mutex(File(1)) as y { let g = |k| { y = File(2); 0 }; g(1) }; }
+try_b5|a value of its own: it borrows|fn main() { let m = mutex(File(1)); lock m as y { let g = |k| { y = File(2); 0 }; g(1) }; lock m as y { println(y.k); 0 }; }
+try_b6|a value of its own: it borrows|fn main() { let x = File(1); { let y = &mut x; let g = |k| { y = File(2); 0 }; g(1); 0 }; println(x.k); }
+try_b7|needs an owned value, not a borrow|fn f(y) { let g = |k| { y = File(2); 0 }; g(1); 0 } fn main() { let x = File(1); f(&mut x); println(x.k); }
+try_b8|a value of its own: it borrows|fn main() { let x = File(1); { let y = &mut x; y = File(2); 0 }; println(x.k); }
+bor_r1|a value of its own: it borrows|fn main() { let x = st(1); { let y = &mut x; let g = |k| { y = st(2); 0 }; g(1); 0 }; println(x); }
+bor_r2|a value of its own: it borrows|fn main() { let x = Cons(1, Nil); { let y = &mut x; let g = |k| { let h = |j| { y = Cons(2, y); 0 }; h(1) }; g(1); 0 }; println(len(x)); }
+bor_r3|a value of its own: it borrows|fn main() { let x = File(1); { let y = &mut x; fn g(k) { y = File(2); 0 } g(1); 0 }; println(x.k); }
+bor_r4|needs an owned value, not a borrow|fn f(p) { let g = |k| { p = File(2); 0 }; g(1); 0 } fn main() { let x = File(1); f(&x); println(x.k); }
+bor_r10|a value of its own: it borrows|fn main() { let m = mutex(st(1)); lock m as y { scope { spawn { y = st(7); 0 } 0 } }; lock m as y { println(y); 0 }; }
+OWN
 # Closures something else may hold: not freed, or not all, and never too soon.
 _own24_held() {
   local bin="$AOT_TMP_DIR/s24_held_$1" got
@@ -8569,7 +8694,7 @@ b5|5 0|fn mk(n) { |k| k + n } fn comp(f, g) { |k| f(g(k)) } fn go(n) { let g = m
 b6|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let a = Acct(1, g); g = mk(n + 5); println((a.n)(3)); } fn main() { go(str_len("a")); }
 b7|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let x = match n { 0 => mk(3), _ => g }; g = mk(n + 5); println(x(3)); } fn main() { go(str_len("a")); }
 OWN
-got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 6 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 30 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'

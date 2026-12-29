@@ -749,6 +749,34 @@ Fixed after M6:
   can't have it from elsewhere: it captures nothing, and no argument has a closure
   in it but new ones. A variable given one new closure after another frees each.
 
+- **FV-62: a record rule 8 shares was freed twice** when one branch lent it and another
+  moved it: `g(if c { x } else { &x })`, and `x.s` then read freed memory. What a branch
+  lends is counted once more, or, if every branch lends and `g` only reads, nothing is
+  let go of.
+- **FV-63: a `let` in a `scope`'s own code never dropped its value** (`scope { spawn
+  { .. } let x = File(2); 0 }`). It is now dropped once the code after it is done.
+- **FV-64: a `match` on a shared record, which is then used again, freed its parts
+  twice:** `match x { Pt(a, b) => Pt(a, Cons(2, b)) }` and then `x.q` crashed. The
+  record was counted and the part taken out of it wasn't; now the types of the parts
+  taken are counted with it.
+- **FV-65: `println((copy(s)))` freed the string `s` has,** and a later use of `s` read
+  freed memory; without the second parentheses it didn't. The copy of a string is that
+  string: it is now seen as one through any wrapping, and as an operand.
+- **FV-66: a copy of a new value leaked** the value (`copy(Acct(1, g()))`,
+  `copy(mk(1))`) or the copy (`len(copy(x))`), and so did `get(shared(..))` and
+  `f(&Cons(..))` for an `f` that keeps it.
+- **FV-67: a `try` freed twice what it saved** of a place that some values of its type
+  have a string in and others a record (`shared(Nil)` and `shared("a")` in one
+  program): `try { set(c, g()); may(k)?; }` and then `get(c)` read freed memory. The
+  saved string is now counted.
+- **FV-68: a closure or a task could assign a borrow a value of its own** (`let y =
+  &mut x; scope { spawn { y = File(2); 0 } 0 }`; also a `lock`'s variable), which is
+  an error anywhere else: `x` was dropped twice, and `File(2)` never. Now an error
+  there too.
+- **FV-69 (open): a shared record leaks** when a closure or a task that captures it
+  binds it in the branches of an `if` (`spawn { let y = if c { x } else { x }; 0 }`).
+  Nothing is freed too soon. Closures that something else may hold leak too (FV-46).
+
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
 
@@ -756,7 +784,8 @@ their ends.
 thrown away or given to a call, in branches, blocks, closures and `match`es, with
 many small cases in a program. It found FV-47 to 55, and 57; it now compares strings that
 are often equal, and makes, joins and assigns closures of numbers. A case the checker refuses is
-left out; `--why` counts the reasons.
+left out; `--why` counts the reasons. It now also writes `try`s that give up, tasks,
+`lock`s, shared cells, and records that rule 8 shares; those found FV-62 to 69.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
