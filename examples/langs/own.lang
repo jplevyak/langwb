@@ -1986,11 +1986,132 @@ for_syntax own_minus => fn(b, a) =>
   else if own_has_entry(a, b) then own_minus(own_skip(b), a)
   else own_copy_entry(b, own_minus(own_skip(b), a));
 for_syntax own_has_entry => fn(l, e) =>
+  if own_nth(e, 2) == 0 - 2 then own_p_has_tag(l, syntax_text(own_nth(e, 0)))
+  else own_has_entry_in(l, e);
+for_syntax own_has_entry_in => fn(l, e) =>
   if is_nil(l) != 0 then false
   else if own_same_entry(l, e, 7) then true
-  else own_has_entry(own_skip(l), e);
+  else own_has_entry_in(own_skip(l), e);
 for_syntax own_same_entry => fn(a, b, n) =>
   if n == 0 then true else if head(a) == head(b) then own_same_entry(tail(a), tail(b), n - 1) else false;
+
+# Paths that fail (M6b). A failure Own writes (`OwnFailed`, `OwnGaveUp`,
+# `__stop__ = 1`) ends its path: what was moved on it is not moved on the others.
+# After it a list is "never" (an entry with site -3: code nothing reaches), and
+# holds the failing path's entries tagged (site -2, under a name nothing else
+# has; one more tagged entry says there is such a path, whatever it moved). The
+# `if` Own writes next, on `variant_matches` or on `__stop__`, goes on with the
+# first in its `then`, and with the second, no longer tagged, in its `else`.
+for_syntax own_p_is_never => fn(l) =>
+  if is_nil(l) != 0 then false else if own_nth(l, 2) == 0 - 3 then true else own_p_is_never(own_skip(l));
+for_syntax own_p_fails => fn(l) =>
+  if is_nil(l) != 0 then false else if own_nth(l, 2) == 0 - 2 then true else own_p_fails(own_skip(l));
+for_syntax own_p_has_tag => fn(l, name) =>
+  if is_nil(l) != 0 then false
+  else if (if own_nth(l, 2) == 0 - 2 then syntax_text_is(own_nth(l, 0), name) else false) then true
+  else own_p_has_tag(own_skip(l), name);
+for_syntax own_p_never => fn(at) => own_entry(syntax_identifier_like(at, "__never__"), 0, 0 - 3, 0, 0, []);
+# `l`'s entries of the paths that go on; those that fail, still tagged; the
+# same, as entries again.
+for_syntax own_p_on => fn(l) => if own_p_fails(l) then own_p_pick(l, false) else l;
+for_syntax own_p_tags => fn(l) => own_p_pick(l, true);
+for_syntax own_p_pick => fn(l, tagged) =>
+  if is_nil(l) != 0 then l
+  else if (own_nth(l, 2) == 0 - 2) == tagged then own_copy_entry(l, own_p_pick(own_skip(l), tagged))
+  else own_p_pick(own_skip(l), tagged);
+for_syntax own_p_off => fn(l) =>
+  if is_nil(l) != 0 then l
+  else if own_nth(l, 2) != 0 - 2 then own_p_off(own_skip(l))
+  else
+    let key = syntax_text(own_nth(l, 0)) in
+    let id = compile_time_get_syntax(cat3("own_pi:", key, "")) in
+    if id == 0 then own_p_off(own_skip(l))
+    else
+      let borrow = compile_time_get(cat3("own_pb:", key, "")) != 0 in
+      own_entry7(id, own_nth(l, 1), if borrow then 0 - 1 else compile_time_get_syntax(cat3("own_ps:", key, "")),
+                 own_nth(l, 3), own_nth(l, 4), own_nth(l, 5), own_nth(l, 6), own_p_off(own_skip(l)));
+# `l`, all of it, as a failing path's.
+for_syntax own_p_tag => fn(l, at) => own_p_tag_to(l, own_entry(syntax_identifier_like(at, "__f0__"), 0, 0 - 2, 0, 0, []));
+for_syntax own_p_tag_to => fn(l, end) =>
+  if is_nil(l) != 0 then end
+  else if own_nth(l, 2) == 0 - 2 then own_p_tag_to(own_skip(l), end)
+  else if own_nth(l, 2) == 0 - 3 then own_p_tag_to(own_skip(l), end)
+  else
+    let id = own_nth(l, 0) in
+    let k = own_p_number(id, own_nth(l, 1)) in
+    let key = cat3("__f", int64_to_string(k), "__") in {
+      compile_time_set_syntax(cat3("own_pi:", key, ""), id);
+      if own_is_borrow_entry(l) then compile_time_set(cat3("own_pb:", key, ""), 1)
+      else { compile_time_set(cat3("own_pb:", key, ""), 0); compile_time_set_syntax(cat3("own_ps:", key, ""), own_nth(l, 2)); 0 };
+      own_entry7(syntax_identifier_like(id, key), own_nth(l, 1), 0 - 2, own_nth(l, 3), own_nth(l, 4), own_nth(l, 5), own_nth(l, 6),
+                 own_p_tag_to(own_skip(l), end))
+    };
+# (The same entry gets the same name: a path is joined once, FV-7.)
+for_syntax own_p_number => fn(id, f) =>
+  let key = if f == 0 then "own_pn" else cat3("own_pn:", syntax_text(f), "") in
+  let k = syntax_property(id, key) in
+  if k != 0 then k
+  else let n = compile_time_get("own_pn") + 1 in { compile_time_set("own_pn", n); syntax_annotate(id, key, n); n };
+# A failure reached with `l`.
+for_syntax own_p_fail => fn(l, at) => if own_p_is_never(l) then l else own_append_to(own_p_never(at), own_p_tag(l, at));
+# Two branches' lists, where they meet.
+for_syntax own_p_join => fn(a, b) =>
+  let na = own_p_is_never(a) in
+  let nb = own_p_is_never(b) in
+  if (if na then false else nb == false) then own_append(a, b)
+  else if na then own_append(own_p_on(b), own_append(own_p_tags(a), own_p_tags(b)))
+  else own_append(a, own_p_tags(b));
+# Whether `n`, the `let __m__ = ..` of an attempt, has failures of its own in it
+# (not only a call's: then either branch goes on with what the call moved).
+for_syntax own_p_let => fn(n) =>
+  if syntax_text_is(own_unwrap(syntax_core_child(n, "bind")), "__m__") == false then false
+  else
+    let b = own_unwrap(syntax_core_child(n, "body")) in
+    let t = own_unwrap(if syntax_core_form_is(b, "if") then syntax_core_child(b, "test") else b) in
+    if own_call_of(t, "variant_matches") == false then false
+    else if syntax_argument_count(t) < 2 then false
+    else
+      let c = syntax_text(own_unwrap(syntax_argument(t, 1))) in
+      if (if string_equal(c, quote("OwnOk")) then true else string_equal(c, quote("OwnDone"))) == false then false
+      else own_p_tail(own_unwrap(syntax_core_child(n, "rhs")));
+for_syntax own_p_tail => fn(u) =>
+  if syntax_core_form_is(u, "if") then true
+  else if syntax_core_form_is(u, "let") then true
+  else if syntax_core_form_is(u, "letrec") then true
+  else if syntax_core_form_is(u, "seq") then true
+  else own_p_failure(u);
+for_syntax own_p_failure => fn(u) =>
+  let t = syntax_text(u) in if string_equal(t, "OwnFailed") then true else string_equal(t, "OwnGaveUp");
+for_syntax own_p_done => fn(u) => if own_call_of(u, "OwnOk") then true else own_call_of(u, "OwnDone");
+for_syntax own_p_is_stop => fn(id) => string_equal(string_slice(cat3(syntax_text(id), "      ", ""), 0, 6), "__stop");
+# What an attempt's block gives, `u`, was reached with `before`, and leaves `m`:
+# a call's value may be a failure.
+for_syntax own_p_leaf => fn(u, before, m) =>
+  if own_p_failure(u) then own_p_fail(before, u)
+  else if own_call_of(u, "match_failure") then (if own_p_is_never(before) then before else own_p_never(u))
+  else if own_p_done(u) then m
+  else if own_p_is_never(m) then m
+  else own_append_to(m, own_p_tag(m, u));
+# `m2`, at the end of `id`'s scope, with the failing paths' moves of it: they
+# leave the scope too.
+for_syntax own_p_all => fn(n, id, m1, m2) =>
+  if own_p_fails(m2) == false then m2
+  else
+    let on = own_p_on(m2) in
+    let off = own_p_off(m2) in
+    if own_p_is_never(on) then off
+    else {
+      own_one_path(own_p_of(on, id), off, m1, syntax_core_child(n, "rhs"), on);
+      own_one_path(own_p_of(off, id), on, m1, syntax_core_child(n, "rhs"), off);
+      own_append(on, off)
+    };
+for_syntax own_p_of => fn(l, id) =>
+  if is_nil(l) != 0 then l
+  else if own_is_id(l, id) then own_copy_entry(l, own_p_of(own_skip(l), id))
+  else own_p_of(own_skip(l), id);
+for_syntax own_p_scope_end => fn(id, m) =>
+  if own_p_fails(m) == false then own_scope_end(id, m)
+  else own_append_to(own_scope_end(id, own_p_on(m)), own_p_tag(own_scope_end(id, own_p_off(m)), id));
 
 for_syntax own_same_field => fn(a, b) =>
   if a == 0 then b == 0 else if b == 0 then false else string_equal(syntax_text(a), syntax_text(b));
@@ -2380,6 +2501,12 @@ for_syntax own_moves_both => fn(e, moved) =>
 
 # `e` in a moving position: into `into` (argument `k`, or a binder).
 for_syntax own_consume => fn(e, into, k, moved) =>
+  if (if k == 0 - 1 then syntax_property(into, "own_fv") == 0 else true) then own_consume_at(e, into, k, moved)
+  else
+    let u = own_unwrap(e) in
+    if (if own_p_failure(u) then false else own_p_tail(u)) then own_consume_at(e, into, k, moved)
+    else own_p_leaf(u, moved, own_consume_at(e, into, k, moved));
+for_syntax own_consume_at => fn(e, into, k, moved) =>
   let u = own_unwrap(e) in
   if syntax_is_identifier(u) then
     # (Only a plain `let` gives its variable the borrows too: MU-30.)
@@ -2414,10 +2541,13 @@ for_syntax own_consume => fn(e, into, k, moved) =>
     else { own_retain_mark(u); m }
   else if syntax_core_form_is(u, "if") then
     let m = own_walk(syntax_core_child(u, "test"), moved) in
-    let a = own_consume(syntax_core_child(u, "then"), into, k, m) in
-    let b = own_consume(syntax_core_child(u, "else"), into, k, m) in {
-      own_paths_if(u, a, b, m);
-      own_append(a, b)
+    let fails = own_p_fails(m) in
+    let ma = own_p_on(m) in
+    let mb = if fails then own_p_off(m) else m in
+    let a = own_consume(syntax_core_child(u, "then"), into, k, ma) in
+    let b = own_consume(syntax_core_child(u, "else"), into, k, mb) in {
+      own_paths_if(u, a, b, ma, mb);
+      own_p_join(a, b)
     }
   else if syntax_core_form_is(u, "let") then
     own_let(u, moved, true, into, k)
@@ -2570,6 +2700,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
                else false)
            then syntax_annotate(id, "own_by_mode", 1) else own_unmark(id, "own_by_mode") in
   let kc = if both then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
+  let fv = if own_p_let(n) then syntax_annotate(id, "own_fv", 1) else own_unmark(id, "own_fv") in
   let m0 = if (if pm != 0 then true else if own_binds_borrowed_part(rhs, moved) then true else own_lets_shared_part(rhs, moved))
            then own_walk(rhs, moved)
            else if own_moves_both(rhs, moved) then own_move_both(rhs, id, 0 - 1, moved)
@@ -2592,7 +2723,8 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
   let vn = if own_assigned(body, id) then
              (if (if own_is_borrow_local(m1, id) then false else if own_droppable(rhs) then true else own_assigned_drops(body, id))
               then own_vneeds(body, id) else 0) else 0 in
-  let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in {
+  let mt = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
+  let m2 = own_p_all(n, id, m1, mt) in {
     if syntax_text_is(id, "__m__") then
       own_wild_mark(body, if own_is_borrow_local(m1, id) then 0 else if own_projects_borrow(rhs, m1) then 0
                           else if own_binds_owned_fields(body) then 1 else 0)
@@ -2622,7 +2754,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
         else if own_is_lambda(rhs) then false
         else own_shares(rhs)) then syntax_annotate(n, "own_cdrop", 1) else 0;
     if own_box_frees(body, id) then syntax_annotate(n, "own_box", 1) else own_unmark(n, "own_box");
-    own_scope_end(id, m2)
+    own_p_scope_end(id, mt)
   }
   };
 # Rust's E0509: a match can't move an owned part out of a value whose
@@ -3054,7 +3186,9 @@ for_syntax own_binds_owned_fields_from => fn(n, i) =>
 # that each of its moves sets, and drops it at its end unless the flag is
 # set. (`other`: the branch without it.) Where it can't (a move into a closure, a variable assigned again, a
 # closure's parameter), the program says which.
-for_syntax own_one_path => fn(a, b, before, other) =>
+# (`before`: what was moved before the path `b`; `clo`, before `a`, for what a
+# closure keeps.)
+for_syntax own_one_path => fn(a, b, before, other, clo) =>
   if is_nil(a) != 0 then 0
   else {
     if own_nth(a, 1) != 0 then 0
@@ -3067,11 +3201,11 @@ for_syntax own_one_path => fn(a, b, before, other) =>
     else if own_unreached_value(other, own_nth(a, 0)) then 0
     # (But a value a `?` in an expression had bound is the program's: M5.)
     else if (if own_f_bound(syntax_text(own_nth(a, 0))) then false else string_equal(string_slice(syntax_text(own_nth(a, 0)), 0, 2), "__")) then 0
-    else if (if own_droppable(own_nth(a, 0)) then true else own_closure_droppable(own_nth(a, 0), before)) then
+    else if (if own_droppable(own_nth(a, 0)) then true else own_closure_droppable(own_nth(a, 0), clo)) then
       (let s = own_dflag_site(a) in
        if s == 0 then own_one_path_error(a) else syntax_annotate(s, own_sk(s, a, "own_dflag"), 1))
     else 0;
-    own_one_path(own_skip(a), b, before, other)
+    own_one_path(own_skip(a), b, before, other, clo)
   };
 for_syntax own_one_path_error => fn(a) =>
   syntax_error(own_nth(a, 2),
@@ -3330,7 +3464,9 @@ for_syntax own_dflag_params => fn(lam, body, ps, m, all) =>
               else if syntax_property(s, own_sk(s, m, "own_dflag")) == 0 then false
               else syntax_property(s, own_sk(s, m, "own_dset")) == 0)) then
       (if (if own_flag_body(lam, body) then own_among(ps, own_nth(m, 0)) else false) then
-         (if own_assigns(body, own_nth(m, 0)) then 0   # own_dassign_params
+         # (One only assigned where nothing gets, or no value with a drop, is
+         # not `own_dassign_params`'s: FV-29.)
+         (if own_dassign_walk(body, own_nth(m, 0), 3) then 0
           # Kept in no call (none reaches the move): it is its caller's, which
           # drops it (FV-8).
           else if (let k = own_param_index(lam, syntax_text(own_nth(m, 0)), 0) in
@@ -4081,9 +4217,19 @@ for_syntax own_among => fn(ids, id) =>
   else own_among(tail(ids), id);
 # (A branch the analysis never reached, its test being a constant, is not a
 # path: a value moved on the other is moved. Step 22.)
-for_syntax own_paths_if => fn(n, a, b, before) => {
-  if own_unreached(syntax_core_child(n, "else")) then 0 else own_one_path(a, b, before, syntax_core_child(n, "else"));
-  if own_unreached(syntax_core_child(n, "then")) then 0 else own_one_path(b, a, before, syntax_core_child(n, "then"));
+# (The paths that go on, and those that fail, M6b: where one of each meet is
+# later, `own_p_all` or the `if` that tells them apart. `ma`, `mb`: what was
+# moved before each branch.)
+for_syntax own_paths_if => fn(n, a, b, ma, mb) =>
+  let fa = own_p_fails(a) in
+  let fb = own_p_fails(b) in {
+    if (if own_p_is_never(a) then true else own_p_is_never(b)) then 0
+    else own_paths_pair(n, own_p_on(a), own_p_on(b), ma, mb);
+    if (if fa then fb else false) then own_paths_pair(n, own_p_off(a), own_p_off(b), ma, mb) else 0
+  };
+for_syntax own_paths_pair => fn(n, a, b, ma, mb) => {
+  if own_unreached(syntax_core_child(n, "else")) then 0 else own_one_path(a, b, mb, syntax_core_child(n, "else"), ma);
+  if own_unreached(syntax_core_child(n, "then")) then 0 else own_one_path(b, a, ma, syntax_core_child(n, "then"), mb);
   0
 };
 # Whether branch `n`'s value is the variable `id`, with no type: it isn't
@@ -4810,7 +4956,8 @@ for_syntax own_local_fn => fn(n, moved, consume, into, k) =>
     let kc = if own_binds_both(lam, moved) then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
     let pos = { compile_time_set_syntax(own_lam_key(lam), id); syntax_annotate(lam, "own_lam_pos", 1) } in
     let m1 = own_closure_borrows(id, lam, 0, c, moved, own_one_closure(id, lam, own_closure_actions(lam, 0, c, moved))) in
-    let m2 = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
+    let mt = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
+    let m2 = own_p_all(n, id, m1, mt) in
     let keeps = own_keeps_droppable(lam, 0, c) in {
       own_unmark(n, "own_drop");
       # What it keeps is dropped at its end, unless a call used it up.
@@ -4820,7 +4967,7 @@ for_syntax own_local_fn => fn(n, moved, consume, into, k) =>
       }
       else if own_was_moved(m2, id) then 0
       else if keeps then { syntax_annotate(n, "own_drop", 1); 0 } else 0;
-      own_scope_end(id, m2)
+      own_p_scope_end(id, mt)
     };
 # FV-14: the analysis may split a closure into copies (`__c_g_0`, `__c_g_1`),
 # each with its own variable. They are one closure: making one is no conflict
@@ -4903,51 +5050,96 @@ for_syntax own_call_once => fn(call, moved) =>
 # A loop's second look: `carried` are the places the body moved and did not
 # put back; using one before assigning it is a use after a move in an
 # earlier iteration.
-for_syntax own_loop_how => fn(u) =>
-  if compile_time_get("own_f_leaves") == 0 then " in an earlier iteration of the loop,"
-  else " in an earlier iteration of the loop (one that a failure ends counts too),";
-# (Whether the loop with test `t` is one a failure may leave, `own_f_loop`.)
-for_syntax own_loop_leaves => fn(t) =>
-  let u = own_unwrap(t) in
-  if syntax_core_form_is(u, "if") then own_f_names_stop(syntax_core_child(u, "test")) else false;
-for_syntax own_f_names_stop => fn(n) =>
-  if syntax_is_identifier(n) then string_equal(string_slice(cat3(syntax_text(n), "      ", ""), 0, 6), "__stop") else own_f_names_stop_from(n, 0);
-for_syntax own_f_names_stop_from => fn(n, i) =>
-  if i >= syntax_child_count(n) then false else if own_f_names_stop(syntax_child(n, i)) then true else own_f_names_stop_from(n, i + 1);
-for_syntax own_loop => fn(n, carried) =>
+for_syntax own_loop_how => fn(e) => cat3(" in an earlier iteration of the loop", if own_nth(e, 4) == 0 - 3 then "" else ",", "");
+for_syntax own_loop => fn(n, carried, v) =>
   if is_nil(carried) != 0 then carried
-  else if syntax_is_identifier(n) then
+  # (`v`: what an attempt gives, `own_p_let`: it may be a failure.)
+  else if v then
+    (let u = own_unwrap(n) in
+     if (if own_p_failure(u) then false else own_p_tail(u)) then own_loop_in(u, carried, true)
+     else own_p_leaf(u, carried, own_loop_in(n, carried, false)))
+  else own_loop_in(n, carried, false);
+for_syntax own_loop_in => fn(n, carried, v) =>
+  if syntax_is_identifier(n) then
     let e = own_find(carried, n, 0) in
     let ef = own_find_field(carried, n) in
-    if is_nil(e) == 0 then { own_report(n, e, own_loop_how(0)); own_remove_var(carried, n) }
-    else if is_nil(ef) == 0 then { own_report(n, ef, own_loop_how(0)); own_remove_var(carried, n) }
+    if is_nil(e) == 0 then { own_report(n, e, own_loop_how(e)); own_remove_var(carried, n) }
+    else if is_nil(ef) == 0 then { own_report(n, ef, own_loop_how(ef)); own_remove_var(carried, n) }
     else carried
-  else if syntax_core_form_is(n, "lambda") then carried
+  else if syntax_core_form_is(n, "lambda") then own_loop_captures(n, 0, own_capture_count(n), carried)
   else if own_is_var_field(n) then
     let id = own_unwrap(syntax_core_child(n, "obj")) in
     let f = syntax_core_child(n, "field") in
     let e = own_find(carried, id, 0) in
     let ef = own_find(carried, id, f) in
-    if is_nil(e) == 0 then { own_report(id, e, own_loop_how(0)); own_remove_var(carried, id) }
-    else if is_nil(ef) == 0 then { own_report(f, ef, own_loop_how(0)); own_remove(carried, id, f) }
+    if is_nil(e) == 0 then { own_report(id, e, own_loop_how(e)); own_remove_var(carried, id) }
+    else if is_nil(ef) == 0 then { own_report(f, ef, own_loop_how(ef)); own_remove(carried, id, f) }
     else carried
-  else if syntax_core_form_is(n, "field") then own_loop(syntax_core_child(n, "obj"), carried)
+  else if syntax_core_form_is(n, "field") then own_loop(syntax_core_child(n, "obj"), carried, false)
   else if syntax_core_form_is(n, "assign") then
-    own_remove_var(own_loop(syntax_core_child(n, "rhs"), carried), own_unwrap(syntax_core_child(n, "lhs")))
+    let id = own_unwrap(syntax_core_child(n, "lhs")) in
+    if own_p_is_stop(id) then own_p_fail(carried, id)
+    else own_remove_var(own_loop(syntax_core_child(n, "rhs"), carried, false), id)
   else if syntax_core_form_is(n, "set_field") then
-    let c = own_loop(syntax_core_child(n, "rhs"), carried) in
+    let c = own_loop(syntax_core_child(n, "rhs"), carried, false) in
     let o = own_unwrap(syntax_core_child(n, "obj")) in
-    if syntax_is_identifier(o) then own_remove(c, o, syntax_core_child(n, "field")) else own_loop(o, c)
+    if syntax_is_identifier(o) then own_remove(c, o, syntax_core_child(n, "field")) else own_loop(o, c, false)
   else if syntax_core_form_is(n, "let") then
-    own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "rhs"), carried))
-  else if syntax_core_form_is(n, "letrec") then own_loop(syntax_core_child(n, "body"), carried)
+    own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "rhs"), carried, own_p_let(n)), v)
+  else if syntax_core_form_is(n, "letrec") then
+    own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "rhs"), carried, false), v)
   else if syntax_core_form_is(n, "if") then
-    let c = own_loop(syntax_core_child(n, "test"), carried) in
-    own_append(own_loop(syntax_core_child(n, "then"), c), own_loop(syntax_core_child(n, "else"), c))
+    let c = own_loop(syntax_core_child(n, "test"), carried, false) in
+    let fails = own_p_fails(c) in
+    own_p_join(own_loop(syntax_core_child(n, "then"), own_p_on(c), v),
+               own_loop(syntax_core_child(n, "else"), if fails then own_p_off(c) else c, v))
+  else if syntax_core_form_is(n, "while") then
+    let c = own_loop(syntax_core_child(n, "test"), carried, false) in
+    own_p_join(c, own_loop(syntax_core_child(n, "body"), own_p_on(c), false))
+  else if syntax_core_form_is(n, "seq") then own_loop_seq(n, 0, carried, v)
   else own_loop_children(n, 0, carried);
+# A closure uses what it captures where it is made (but one that only assigns a
+# variable, `own_capture`): FV-30.
+for_syntax own_loop_captures => fn(lam, i, n, carried) =>
+  if i >= n then carried
+  else
+    let u = own_capture_at(lam, i) in
+    let sets = if analysis_function_param_mode(lam, i) == 2 then false else own_only_sets(lam, i) in
+    own_loop_captures(lam, i + 1, n, if (if u == 0 then true else sets) then carried else own_loop(u, carried, false));
+for_syntax own_loop_seq => fn(n, i, carried, v) =>
+  if i + 1 >= syntax_child_count(n) then own_loop(syntax_child(n, i), carried, v)
+  else own_loop_seq(n, i + 1, own_loop(syntax_child(n, i), carried, false), v);
 for_syntax own_loop_children => fn(n, i, carried) =>
   if i >= syntax_child_count(n) then carried
-  else own_loop_children(n, i + 1, own_loop(syntax_child(n, i), carried));
+  else own_loop_children(n, i + 1, own_loop(syntax_child(n, i), carried, false));
+# What a turn assigns, then moves (`l`: at its end, not before the loop): the
+# next turn's assignment is not to drop it again, the first one's may have to
+# (FV-28). A variable gets a flag; a field has none.
+for_syntax own_loop_carried => fn(l, m2, body) =>
+  if is_nil(l) != 0 then 0
+  else {
+    let id = own_nth(l, 0) in
+    if own_nth(l, 1) != 0 then
+      (if (if own_droppable(own_nth(l, 2)) then own_shares(own_nth(l, 2)) == false else false) then
+         (if own_sets_field(body, id, own_nth(l, 1)) then
+            syntax_error(own_nth(l, 2), cat3(own_q(own_place(l)), " is moved out, and the loop's next turn assigns it: put a value back before the turn ends", ""))
+          else 0)
+       else 0)
+    else if own_was_moved(own_skip(l), id) then 0
+    else if own_droppable(id) == false then 0
+    else if own_assigns(body, id) == false then 0
+    else { own_dflag_ask_all(m2, id); own_dassign_walk(body, id, 5); 0 };
+    own_loop_carried(own_skip(l), m2, body)
+  };
+for_syntax own_sets_field => fn(n, id, f) =>
+  if syntax_core_form_is(n, "lambda") then false
+  else if (if syntax_core_form_is(n, "set_field") then
+             (let o = own_unwrap(syntax_core_child(n, "obj")) in
+              if syntax_is_identifier(o) then (if syntax_free_identifiers_equal(o, id) then own_same_field(f, syntax_core_child(n, "field")) else false) else false)
+           else false) then true
+  else own_sets_field_from(n, 0, id, f);
+for_syntax own_sets_field_from => fn(n, i, id, f) =>
+  if i >= syntax_child_count(n) then false else if own_sets_field(syntax_child(n, i), id, f) then true else own_sets_field_from(n, i + 1, id, f);
 # The entries of `after` that are not in `before` (moved in the loop).
 for_syntax own_new_moves => fn(after, before) =>
   if is_nil(after) != 0 then after
@@ -4995,10 +5187,13 @@ for_syntax own_walk => fn(n, moved) =>
   }
   else if syntax_core_form_is(n, "if") then
     let m = own_walk(syntax_core_child(n, "test"), moved) in
-    let a = own_walk(syntax_core_child(n, "then"), m) in
-    let b = own_walk(syntax_core_child(n, "else"), m) in {
-      own_paths_if(n, a, b, m);
-      own_append(a, b)
+    let fails = own_p_fails(m) in
+    let ma = own_p_on(m) in
+    let mb = if fails then own_p_off(m) else m in
+    let a = own_walk(syntax_core_child(n, "then"), ma) in
+    let b = own_walk(syntax_core_child(n, "else"), mb) in {
+      own_paths_if(n, a, b, ma, mb);
+      own_p_join(a, b)
     }
   else if syntax_core_form_is(n, "let") then own_let(n, moved, false, 0, 0)
   else if syntax_core_form_is(n, "letrec") then own_local_fn(n, moved, false, 0, 0)
@@ -5032,6 +5227,7 @@ for_syntax own_walk => fn(n, moved) =>
   else if syntax_core_form_is(n, "assign") then
     let rhs = syntax_core_child(n, "rhs") in
     let id = own_unwrap(syntax_core_child(n, "lhs")) in
+    if own_p_is_stop(id) then own_p_fail(moved, id) else
     let old = own_find(moved, id, 0) in
     let borrow = own_is_borrow_local(moved, id) in
     let kc = if (if own_is_lambda(rhs) then own_binds_both(rhs, moved) else false) then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
@@ -5057,13 +5253,27 @@ for_syntax own_walk => fn(n, moved) =>
     else own_touch(m, id, 0, id, n, 4)
     }
   else if syntax_core_form_is(n, "while") then
-    let m1 = own_walk(syntax_core_child(n, "test"), moved) in
-    let m2 = own_walk(syntax_core_child(n, "body"), m1) in
-    let asked = own_loop_assigns(moved, moved, m2, syntax_core_child(n, "body")) in
-    let carried = own_new_moves(m2, moved) in
-    let leaves = compile_time_set("own_f_leaves", if own_loop_leaves(syntax_core_child(n, "test")) then 1 else 0) in
-    let c = own_loop(syntax_core_child(n, "body"), own_loop(syntax_core_child(n, "test"), carried)) in
-    own_append(m2, moved)
+    let body = syntax_core_child(n, "body") in
+    let mt = own_walk(syntax_core_child(n, "test"), moved) in
+    let m1 = own_p_on(mt) in
+    let mb = own_walk(body, m1) in
+    let m2 = own_p_on(mb) in
+    let end = if own_p_is_never(m2) then m1 else m2 in
+    let asked = own_loop_assigns(moved, moved, end, body) in
+    let carried = own_new_moves(end, moved) in
+    let again = own_loop_carried(carried, end, body) in
+    let ct = own_loop(syntax_core_child(n, "test"), if own_p_is_never(m2) then [] else carried, false) in
+    let cb = own_loop(body, own_p_on(ct), false) in {
+      if (if own_p_fails(mt) then own_p_fails(mb) else false) then {
+        own_one_path(own_p_off(mt), own_p_off(mb), m1, n, moved);
+        own_one_path(own_p_off(mb), own_p_off(mt), moved, n, m1)
+      } else 0;
+      let on = if own_p_is_never(m1) then m1 else if own_p_is_never(m2) then m1 else own_append(m2, moved) in
+      # (What a later turn's failure leaves moved too.)
+      if (if own_p_fails(mt) then true else own_p_fails(mb)) then
+        own_append(on, own_append(own_p_tags(mt), own_append(own_p_tags(mb), own_append(own_p_tags(ct), own_p_tags(cb)))))
+      else on
+    }
   else own_walk_children(n, 0, moved);
 
 # A parameter's field moved out and not put back by the function's end.

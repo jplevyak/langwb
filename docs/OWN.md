@@ -388,9 +388,9 @@ fn main() { try { let q = quarter(8)?; } then { println(q); } else { println("to
   what those before it made. If a later part that may fail may also change a
   name used before it (`a.n + bump(&mut a)?`), it is an error: give the first
   value a name.
-- In a loop, `?` and `fail` leave the loop and what it is in. A turn that uses
-  up a value from outside the loop and then fails is still an error, as if there
-  were a next turn. No failure leaves `main`, a task or a `drop`. One in a closure leaves
+- In a loop, `?` and `fail` leave the loop and what it is in. A path that fails
+  ends there, so it may use up a value that the others use later:
+  `while c { if bad { rollback(t); fail } .. } commit(t)`. No failure leaves `main`, a task or a `drop`. One in a closure leaves
   the closure, which then may fail: its calls need `?`.
 - A function that may fail can't return a borrow, and a name bound to a borrow
   in the first block can't be used in `then`.

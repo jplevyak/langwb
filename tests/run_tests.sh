@@ -7910,8 +7910,6 @@ letmv|2 0|fn it(k) { may(k)?; k } fn rd(n) { let l = Nil; let i = 1; while i <= 
 two2|3 0|fn a(k) { let t = 0; while k > 0 { may(k)?; t = t + 1; k = k - 1; } while t < 3 { may(t)?; t = t + 1; } t } fn main() { try { let r = a(2)?; } then { println(r); } 0 }
 OWN
 while IFS='|' read -r name want prog; do expect_error "s24_loop_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_UNDO" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
-uses_up|'t' was moved into 'eat' in an earlier iteration of the loop (one that a failure ends counts too)|fn eat(x) { drop(x); 0 } fn g(k) { let t = File(1); while k > 0 { if k == 2 { eat(t); fail } k = k - 1; } 0 } fn main() { try { g(3)?; } 0 }
-gives_back|'l' was moved into 'Cons' in an earlier iteration of the loop (one that a failure ends counts too)|fn it(k) { may(k)?; File(k) } fn rd(n) { let l = Nil; let i = 1; while i <= n { l = Cons(it(i)?, Cons(it(i + 5)?, l)); i = i + 1; } l } fn main() { try { let l = rd(1)?; } then { println(len(&l)); match l { Nil => 0, Cons(a, b) => { drop(a); drop(b); 0 } }; } 0 }
 unasked|this call of 'may' may fail: write '?' after it|fn g(k) { while k > 0 { may(k); k = k - 1; } 0 } fn main() { g(3); 0 }
 main|'?' here would leave main: use a 'try'|fn main() { let k = 3; while k > 0 { may(k)?; k = k - 1; } 0 }
 scope|'?' here would leave a 'scope': use a 'try' in it|fn g(k) { while k > 0 { scope { may(k)?; } k = k - 1; } 0 } fn main() { try { g(3)?; } 0 }
@@ -7919,6 +7917,77 @@ move|'l' is moved in a 'try'|fn main() { let l = File(1); try { let i = 0; while
 plain|'t' was moved into 'eat' in an earlier iteration of the loop, at|fn eat(x) { drop(x); 0 } fn main() { let t = File(1); let k = 2; while k > 0 { eat(t); k = k - 1; } 0 }
 OWN
 own24_freed "loop_items" "12 5 -1 0 -1 0 0" "$(sed 1d examples/own/m0_failure/items.own | tr '|' '@')"
+# M6b: a path that fails ends there: what it moved is not moved on the others, in
+# a function, a `try` and a loop. FV-28: a loop's turn that assigns a value, then
+# moves it. FV-29: a parameter only assigned where nothing gets. FV-30: a closure
+# made in a loop that takes a variable from outside.
+OWN24_LEAVE="$OWN24_UNDO fn eat(x) { drop(x); 0 } fn mf(k) { if k < 0 { fail } File(k) }"
+while IFS='|' read -r name want prog; do own24_freed "leave_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+fnif|103 102 7 0|fn f(k) { let t = File(k); if k == 2 { eat(t); fail } eat(t); 0 } fn main() { try { f(3)?; } else { println(6); } try { f(2)?; } else { println(7); } 0 }
+fnifuse|103 102 7 0|fn f(k) { let t = File(k); if k == 2 { eat(t); fail } let q = t.k; eat(t); q } fn main() { try { f(3)?; } else { println(6); } try { f(2)?; } else { println(7); } 0 }
+fnlet|103 102 7 0|fn f(k) { let t = File(k); let q = if k == 2 { eat(t); fail } else { t.k }; eat(t); q } fn main() { try { f(3)?; } else { println(6); } try { f(2)?; } else { println(7); } 0 }
+fnmatch|103 102 7 0|fn f(k) { let t = File(k); let q = match k { 2 => { eat(t); fail }, _ => 4 }; eat(t); q } fn main() { try { f(3)?; } else { println(6); } try { f(2)?; } else { println(7); } 0 }
+zero|109 0|fn main() { let t = File(9); let k = 0; while k > 0 { t = File(k); eat(t); k = k - 1; } 0 }
+zero2|109 102 101 0|fn main() { let t = File(9); let k = 2; while k > 0 { t = File(k); eat(t); k = k - 1; } 0 }
+loopif|103 7 0|fn g(k) { let t = File(k); while k > 0 { if k == 2 { eat(t); fail } k = k - 1; } eat(t); 0 } fn main() { try { g(3)?; } else { println(7); } 0 }
+loopif1|101 0|fn g(k) { let t = File(k); while k > 0 { if k == 2 { eat(t); fail } k = k - 1; } eat(t); 0 } fn main() { try { g(1)?; } else { println(7); } 0 }
+loopuse|103 7 0|fn g(k) { let t = File(k); while k > 0 { if k == 2 { eat(t); fail } k = k - 1 + t.k * 0; } eat(t); 0 } fn main() { try { g(3)?; } else { println(7); } 0 }
+loopboth|103 7 105 7 101 0|fn g(k, n) { let t = File(k); while k > 0 { if k == n { eat(t); fail } may(4 - k)?; k = k - 1; } eat(t); 0 } fn main() { try { g(3, 2)?; } else { println(7); } try { g(5, 2)?; } else { println(7); } try { g(1, 9)?; } 0 }
+looptest|103 7 103 7 0|fn mr(k) { may(k - 1)?; k > 0 } fn g(k, n) { let t = File(k); while mr(k)? { if k == n { eat(t); fail } k = k - 1; } eat(t); 0 } fn main() { try { g(3, 2)?; } else { println(7); } try { g(3, 9)?; } else { println(7); } 0 }
+loopnest|103 7 101 0|fn g(k, n) { let t = File(k); while k > 0 { let j = k; while j > 0 { if j == n { eat(t); fail } j = j - 1; } k = k - 1; } eat(t); 0 } fn main() { try { g(3, 2)?; } else { println(7); } try { g(1, 9)?; } else { println(7); } 0 }
+loopmust|101 7 0|must File by fin; fn fin(f) { drop(f) } fn rb(f) { fin(f) } fn g(k, n) { let t = File(1); while k > 0 { if k == n { rb(t); fail } k = k - 1; } fin(t); 9 } fn main() { try { g(3, 2)?; } else { println(7); } 0 }
+inner0|109 5 105 0|fn main() { let t = File(9); let k = 1; while k > 0 { let j = 0; while j > 0 { t = File(k); j = j - 1; } eat(t); k = k - 1; t = File(5); } println(5); 0 }
+inlet|101 7 102 105 0|fn g(k) { let q = { let x = File(k); if k == 1 { eat(x); fail } k + x.k }; let y = File(5); eat(y); q } fn main() { try { g(1)?; } else { println(7); } try { g(2)?; } 0 }
+twofail|101 7 102 7 103 0|fn g(k) { let x = File(k); if k == 1 { eat(x); fail } if k == 2 { fail } eat(x); 0 } fn main() { try { g(1)?; } else { println(7); } try { g(2)?; } else { println(7); } try { g(3)?; } 0 }
+param|101 7 102 7 103 0|fn g(x) { if x.k == 1 { eat(x); fail } if x.k == 2 { fail } eat(x); 0 } fn main() { try { g(File(1))?; } else { println(7); } try { g(File(2))?; } else { println(7); } try { g(File(3))?; } 0 }
+tryin|101 7 102 7 0|fn main() { let k = 1; while k < 3 { try { let x = File(k); let i = 0; while i < 3 { if i == k { eat(x); fail } i = i + 1; } eat(x); } else { println(7); } k = k + 1; } 0 }
+turn2|109 102 7 0|fn g(k) { let t = File(9); while k > 0 { may(k - 2)?; t = File(k); eat(t); k = k - 1; } 0 } fn main() { try { g(2)?; } else { println(7); } 0 }
+turn3|109 103 102 7 0|fn g(k) { let t = File(9); while k > 0 { eat(t); may(k - 2)?; t = File(k); k = k - 1; } 0 } fn main() { try { g(3)?; } else { println(7); } 0 }
+newer|109 103 102 7 0|fn g(k) { let t = File(9); drop(t); while k > 0 { may(k - 2)?; t = File(k); k = k - 1; } 0 } fn main() { try { g(3)?; } else { println(7); } 0 }
+p119|101 7 101 7 101 100 0|fn g(v1, k) { if k == 1 { eat(v1); fail } v1 = mf(k - 2)?; 0 } fn main() { try { g(File(1), 0)?; } else { println(7); } try { g(File(1), 1)?; } else { println(7); } try { g(File(1), 2)?; } else { println(7); } 0 }
+p119d|101 7 100 101 0|fn g(v1, k) { v1 = mf(k - 2)?; 0 } fn main() { try { g(File(1), 0)?; } else { println(7); }  try { g(File(1), 2)?; } else { println(7); } 0 }
+must_ok|7 1 0|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { let t = Tx(1); while k > 0 { if k == n { rollback(t); fail } k = k - 1; } commit(t) } fn main() { try { g(3, 2)?; } else { println(7); } try { let r = g(3, 9)?; } then { println(r); } 0 }
+bor1|5 7 0|type P = P(n); fn g(k) { let a = P(5); let q = &mut a; while k > 0 { if k == 2 { a.n = 9; fail } q.n = q.n + 0; k = k - 1; } q.n } fn main() { try { let r = g(1)?; } then { println(r); } try { g(3)?; } else { println(7); } 0 }
+clo1|105 7 105 0|fn g(k) { let a = File(5); let h = |j| { eat(a) }; while k > 0 { if k == 2 { h(1); fail } k = k - 1; } h(1) } fn main() { try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+clo2|105 7 105 0|fn g(k) { let a = File(5); while k > 0 { if k == 2 { let h = |j| { eat(a) }; h(1); fail } k = k - 1; } eat(a) } fn main() { try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+clo4|105 7 105 0|fn main() { let g = |k| { let a = File(5); while k > 0 { if k == 2 { eat(a); fail } k = k - 1; } eat(a) }; try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+fld1|105 7 105 0|type B = B(f, n); fn g(k) { let b = B(File(5), 1); while k > 0 { if k == 2 { eat(b); fail } k = k - 1; } eat(b) } fn main() { try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+fld3|105 106 7 105 0|type B = B(f, n); fn g(k) { let b = B(File(5), 1); while k > 0 { if k == 2 { eat(b.f); b.f = File(6); fail } k = k - 1; } eat(b) } fn main() { try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+mat1|105 7 105 0|type M = N @ S(v); fn g(m, k) { match m { N => 0, S(v) => { while k > 0 { if k == 2 { eat(v); fail } k = k - 1; } eat(v) } } } fn main() { try { g(S(File(5)), 3)?; } else { println(7); } try { g(S(File(5)), 1)?; } 0 }
+mat3|105 7 105 0|type M = N @ S(v); fn g(m, k) { let v = match m { N => { fail }, S(v) => { if k == 2 { eat(v); fail } v } }; eat(v) } fn main() { try { g(S(File(5)), 2)?; } else { println(7); } try { g(S(File(5)), 1)?; } else { println(8); } try { g(N, 1)?; } 0 }
+els|105 6 105 0|fn main() { let z = 0; while z < 2 { try { let a = File(5); let k = 3; while k > z * 3 { if k == 2 { eat(a); fail } k = k - 1; } eat(a); } else { println(6); } z = z + 1; } 0 }
+elseuse|105 0|fn g(k) { let a = File(5); try { may(k)?; } else { eat(a); fail } eat(a); 0 } fn main() { try { g(0 - 1)?; } 0 }
+must_ok2|7 7 1 0|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { let t = Tx(1); if k == n { rollback(t); fail } let q = match k { 1 => { rollback(t); fail }, _ => k }; commit(t) } fn main() { let z = 0; while z < 3 { try { let r = g(z, 0)?; } then { println(r); } else { println(7); } z = z + 1; } 0 }
+str|7 s1 0|type S = S(s); fn g(k) { let s = S(str_concat("s", int_to_str(k))); let n = k; while n > 0 { if n == 2 { let t = s; drop(t); fail } n = n - 1; } let u = s; u } fn main() { let k = 2; while k > 0 { try { let r = g(k)?; } then { println(r.s); } else { println(7); } k = k - 1; } 0 }
+mat2|105 7 105 0|type M = N @ S(v); fn g(m, k) { match m { N => { fail }, w => { if k == 2 { eat(w); fail } eat(w) } } } fn main() { try { g(S(File(5)), 2)?; } else { println(7); } try { g(S(File(5)), 1)?; } 0 }
+clo7|105 102 101 100 0|fn main() { let a = File(5); let k = 3; while k > 0 { let h = |j| { eat(a) }; h(1); k = k - 1; a = File(k); } 0 }
+l1|101 101 0|fn ap(f) { f(1); } fn g(k) { let v = File(1); if k == 1 { ap(|j| { eat(v) }); } 0 } fn main() { let z = 0; while z < 2 { g(z); z = z + 1; } 0 }
+l2|101 101 0|fn ap(f) { f(1); } fn g(k) { let v = File(1); ap(|j| { eat(v) }); 0 } fn main() { let z = 0; while z < 2 { g(z); z = z + 1; } 0 }
+l3|101 101 0|fn g(k) { let v = File(1); if k == 1 { let h = |j| { eat(v) }; h(1); } 0 } fn main() { let z = 0; while z < 2 { g(z); z = z + 1; } 0 }
+l4|101 101 0|fn g(k) { let v = File(1); if k == 1 { fn h(j) { eat(v) } h(1); } 0 } fn main() { let z = 0; while z < 2 { g(z); z = z + 1; } 0 }
+l5|101 7 101 0|fn g(k) { let v = File(1); if k == 0 { fn h(j) { eat(v) } h(1); fail } 0 } fn main() { let z = 0; while z < 2 { try { g(z)?; } else { println(7); } z = z + 1; } 0 }
+l6|101 7 101 0|fn g(k) { let v = File(1); if k == 0 { let h = |j| { eat(v) }; h(1); fail } 0 } fn main() { let z = 0; while z < 2 { try { g(z)?; } else { println(7); } z = z + 1; } 0 }
+two|2 101 106 0|fn it(k) { may(k)?; File(k) } fn rd(n) { let l = Nil; let i = 1; while i <= n { l = Cons(it(i)?, Cons(it(i + 5)?, l)); i = i + 1; } l } fn main() { try { let l = rd(1)?; } then { println(len(&l)); match l { Nil => 0, Cons(a, b) => { drop(a); drop(b); 0 } }; } 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_leave_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+must_forget|'t' may not be finished|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { let t = Tx(1); while k > 0 { if k == n { fail } k = k - 1; } commit(t) } fn main() { try { g(3, 2)?; } else { println(7); } 0 }
+must_forget2|'t' may not be finished|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { let t = Tx(1); while k > 0 { may(k - 1)?; if k == n { rollback(t); fail } k = k - 1; } commit(t) } fn main() { try { g(3, 2)?; } else { println(7); } 0 }
+must_forget3|'t' may not be finished|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { let t = Tx(1); if k == n { rollback(t); fail } 0 } fn main() { try { g(3, 2)?; } else { println(7); } 0 }
+bor2|can't assign to 'a.n' while 'q' borrows 'a' mutably|type P = P(n); fn g(k) { let a = P(5); let q = &mut a; while k > 0 { if k == 2 { a.n = 9; } q.n = q.n + 0; k = k - 1; } q.n } fn main() { let r = g(1); println(r); 0 }
+bor3|can't move 'a' while 'q' borrows it|fn g(k) { let a = File(5); let q = &a; let n = 0; while k > 0 { if k == 2 { eat(a); n = q.k; fail } k = k - 1; } n } fn main() { try { g(3)?; } else { println(7); } 0 }
+clo3|'a' was moved into the closure at|fn g(k) { let a = File(5); while k > 0 { let h = |j| { eat(a) }; h(1); may(k - 2)?; k = k - 1; } 0 } fn main() { try { g(3)?; } else { println(7); } 0 }
+fld2|'b.f' is moved out and never put back|type B = B(f, n); fn g(k) { let b = B(File(5), 1); while k > 0 { if k == 2 { eat(b.f); fail } k = k - 1; } eat(b) } fn main() { try { g(3)?; } else { println(7); } try { g(1)?; } 0 }
+trym|'a' is moved in a 'try'|fn main() { let a = File(5); try { let k = 3; while k > 0 { if k == 2 { eat(a); fail } k = k - 1; } } 0 }
+must_loop|'t' may not be finished|type Tx = Tx(k); must Tx by commit, rollback; fn commit(t) { let k = t.k; drop(t); k } fn rollback(t) { let k = t.k; drop(t); k } fn g(k, n) { while k > 0 { let t = Tx(1); may(k - n)?; commit(t); k = k - 1; } 0 } fn main() { try { g(3, 2)?; } else { println(7); } 0 }
+clo5|in an earlier iteration of the loop|fn main() { let a = File(5); let k = 3; while k > 0 { let h = |j| { eat(a) }; h(1); k = k - 1; } 0 }
+clo6|in an earlier iteration of the loop|fn main() { let a = File(5); let k = 3; while k > 0 { fn h(j) { eat(a) } h(1); k = k - 1; } 0 }
+clo8|in an earlier iteration of the loop|fn main() { let a = File(5); let k = 3; while k > 0 { let h = |j| { a.k }; println(h(1)); eat(a); k = k - 1; } 0 }
+clo9|in an earlier iteration of the loop|fn ap(f) { f(1) } fn main() { let a = File(5); let k = 3; while k > 0 { ap(|j| { eat(a) }); k = k - 1; } 0 }
+fld|'a.f' is moved out, and the loop's next turn assigns it|type B = B(f); fn main() { let a = B(File(9)); let k = 3; while k > 1 { a.f = File(k); eat(a.f); k = k - 1; } a.f = File(5); 0 }
+OWN
+# Random ones (with more: `tests/own_fail_random.py --programs 200 --seed N`).
+got="$(python3 -I tests/own_fail_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_fail_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

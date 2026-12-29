@@ -7,8 +7,8 @@
 > **Status: done, M0 to M4 (2026-12-27).** `try`, `fail` and `?` work, a
 > failure undoes what was changed, and what can't be undone is an error. §9 to
 > §13 say what was found and built. M5 (2026-12-28) added `?` in an expression,
-> and M6a in a loop, if no turn uses up a value from outside it on a path that
-> fails (M6b, planned). §14 has both.
+> and M6 in a loop; a path that fails may use up a value the others keep (M6b).
+> §14 has both.
 
 The idea comes from Verse (Epic Games), where an expression can fail and an
 `if` tries it: when any part fails, the changes made to variables are undone
@@ -428,7 +428,8 @@ every closure and box counted too: none wrong, none leaking.
 
 ## 14. Plan: `?` in an Expression and in a Loop (M5, M6)
 
-**Status: M5 and M6a are built (below); M6b and M6c are planned.** Before, `?` in
+**Status: M5, M6a and M6b are built (below); of M6c, `own_must_random.py` with loops
+is left.** Before, `?` in
 a loop was an error that said what to write instead, the loop's body in a
 function, and so was one in an expression. Both are common in ordinary code:
 
@@ -505,8 +506,8 @@ Rule 14 needs nothing new: a `try` already looks into loops.
 | | Work | Done when |
 |---|---|---|
 | **M5** (done) | `?` in an expression | a parser (`calc.own`) is written without a name for each step; each kind of operand is tested for its order; the wrong errors above don't come back |
-| **M6a** | `?` in a loop, for bodies that use up nothing outside; one that does is an error that says so | a parser that collects a list in a loop runs, also in a `try` that then fails |
-| **M6b** | Paths that leave a loop, in the checker | the hand-written loops above with `rollback(t)` run; forgetting `t` on one path is an error |
+| **M6a** (done) | `?` in a loop, for bodies that use up nothing outside; one that does is an error that says so | a parser that collects a list in a loop runs, also in a `try` that then fails |
+| **M6b** (done) | Paths that leave a loop, in the checker | the hand-written loops above with `rollback(t)` run; forgetting `t` on one path is an error |
 | **M6c** | Random programs: `own_undo_random.py` with loops and nested `?`, `own_must_random.py` with loops left by a failure | several hundred, none wrong or leaking |
 
 M5 is useful alone and doesn't touch the checker. M6a is too, if M6b turns out
@@ -548,12 +549,38 @@ In `own.lang` alone; `items.own` reads a list in a loop. What the plan didn't ha
   have left `l` moved on the path that fails, if the new list were made first and
   assigned after. The assignment is made with the list, so that path never moves
   `l`.
-- **A second `?` around it** (`l = Cons(f(x)?, Cons(g(x)?, l))`), when what the list
-  holds has a `drop`, is still an error: Own can't tell yet that the path moves
-  nothing. Name the parts first.
-- That error, and the one for a turn that uses up an outside value and then fails,
-  says that a turn which a failure ends counts as one with a next.
 - **No record is made for each turn:** a failure sets `__stop__` where it happens.
+
+### M6b: what was built
+
+Also in `own.lang` alone. The checker's list of what was moved now says which paths
+it is for:
+
+- **After a failure Own writes** (`OwnFailed`, `OwnGaveUp`, `__stop__ = 1`) nothing
+  goes on, and the list keeps what was moved on that path apart, under names nothing
+  looks up. The `if` Own writes next, on the result or on `__stop__`, takes one part
+  in its `then` and the other in its `else`.
+- **It isn't only for loops.** `if c { drop(f); fail } drop(f)` was a false error too, in
+  a function and in a `try`, and `l = Cons(f(x)?, Cons(g(x)?, l))` was one.
+- **A variable's end sees both parts.** One declared where a failure leaves is
+  dropped there by a flag if only the failing path moved it.
+- **A loop's later turns** are followed with what a turn left moved, so a failure
+  at the start of the next turn knows of it.
+
+Three more older bugs, in programs with no `?` too, are fixed:
+
+- **FV-28: a value assigned, then moved, in each turn of a loop was dropped again by
+  the next turn's assignment** (`while c { t = File(k); eat(t); }`), a double free. The
+  variable has a flag now. A record's field has none, so there it is an error.
+- **FV-29: a parameter moved on one path, and assigned only where the analysis
+  never gets,** was not dropped, or gave the error `unbound identifier '__own_d_..'`.
+- **FV-30: a closure made in a loop could take the same outside variable each turn**
+  (`while c { let h = |j| { eat(a) }; h(1); }`), a double free. It is an error, as
+  moving it there is.
+
+`tests/own_fail_random.py` writes functions that move, assign and read values in
+branches and loops that failures leave, and knows which are right and what each
+prints.
 
 Older bugs in Own came up, all in programs with no `?` too. Three were fixed with
 M5:
@@ -597,11 +624,14 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-One is open:
+Two are open:
 
 - **FV-27, open: a list a closure makes for a call is not freed**:
   `let g = |k| Cons(k, l); len(g(3))` leaks what `g` gave; `let z = g(3); len(z)`
   does not.
+- **FV-31, open: a local bound to a parameter the function only reads, then
+  assigned, doesn't drop what it is assigned**: `fn f(p) { let l = p; look(l); l =
+  File(22); 0 }` never runs the `drop` of 22.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
