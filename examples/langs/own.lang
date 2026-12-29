@@ -997,6 +997,10 @@ prim own_rt_exit c_call "exit" (int64) -> void;
 # the oracle too (Step 19 M5): a block the oracle keeps a state for stays
 # in quarantine when freed, so its address, and its state, stay its own.
 prim own_rt_free c_call "_CG_wb_free";
+# The free of a closure. What the checker saw it only read, it may keep once its
+# body's drops are written, and then it has a count of it (`hook analysis_lambda`):
+# the hook on this call, which sees the same, gives that back (FV-69).
+prim own_rt_free_clo c_call "_CG_wb_free";
 # Step 19 M3: counts, for values with many holders (strings, cell and
 # mutex handles): a copy into a new holder retains (a statement: a
 # `c_call`'s result is an int64), a holder that lets go releases (1: it
@@ -5119,6 +5123,13 @@ for_syntax own_clo_call => fn(e) =>
   else if own_droppable(u) then false
   else if own_set_assigns(own_node_set(u, 0, "")) then false
   else own_borrow_call(u) < 0;
+# A closure written where it is called, or given there by a branch or a block.
+for_syntax own_clo_here => fn(f) =>
+  if own_frees(0) == false then false
+  else if (if own_is_lambda(f) then true else own_is_tail_form(f)) == false then false
+  else if own_all_closures(own_node_set(f, 0, "")) == false then false
+  else if own_droppable(f) then false
+  else own_set_assigns(own_node_set(f, 0, "")) == false;
 # (One that assigns a variable has its box, which nothing here can free: left alone.)
 for_syntax own_set_assigns => fn(set) =>
   if string_length(set) == 0 then false
@@ -5172,17 +5183,20 @@ for_syntax own_tails_lend => fn(e) =>
   else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_tails_lend(syntax_core_child(u, "body"))
   else false;
 # The free of closure `v`, of set `set`, if it is one of those ("" for none).
-for_syntax own_free_text => fn(set, v, site) =>
+for_syntax own_free_text => fn(set, v, site) => own_free_text_by(set, v, site, false);
+# (`hook`: written by a hook, which no other hook sees: with the counts it has.)
+for_syntax own_free_text_by => fn(set, v, site, hook) =>
   if string_length(set) == 0 then ""
   else
     let t = own_first(set, " ") in
-    let rest = own_free_text(own_rest(set, " "), v, site) in
+    let rest = own_free_text_by(own_rest(set, " "), v, site, hook) in
     if own_is_closure_type(t) == false then rest
     else
       let id = analysis_closure_function_id(t) in
       if compile_time_get(own_free_key(site, id)) != 1 then rest
-      else cat3(cat3("if closure_is(", v, cat3(", ", int64_to_string(id), ") { own_rt_free(")), v,
-                cat3(") } else { ", if string_length(rest) == 0 then "0" else rest, " }"));
+      else cat3(cat3("if closure_is(", v, cat3(", ", int64_to_string(id), ") { ")),
+                if hook then own_clo_counts(t, v, cat3("own_rt_free(", v, ")")) else cat3("own_rt_free_clo(", v, ")"),
+                cat3(" } else { ", if string_length(rest) == 0 then "0" else rest, " }"));
 # A branch of argument `a` lends; `made`: another gives a value of its own.
 for_syntax own_arg_lent => fn(call, i, a, made) =>
   if own_lent_counted(a) then 0
@@ -6141,9 +6155,9 @@ for_syntax own_walk => fn(n, moved) =>
   else if syntax_core_form_is(n, "app") then {
     own_lend_pairs(n, 0, 1, moved);
     own_clo_args(n, 0, moved);
-    # (`mk(1)(2)`: the closure made for this call.)
+    # (`mk(1)(2)`: the closure made for this call. So is one written here, FV-69.)
     (let f = syntax_core_child(n, "fn") in
-     if (if own_clo_call(f) == false then false else if own_reaches_any(own_node_set(n, 0, ""), own_node_set(f, 0, ""), " ", true) then false
+     if (if (if own_clo_call(f) then true else own_clo_here(f)) == false then false else if own_reaches_any(own_node_set(n, 0, ""), own_node_set(f, 0, ""), " ", true) then false
          else if own_arg_held_in(n, 0 - 1, 0, own_node_set(f, 0, "")) then false else own_free_site(f))
      then syntax_annotate(n, "own_fn_site", compile_time_get("own_free_n")) else own_unmark(n, "own_fn_site"));
     own_call_once(n, own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, own_call_actions(n, 0, moved))))
@@ -6943,7 +6957,7 @@ for_syntax own_let_expand => fn(n) =>
                           syntax_replace(syntax_parse("expr", cat3("{ ", t, " }")), "__f__", own_unwrap(b))))
   # (Freed only if, now every check has run, nothing shares it.)
   else if syntax_property(n, "own_drop") == 4 then
-    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_free($1); __r__ }", b, rhs, flags(body))
+    syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_free_clo($1); __r__ }", b, rhs, flags(body))
   else if (if syntax_property(n, "own_drop") == 3 then own_counted_node(rhs) else false) then
     syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; $4; __r__ }", b, rhs, flags(body), dropped(if string_equal(name, "__m__") then "rest" else "end"))
   # (Its flag: an arm `_ => ...` dropped the whole value, `own_wild`.)
@@ -7531,8 +7545,8 @@ for_syntax own_call_drops => fn(c, i) =>
   else
     let a = own_arg_src(syntax_argument(c, i)) in
     let k = own_arg_drop(c, i) in
-    let d = if k == 2 then cat3("own_rt_free(", own_arg_name(i), ")")
-            else if k >= 1000 then own_free_text(own_node_set(a, 0, ""), own_arg_name(i), k - 1000)
+    let d = if k == 2 then own_clo_counts(own_node_set(a, 0, ""), own_arg_name(i), cat3("own_rt_free(", own_arg_name(i), ")"))
+            else if k >= 1000 then own_free_text_by(own_node_set(a, 0, ""), own_arg_name(i), k - 1000, true)
             else if k == 5 then own_when_string(own_node_set(a, 0, ""), own_arg_name(i))
             else if k != 0 then own_drop_text(own_arg_typed(a), own_arg_name(i), "lent", c) else "" in
     cat3(d, if string_length(d) > 0 then "; " else "", own_call_drops(c, i + 1));
@@ -7581,7 +7595,17 @@ for_syntax own_call_slots => fn(c, i, k) =>
 for_syntax own_call_names => fn(t, c, i) =>
   if i >= syntax_argument_count(c) then t
   else own_call_names(syntax_replace(t, own_arg_name(i), syntax_identifier_like(c, own_arg_name(i))), c, i + 1);
+# Text: `free`, of closure `v`, written by a hook: no hook sees it.
+for_syntax own_clo_counts => fn(set, v, free) =>
+  let r = if string_length(free) == 0 then "" else own_clo_releases(set) in
+  if string_length(r) == 0 then free else cat3(cat3("{ { let __v__ = ", v, "; "), r, cat3(" }; ", free, " }"));
+for_syntax own_free_clo => fn(n) =>
+  let x = syntax_argument(n, 0) in
+  let r = own_clo_releases(own_node_set(x, 0, "")) in
+  if string_length(r) == 0 then n
+  else syntax_replace(syntax_parse("expr", cat3("{ let __v__ = __F__; ", r, "; own_rt_free(__v__) }")), "__F__", x);
 hook analysis_app =>
+  if own_call_of(syntax_form(), "own_rt_free_clo") then own_free_clo(syntax_form()) else
   own_keep_marks(syntax_form(),
   own_fn_given(own_fn_mark(syntax_form()),
   if syntax_property(syntax_form(), "own_join") != 0 then own_once_free(syntax_form(), own_task_join(syntax_form()))
@@ -7603,7 +7627,7 @@ for_syntax own_fn_given => fn(n, c) =>
   if site == 0 then c
   else
     let f = syntax_core_child(n, "fn") in
-    let t = own_free_text(own_node_set(own_arg_src(f), 0, ""), "__c__", site) in
+    let t = own_free_text_by(own_node_set(own_arg_src(f), 0, ""), "__c__", site, true) in
     if string_length(t) == 0 then c
     else
       let k = own_wraps_call(c) in

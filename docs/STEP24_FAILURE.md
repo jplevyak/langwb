@@ -773,9 +773,15 @@ Fixed after M6:
   &mut x; scope { spawn { y = File(2); 0 } 0 }`; also a `lock`'s variable), which is
   an error anywhere else: `x` was dropped twice, and `File(2)` never. Now an error
   there too.
-- **FV-69 (open): a shared record leaks** when a closure or a task that captures it
-  binds it in the branches of an `if` (`spawn { let y = if c { x } else { x }; 0 }`).
-  Nothing is freed too soon. Closures that something else may hold leak too (FV-46).
+- **FV-69: a shared record leaked** when a closure or a task that captures it bound it
+  through a branch or a block (`spawn { let y = if c { x } else { x }; 0 }`). To the
+  checker the closure only read `x`; once the drop of `y` was written, it kept `x`, and
+  took a count of it that its free didn't give back. Now it does. A closure called where
+  it is written (`(|k| ..)(1)`) is freed too.
+
+Open (nothing is freed too soon): closures that something else may hold still leak
+(FV-46), and so does the last closure a variable is given, if it is never called
+(`g = |k| len(a) + k; g(0); g = |k| len(b) + k; 0`, FV-70).
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.

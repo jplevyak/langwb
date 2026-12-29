@@ -8644,6 +8644,47 @@ bor_r6|101 2 102 0|fn main() { let x = File(1); let g = |k| { x = File(2); 0 }; 
 bor_r7|7 0|fn main() { let a = Acct(st(1), 2); { let y = &mut a; let g = |k| { y.n = 7; 0 }; g(1); 0 }; println(a.n); }
 bor_r8|s5 0|fn main() { let a = Acct(st(1), 2); { let y = &mut a; let g = |k| { y.name = st(5); 0 }; g(1); 0 }; println(a.name); }
 OWN
+# FV-69: a shared record a closure or a task captures, and binds again.
+while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+cap_q3|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); scope { spawn { let x = if len(Nil) == 0 { x1 } else { x1 }; 0 } 0 }; println(1); }
+cap_q4|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = if k == 1 { x1 } else { x1 }; 0 }; g(1); println(1); }
+cap_q5|1 1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = if k == 1 { x1 } else { x1 }; 0 }; g(1); println(1); g(2); println(1); }
+cap_q6|s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = if k == 1 { x1 } else { x1 }; 0 }; g(1); println(x1.s); }
+cap_q7|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let x = if len(Nil) == 0 { x1 } else { x1 }; println(1); }
+cap_q8|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = { let z = 1; x1 }; 0 }; g(1); println(1); }
+cap_q9|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = match k { 1 => x1, _ => x1 }; 0 }; g(1); println(1); }
+cap_q10|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { { let x22 = { { println(1); x1 } }; 0 } }; g(1); }
+cap_q11|7 s25 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(2), 1); let g = |k| { { let x22 = { { println(7); x1 } }; st(25) } }; println(g(1)); }
+cap_q12|s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { if k == 1 { x1 } else { x1 } }; println(g(1).s); }
+cap_q15|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = if k == 1 { x1 } else { Pt(st(1), st(2)) }; 0 }; g(1); println(1); }
+cap_q16|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = x1; 0 }; g(1); println(1); }
+cap_q17|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = x1; let y = x1; 0 }; g(1); println(1); }
+cap_q19|1 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { if k == 1 { drop(x1); 0 } else { drop(x1); 0 } }; g(1); println(1); }
+cap_r1|1 0|type Pt = Pt(s, q); fn ap(f) { f(1) } fn main() { let x1 = Pt(st(3), st(5)); ap(|k| { let x = { let z = 1; x1 }; 0 }); println(1); }
+cap_r2|1 s3 0|type Pt = Pt(s, q); fn ap(f) { f(1) } fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let x = { let z = 1; x1 }; 0 }; ap(g); ap(g); println(1); println(x1.s); }
+cap_r3|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); fn g(k) { let x = { let z = 1; x1 }; 0 } g(1); g(2); println(1); println(x1.s); }
+cap_r4|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = if len(Nil) == 0 { |k| { let x = { let z = 1; x1 }; 0 } } else { |k| k }; g(1); println(1); println(x1.s); }
+cap_r5|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); (|k| { let x = { let z = 1; x1 }; 0 })(1); println(1); println(x1.s); }
+cap_r6|1 s3 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { let h = |j| { let x = { let z = 1; x1 }; println(x.s); 0 }; h(1); 0 }; println(1); g(1); println(x1.s); }
+cap_r7|1 s5 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let y1 = Pt(st(4), st(6)); scope { spawn { let x = { let z = 1; x1 }; let y = if len(Nil) == 0 { y1 } else { x1 }; 0 } spawn { let y = { let z = 1; x1 }; 0 } 0 }; println(1); println(x1.q); }
+cap_r9|1 1 0|type Pt = Pt(s, q); fn main() { let i = 2; while i > 0 { let x1 = Pt(st(3), st(5)); let g = |k| { let x = { let z = 1; x1 }; 0 }; g(1); println(1); i = i - 1; } }
+cap_r10|s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| { if k == 1 { let x = { let z = 1; x1 }; 0 } else { 0 } }; g(2); println(x1.s); }
+cap_t1|1 s3 0|type Pt = Pt(s, q); fn ap(f) { f(1) } fn main() { let x1 = Pt(st(3), st(5)); let h = |k| { let x = { let z = 1; x1 }; 0 }; ap(if len(Nil) == 0 { h } else { |k| { let x = { let z = 1; x1 }; 0 } }); h(1); println(1); println(x1.s); }
+cap_t2|1 s3 0|type Pt = Pt(s, q); fn ap(f) { f(1) } fn main() { let x1 = Pt(st(3), st(5)); let h = |k| { let x = { let z = 1; x1 }; 0 }; ap(if len(Nil) == 1 { h } else { |k| { let x = { let z = 1; x1 }; 0 } }); h(1); println(1); println(x1.s); }
+cap_t3|1 s3 0|type Pt = Pt(s, q); fn ap(f) { f(1) } fn main() { let x1 = Pt(st(3), st(5)); let h = |k| { let x = { let z = 1; x1 }; 0 }; (if len(Nil) == 0 { h } else { |k| { let x = { let z = 1; x1 }; 0 } })(1); h(1); println(1); println(x1.s); }
+cap_t4|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); (|k| k)(1); (|k| x1.s)(1); println(1); println(x1.s); }
+cap_t5|1 0|type Pt = Pt(s, q); fn ap(f, g) { f(1); g(1) } fn main() { let x1 = Pt(st(3), st(5)); let y1 = Pt(st(3), st(5)); ap(|k| { let x = { let z = 1; x1 }; 0 }, |k| { let x = { let z = 1; y1 }; let y = if k == 1 { x1 } else { y1 }; 0 }); println(1); }
+cap_t6|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let g = |k| k; g = |k| { let x = { let z = 1; x1 }; 0 }; g(1); println(1); println(x1.s); }
+cap_e1|4 0|fn main() { let n = str_len("aaa"); println((|k| k + n)(1)); }
+cap_e2|4 0|fn main() { let n = str_len("aaa"); println(({ |k| k + n })(1)); }
+cap_e3|s3 0|fn main() { let n = st(3); println((|k| n)(1)); }
+cap_f1|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); let h = |k| { let x = { let z = 1; x1 }; 0 }; (if len(Nil) == 1 { h } else { |k| { let x = { let z = 1; x1 }; 0 } })(1); h(1); println(1); println(x1.s); }
+cap_f2|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); (if len(Nil) == 1 { |k| 0 } else { |k| { let x = { let z = 1; x1 }; 0 } })(1); println(1); println(x1.s); }
+cap_f3|1 s3 0|type Pt = Pt(s, q); fn main() { let x1 = Pt(st(3), st(5)); ({ let w = 2; |k| { let x = { let z = 1; x1 }; w } })(1); println(1); println(x1.s); }
+cap_f4|101 1 0|fn main() { let x1 = File(1); println((|k| { let n = x1.k; drop(x1); n })(1)); }
+cap_f5|1 101 0|fn main() { let x1 = File(1); println((|k| x1.k)(1)); }
+cap_f9|s3s3 0|fn main() { let s = st(3); println((|a, b| str_concat(a, s))(s, 1)); }
+OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
 try_b1|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { scope { spawn { y = File(2); 0 } 0 } }; }
