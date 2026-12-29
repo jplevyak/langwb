@@ -428,8 +428,7 @@ every closure and box counted too: none wrong, none leaking.
 
 ## 14. Plan: `?` in an Expression and in a Loop (M5, M6)
 
-**Status: M5, M6a and M6b are built (below); of M6c, `own_must_random.py` with loops
-is left.** Before, `?` in
+**Status: M5 and M6 are built (below).** Before, `?` in
 a loop was an error that said what to write instead, the loop's body in a
 function, and so was one in an expression. Both are common in ordinary code:
 
@@ -508,7 +507,7 @@ Rule 14 needs nothing new: a `try` already looks into loops.
 | **M5** (done) | `?` in an expression | a parser (`calc.own`) is written without a name for each step; each kind of operand is tested for its order; the wrong errors above don't come back |
 | **M6a** (done) | `?` in a loop, for bodies that use up nothing outside; one that does is an error that says so | a parser that collects a list in a loop runs, also in a `try` that then fails |
 | **M6b** (done) | Paths that leave a loop, in the checker | the hand-written loops above with `rollback(t)` run; forgetting `t` on one path is an error |
-| **M6c** | Random programs: `own_undo_random.py` with loops and nested `?`, `own_must_random.py` with loops left by a failure | several hundred, none wrong or leaking |
+| **M6c** (done) | Random programs with loops that failures leave: `own_undo_random.py`, and `own_fail_random.py`, with `--must` for rule 13 (`own_must_random.py` tells what is right by what is printed, which a `try` can't do) | several hundred, none wrong or leaking |
 
 M5 is useful alone and doesn't touch the checker. M6a is too, if M6b turns out
 harder than it looks. `ifa` shouldn't need a change for any of them.
@@ -578,6 +577,28 @@ Three more older bugs, in programs with no `?` too, are fixed:
   (`while c { let h = |j| { eat(a) }; h(1); }`), a double free. It is an error, as
   moving it there is.
 
+### M6c, and what it led to
+
+`own_fail_random.py --must` writes functions whose values must be used up, on the
+failing paths too. It found one false error, and FV-31, which the closures' tester
+had found, led to FV-32:
+
+- **FV-31: a value assigned to a borrow was never dropped** (`let r = &a; r =
+  File(22)`), nor to a local bound to a parameter the function only reads (`let l =
+  p; look(l); l = File(22)`).
+- **FV-32: a variable with a value of its own that was assigned a borrow dropped
+  what it was lent** (`let r = File(9); r = &a`), and so did one given a borrow by a
+  branch (`let r = if c { &a } else { &b }`): double frees.
+- **FV-33: a must-use parameter that was used up, then assigned,** was "overwritten
+  while it may hold" one. A local wasn't.
+
+A drop flag that says which a variable has now was tried for the first two. It isn't
+enough: `let m = r` borrows what `r` does, and a later assignment to `r` would drop
+that under `m`. So **a variable is a borrow all its life, or has a value of its own
+all its life**, and mixing them is an error. A branch may lend a part of what the
+variable borrows already, so a cursor still walks a list
+(`cur = match cur { Nil => Nil, Cons(h, t) => &t }`).
+
 `tests/own_fail_random.py` writes functions that move, assign and read values in
 branches and loops that failures leave, and knows which are right and what each
 prints.
@@ -624,14 +645,11 @@ only read the variable too:
   (`let t = |k| { drop(l); 0 }; l = File(5); t(1)`): the call dropped the new value,
   which was then dropped again. It is an error while the closure may be called.
 
-Two are open:
+One is open:
 
 - **FV-27, open: a list a closure makes for a call is not freed**:
   `let g = |k| Cons(k, l); len(g(3))` leaks what `g` gave; `let z = g(3); len(z)`
   does not.
-- **FV-31, open: a local bound to a parameter the function only reads, then
-  assigned, doesn't drop what it is assigned**: `fn f(p) { let l = p; look(l); l =
-  File(22); 0 }` never runs the `drop` of 22.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in

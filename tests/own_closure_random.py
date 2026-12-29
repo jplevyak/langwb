@@ -31,7 +31,7 @@ fn before(f, a, k) { f(k); println(a.k); 0 }
 fn after(a, f, k) { f(k); println(a.k); 0 }
 '''
 # What a refusal may be for; any other error is a failure.
-REFUSED = ['(rule ', ' was dropped at ', ' was moved into ', ' was used up by a call', ' is moved on this path but not on the other']
+REFUSED = ['(rule ', ' was dropped at ', ' was moved into ', ' was used up by a call', ' is moved on this path but not on the other', ' a value of its own: it borrows ']
 TAKEN = 'a closure took it, and would find the new value'
 
 

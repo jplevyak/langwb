@@ -247,6 +247,9 @@ class Gen:
             test = f'mv(2 - {i} - {c})? >= 0 and ' + test
         return f'let {i} = k * 0; while {test} {{ {a[0]} {i} = {i} + 1; }}', run, check
 
+    def body(self, vs):
+        return self.block(vs, ['k'], 0, self.r.randint(3, 5))
+
     def program(self):
         r = self.r
         vs = [self.name('v') for _ in range(r.randint(1, 3))]
@@ -255,7 +258,7 @@ class Gen:
         param = r.random() < .4
         # (Most by chance are wrong: three in four are to be right.)
         for _ in range(1 if r.random() < .25 else 40):
-            body = self.block(vs, ['k'], 0, r.randint(3, 5))
+            body = self.body(vs)
             try:
                 body[2](frozenset())
                 right = True
@@ -287,12 +290,229 @@ class Gen:
         return text + f'fn main() {{ let z = 0; while z < 4 {{ {main} z = z + 1; }} 0 }}\n', right, [str(x) for x in out + [0]]
 
 
+# The same with `must File by eat` (rule 13): on every path, a failing one too,
+# each value is used up once before its variable ends or is assigned. Programs
+# are made to do so, and `slip` now and then leaves a use out, or adds one.
+# (Here a state is what each variable may be: 'H' holds one, 'M' moved.)
+class Must(Gen):
+    def __init__(self, rng):
+        super().__init__(rng)
+        self.p = rng.choice([0, 0, 0, .04, .1])
+
+    def slip(self):
+        return self.r.random() < self.p
+
+    # What makes the variables that hold a value in `s`, but not in `keep`, not.
+    def finish(self, s, keep=()):
+        out = [self.eat(v) for v in sorted(s) if s[v] == 'H' and v not in keep and not self.slip()]
+        self.r.shuffle(out)
+        s.update({v: 'M' for v in s if v not in keep})
+        return out
+
+    def eat(self, v):
+        def run(e):
+            e['out'].append(100 + e[v][0])
+            e[v] = None
+
+        def check(s):
+            if s is None:
+                return s
+            if s[v] != {'H'}:
+                raise Bad(v)
+            return {**s, v: {'M'}}
+        return f'eat({v});', run, check
+
+    def put(self, v, text=None, fail=lambda e: False, f=None):
+        f = f or self.file()
+
+        def run(e):
+            if fail(e):
+                raise Fail
+            e[v] = [f]
+
+        def check(s):
+            if s is None:
+                return s
+            if text:
+                gone(s)
+            if s[v] != {'M'}:
+                raise Bad(v)
+            return {**s, v: {'H'}}
+        return f'{v} = {text or f"File({f})"};', run, check
+
+    @staticmethod
+    def fails():
+        def run(e):
+            raise Fail
+
+        def check(s):
+            gone(s)
+        return 'fail', run, check
+
+    @staticmethod
+    def seq(parts):
+        def run(e):
+            for p in parts:
+                p[1](e)
+
+        def check(s):
+            for p in parts:
+                s = p[2](s)
+            return s
+        return ' '.join(p[0] for p in parts), run, check
+
+    # `s`: what each holds at the start, and, after, at the end.
+    def some(self, s, nums, depth, n=None):
+        return [self.one(s, nums, depth) for _ in range(n or self.r.randint(1, 3))]
+
+    def one(self, s, nums, depth):
+        r = self.r
+        held, free = [v for v in s if s[v] == 'H'], [v for v in s if s[v] == 'M']
+        kinds = ['fail', 'fail', 'back', 'back']
+        kinds += ['eat', 'look'] if held else []
+        kinds += ['set', 'set'] if free else ['may', 'may']
+        kinds += ['if', 'if', 'while', 'while', 'local', 'letif'] if depth < 3 else []
+        kind = r.choice(kinds)
+        c, t = self.cond(nums)
+        if kind == 'eat':
+            v = r.choice(held)
+            s[v] = 'M'
+            return self.eat(v)
+        if kind == 'set':
+            v = r.choice(free)
+            s[v] = 'H'
+            return self.put(v)
+        if kind == 'look':
+            v = r.choice(held)
+
+            def run(e):
+                e['n'] += e[v][0]
+
+            def check(q):
+                if q is not None and q[v] != {'H'}:
+                    raise Bad(v)
+                return q
+            return f'n = n + look({v});', run, check
+        if kind == 'may':
+            if held and not self.slip():
+                return self.seq([])
+            x, k = r.choice(nums), r.randint(0, 2)
+
+            def run(e):
+                if e[x] < k:
+                    raise Fail
+
+            def check(q):
+                gone(q)
+                return q
+            return f'may({x} - {k})?;', run, check
+        if kind == 'fail':
+            a = self.seq(self.finish(dict(s)) + [self.fails()])
+            return self.branch(c, t, a, self.seq([]))
+        if kind == 'back':                    # one that puts right what a failure leaves
+            x, k = r.choice(nums), r.randint(0, 2)
+            a = self.seq(self.finish(dict(s)) + [self.fails()])
+
+            def run(e):
+                if e[x] < k:
+                    a[1](e)
+
+            def check(q):
+                a[2](q)
+                return q
+            return f'try {{ may({x} - {k})?; }} else {{ {a[0]} }}', run, check
+        if kind in ('if', 'letif'):
+            sa, sb = dict(s), dict(s)
+            a, b = self.some(sa, nums, depth + 1), self.some(sb, nums, depth + 1)
+            if kind == 'letif':
+                a = self.seq(a + self.finish(sa) + [self.fails()])
+                b = self.seq(b)
+                s.update(sb)
+                q = self.name('q')
+                text, run, check = self.branch(c, t, a, b)
+                return f'let {q} = if {c} {{ {a[0]} }} else {{ {b[0]} 0 }}; n = n + {q};', run, check
+            keep = {v for v in s if sa[v] == sb[v] == 'H'}
+            a, b = self.seq(a + self.finish(sa, keep)), self.seq(b + self.finish(sb, keep))
+            s.update(sa)
+            return self.branch(c, t, a, b)
+        if kind == 'local':
+            w = self.name('w')
+            s[w] = 'H'
+            f = self.file()
+            a = self.seq(self.some(s, nums, depth + 1) + self.finish(s, [v for v in s if v != w]))
+            del s[w]
+
+            def run(e):
+                e[w] = [f]
+                a[1](e)
+
+            def check(q):
+                if q is None:
+                    return q
+                q = a[2]({**q, w: {'H'}})
+                if q is None:
+                    return q
+                if q[w] != {'M'}:
+                    raise Bad(w)
+                return {v: q[v] for v in q if v != w}
+            return f'{{ let {w} = File({f}); {a[0]} }}', run, check
+        i, m = self.name('i'), r.randint(1, 3)
+        e0 = dict(s)
+        body = self.some(s, nums + [i, i], depth + 1)
+        for v in e0:
+            if s[v] != e0[v] and not self.slip():
+                body.append(self.put(v) if e0[v] == 'H' else self.eat(v))
+        s.update(e0)
+        a = self.seq(body)
+
+        def run(e):
+            e[i] = 0
+            while e[i] < m:
+                a[1](e)
+                e[i] += 1
+
+        def check(q):
+            while q is not None:
+                end = join(q, a[2](q))
+                if end == q:
+                    break
+                q = end
+            return q
+        return f'let {i} = k * 0; while {i} < {m} {{ {a[0]} {i} = {i} + 1; }}', run, check
+
+    @staticmethod
+    def branch(c, t, a, b):
+        return (f'if {c} {{ {a[0]} }} else {{ {b[0]} }}', lambda e: (a if t(e) else b)[1](e),
+                lambda s: join(a[2](s), b[2](s)))
+
+    def body(self, vs):
+        s = {v: 'H' for v in vs}
+        b = self.some(s, ['k'], 0, self.r.randint(3, 6))
+        b = self.seq(b + self.finish(s))
+
+        def check(q):
+            q = b[2]({v: {'H'} for v in vs})
+            gone(q)
+            return q
+        return b[0], b[1], check
+
+
+def gone(s):
+    for v in s or {}:
+        if s[v] != {'M'}:
+            raise Bad(v)
+
+
 def join(a, b):
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {v: a[v] | b[v] for v in a}
     return b if a is None else a if b is None else a | b
 
 
 def one(i, a, d):
-    text, right, want = Gen(random.Random(a.seed * 100003 + i)).program()
+    text, right, want = (Must if a.must else Gen)(random.Random(a.seed * 100003 + i)).program()
+    if a.must:
+        text = text.replace('fn eat(', 'must File by eat;\nfn eat(', 1)
     src, exe = os.path.join(d, f'p{i}.own'), os.path.join(d, f'p{i}')
     with open(src, 'w') as f:
         f.write(text)
@@ -303,7 +523,7 @@ def one(i, a, d):
         b = run([a.langwb, 'build', src, '-o', exe])
         err = [x for x in (b.stderr + b.stdout).split('\n') if 'error' in x]
         if b.returncode:
-            moved = any("was moved" in x for x in err)
+            moved = any("was moved" in x or (a.must and "rule 13" in x) for x in err)
             if not right:
                 return i, 'right, refused' if moved else 'BAD: refused, but not for its move: ' + (err or ['?'])[0]
             return i, 'BAD: a right one refused: ' + (err or ['?'])[0]
@@ -331,6 +551,7 @@ def main():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--programs', type=int, default=60)
     p.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
+    p.add_argument('--must', action='store_true', help='values that must be used up (rule 13)')
     p.add_argument('--every', type=int, default=1, help='run every Nth under the oracle too')
     p.add_argument('--keep', help='a directory to write the programs to')
     a = p.parse_args()

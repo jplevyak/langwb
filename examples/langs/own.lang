@@ -2666,6 +2666,61 @@ for_syntax own_check_store_through => fn(n, p, moved) =>
   else if own_is_borrow_local(moved, r) == false then 0
   else if own_nth(own_find(moved, r, 0), 4) != 0 then 0
   else syntax_error(n, cat3("can't write through ", own_q(syntax_text(r)), ": it is a shared borrow (rule 4)"));
+# A variable is a borrow, or has a value of its own, all its life: nothing drops
+# what is assigned to a borrow (FV-31), and one with a value of its own drops at
+# its end what it has, so also what it was lent (FV-32). So is what an `if`, a
+# `match` or a block lends.
+for_syntax own_nth_or => fn(l, k) => if is_nil(l) != 0 then 0 else own_nth(l, k);
+for_syntax own_mixes => fn(id, rhs, borrow, place, moved) =>
+  # (`cur = match cur { Nil => Nil, Cons(h, t) => &t }`: a part of what it
+  # borrows already, or nothing to drop.)
+  if (if own_lends_in(rhs) then (if borrow then own_lends_part(rhs, [id]) else false) else false) then 0
+  else if own_lends_in(rhs) then own_lends_error(rhs)
+  else
+    let lends = if own_is_lend(rhs) then true else own_borrow_call(own_unwrap(rhs)) >= 0 in
+    if (if borrow then lends == false else false) then
+      (if own_is_borrow_arg(rhs, moved) then 0
+       else if own_is_lambda(rhs) then 0
+       else if own_droppable(rhs) == false then 0
+       else syntax_error(rhs, cat3(cat3("can't assign ", own_q(syntax_text(id)), " a value of its own: "), "it borrows ",
+              cat3(if place == 0 then "another" else own_q(own_place_text(place)), "", ", so nothing would drop the new value: use a new variable (or start with copy(...))"))))
+    else if (if borrow then false else lends) then
+      (if (if own_droppable(id) then true else own_droppable(rhs)) then
+         syntax_error(rhs, cat3("can't assign ", own_q(syntax_text(id)), " a borrow: it has a value of its own, and what it has at its end is dropped: use a new variable"))
+       else 0)
+    else 0;
+# Whether each branch of `e` lends a part of one of `names`, or has no drop.
+for_syntax own_lends_part => fn(e, names) =>
+  let u = own_unwrap(e) in
+  if syntax_core_form_is(u, "if") then
+    (if own_lends_part(syntax_core_child(u, "then"), names) then own_lends_part(syntax_core_child(u, "else"), names) else false)
+  else if syntax_core_form_is(u, "let") then
+    own_lends_part(syntax_core_child(u, "body"),
+                   if own_part_from(syntax_core_child(u, "rhs"), names) then cons(own_unwrap(syntax_core_child(u, "bind")), names) else names)
+  else if syntax_core_form_is(u, "seq") then own_lends_part(syntax_child(u, syntax_child_count(u) - 1), names)
+  else if own_is_lend(u) then own_part_from(u, names)
+  else if own_borrow_call(u) >= 0 then false
+  else own_droppable(u) == false;
+for_syntax own_part_from => fn(e, names) =>
+  let u = own_unwrap(e) in
+  if own_is_lend(u) then own_part_from(syntax_argument(u, 0), names)
+  else if own_call_of(u, "variant_field") then own_part_from(syntax_argument(u, 0), names)
+  else if syntax_core_form_is(u, "field") then own_part_from(syntax_core_child(u, "obj"), names)
+  else if syntax_is_identifier(u) then own_has_id(names, u)
+  else false;
+for_syntax own_lends_error => fn(rhs) =>
+  syntax_error(rhs, "a borrow from a branch or a block, bound to a variable, isn't followed: lend each in its own branch, or give the block's value a name first");
+# Whether a branch of `e` (not `e` itself) gives a borrow of a value with a drop.
+for_syntax own_lends_in => fn(e) =>
+  let u = own_unwrap(e) in
+  if syntax_core_form_is(u, "if") then (if own_lends_tail(syntax_core_child(u, "then")) then true else own_lends_tail(syntax_core_child(u, "else")))
+  else if syntax_core_form_is(u, "let") then own_lends_tail(syntax_core_child(u, "body"))
+  else if syntax_core_form_is(u, "letrec") then own_lends_tail(syntax_core_child(u, "body"))
+  else if syntax_core_form_is(u, "seq") then own_lends_tail(syntax_child(u, syntax_child_count(u) - 1))
+  else false;
+for_syntax own_lends_tail => fn(e) =>
+  let u = own_unwrap(e) in
+  if (if own_is_lend(u) then true else own_borrow_call(u) >= 0) then own_droppable(u) else own_lends_in(u);
 # `let id = &e` / `&mut e` borrows e's place: the lend is an action on it.
 for_syntax own_lend_local => fn(id, rhs, moved) =>
   let c = own_check_mut_through(rhs, moved) in
@@ -2684,6 +2739,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
     (let body = syntax_core_child(n, "body") in if consume then own_consume(body, into, k, moved) else own_walk(body, moved))
   else {
   own_check_part_move(id, rhs, moved);
+  if own_lends_in(rhs) then own_lends_error(rhs) else 0;
   if (if syntax_text_is(id, "__m__") then false else own_set_undroppable(own_node_set(rhs, 0, ""), "")) then
     syntax_error(rhs, "Own can't drop this value: it may hold closures of different functions that keep different captures (FO-40)")
   else 0;
@@ -3295,8 +3351,18 @@ for_syntax own_block_of => fn(n) =>
 for_syntax own_dassign_params => fn(lam, body, ps, m) =>
   if is_nil(ps) != 0 then 0
   else { own_dassign_param(lam, body, head(ps), m); own_dassign_params(lam, body, tail(ps), m) };
+for_syntax own_dparam_known => fn(lam, body, p, m) =>
+  let k = own_param_index(lam, syntax_text(p), 0) in
+  if (if k < 0 then true else analysis_function_param_mode(lam, k) != 2) then false
+  else if own_was_moved(m, p) == false then false
+  else if own_dflagged(m, p) then false
+  else if own_dassigned(body, p) then false
+  else own_f_inner_sets(body, p) == false;
 for_syntax own_dassign_param => fn(lam, body, p, m) =>
   if own_dassign_walk(body, p, 3) == false then 0
+  # (As a local: one the function keeps, and has used up at its end, whose value
+  # is known at each assignment, needs no flag, and rule 13 finds nothing: FV-33.)
+  else if own_dparam_known(lam, body, p, m) then 0
   else if own_flag_body(lam, body) == false then { own_dassign_errors(body, p); 0 }
   else {
     let name = syntax_text(p) in
@@ -5235,6 +5301,7 @@ for_syntax own_walk => fn(n, moved) =>
              else own_consume(rhs, id, 0 - 1, moved) in
     let m = own_remove_var(mc, id) in {
     own_taken(mc, mc, id, id);
+    own_mixes(id, rhs, borrow, own_nth_or(old, 3), moved);
     # Moved on one path, then assigned: its flag says whether the old value
     # is dropped (FO-39); its `let` gives it one.
     if own_dflagged(mc, id) then { own_dflag_ask_all(mc, id); syntax_annotate(n, "own_dassign", 1) } else 0;

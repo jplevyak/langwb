@@ -7988,6 +7988,59 @@ OWN
 # Random ones (with more: `tests/own_fail_random.py --programs 200 --seed N`).
 got="$(python3 -I tests/own_fail_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_fail_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# FV-31, FV-32: a variable is a borrow all its life, or has a value of its own; what
+# a branch lends is followed only if it is a part of what the variable borrows.
+# FV-33: a must-use parameter used up, then assigned.
+while IFS='|' read -r name want prog; do own24_freed "own_or_lent_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+q6|109 0|fn look(x) { x.k } fn f(p) { let l = p; look(l); 0 } fn main() { f(File(9)); 0 }
+q10|109 122 123 0|fn look(x) { x.k } fn f(p) { let l = p; let g = |k| { l = File(k); 0 }; g(22); g(23); look(l); 0 } fn main() { f(File(9)); 0 }
+q12|s9 s22 s23 0|fn look(x) { println(x); } fn f(p) { let l = p; look(l); l = st(22); look(l); l = st(23); look(l); 0 } fn main() { f(st(9)); 0 }
+q39|122 109 0|fn look(x) { x.k } fn main() { let a = File(9); let r = &a; let q = &a; r = q; look(r); let b = File(22); look(b); 0 }
+q40|122 109 0|fn look(x) { x.k } fn main() { let a = File(9); let b = File(22); let r = &a; r = &b; look(r); 0 }
+w1|3 109 109 109 0|fn is(c) { match c { Nil => false, Cons(h, t) => true } } fn main() { let l = Cons(File(9), Cons(File(9), Cons(File(9), Nil))); let c = &l; let n = 0; while is(&c) { n = n + 1; c = match c { Nil => Nil, Cons(h, t) => &t }; } println(n); 0 }
+z1|101 102 0|must File by eat; fn g(v, k) { eat(v); v = File(2); eat(v); 0 } fn main() { g(File(1), 0); 0 }
+z2|101 102 0|must File by eat; fn g(k) { let v = File(1); eat(v); v = File(2); eat(v); 0 } fn main() { g(0); 0 }
+z3|101 102 101 0|must File by eat; fn g(v, k) { eat(v); if k == 0 { v = File(2); eat(v); } 0 } fn main() { let z = 0; while z < 2 { g(File(1), z); z = z + 1; } 0 }
+z4|101 102 7 101 102 0|must File by eat; fn g(v, k) { eat(v); v = File(2); if k == 0 { eat(v); fail } eat(v); 0 } fn main() { let z = 0; while z < 2 { try { g(File(1), z)?; } else { println(7); } z = z + 1; } 0 }
+z5|101 7 101 102 0|must File by eat; fn g(v, k) { eat(v); if k == 0 { fail } v = File(2); eat(v); 0 } fn main() { let z = 0; while z < 2 { try { g(File(1), z)?; } else { println(7); } z = z + 1; } 0 }
+z6|101 7 101 102 0|must File by eat; fn g(v, k) { if k == 0 { eat(v); fail } eat(v); v = File(2); eat(v); 0 } fn main() { let z = 0; while z < 2 { try { g(File(1), z)?; } else { println(7); } z = z + 1; } 0 }
+z7|101 101 102 0|must File by eat; fn g(v, k) { if k == 0 { eat(v); } else { eat(v); v = File(2); eat(v); } 0 } fn main() { let z = 0; while z < 2 { g(File(1), z); z = z + 1; } 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_own_or_lent_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+q1|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; look(l); l = File(22); l = File(23); 0 } fn main() { f(File(9)); 0 }
+q2|a value of its own: it borrows|fn look(x) { x.k } fn f(p, c) { let l = p; look(l); if c == 1 { l = File(22); } 0 } fn main() { let z = 0; while z < 2 { f(File(9), z); z = z + 1; } 0 }
+q3|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; l = File(22); look(l); 0 } fn main() { let a = File(9); f(&a); 0 }
+q4|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; look(p); l = File(22); 0 } fn main() { f(File(9)); 0 }
+q5|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; l = File(22); 0 } fn main() { let a = File(9); f(a); println(a.k); 0 }
+q8|a value of its own: it borrows|type M = N @ S(v); fn look(x) { x.k } fn f(p) { match p { N => 0, S(v) => { look(v); v = File(22); 0 } } } fn main() { f(S(File(9))); 0 }
+q9|a value of its own: it borrows|fn look(x) { x.k } fn main() { let a = File(9); let r = &a; r = File(22); look(r); 0 }
+q11|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; let i = 22; while i < 24 { l = File(i); i = i + 1; } look(l); 0 } fn main() { f(File(9)); 0 }
+q13|a value of its own: it borrows|fn f(p) { let l = p; println(len(&l)); l = Cons(1, Cons(2, Nil)); println(len(&l)); println(len(&p)); 0 } fn main() { f(Cons(File(9), Nil)); 0 }
+q15|a value of its own: it borrows|fn look(x) { x.k } fn f(p, c) { let l = p; if c == 1 { l = File(22); } let m = l; look(m); 0 } fn main() { f(File(9), 1); 0 }
+q16|a value of its own: it borrows|fn look(x) { x.k } fn f(p, c) { let l = p; let m = l; if c == 1 { m = File(22); } look(m); 0 } fn main() { let z = 1; while z > 0 - 1 { f(File(9), z); z = z - 1; } 0 }
+q17|a value of its own: it borrows|fn look(x) { x.k } fn f(p, c) { let l = p; l = File(22); may(c)?; l = File(23); look(l); 0 } fn main() { let z = 0; while z > 0 - 2 { try { f(File(9), z)?; } else { println(7); } z = z - 1; } 0 }
+q20|a value of its own: it borrows|fn look(x) { x.k } fn main() { let a = File(9); let b = File(8); let r = &a; r = File(22); r = &b; look(r); 0 }
+q21|a value of its own: it borrows|fn look(x) { x.k } fn main() { let b = File(9); let a = File(8); let r = &a; let i = 0; while i < 4 { if i == 1 { r = File(22); } else { r = &b; } look(r); i = i + 1; } 0 }
+q22|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let z = 0; while z < 2 { let b = File(9); let a = File(8); let r = &a; r = if z == 1 { &b } else { File(3) }; look(r); z = z + 1; } 0 }
+q24|a borrow: it has a value of its own|fn look(x) { x.k } fn main() { let r = File(9); let a = File(22); r = &a; look(r); 0 }
+q25|a value of its own: it borrows|fn look(x) { x.k } fn main() { let a = File(9); let r = &a; let q = r; r = File(22); look(r); look(q); 0 }
+q26|a borrow: it has a value of its own|fn look(x) { x.k } fn main() { let a = File(9); let r = File(1); r = &a; r = File(22); look(r); 0 }
+q27|a value of its own: it borrows|fn look(x) { x.k } fn f(p) { let l = p; l = File(22); l } fn main() { let a = File(9); let q = f(&a); look(q); 0 }
+q28|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let z = 0; while z < 2 { let b = File(9); let r = if z == 1 { &b } else { File(3) }; look(r); z = z + 1; } 0 }
+q29|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let z = 0; while z < 2 { let b = File(9); let a = File(8); let r = &a; r = if z == 1 { &b } else { &a }; look(r); z = z + 1; } 0 }
+q30|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let z = 0; while z < 2 { let b = File(9); let a = File(8); let r = if z == 1 { &b } else { &a }; look(r); z = z + 1; } 0 }
+q31|a borrow: it has a value of its own|fn look(x) { x.k } fn main() { let r = File(9); let a = File(22); eat(r); r = &a; look(r); 0 }
+q32|a borrow: it has a value of its own|fn look(x) { x.k } fn main() { let z = 0; while z < 2 { let r = File(9); let a = File(22); if z == 1 { r = &a; } look(r); z = z + 1; } 0 }
+q34|can't move 'q' into 'r'|fn look(x) { x.k } fn main() { let r = File(9); let a = File(22); let q = &a; r = q; look(r); 0 }
+q35|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let a = File(22); let q = { let b = 1; &a }; look(q); 0 }
+q37|a borrow from a branch or a block, bound to a variable|fn look(x) { x.k } fn main() { let a = File(22); let q = match a.k { 1 => &a, _ => &a }; look(q); 0 }
+w2|a borrow from a branch or a block, bound to a variable|fn main() { let l = Cons(File(9), Nil); let m = Cons(File(8), Nil); let c = &l; c = match c { Nil => Nil, Cons(h, t) => &m }; println(len(&c)); 0 }
+w4|a borrow from a branch or a block, bound to a variable|fn main() { let l = Cons(File(9), Nil); let c = &l; c = match c { Nil => Nil, Cons(h, t) => { let t = Cons(File(3), Nil); &t } }; println(len(&c)); 0 }
+w5|can't move 'l' while 'c' borrows it|fn main() { let l = Cons(File(9), Cons(File(8), Nil)); let c = &l; c = match c { Nil => Nil, Cons(h, t) => &t }; let m = l; println(len(&c)); println(len(&m)); 0 }
+w6|can't assign to 'l' while 'c' borrows it|fn main() { let l = Cons(File(9), Cons(File(8), Nil)); let c = &l; c = match c { Nil => Nil, Cons(h, t) => &t }; l = Nil; println(len(&c)); 0 }
+OWN
+got="$(python3 -I tests/own_fail_random.py --must --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_fail_random_must]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
