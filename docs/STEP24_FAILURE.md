@@ -647,12 +647,9 @@ only read the variable too:
 
 Three are open:
 
-- **FV-37, open: a borrow may outlive what it borrows, unseen.** A borrow or a
-  closure that leaves a block (`{ let s = st(3); |k| str_concat(s, "x") }`, also as
-  an argument), one assigned to a variable from outside the block
-  (`{ let l = f(); r = &l; }`), and a closure that a branch gives, or that is
-  assigned, when what it borrows is dropped before it is called. Each reads freed
-  memory; a function's result is checked (rule 3), these are not. Older than Step 24.
+- **FV-41, open:** an argument that is a closure a branch gives doesn't borrow for the
+  rest of the call: `ap(if c { |k| len(l) } else { |k| 0 }, eat(l))` reads `l` after
+  its drop. (FV-37 follows such a closure only once it is bound to a variable.)
 - **FV-38, open:** `match &s { x => ... }`, `s` a string, leaks one count of it.
 - **FV-39, open:** the oracle says a value was never dropped for
   `{ let f = File(1); Acct(f, 7) }.n`; it is dropped.
@@ -669,6 +666,20 @@ Fixed after M6:
 - **FV-36: the box of a variable** whose closure is given to a call that uses it up
   (`ap(|k| { drop(x); k }); x = File(2);`), or is dropped by name, is freed, if the
   call has nowhere to keep the closure. One stored in a record still leaks its box.
+- **FV-37: a borrow could outlive what it borrows, unseen,** and read freed memory:
+  one that left a block as its value (`{ let s = st(3); |k| str_concat(s, "x") }`),
+  one assigned to a variable from outside the block (`{ let l = f(); r = &l; }`), and
+  a closure that a branch gave, or that was assigned, once what it borrows was
+  dropped. Now a block's value may not borrow the block's variables, and the end of
+  a variable's scope conflicts with its borrows as a move does: an error if one is
+  used after it. `r = m`, `m` a borrow, borrows what `m` does (it kept `r`'s own).
+- **FV-40: an argument whose branches lend was dropped after the call**
+  (`len(if c { &a } else { &b })`), a double free that FV-34's fix brought. One
+  branch that lends and one that makes a value is an error; so is lending so to a
+  function that keeps the value, or into a new object, which was a double free before.
+
+`tests/own_lend_random.py` lends through branches and blocks, and borrows across
+their ends.
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in

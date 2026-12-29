@@ -110,6 +110,8 @@ stack_bad.own:10:17: note: push stores it into field 'head' of a new object
    A variable is a borrow all its life, or has a value of its own all its
    life: `let r = &a; r = File(2)` is an error, and so is the other way round.
    (`let l = p` borrows too, if the function only reads the parameter `p`.)
+   A borrow can't be used after the block that has what it borrows ends, so a
+   block's value can't be a borrow of the block's own variables.
 4. **One writer.** While a `&mut` borrow of a place is in use, nothing else
    may use the place or any place overlapping it: `f(&mut s, &s)` is an
    error, and so is reading `s.n` while a borrow of `s` taken earlier is

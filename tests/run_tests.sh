@@ -8086,6 +8086,63 @@ n16|101 3 102 0|fn ap(f, n) { f(n) } fn main() { let x = File(1); println(ap(|k|
 p6|1 0|fn main() { let k = 1; println(match &(if k > 0 { Cons(1, Nil) } else { Nil }) { Nil => 0, Cons(h, t) => h }); 0 }
 p9|3 0|fn main() { let k = 1; println(len(match Cons(k, Nil) { Nil => Nil, Cons(h, t) => Cons(st(1), Cons(st(2), Cons(st(3), t))) })); 0 }
 OWN
+# FV-37: a borrow, or a closure that borrows, used after what it borrows ended, by
+# way of a block's value, a branch or an assignment. FV-40: an argument whose
+# branches lend is not dropped after the call.
+while IFS='|' read -r name want prog; do own24_freed "own_lent_on_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+r1|1 102 101 0|fn main() { let a = Cons(File(1), Nil); let b = Cons(File(2), Nil); println(len(if str_len("a") > 0 { &a } else { &b })); 0 }
+r2|1 102 101 0|fn main() { let a = Cons(File(1), Nil); let b = Cons(File(2), Nil); let r = &a; let q = &b; println(len(if str_len("a") > 0 { r } else { q })); 0 }
+r3|1 101 0|fn main() { let a = Cons(File(1), Cons(1, Nil)); println(len(match &a { Nil => Nil, Cons(h, t) => t })); 0 }
+r9|1 101 0|fn first(l) { &l } fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { first(&a) } else { &a })); 0 }
+r10|2 0|fn main() { let s = st(1); println(str_len(if str_len("a") > 0 { &s } else { "ab" })); 0 }
+r11|1 101 0|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { &a } else { Nil })); 0 }
+r12|1 101 0|fn main() { let a = Cons(File(1), Nil); println(len({ 3; &a })); 0 }
+r13|2 101 0|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { Cons(1, Nil) } else { Nil }) + len({ let r = &a; r })); 0 }
+r19|1 1 101 0|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { println(len(if str_len("b") > 0 { Cons(5, Nil) } else { Nil })); &a } else { &a })); 0 }
+r20|1 1 101 0|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { println(len(if str_len("b") > 0 { &a } else { Nil })); Cons(5, Nil) } else { Nil })); 0 }
+r17|3 0|fn main() { let s = st(1); println(str_len(if str_len("a") > 0 { let t = &s; str_concat(t, "x") } else { "ab" })); 0 }
+r18|2 2 0|fn main() { let k = 2; let s = st(1); while k > 0 { println(str_len({ let t = &s; t })); k = k - 1; } 0 }
+r4|1 101 102 0|fn main() { let a = Cons(File(1), Cons(File(2), Nil)); println(len(match &a { Nil => Nil, Cons(h, t) => &t })); 0 }
+r8|1 101 0|fn g(p) { len(if str_len("a") > 0 { p } else { p }) } fn main() { let a = Cons(File(1), Nil); println(g(&a)); 0 }
+r23|1 101 0|fn g(p) { match p { Nil => 0, Cons(h, t) => len({ 3; t }) + 1 } } fn main() { let a = Cons(File(1), Nil); println(g(&a)); 0 }
+r24|1 101 0|fn g(p) { match p { Nil => 0, Cons(h, t) => len(if str_len("a") > 0 { p } else { t }) } } fn main() { let a = Cons(File(1), Nil); println(g(&a)); 0 }
+r26|101 1 0|fn g(p) { let k = len(if str_len("a") > 0 { p } else { Nil }); k } fn main() { println(g(Cons(File(1), Nil))); 0 }
+r27|1 101 0|type R = R(l); fn main() { let a = R(Cons(File(1), Nil)); println(len(if str_len("a") > 0 { &a.l } else { &a.l })); 0 }
+r28|101 1 0|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { a } else { Nil })); 0 }
+r29|1 1 101 0|fn main() { let k = 2; let a = Cons(File(1), Nil); while k > 0 { println(len(if k > 0 { &a } else { Nil })); k = k - 1; } 0 }
+h7|1 102 101 0|fn main() { let a = Cons(File(1), Nil); let b = Cons(File(2), Nil); println(len(if str_len("a") > 0 { &a } else { &b })); 0 }
+h12|5 101 0|fn main() { let l = Cons(File(1), Nil); let g = { let k = 3; |j| len(l) + j + k }; println(g(1)); 0 }
+h14|1 101 0|fn main() { let l = Cons(File(1), Nil); let k = { let m = { let t = &l; len(t) }; m }; println(k); 0 }
+h21|2 102 1 101 0|fn main() { let a = Cons(File(1), Nil); let r = &a; if str_len("a") > 0 { let l = Cons(File(2), Cons(1, Nil)); r = &l; println(len(r)); r = &a; } else { 0 }; println(len(r)); 0 }
+h24|102 1 101 0|fn main() { let f = File(2); let l = Cons(File(1), Nil); let g = { let z = 3; |k| { let n = len(l); drop(f); n } }; println(g(1)); 0 }
+h25|5 0|fn main() { let r = { let n = 5; let m = &n; m }; println(r); 0 }
+h26|102 2 101 0|fn main() { let l = Cons(File(1), Nil); let k = match &l { Nil => 0, Cons(h, t) => { let u = Cons(File(2), Nil); let c = &u; len(c) + 1 } }; println(k); 0 }
+h27|1 0|fn main() { let g = |k| 0; { let n = 1; g = |k| n; }; println(g(0)); 0 }
+k3|1 101 0|fn main() { let a = Cons(File(1), Nil); let g = |k| 0; g = |k| len(a); println(g(1)); 0 }
+OWN
+while IFS='|' read -r name want prog; do expect_error "s24_own_lent_on_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+h1|which ends with the block (rule 3)|fn main() { let g = { let s = st(3); let h = |k| s; h }; println(g(0)); 0 }
+h2|which ends with the block the closure leaves (rule 3)|fn ap(f) { f(1) } fn main() { println(ap({ let s = st(3); |k| str_concat(s, "x") })); 0 }
+h3|which ends with the block the closure leaves (rule 3)|fn main() { println({ let s = st(3); |k| str_concat(s, "x") }(1)); 0 }
+h4|which ends with the block (rule 3)|fn main() { println(len({ let l = Cons(File(1), Nil); &l })); 0 }
+h10|which ends with the block (rule 3)|fn main() { let g = { let l = Cons(File(1), Nil); fn h(k) { len(l) + k } h }; println(g(1)); 0 }
+h15|which ends with the block (rule 3)|fn main() { let r = { let l = Cons(File(1), Nil); let g = |k| len(l); let h = g; h }; println(r(1)); 0 }
+h16|which ends with the block (rule 3)|fn main() { println({ let s = st(3); &s }); 0 }
+f1|which ends with the block the closure leaves (rule 3)|fn main() { let g = { let s = st(3); |k| str_concat(s, "x") }; println(g(0)); 0 }
+h6| ends (rule 3)|fn main() { let g = |k| 0; if str_len("a") > 0 { let l = Cons(File(1), Nil); g = |k| len(l); } else { 0 }; println(g(1)); 0 }
+h17| ends (rule 3)|fn main() { let s = st(1); let r = &s; if str_len("a") > 0 { let t = st(3); r = &t; } else { 0 }; println(r); 0 }
+h18| ends (rule 3)|fn main() { let a = Cons(File(1), Nil); let r = &a; { let l = Cons(File(2), Nil); let m = &l; r = m; }; println(len(r)); 0 }
+k1| ends (rule 3)|fn main() { let a = Cons(File(1), Nil); let r = &a; if str_len("a") > 0 { let l = Cons(File(2), Nil); r = &l; } else { 0 }; println(len(r)); 0 }
+h5|can't move 'l' while 'g' borrows it (rule 4)|fn main() { let l = Cons(File(1), Nil); let g = if str_len("a") > 0 { |k| len(l) } else { |k| 0 }; drop(l); println(g(1)); 0 }
+h19|can't move 'b' while 'r' borrows it (rule 4)|fn main() { let a = Cons(File(1), Nil); let b = Cons(File(2), Nil); let r = &a; let m = &b; r = m; drop(b); println(len(r)); 0 }
+k2|can't move 'a' while 'g' borrows it (rule 4)|fn main() { let a = Cons(File(1), Nil); let g = |k| 0; g = |k| len(a); drop(a); println(g(1)); 0 }
+r5|one branch lends a value and another makes one|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { &a } else { Cons(File(2), Nil) })); 0 }
+r14|one branch lends a value and another makes one|fn main() { let a = Cons(File(1), Nil); println(len(if str_len("a") > 0 { let r = &a; r } else { Cons(File(2), Nil) })); 0 }
+r6|needs an owned value, not a borrow|fn main() { let a = Cons(File(1), Nil); println(eat(if str_len("a") > 0 { &a } else { &a })); 0 }
+r7|a borrow can't be stored in a new object|fn main() { let a = Cons(File(1), Nil); let l = Cons(if str_len("a") > 0 { &a } else { &a }, Nil); println(len(&l)); 0 }
+OWN
+got="$(python3 -I tests/own_lend_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_lend_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
