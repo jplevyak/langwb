@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Random Own programs that lend through branches and blocks (FV-34, 37, 40, 41).
+"""Random Own programs that lend through branches and blocks (FV-34, 37, 40 to 44).
 
     tests/own_lend_random.py --langwb ./langwb --seed 1 --programs 60
 
 Lists of `File`s, which have a `drop`, are given to calls that read them: as an
 `if`'s, a `match`'s or a block's value, each branch lending one (`&a`, a borrow),
-or each making one. Variables borrow lists, and closures borrow them, from other
+or each making one. Fields are read of values lent, or made, so. Variables borrow lists, and closures borrow them, from other
 blocks or by a branch, or while a later argument of the call ends one. The generator knows what each program prints, and whether
 a borrow is used after what it borrows ended: Own must refuse such a program, for
 rule 3 or 4, and no other. One it takes must print each length right and drop
@@ -27,6 +27,8 @@ type List = Nil | Cons(head, tail);
 fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } }
 fn first(l) { &l }
 fn both(a, b) { len(a) * 10 + len(b) }
+type Pair = Pair(l, s);
+fn part(p) { &p }
 fn eat(l) { let n = len(l); drop(l); n }
 fn at(f, n) { f(0) * 10 + n }
 fn yes(k) { str_len(int_to_str(k)) > 0 }
@@ -163,7 +165,9 @@ class Gen:
                     out.append(f'let {g} = if {c} {{ {a} }} else {{ let {x} = 0; {b} }};')
                     env.append((g, 'closure', ka if t else kb))
             elif depth < 2:
-                if kind == 'inner' and r.random() < 0.3 and not self.bad:
+                if kind == 'inner' and r.random() < 0.3:
+                    out.append(self.fields(env, run))
+                elif kind == 'inner' and r.random() < 0.3 and not self.bad:
                     out.append(self.ends(env, run))
                 elif kind == 'inner' and r.random() < 0.35 and not self.bad:
                     out.append(self.across(env, run))
@@ -202,6 +206,34 @@ class Gen:
         return (f'let {b} = {lend(v[0])}; {use} {{ let {l} = {s}; {b} = {lend(l)}; {use} '
                 f'{b + " = " + lend(v[0]) + ";" if back else ""} 0 }}; {use if late else ""}')
 
+    # A field of a value that no variable names (FV-43, FV-44): lent by a call, a
+    # branch or a block, or, for the string, made there.
+    def fields(self, env, run):
+        r, p, m = self.r, self.name('p'), self.name('r')
+        s, k = self.new(run)
+        n = r.randint(1, 999)
+        lent = r.choice([f'part(&{p})', f'(if yes(1) {{ &{p} }} else {{ part(&{p}) }})', f'{{ &{p} }}', f'{{ let {m} = &{p}; {m} }}',
+                         f'part(part(&{p}))', f'(if yes(1) == false {{ {p} }} else {{ &{p} }})'])
+        out = f'let {p} = Pair({s}, int_to_str({n})); '
+        if r.random() < 0.5:
+            out += r.choice([f'println(len({lent}.l));', f'let l{m} = {lent}.l; println(len(l{m}));'])
+            shown = k
+        else:
+            obj, shown = lent, len(str(n))
+            if r.random() < 0.6:
+                c, t = self.cond()
+                j = r.randint(1, 99999)
+                s2, _ = self.new(run and t)
+                made = f'Pair({s2}, int_to_str({j}))'
+                if r.random() < 0.4:
+                    made = f'let v{m} = {made}; v{m}'
+                obj = f'(if {c} {{ {made} }} else {{ {lent} }})'
+                shown = len(str(j)) if t else shown
+            out += r.choice([f'println(str_len({obj}.s));', f'let s{m} = {obj}.s; println(str_len(s{m}));', f'println(str_len(str_concat({obj}.s, "")));'])
+        if run:
+            self.lens += [shown, k]
+        return out + f' println(len({p}.l));'
+
     # A call whose second argument drops, moves or replaces a list: the first may
     # lend it (FV-41), itself, by a branch, a block, a borrow or a closure.
     def ends(self, env, run):
@@ -215,7 +247,7 @@ class Gen:
         a = {'lend': f'&{n}', 'if': f'if yes(1) {{ &{n} }} else {{ &{v[0]} }}', 'block': f'{{ let {m} = &{n}; {m} }}', 'alias': m,
              'closure': f'|k| len({n}) + k', 'closure if': f'if yes(1) {{ |k| len({n}) + k }} else {{ |k| len({v[0]}) }}'}[how]
         b = r.choice([f'eat({l})', f'if yes(1) {{ eat({l}) }} else {{ 0 }}', f'{{ let e{m} = len({l}); drop({l}); e{m} }}',
-                      f'{{ let e{m} = len({l}); {l} = Nil; e{m} }}'][:3 if how == 'closure if' else 4])  # (FV-42 leaks.)
+                      f'{{ let e{m} = len({l}); {l} = Nil; e{m} }}'])
         if hit:
             self.late(run and k > 0)
         if run:
@@ -265,8 +297,7 @@ def one(args):
         return i, f'BAD: {w or "died"}'
     if 'freed_twice' in r.stderr:
         return i, 'BAD: freed twice'
-    # (A closure that a branch gives, and that keeps nothing, isn't freed.)
-    if any(x.startswith(('alloc record ', 'alloc string ')) and 'not_freed=0' not in x for x in r.stderr.split('\n')):
+    if any(x.startswith(('alloc record ', 'alloc string ', 'alloc partial ')) and 'not_freed=0' not in x for x in r.stderr.split('\n')):
         return i, 'BAD: not freed'
     if i % 4 == 0:
         o = sh([langwb, f + '.own'], OWN_ORACLE='1')

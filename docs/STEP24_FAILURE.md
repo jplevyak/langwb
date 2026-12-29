@@ -647,11 +647,11 @@ only read the variable too:
 
 Two are open:
 
-- **FV-42, open:** a closure that a branch gives a call directly leaks its 16 bytes
-  (`ap(if c { |k| len(l) } else { |k| 0 })`), and the cell of a variable it captured
-  that is assigned later.
-- **FV-43, open:** `(if c { Acct(f, 8) } else { &x }).n`, a field of a value that one
-  branch makes and another lends, leaks the one made.
+- **FV-45, open:** an operator doesn't let go of a string made for it:
+  `Acct(1, g()).n == "s7"` leaks the string.
+- **FV-46, open:** a closure leaks its 16 bytes when a function returns it
+  (`id(|k| k + n)` with a branch's closure, or a variable that a branch gave one),
+  or when it is assigned.
 
 Fixed after M6:
 
@@ -688,6 +688,20 @@ Fixed after M6:
 - **FV-39: a field read of what a block or an `if` made** could leak it:
   `{ let q = File(3); Acct(File(1), 7) }.n`, `(if c { Acct(..) } else { Acct(..) }).n`.
   The oracle's report of `{ let f = File(1); Acct(f, 7) }.n` had the same cause.
+
+- **FV-42: a closure that a branch or a block gives leaked,** given to a call or bound
+  to a variable, and so did the cell of a variable it captured. It is freed as one
+  written there is; `closure_is` asks which it was, as another branch may give one
+  that is not to be freed.
+- **FV-43: a field of a value one branch makes and another lends leaked the one made**
+  (`(if c { Acct(f, 8) } else { &x }).n`). A string there was freed twice when the
+  other branch ran. If the field is a record it is an error.
+- **FV-44: a field of a value lent, but not by a variable, was freed twice:**
+  `f(&x).n`, `{ &x }.n`, `(if c { &x } else { &y }).n`. It was dropped as if it had been
+  made there. That is older than this step. Now a string is its holder's, counted when
+  something keeps it, and a record is lent, so it can't be moved out. A block's own
+  variable (`{ let x = ..; x }.n`) was dropped before its field was read; it is now
+  moved out of the block, and dropped after.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
