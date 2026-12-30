@@ -5493,6 +5493,10 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                       }
                       if (all) t = pdb->fa->type_world.true_type;
                       else if (!any) t = pdb->fa->type_world.false_type;
+                    } else if (av) {
+                      // (Not known yet: this runs again once it is. "Either"
+                      // would reach a branch where `v` turns out to be none.)
+                      return;
                     }
                   }
                   prim_emit_result(pn, es, t);

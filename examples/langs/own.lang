@@ -3566,8 +3566,13 @@ for_syntax own_lent_closure => fn(a) =>
     # copies is freed too.)
     let lam = own_unwrap(a) in
     let n = own_capture_count(lam) in
-    if n <= 0 then false
+    if n <= 0 then own_never_run(lam)
     else own_keeps_none(lam, 0, n);
+# FV-70: a closure nothing calls has no parameters to ask about, so it keeps
+# nothing; its type says whether it captures.
+for_syntax own_never_run => fn(lam) =>
+  if analysis_function_reached(lam) != 0 then false
+  else analysis_closure_capture_count(analysis_closure_type_name(lam)) > 0;
 # (Keeping a copy, a number, is owning nothing.)
 for_syntax own_keeps_none => fn(lam, i, n) =>
   if i >= n then true
@@ -5102,10 +5107,13 @@ for_syntax own_free_note_set => fn(k, set, how) =>
     if own_is_closure_type(t) == false then rest
     else if analysis_closure_capture_count(t) <= 0 then rest
     else { own_free_note(k, analysis_closure_function_id(t), how); true };
+for_syntax own_lambda_id => fn(u) =>
+  let id = analysis_function_id(u) in
+  if id != 0 then id else analysis_closure_function_id(analysis_closure_type_name(u));
 for_syntax own_free_tails => fn(e, k) =>
   let u = own_unwrap(e) in
   if syntax_core_form_is(u, "lambda") then
-    (let ok = own_lent_closure(u) in { own_free_note(k, analysis_function_id(u), if ok then 1 else 2); ok })
+    (let ok = own_lent_closure(u) in { own_free_note(k, own_lambda_id(u), if ok then 1 else 2); ok })
   else if syntax_core_form_is(u, "if") then
     (let a = own_free_tails(syntax_core_child(u, "then"), k) in let b = own_free_tails(syntax_core_child(u, "else"), k) in if a then true else b)
   else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_free_tails(syntax_child(u, syntax_child_count(u) - 1), k))

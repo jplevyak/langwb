@@ -561,7 +561,11 @@ def one(args):
         for m in ms:
             k = int(m[1]) - n - 1
             if 0 <= k < len(js):
-                if js[k] not in out:
+                # (Not a rule of Own's: a good program the analysis lost, FV-71.)
+                if 'has no type' in m[2]:
+                    if js[k] not in out:
+                        bad.append((i, js[k], 'NO TYPE: ' + m[2][:100]))
+                elif js[k] not in out:
                     res['refused'] += 1
                     if a.why:
                         res[re.sub(r"'[^']*'|\d+", '_', m[2])[:110]] += 1

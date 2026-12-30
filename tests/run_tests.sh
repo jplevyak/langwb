@@ -8685,6 +8685,58 @@ cap_f4|101 1 0|fn main() { let x1 = File(1); println((|k| { let n = x1.k; drop(x
 cap_f5|1 101 0|fn main() { let x1 = File(1); println((|k| x1.k)(1)); }
 cap_f9|s3s3 0|fn main() { let s = st(3); println((|a, b| str_concat(a, s))(s, 1)); }
 OWN
+# FV-70: a closure that nothing calls is freed too. FV-71: a variable given
+# closures whose captures' types come late was refused ("has no type").
+while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+nev_a1|1 0|fn main() { let b = Cons(1, Nil); let a = Cons(1, Nil); let g = |k| len(a) + k; println(g(0)); g = |k| len(b) + k; 0 }
+nev_a2|1 0|fn main() { let a = Cons(1, Nil); let g = |k| len(a) + k; println(g(0)); g = |k| len(a) + k + 1; 0 }
+nev_a3|0|fn main() { let a = Cons(1, Nil); let g = |k| len(a) + k; g = |k| len(a) + k + 1; 0 }
+nev_a4|2 0|fn main() { let a = Cons(1, Nil); let g = |k| len(a) + k; g = |k| len(a) + k + 1; println(g(0)); 0 }
+nev_a6|1 0|fn main() { let a = 1; let g = |k| a + k; println(g(0)); g = |k| a + k + 1; 0 }
+nev_b1|3 0|fn ig(f) { 3 } fn main() { let a = Cons(1, Nil); println(ig(|k| len(a) + k)); 0 }
+nev_b2|3 0|fn ig(f) { 3 } fn main() { let a = Cons(1, Nil); let g = |k| len(a) + k; println(ig(g)); 0 }
+nev_b3|3 0|fn ig(f) { 3 } fn main() { let a = Cons(1, Nil); println(ig(if len(a) > 0 { |k| len(a) + k } else { |k| k + len(a) + 1 })); 0 }
+nev_b4|0 0|fn ap(f, c) { if c > 1 { f(1) } else { 0 } } fn main() { let a = Cons(1, Nil); println(ap(|k| len(a) + k, 0)); 0 }
+nev_b5|2 0|type H = H(f, n); fn main() { let a = 1; let h = H(|k| a + k, 2); println(h.n); 0 }
+nev_b6|2 0|type H = H(f, n); fn main() { let a = Cons(1, Nil); let h = H(|k| len(a) + k, 2); println(h.n); 0 }
+nev_b7|3 0|fn mk(n) { |k| k + n } fn ig(f) { 3 } fn main() { println(ig(mk(1))); 0 }
+nev_b8|3 0|fn mk(n) { |k| k + n } fn ig(f) { 3 } fn main() { let g = mk(1); println(ig(g)); 0 }
+nev_c3|2 101 0|fn main() { let x = File(1); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { drop(x); k + n }; 0 }
+nev_c4|2 0|fn main() { let s = st(1); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = s; k }; 0 }
+nev_c5|3 1 0|fn main() { let a = Acct(st(1), 2); let c = &a; let n = 1; let g = |k| n + k; println(g(2)); g = |k| { let y = if k > 0 { c } else { c }; k }; println(len(Cons(a, Nil))); 0 }
+nev_c6|2 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = if n > 0 { |k| k + n + 1 } else { |k| k - n }; 0 }
+nev_c7|2 0|fn mk(n) { |k| k * n } fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = mk(4); 0 }
+nev_c8|2 5 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = |k| n; g = |k| n + 1; println(5); 0 }
+nev_c9|2 7 0|fn main() { let a = Cons(1, Nil); let r = if len(a) > 5 { |k| k + len(a) } else { |k| len(a) }; println(2); let q = |j| r; println(7); 0 }
+nev_d2|2 0|fn main() { let n = 1; let g = |k| { n = k; n }; println(g(2)); 0 }
+nev_d3|2 5 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); let h = |k| { n = k; n }; println(h(5)); 0 }
+nev_e1|2 0|fn mk(n) { |k| k * n } fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = mk(4); 0 }
+nev_e2|2 8 0|fn mk(n) { |k| k * n } fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = mk(4); println(g(2)); 0 }
+nev_e3|2 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = |k| k * n; 0 }
+nev_e4|2 0|fn main() { let g = |k| k + 1; println(g(1)); g = |k| k * 2; 0 }
+nev_e5|2 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = |k| k * 2; 0 }
+nev_e6|2 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = n; k }; 0 }
+nev_e7|2 0|fn main() { let s = st(1); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = s; k }; 0 }
+nev_e8|2 0|fn main() { let s = Cons(1, Nil); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = s; k }; 0 }
+nev_h1|2 8 0|fn mk(n) { |k| k * n } fn main() { let g = |k| 1 + k; println(g(1)); g = mk(4); println(g(2)); 0 }
+nev_h2|2 8 0|fn mk(n) { |k| k * n } fn main() { let g = mk(2); println(g(1)); g = mk(4); println(g(2)); 0 }
+nev_h3|2 8 0|fn mk(n) { |k| k * n } fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = mk(n + 3); println(g(2)); 0 }
+nev_h4|2 8 0|fn mk(n) { |k| k * n } fn mj(n) { |k| k + n } fn main() { let g = mj(1); println(g(1)); g = mk(4); println(g(2)); 0 }
+nev_h5|2 3 0|fn main() { let s = st(1); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = s; k + 1 }; println(g(2)); 0 }
+nev_h6|2 3 0|fn main() { let s = "a"; let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = s; k + 1 }; println(g(2)); 0 }
+nev_h7|2 3 0|fn main() { let s = Cons(1, Nil); let n = 1; let g = |k| n + k; println(g(1)); g = |k| { let t = &s; k + 1 }; println(g(2)); 0 }
+nev_i1|2 8 0|fn mk(n) { |k| k * n } fn mj(n) { |k| k + n } fn main() { let g = mk(2); println(g(1)); g = mj(6); println(g(2)); 0 }
+nev_i2|2 2 0|fn main() { let n = 1; let g = |k| n + k; println(g(1)); g = |k| k * n; println(g(2)); 0 }
+nev_i3|2 4 0|fn main() { let n = 1; let m = st(2); let g = |k| n + k; println(g(1)); g = |k| k * len(Cons(m, Cons(n, Nil))); println(g(2)); 0 }
+nev_i4|2 4 0|fn main() { let n = 1; let m = 2; let g = |k| n + k; println(g(1)); g = |k| k * (m + n - 1); println(g(2)); 0 }
+nev_i5|2 4 0|fn main() { let n = 1; let m = len(Cons(1, Cons(1, Nil))); let g = |k| n + k; println(g(1)); g = |k| k * m; println(g(2)); 0 }
+nev_u1|1 0 1 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); { let l = Nil; r = |k| len(l) + k; println(r(0)); r = |k| len(b) + k; 0 }; println(r(0)); }
+nev_u2|1 0 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); { let l = Nil; r = |k| len(l) + k; println(r(0)); r = |k| len(b) + k; 0 }; }
+nev_u3|1 1 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); r = |k| len(b) + k + 0; println(r(0)); }
+nev_u4|1 0 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); let l = Nil; r = |k| len(l) + k; println(r(0)); }
+nev_u5|1 1 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); { r = |k| len(b) + k; println(r(0)); 0 }; }
+nev_u6|1 1 1 0|fn main() { let b = Cons(1, Nil); let r = |k| len(b) + k; println(r(0)); { let l = Cons(1, Nil); r = |k| len(l) + k; println(r(0)); r = |k| len(b) + k; 0 }; println(r(0)); }
+OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
 try_b1|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { scope { spawn { y = File(2); 0 } 0 } }; }

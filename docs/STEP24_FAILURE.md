@@ -779,9 +779,23 @@ Fixed after M6:
   took a count of it that its free didn't give back. Now it does. A closure called where
   it is written (`(|k| ..)(1)`) is freed too.
 
+- **FV-70: a closure that nothing calls leaked** if a variable was given it after, or
+  before, another (`g = |k| len(a) + k; g(0); g = |k| len(b) + k; 0`). The analysis
+  never reaches its function, so its parameters, which say what it captures, are not
+  known, and it looked like one with nothing to free. Its type says so now.
+- **FV-71: a good program was refused** (`'g' has no type`) when a variable was given
+  closures one after another and what they capture came from a call:
+  `let g = |k| n + k; g(1); g = mk(4); g(2)`. It came in with FV-46. The test for which
+  closure is freed, `closure_is(g, ..)`, said "either" while the analysis did not know
+  `g` yet, which reached a branch where `g` turned out to be none. It now waits. The
+  wide tester left out every case that was refused; it now reports this message.
+
 Open (nothing is freed too soon): closures that something else may hold still leak
-(FV-46), and so does the last closure a variable is given, if it is never called
-(`g = |k| len(a) + k; g(0); g = |k| len(b) + k; 0`, FV-70).
+(FV-46), and so may the box of a variable they assign. §15 is a plan for them.
+
+Open, FV-72: a field's old value is never dropped when it is assigned a new one in one
+branch and kept in the other: `x.r = if c > 0 { File(2) } else { x.r }` never drops
+the first `File` when `c > 0` (a `try`'s `then` and `else` too).
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
@@ -791,10 +805,79 @@ thrown away or given to a call, in branches, blocks, closures and `match`es, wit
 many small cases in a program. It found FV-47 to 55, and 57; it now compares strings that
 are often equal, and makes, joins and assigns closures of numbers. A case the checker refuses is
 left out; `--why` counts the reasons. It now also writes `try`s that give up, tasks,
-`lock`s, shared cells, and records that rule 8 shares; those found FV-62 to 69.
+`lock`s, shared cells, and records that rule 8 shares; those found FV-62 to
+69, and 72. A case that is refused with "has no type" is reported (FV-71).
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in
 four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
+
+## 15. Plan: Count Closures (not started)
+
+**What leaks today.** 16 bytes and up each, and never a memory error. A second name,
+a field, a list, a cell, or a function that picks one of two closures were all
+tried and are freed. These are not:
+
+| Kind | Example | Leaks |
+|---|---|---|
+| A. a closure another one holds | `fn cp(f, g) { \|k\| f(g(k)) }`, `fn tw(f) { \|k\| f(f(k)) }`, `let o = g; g = \|k\| o(k) + 1` | the closures held, and at times the holder |
+| B. the box of a variable a closure assigns | `fn mc() { let n = 1; \|k\| { n = n + k; n } }`, `g = \|k\| { n = k; n }` | the box, and the closure if a function gave it |
+| C. a cycle | `g = \|k\| if k > 1 { k } else { g(k + n) }` | the closure and the box of `g` |
+
+A program that makes such closures in a loop grows without end. That is the reason
+to do this; one that makes a few loses a few bytes.
+
+**The idea.** Count them, as strings are counted. The runtime needs nothing new:
+`own_rt_retain` and `own_rt_release` take any heap block. A closure's free already
+gives back what it counted (FV-69); a closure it holds would be one more such thing.
+
+**What stays as it is.** A closure the checker can see one owner for is freed
+there, with no count, as today. So a program that leaks nothing now must come out the
+same: the goldens and the example outputs check that. A closure that keeps a value
+with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
+
+### Milestones
+
+- **C0: tests and numbers.** The examples above as tests that expect a leak, and a
+  loop of 100,000 of A and B with its memory. A tester option that fails on any leak
+  but those of kind C.
+- **C1: closures held by closures (A).** A capture that is a closure owning nothing is
+  a counted part of its holder (`own_part_set`, `own_counted`): the holder takes a
+  count when it is made (`hook analysis_lambda`) and gives it back when it is freed
+  (`own_type_releases`), by the glue of its type, which may be recursive
+  (`g = |k| o(k) + 1` in a loop). Where the maker of a closure frees it today
+  (`own_rt_free_clo`, `own_free_text`), it lets go of a count, and frees at the last.
+- **C2: boxes (B).** The variable and each closure that has its box hold a count of
+  it. The variable's end lets go instead of leaving it alone. Code generation makes the
+  box, and `variable_box(x)` reaches it from the variable only: a closure's own free
+  needs a way to reach the box of a capture, a small addition to `closure_capture`.
+- **C3: tasks.** Counts are taken under a lock, so they are right in tasks. What it
+  costs is measured there.
+
+Each milestone ends with the full suite, the ten testers with leaks reported, and
+the compile time of `drop_flags.own` (9.5 s with nothing cached), which may not grow by more than 5%.
+
+### Risks
+
+- **A count too few is a use after free,** where today there is only a leak. Each
+  place that gives a closure away must take one. Where the checker can't tell, it must
+  leave the closure alone, as now.
+- **What a hook writes is not seen by other hooks** (FV-69), so frees written there
+  need the counts written with them.
+- **Modes change once drops are written** (FV-69): whether a closure keeps a capture
+  must be asked at the same time by the code that takes the count and by the code that
+  gives it back.
+
+### Left out
+
+- **Cycles (C).** Counts can't free them. They need a closure that captures the
+  variable it is assigned to; a local `fn` that calls itself is not one, and is freed.
+  A warning would do, later.
+
+### To decide
+
+1. Is it worth doing? Suggested: C0 and C1 first, then look at the numbers. A is the
+   kind ordinary programs write (`compose`, `twice`).
+2. Should cycles warn? Suggested: not yet.
