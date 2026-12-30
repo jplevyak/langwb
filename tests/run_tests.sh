@@ -8804,8 +8804,95 @@ fld_q5|101 102 103 101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let
 fld_q6|101 106 107 106 107 105 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); let i = 0; while i < c { x.r = File(6); eat(x.r); x.r = File(7); eat(x.r); i = i + 1; }; x.r = File(5); 0 } fn main() { go(2); 0 }
 fld_q7|101 106 107 106 107 105 101 105 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); let i = 0; while i < c { x.r = File(6); eat(x.r); x.r = File(7); i = i + 1; }; x.r = File(5); 0 } fn main() { go(2); go(len(Nil)); 0 }
 OWN
+# FV-73, 74: a variable assigned while a field of it is moved out: what is left of its
+# old value is dropped, once, and a field another holder has is counted.
+while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+ren_a1|101 102 0|type B = B(r, n); fn main() { let x = B(File(1), 1); eat(x.r); x = B(File(2), 1); 0 }
+ren_a2|101 0|type B = B(r, n); fn main() { let x = B(File(1), 1); x = B(x.r, 2); 0 }
+ren_a3|101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } fn main() { go(1); 0 }
+ren_a4|101 102 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_a5|103 101 0|type B = B(r, n); fn main() { let x = B(File(1), File(3)); x = B(x.r, 2); 0 }
+ren_a6|101 109 102 103 0|type B = B(r, n, z); fn main() { let x = B(File(1), File(2), File(3)); eat(x.r); x.r = File(9); 0 }
+ren_a7|101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); x = if c > 0 { B(x.r, 2) } else { x }; 0 } fn main() { go(1); 0 }
+ren_a8|101 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); x = if c > 0 { B(x.r, 2) } else { B(File(2), 1) }; 0 } fn main() { go(1); go(0); 0 }
+ren_a9|101 0|type B = B(r, n); type C = C(b, k); fn main() { let x = C(B(File(1), 1), 1); x = C(x.b, 2); 0 }
+ren_b2|0|type B = B(r, n); fn go(c) { let x = B(Cons(1, Nil), st(1)); x = B(x.r, st(2)); eat(x.r); x = B(Nil, st(3)); 0 } fn main() { go(1); go(0); 0 }
+ren_b3|101 102 103 109 101 109 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); let i = 1; while i < c { i = i + 1; x = B(File(i), 1) }; x = B(File(9), 1); 0 } fn main() { go(3); go(0); 0 }
+ren_b4|101 102 103 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 1; while i < 3 { i = i + 1; eat(x.r); x = B(File(i), 1) }; 0 } fn main() { go(1); 0 }
+ren_b5|101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 1; while i < 9 { i = i + 1; x = B(x.r, i) }; 0 } fn main() { go(1); 0 }
+ren_b7|101 102 0|type B = B(r, n); fn go(x) { eat(x.r); x = B(File(2), 1); 0 } fn main() { go(B(File(1), 1)); 0 }
+ren_b8|101 102 101 102 0|type B = B(r, n); fn go(x, c) { if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } fn main() { go(B(File(1), 1), 0); go(B(File(1), 1), 1); 0 }
+ren_b9|101 0|type B = B(r, n); fn go(x) { x = B(x.r, 5); x } fn main() { let y = go(B(File(1), 1)); 0 }
+ren_c1|101 102 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let g = |k| { if k > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 }; g(c); 0 } fn main() { go(1); go(0); 0 }
+ren_c5|101 1 102 0|type B = B(r, n); drop B(r, n) { println(n) } fn main() { let x = B(File(1), 1); eat(x.r); x.r = File(2); 0 }
+ren_c6|101 102 102 0|type T = E | B(r, n); fn go(c) { let x = if c > 0 { B(File(1), 1) } else { E }; if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_c7|101 102 103 104 102 0|type T = P(r, n) | B(r, n); fn go(c) { let x = if c > 0 { B(File(1), 1) } else { P(File(3), File(4)) }; eat(x.r); x = B(File(2), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_d2|101 101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); x = B(x.r, { may(c)?; 2 }); 0 } fn main() { try { go(1)? } else { 0 }; try { go(0 - 1)? } else { 0 }; 0 }
+ren_d3|101 102 101 102 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); if c > 0 { eat(x.r) } else if c < 0 { eat(x) } else { 0 }; x = B(File(2), 1); 0 } fn main() { go(1); go(0); go(0 - 1); 0 }
+ren_d4|101 103 102 0|type B = B(r, n); fn main() { let x = B(File(1), 1); let y = x; x = B(File(2), 1); eat(y.r); y = B(File(3), 2); 0 }
+ren_d5|101 102 103 104 101 102 103 104 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); if c < 1 { eat(x.r) } else { 0 }; x.r = File(3); if c < 1 { eat(x.r) } else { 0 }; x = B(File(4), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_d6|0|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn main() { let x = B(M(1), 1); x = B(x.r, 2); match x { B(r, n) => fin(r) }; 0 }
+ren_d8|0|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn main() { let x = B(M(1), M(2)); x = B(x.r, x.n); match x { B(r, n) => { fin(r); fin(n) } }; 0 }
+ren_d9|102 101 0|type B = B(r, n); fn main() { let x = B(File(1), File(2)); x = B(x.n, x.r); 0 }
+ren_e1|101 102 0|type B = B(r, n); fn main() { let x = B(File(1), 1); let g = || { eat(x.r); x = B(File(2), 1); 0 }; g(); 0 }
+ren_e2|101 102 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); match c { 0 => eat(x.r), _ => 0 }; x = B(File(2), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_e3|101 101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let y = x; x = y; x = B({ let q = x.r; q }, 1); 0 } fn main() { go(1); go(0); 0 }
+ren_e4|101 103 102 0|fn go(k) { let l = Cons(File(1), Cons(File(2), Nil)); l = Cons(File(3), l.tail); l = l.tail; 0 } fn main() { go(1); 0 }
+ren_e5|101 102 0|fn go(k) { let l = Cons(File(1), Cons(File(2), Nil)); l = l.tail; 0 } fn main() { go(1); 0 }
+ren_e6|101 102 0|fn go(k) { let l = Cons(File(1), Cons(File(2), Nil)); while k > 0 { k = k - 1; l = Cons(l.head, l.tail) }; 0 } fn main() { go(3); 0 }
+ren_e7|101 102 101 102 101 0|type B = B(r, n); fn go(c, d) { let x = B(File(1), 1); if c > 0 { if d > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } else { 0 }; 0 } fn main() { go(1, 0); go(1, 1); go(0, 1); 0 }
+ren_e8|101 121 102 122 103 123 104 124 101 121 122 123 104 124 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 0; while i < 4 { i = i + 1; if i > c { eat(x.r); x.r = File(i) } else { 0 }; if i > 2 { eat(x.r) } else { 0 }; x = B(File(20 + i), i) }; 0 } fn main() { go(1); go(3); 0 }
+ren_e9|101 105 101 105 102 108 0|type B = B(r, n); fn up(x, c) { if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), 1); 0 } fn go(c) { let x = B(File(1), 1); let y = &mut x; if c > 0 { eat(y.r) } else { 0 }; y.r = File(5); 0 } fn main() { go(1); go(0); up(B(File(8), 1), 0); 0 }
+ren_f1|101 101 104 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let g = |k| x = if k > 0 { B(x.r, 2) } else { B(File(4), 1) }; g(c); 0 } fn main() { go(1); go(0); 0 }
+ren_f2|101 101 104 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); match c { 0 => x = if c + 1 > c { B(x.r, 2) } else { B(File(4), 1) }, _ => 0 }; 0 } fn main() { go(0); go(1); println(4 + 100); 0 }
+ren_f3|101 102 103 101 102 103 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 1; while i < 3 { i = i + 1; if c > 0 { eat(x.r) } else { 0 }; x = B(File(i), 1) }; 0 } fn main() { go(1); go(0); 0 }
+ren_f4|101 102 103 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 1; while i < 3 { i = i + 1; x = if i > c { B(File(i), 1) } else { B(x.r, i) } }; 0 } fn main() { go(1); 0 }
+ren_f5|103 104 102 101 0|type B = B(r, s, t, u); fn main() { let x = B(File(1), File(2), File(3), File(4)); x = B(x.s, x.r, 0, 0); 0 }
+ren_f7|102 101 103 109 0|type B = B(r, s, t); fn go(c) { let x = B(File(1), File(2), File(3)); if c < 1 { eat(x.s) } else { 0 }; x = B(File(9), 0, 0); 0 } fn main() { go(0); 0 }
+ren_f8|101 105 102 0|type B = B(r, n); type C = C(b, k); fn go(c) { let x = C(B(File(1), File(5)), 1); if c > 0 { drop(x.b) } else { 0 }; x = C(B(File(2), 1), 1); 0 } fn main() { go(1); 0 }
+ren_f9|101 105 102 101 105 102 0|type B = B(r, n); type C = C(b, k); fn go(c) { let x = C(B(File(1), File(5)), 1); if c > 0 { drop(x.b) } else { 0 }; x = C(B(File(2), 1), 1); 0 } fn main() { go(1); go(0); 0 }
+ren_g4|101 102 0|type B = B(r, n); fn main() { let x = B(File(1), st(1)); let s = x.n; eat(x.r); x = B(File(2), s); 0 }
+ren_g5|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), Cons(2, Nil)); let y = x; let z = x; x = B(x.r, 2); println(len(z.r)); 0 }
+ren_g6|101 104 102 0|type B = B(r, n); fn main() { let x = B(File(1), |k| k + 1); eat(x.r); x = B(File(4), |k| k + 2); eat(x.r); x = File(2); 0 }
+ren_g7|101 105 105 102 103 0|type B = B(r, n); fn main() { let f = File(3); let x = B(File(1), |k| f.k + k); eat(x.r); x = B(File(5), 0); println(105); eat(x.r); x = File(2); 0 }
+ren_h1|1 101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); if c > 0 { eat(x.r) } else { 0 }; x = B(File(2), x.n); 0 } fn main() { println(1); go(1); 0 }
+ren_h2|102 101 0|type B = B(r, n); fn sw(a, b) { B(b, a) } fn main() { let x = B(File(1), File(2)); x = sw(x.r, x.n); 0 }
+ren_h3|101 0|type B = B(r, n); fn go(b, i) { if i > 5 { b } else { b = B(b.r, i); go(b, i + 1) } } fn main() { let z = go(B(File(1), 0), 0); 0 }
+ren_h4|101 102 0|type T = E | B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); x = E; x = B(File(2), 1); 0 } fn main() { go(1); 0 }
+ren_h5|101 102 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); fn g(k) { eat(x.r); x = B(File(2), 1); 0 } g(1); 0 } fn main() { go(1); 0 }
+ren_h6|102 103 101 0|type B = B(r, n); fn go(c) { let x = B(File(1), 1); { let x = B(File(2), 1); eat(x.r); x = B(File(3), 1); 0 }; 0 } fn main() { go(1); 0 }
+ren_h7|101 102 101 102 0|type B = B(r, n); fn go(x) { let y = if x > 0 { let z = B(File(1), 1); if x > 1 { eat(z.r) } else { 0 }; z = B(File(2), 2); z } else { B(File(9), 1) }; 0 } fn main() { go(1); go(2); 0 }
+ren_h8|102 101 0|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn main() { let x = B(M(1), File(2)); x = B(x.r, File(1)); fin(x.r); x = B(0, x.n); 0 }
+ren_g5|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), Cons(2, Nil)); let y = x; let z = x; x = B(x.r, 2); println(len(z.r)); 0 }
+ren_g5b|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), Cons(2, Nil)); let z = x; x = B(x.r, 2); println(len(z.r)); 0 }
+ren_g5d|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), Cons(2, Nil)); let y = x; let z = x; x = B(Nil, 2); println(len(z.r)); 0 }
+ren_g5e|101 103 102 0|type B = B(r, n); fn main() { let x = B(File(1), 1); eat(x); x = { x = B(File(3), 1); B(File(2), 1) }; 0 }
+ren_g5f|3 0|fn main() { let x = Cons(1, Nil); let y = x; x = Cons(len(x), x); println(len(x) + len(y)); 0 }
+ren_g5g|1 2 0|type B = B(r, n); fn go(c) { let x = B(st(1), 1); let y = if c > 0 { x } else { B(st(3), 1) }; x = B(x.r, x.n + 1); println(y.n); println(x.n); 0 } fn main() { go(1); 0 }
+ren_k1|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; x = B(x.r, 2); println(len(z.r)); 0 }
+ren_k3|1 1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; x = B(x.r, 2); println(len(z.r)); println(len(x.r)); 0 }
+ren_k4|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; let q = x.r; x = B(Nil, 2); println(len(z.r)); 0 }
+ren_k6|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let w = x.r; x = B(Nil, 2); println(len(w)); 0 }
+ren_k8|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; x = B(x.r, 2); x = B(Nil, 3); println(len(z.r)); 0 }
+ren_l2|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; eat(x.r); x = B(Nil, 2); println(len(z.r)); 0 }
+ren_l3|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let z = x; let i = 0; while i < 3 { i = i + 1; x = B(x.r, i) }; println(len(z.r)); 0 }
+ren_l4|1 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), 7); let i = 0; while i < 3 { i = i + 1; x = B(x.r, i) }; println(len(x.r)); 0 }
+ren_l5|1 1 0|type B = B(r, n); fn go(c) { let x = B(Cons(1, Nil), 7); let z = if c > 0 { x } else { B(Cons(3, Nil), 2) }; x = B(x.r, 2); println(len(z.r)); 0 } fn main() { go(1); go(0); 0 }
+ren_l6|1 2 0|type B = B(r, n); fn main() { let x = B(Cons(1, Nil), Cons(1, Nil)); let y = B(Cons(1, Cons(2, Nil)), 0); x = B(x.n, 0); println(len(x.r)); let w = y; y = B(Nil, 1); println(len(w.r)); 0 }
+ren_n1|2 1 0|type B = B(r, n); fn go(c) { let x = B(Cons(1, Nil), 7); let z = x; if c > 0 { x = B(x.r, 2); 0 } else { 0 }; println(len(z.r) + len(x.r)); x = B(Nil, 0); println(len(z.r)); 0 } fn main() { go(1); 0 }
+ren_n2|1 1 0|type B = B(r, n); fn go(z, c) { let x = B(z.r, 7); z = B(Nil, 1); if c > 0 { eat(x.r) } else { 0 }; x = B(Cons(4, Nil), 1); println(len(x.r)); 0 } fn main() { go(B(Cons(1, Nil), 2), 1); go(B(Cons(1, Nil), 2), 0); 0 }
+ren_n3|1 0|type B = B(r, n); fn go(b, i) { if i > 5 { b } else { b = B(b.r, i); go(b, i + 1) } } fn main() { let y = B(Cons(1, Nil), 0); let w = y; let z = go(y, 0); println(len(w.r)); 0 }
+ren_n4|1 0|type B = B(r, n); type C = C(b, k); fn main() { let x = C(B(Cons(1, Nil), 1), 2); let y = x; x = C(x.b, 3); x = C(B(Nil, 0), 3); println(len(y.b.r)); 0 }
+ren_n5|1 1 0|type B = B(r, n); fn main() { let c = shared(B(Cons(1, Nil), 2)); let x = get(c); let q = x.r; x = B(Nil, 1); set(c, B(Nil, 3)); println(len(q)); let g = |k| { x = B(q, k); 0 }; g(1); println(len(x.r)); 0 }
+OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+ren_b6|is moved out, and the loop's next turn assigns it|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 0; while i < 2 { i = i + 1; x = B(File(i + 1), 1); eat(x.r) }; x = B(File(9), 2); 0 } fn main() { go(1); 0 }
+ren_c4|the drop of B would find it gone|type B = B(r, n); drop B(r, n) { println(n) } fn main() { let x = B(File(1), 1); eat(x.r); x = B(File(2), 1); 0 }
+ren_m1|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn go(c) { let x = B(M(1), 1); if c > 0 { fin(x.r) } else { 0 }; x = B(M(2), 2); match x { B(r, n) => fin(r) }; 0 } fn main() { go(1); go(len(Nil)); 0 }
+ren_m2|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn go(c) { let x = B(M(1), M(3)); fin(x.r); x = B(M(2), M(4)); match x { B(r, n) => { fin(r); fin(n) } }; 0 } fn main() { go(1); go(0); 0 }
+ren_c2|can't move 'x.r' while 'g' borrows 'x' mutably|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let g = |k| { x = B(File(2), 1); 0 }; eat(x.r); g(c); 0 } fn main() { go(1); 0 }
+ren_c3|is moved out and never put back|type B = B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); let g = |k| { x = B(File(2), 1); 0 }; g(c); 0 } fn main() { go(1); 0 }
 fld_must|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn go(c) { let x = B(M(1), 1); if c > 0 { fin(x.r) } else { 0 }; x.r = M(2); match x { B(r, n) => fin(r) }; 0 } fn main() { go(1); go(0); 0 }
 try_b1|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { scope { spawn { y = File(2); 0 } 0 } }; }
 try_b2|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { y = File(2); 0 }; }

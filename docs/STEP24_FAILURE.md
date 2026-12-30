@@ -799,14 +799,23 @@ Fixed after M6:
   holds them all. A field moved on every path (`replace`) needs none. Rule 13 missed
   it too: a must-use value lost this way is an error now.
 
-Open (FV-73, below, aside, nothing is freed too soon): closures that something else may hold still leak
-(FV-46), and so may the box of a variable they assign. §15 is a plan for them.
+- **FV-73: a value dropped twice.** A variable assigned while one of its fields was
+  moved out dropped its old value whole, the moved field too: `x = B(x.r, 2)`, or
+  `eat(x.r); x = B(File(2), 1)`. A list in the field went the same way, where rule 8
+  didn't share it. Now all but that field is dropped, and the old value's own memory
+  freed; a field moved on some paths only has FV-72's flag. Rule 13 refused
+  `x = B(x.r, 2)` with a must-use `x.r`, and no longer does. Two are errors: where
+  `B` has a `drop` of its own, which would find the field gone (put a value back
+  first; as Rust's E0509), and where a loop moves the field out after it assigns the
+  variable, so that the next turn would assign it (as for a field, FV-28).
+- **FV-74: a field moved out of a value that has another holder.** With `let z = x`
+  shared by rule 8, `x = B(x.r, 2)` moved the list out of `z`'s record too, which could
+  then read freed memory (`x = B(Nil, 3); println(len(z.r))`). Such a field is now
+  counted, as one a `match` takes is (FV-64). And `x`'s hold on its old value was
+  never let go of: a leak.
 
-**Open, FV-73: a value dropped twice.** A variable assigned while one of its fields is
-moved out drops its old value whole, the moved field too: `x = B(x.r, 2)`, or
-`eat(x.r); x = B(File(2), 1)`, with `x.r` a `File`. (Not if rule 8 shares the field:
-then the move was a copy.) At the end of `x`'s scope the same is an error, "moved out
-and never put back".
+Open: closures that something else may hold still leak (FV-46), and so may the box of a
+variable they assign. §15 is a plan for them. Nothing known is freed too soon.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
@@ -817,7 +826,8 @@ many small cases in a program. It found FV-47 to 55, and 57; it now compares str
 are often equal, and makes, joins and assigns closures of numbers. A case the checker refuses is
 left out; `--why` counts the reasons. It now also writes `try`s that give up, tasks,
 `lock`s, shared cells, and records that rule 8 shares; those found FV-62 to
-69, and 72. A case that is refused with "has no type" is reported (FV-71).
+69, and 72. It replaces variables whole with some of their fields moved out
+(FV-73). A case that is refused with "has no type" is reported (FV-71).
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in

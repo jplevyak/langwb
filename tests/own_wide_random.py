@@ -9,7 +9,8 @@ call (that makes it, passes it on, or returns a borrow), a branch, a block, a
 `match`, a closure or a copy; it goes to a `let`, an assignment, a field, an
 argument (read, written or kept), a new record, a `match`, a capture or a
 result. Some of it is in a `try` (which may give up, and put things back), a
-`scope`'s tasks or a `lock`, and some goes through shared cells. Two of the types,
+`scope`'s tasks or a `lock`, and some goes through shared cells. A variable is
+replaced whole, some of its fields moved out before or into the new value. Two of the types,
 `Pt` and `Strs`, are never written, so Own shares their values (rule 8). The generator doesn't know which cases Own must refuse: those with an
 error are left out, and the rest built again. What is left is run with freed
 memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), and as it is when nothing is freed
@@ -415,6 +416,45 @@ class Case:
         f, ft = self.r.choice([('r', 'R')] if t == 'B' else [('q', 'Q')] if t == 'P' else [('f', 'F'), ('s', 'S'), ('l', 'L')])
         return f'set{f}(&mut {v}, {self.own(env, ft, d - 1)})'
 
+    def renew(self, env, d):
+        """A variable replaced whole, some of its fields moved out (FV-73)."""
+        r = self.r
+        t = r.choice('RRBBP')
+        vs = self.vars(env, t, ('own',) if self.quiet else ('own', 'out'))
+        if not vs:
+            return self.stmt(env, d)
+        v = r.choice(vs)
+        fs = [(f, ft) for f, ft in FIELDS[t] if ft != 'N']
+        out = r.sample(fs, r.randint(1, len(fs)))
+        rest = [w for w in env if w is not v]  # (What else is written doesn't use it.)
+        s, kept = '', []
+        for f, ft in out:
+            x = f'{v[0]}.{f}'
+            k = r.choice(['kept', 'kept', 'eat', 'some', 'let'])
+            if k == 'kept':
+                kept.append(f)
+            elif k == 'let':
+                y = self.nm('x')
+                s += f'let {y} = {x}; '
+                rest.append([y, ft, 'own', False])
+                env.append(rest[-1])
+            else:
+                s += f'eat{ft}({x}); ' if k == 'eat' else f'if {self.cond()} {{ eat{ft}({x}) }} else {{ {self.num(rest, d - 1)} }}; '
+        if s and r.random() < .3:
+            s += self.stmt(list(rest), d - 1) + ' '
+        # (A shared value may be held by another variable: then it is still whole.)
+        new = lambda: f'{dict(R="Rec", B="Box", P="Pt")[t]}(' + ', '.join(
+            f'{v[0]}.{f}' if f in kept else '1' if ft == 'N' else self.own(rest, ft, d - 1) for f, ft in FIELDS[t]) + ')'
+        e = new()
+        k = r.random()
+        if k < .25:
+            e = f'if {self.cond()} {{ {e} }} else {{ {self.own(rest, t, d - 1)} }}'
+        elif k < .35:
+            e = f'id{t}({e})'
+        elif k < .45:
+            e = f'match c {{ 0 => {self.own(rest, t, d - 1)}, _ => {e} }}'
+        return f'{s}{v[0]} = {e};'
+
     def let(self, env, d):
         r = self.r
         t = r.choice(ALL)
@@ -446,10 +486,12 @@ class Case:
 
     def stmt(self, env, d):
         r = self.r
-        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw', 'cell', 'cell', 'try', 'lock', 'scope'] + ['fail', 'fail'] * self.fails)
+        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw', 'cell', 'cell', 'try', 'lock', 'scope', 'renew', 'renew'] + ['fail', 'fail'] * self.fails)
         t = r.choice(ALL)
         if k == 'let':
             return self.let(env, d)
+        if k == 'renew' and d > 0:
+            return self.renew(env, d)
         if k == 'cell':
             cs = [v for v in env if v[2] == 'cell']
             if cs:

@@ -75,7 +75,9 @@ fn main() {
 - **`replace(place, v)`** puts `v` in `place` and gives back the old value.
 - **A field can move out to be put back**: `s.items = Cons(x, s.items)` is
   fine (Own has no unwinding), but a field moved out and not put back
-  before its owner is used is an error. So it is through a `&mut` borrow or
+  before its owner is used is an error. Replacing the owner whole will do
+  too: `x = Node(x.next, 2)` drops what is left of the old `x` (but not if
+  its type has a `drop`, which would find the field gone). So it is through a `&mut` borrow or
   a `lock`'s variable; through a `&` borrow a field can't move. Only a
   variable's own field can: for one deeper in (`b.v.w`) use `replace`.
 
