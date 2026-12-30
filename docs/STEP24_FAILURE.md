@@ -853,14 +853,24 @@ Fixed after M6:
   it was given the facts of its contour of the same number, though a closure's contours are
   numbered on their own. Each contour now names those it makes
   (`FnContourInfo::made`).
-- **FV-80 (open): a string a closure drops is freed twice** where the same function also
-  makes one that drops a record, and one of the two is chosen:
-  `let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5)`.
+- **FV-80: a string a closure drops was freed twice,** where the function that makes the closure is
+  given a string by one call and a record by another:
+  `let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5)`. Such a function takes a
+  count of a string (FV-4). The mark for that is where the parameter is moved, here
+  in the closure, and checking the closure again cleared it, as in FV-77: only the
+  function's own check does now. Marks also name their function, so that a closure's
+  body does not take the count again. And a copy of the function for a string, whose
+  marks were kept, leaked it: its moves of such a parameter are moves there too.
+- **FV-81: a closure could take a variable unseen:** in
+  `let g = |k| { let f = |a| a + 1; drop(a); f(k) }` the check took `f`'s `a` for the
+  one `g` takes, so `a` was dropped again at its scope's end, and `a.k` after `g(0)`
+  read a dropped value with no error. A captured variable is no longer looked for in a function
+  that has a parameter of that name.
 
 Open: closures that something else may hold still leak (FV-46), and so may the box of a
 variable they assign. So does a list with no drop that a closure replaces, where another
 call of the same function gives one with a drop
-(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Of what is freed too soon, FV-80 is known.
+(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.

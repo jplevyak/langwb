@@ -1270,19 +1270,29 @@ for_syntax own_is_place => fn(e) =>
 # `u`, FN-41.)
 for_syntax own_retain_mark => fn(u) =>
   if (if own_counted_node(u) then true else own_shares(u)) then {
-    syntax_annotate(u, "own_retain", 1);
-    if syntax_is_identifier(u) then syntax_annotate(own_leaf(u), "own_retain", 1) else 0
+    # (2: what may be a record or a string, for `own_stay_moves`.)
+    let how = if own_owns_text(own_node_set(u, 0, "")) then 2 else 1 in {
+      syntax_annotate(u, "own_retain", how);
+      if syntax_is_identifier(u) then syntax_annotate(own_leaf(u), "own_retain", how) else 0
+    }
   } else 0;
 # FV-4: `n`'s moves of what may be a record or a string, written as moves,
 # stay so in the copies made of this code later, where it may be only a
 # string: the drops written with them are for that.
-for_syntax own_stay_moves => fn(n) => {
-  if (if syntax_property(n, "own_retain") == 0 then false else own_owns_text(own_node_set(n, 0, ""))) then own_unmark(n, "own_retain") else 0;
-  own_stay_moves_from(n, 0);
+# (`ids`: the parameters the function took a count for: a copy of this code for a
+# string has that count too. A variable of its own is counted there as a string is.)
+for_syntax own_stay_moves => fn(n, ids) => {
+  if (if syntax_property(n, "own_retain") == 0 then false
+      else if own_owns_text(own_node_set(n, 0, "")) then true
+      else if syntax_property(n, "own_retain") != 2 then false
+      else (let u = own_unwrap(n) in if syntax_is_identifier(u) then own_among(ids, u) else false)) then own_unmark(n, "own_retain") else 0;
+  own_stay_moves_from(n, 0, ids);
   n
 };
-for_syntax own_stay_moves_from => fn(n, i) =>
-  if i >= syntax_child_count(n) then 0 else { own_stay_moves(syntax_child(n, i)); own_stay_moves_from(n, i + 1) };
+for_syntax own_stay_moves_from => fn(n, i, ids) =>
+  if i >= syntax_child_count(n) then 0 else { own_stay_moves(syntax_child(n, i), ids); own_stay_moves_from(n, i + 1, ids) };
+for_syntax own_mparam_ids => fn(n, names, fid) =>
+  if string_length(names) == 0 then [] else cons(own_find_mparam(n, own_first(names, " "), fid), own_mparam_ids(n, own_rest(names, " "), fid));
 for_syntax own_retain_wrap => fn(orig, x) =>
   if syntax_property(orig, "own_retain") == 0 then x
   else if own_counted_node(orig) == false then x
@@ -4024,24 +4034,27 @@ for_syntax own_cparams_mark => fn(lam, body, ps, m) =>
     if (if own_nth(m, 1) != 0 then false else if own_is_borrow_entry(m) then false
         else if own_among(ps, own_nth(m, 0)) == false then false
         else if own_block_of(body) == 0 then false
+        # (What may be a record or a string is `own_mparams_mark`'s, in every copy.)
+        else if own_owns_text(own_node_set(own_nth(m, 2), 0, "")) then false
         else syntax_property(own_nth(m, 2), "own_retain") != 0) then {
-      syntax_annotate(own_nth(m, 2), "own_cparam", 1);
-      syntax_annotate(own_block_of(body), "own_cparams", 1)
+      syntax_annotate(own_nth(m, 2), "own_cparam", analysis_function_id(lam));
+      syntax_annotate(own_block_of(body), "own_cparams", analysis_function_id(lam))
     } else 0;
     own_cparams_mark(lam, body, ps, own_skip(m))
   };
-# The parameters marked so whose values are counted ("a b").
-for_syntax own_cparam_names => fn(n, acc) =>
+# The parameters marked so (of function `fid`, or 0: any) whose values are counted ("a b").
+for_syntax own_cparam_names => fn(n, fid, acc) =>
   if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
     (if syntax_property(n, "own_cparam") == 0 then acc
+     else if (if fid == 0 then false else syntax_property(n, "own_cparam") != fid) then acc
      else if own_has_word(acc, syntax_text(n), " ") then acc
      else if own_counted_node(n) == false then acc
      else if string_length(acc) == 0 then syntax_text(n)
      else cat3(acc, " ", syntax_text(n)))
-  else own_cparam_names_from(n, 0, acc);
-for_syntax own_cparam_names_from => fn(n, i, acc) =>
+  else own_cparam_names_from(n, 0, fid, acc);
+for_syntax own_cparam_names_from => fn(n, i, fid, acc) =>
   if i >= syntax_child_count(n) then acc
-  else own_cparam_names_from(n, i + 1, own_cparam_names(syntax_child(n, i), acc));
+  else own_cparam_names_from(n, i + 1, fid, own_cparam_names(syntax_child(n, i), fid, acc));
 for_syntax own_cparams_wrap => fn(names, at, body) =>
   if string_length(names) == 0 then body
   else syntax_template("expr", "{ let __r__ = { $1 }; $2; __r__ }",
@@ -4694,7 +4707,7 @@ for_syntax own_f_moved => fn(u) =>
   else 0;
 # FV-4: the parameters moved that may hold a record or a lent string: the
 # function takes a count of a string, and then owns what it has either way.
-for_syntax own_mparams_mark => fn(body, ps, m) =>
+for_syntax own_mparams_mark => fn(body, ps, m, fid) =>
   if is_nil(m) != 0 then 0
   else {
     let id = own_nth(m, 0) in
@@ -4708,25 +4721,27 @@ for_syntax own_mparams_mark => fn(body, ps, m) =>
       # seems to hold here: a copy that never uses it isn't in its type.)
       syntax_annotate(own_nth(m, 2), "own_mparam", if own_flagged_param(m) then 7
                                                    else own_mparam_kinds(own_node_set(own_nth(m, 2), 0, "")));
-      if own_block_of(body) == 0 then 0 else { syntax_annotate(own_block_of(body), "own_mparams", 1); 0 }
+      syntax_annotate(own_nth(m, 2), "own_mparam_of", fid);
+      if own_block_of(body) == 0 then 0 else { syntax_annotate(own_block_of(body), "own_mparams", fid); 0 }
     } else 0;
-    own_mparams_mark(body, ps, own_skip(m))
+    own_mparams_mark(body, ps, own_skip(m), fid)
   };
 for_syntax own_flagged_param => fn(m) =>
   let s = own_dflag_site(m) in if s == 0 then false else syntax_property(s, "own_dparam") != 0;
-for_syntax own_mparam_names => fn(n, acc) =>
+for_syntax own_mparam_names => fn(n, fid, acc) =>
   if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
-    (if syntax_property(n, "own_mparam") == 0 then acc
+    (if own_is_mparam(n, fid) == false then acc
      else if own_has_word(acc, syntax_text(n), " ") then acc
      else if string_length(acc) == 0 then syntax_text(n)
      else cat3(acc, " ", syntax_text(n)))
-  else own_mparam_names_from(n, 0, acc);
-for_syntax own_mparam_names_from => fn(n, i, acc) =>
+  else own_mparam_names_from(n, 0, fid, acc);
+for_syntax own_mparam_names_from => fn(n, i, fid, acc) =>
   if i >= syntax_child_count(n) then acc
-  else own_mparam_names_from(n, i + 1, own_mparam_names(syntax_child(n, i), acc));
-for_syntax own_mparams_wrap => fn(names, at, body) =>
+  else own_mparam_names_from(n, i + 1, fid, own_mparam_names(syntax_child(n, i), fid, acc));
+for_syntax own_is_mparam => fn(n, fid) => if syntax_property(n, "own_mparam") == 0 then false else syntax_property(n, "own_mparam_of") == fid;
+for_syntax own_mparams_wrap => fn(names, at, body, fid) =>
   if string_length(names) == 0 then body
-  else syntax_template("expr", "{ $1; $2 }", own_mparam_take(at, own_first(names, " ")), own_mparams_wrap(own_rest(names, " "), at, body));
+  else syntax_template("expr", "{ $1; $2 }", own_mparam_take(at, own_first(names, " "), fid), own_mparams_wrap(own_rest(names, " "), at, body, fid));
 for_syntax own_mparam_kinds => fn(set) =>
   (if own_has_word(set, "string", " ") then 1 else 0) + (if own_any_ctor(set, "OwnCell") then 2 else 0)
     + (if own_any_ctor(set, "OwnMutex") then 4 else 0);
@@ -4734,8 +4749,8 @@ for_syntax own_any_ctor => fn(set, ctor) =>
   if string_length(set) == 0 then false
   else if string_equal(own_ctor_of(own_first(set, " ")), ctor) then true
   else own_any_ctor(own_rest(set, " "), ctor);
-for_syntax own_mparam_take => fn(at, name) =>
-  let k = syntax_property(own_find_mparam(at, name), "own_mparam") in
+for_syntax own_mparam_take => fn(at, name, fid) =>
+  let k = syntax_property(own_find_mparam(at, name, fid), "own_mparam") in
   let take = "{ own_rt_retain(__v__) } else { " in
   syntax_replace(
     syntax_parse("expr", cat3(cat3(if k == 1 then "if value_is_string(__v__) " else if k == 3 then "if value_is_string(__v__) "
@@ -4743,13 +4758,13 @@ for_syntax own_mparam_take => fn(at, name) =>
                                    take, if (if k == 2 then true else if k == 3 then true else if k == 6 then true else k == 7) then "if variant_matches(__v__, \"OwnCell\") " else "if false "),
                               take, cat3(if k >= 4 then "if variant_matches(__v__, \"OwnMutex\") " else "if false ", take, "0 } } }"))),
     "__v__", syntax_identifier_like(at, name));
-for_syntax own_find_mparam => fn(n, name) =>
+for_syntax own_find_mparam => fn(n, name, fid) =>
   if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
-    (if (if syntax_property(n, "own_mparam") == 0 then false else syntax_text_is(n, name)) then n else 0)
-  else own_find_mparam_from(n, 0, name);
-for_syntax own_find_mparam_from => fn(n, i, name) =>
+    (if (if own_is_mparam(n, fid) then syntax_text_is(n, name) else false) then n else 0)
+  else own_find_mparam_from(n, 0, name, fid);
+for_syntax own_find_mparam_from => fn(n, i, name, fid) =>
   if i >= syntax_child_count(n) then 0
-  else let f = own_find_mparam(syntax_child(n, i), name) in if f != 0 then f else own_find_mparam_from(n, i + 1, name);
+  else let f = own_find_mparam(syntax_child(n, i), name, fid) in if f != 0 then f else own_find_mparam_from(n, i + 1, name, fid);
 for_syntax own_among => fn(ids, id) =>
   if is_nil(ids) != 0 then false
   else if syntax_free_identifiers_equal(head(ids), id) then true
@@ -5774,10 +5789,19 @@ for_syntax own_capture_named => fn(lam, i) =>
   if u != 0 then u else own_find_free(syntax_core_child(lam, "body"), name);
 # (In an arm of a `match` the name has the macro's scopes, so `syntax_text_is`
 # says no: by its text, where nothing binds it again, FV-55.)
+# FV-81: nor in a function inside that has a parameter, or is itself, so named.
+for_syntax own_binds_inside => fn(n, name) =>
+  if (if syntax_core_form_is(n, "lambda") then true else syntax_core_form_is(n, "letrec")) then own_has_name(syntax_core_child(n, "bind"), name) else false;
+for_syntax own_has_name => fn(n, name) =>
+  if syntax_child_count(n) == 0 then (if syntax_is_identifier(n) then string_equal(syntax_text(n), name) else false)
+  else own_has_name_from(n, 0, name);
+for_syntax own_has_name_from => fn(n, i, name) =>
+  if i >= syntax_child_count(n) then false else if own_has_name(syntax_child(n, i), name) then true else own_has_name_from(n, i + 1, name);
 for_syntax own_binds_name => fn(n, name) =>
   if syntax_core_form_is(n, "let") then string_equal(syntax_text(own_unwrap(syntax_core_child(n, "bind"))), name) else false;
 for_syntax own_find_free => fn(n, name) =>
   if syntax_is_identifier(n) then (if string_equal(syntax_text(n), name) then n else 0)
+  else if own_binds_inside(n, name) then 0
   else if own_binds_name(n, name) then own_find_free(syntax_core_child(n, "rhs"), name)
   else own_find_free_from(n, 0, name);
 for_syntax own_find_free_from => fn(n, i, name) =>
@@ -5788,6 +5812,7 @@ for_syntax own_find_free_from => fn(n, i, name) =>
 # (A use of it that is not an assignment's left side, which has no type.)
 for_syntax own_find_read => fn(n, name) =>
   if syntax_is_identifier(n) then (if string_equal(syntax_text(n), name) then n else 0)
+  else if own_binds_inside(n, name) then 0
   else if (if syntax_core_form_is(n, "assign") then string_equal(syntax_text(own_unwrap(syntax_core_child(n, "lhs"))), name) else own_binds_name(n, name))
   then own_find_read(syntax_core_child(n, "rhs"), name)
   else own_find_read_from(n, 0, name);
@@ -7100,14 +7125,23 @@ for_syntax own_other_part_needs_drop => fn(t, f, k) =>
 # and check the copy, where fewer paths are left: the marks for drop flags
 # are made again (Step 22 M3).
 for_syntax own_unflag => fn(n) => {
-  own_unmark(n, "own_dflag"); own_unmark(n, "own_dset"); own_unmark(n, "own_dparam"); own_unmark(n, "own_dparams"); own_unmark(n, "own_mparam"); own_unmark(n, "own_mparams");
-  own_unmark(n, "own_cparam"); own_unmark(n, "own_cparams"); own_unmark(n, "own_retain");
+  own_unmark(n, "own_dflag"); own_unmark(n, "own_dset"); own_unmark(n, "own_dparam"); own_unmark(n, "own_dparams"); own_unmark(n, "own_mparams");
+  own_unmark(n, "own_cparams"); own_unmark(n, "own_retain");
   own_unmark(n, "own_drop"); own_unmark(n, "own_cstore"); own_unmark(n, "own_ff"); own_unmark(n, "own_ffs"); own_unmark(n, "own_ff_own"); own_unmark(n, "own_ffp"); own_unmark(n, "own_ff_reset");
   if syntax_core_form_is(n, "let") then { own_unmark(n, "own_undo"); own_unmark(n, "own_cdrop"); own_unmark(n, "own_wild_flag") } else 0;
   if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dclosure"); own_unmark(n, "own_dneeds"); own_af_clear(n, 0) } else 0;
   if syntax_core_form_is(n, "lambda") then own_unflag_captures(own_unwrap(n), syntax_core_child(own_unwrap(n), "body"))
   else own_unflag_from(n, 0)
 };
+# FV-80: where a parameter is moved may be in a closure, checked after the function: only
+# the function's own check clears the mark there.
+for_syntax own_unflag_params => fn(n, ps) =>
+  if (if syntax_core_form_is(n, "ident") then true else syntax_is_identifier(n)) then
+    (if (if syntax_property(n, "own_mparam") != 0 then true else syntax_property(n, "own_cparam") != 0) == false then 0
+     else if own_among(ps, n) then { own_unmark(n, "own_mparam"); own_unmark(n, "own_cparam") } else 0)
+  else own_unflag_params_from(n, 0, ps);
+for_syntax own_unflag_params_from => fn(n, i, ps) =>
+  if i >= syntax_child_count(n) then 0 else { own_unflag_params(syntax_child(n, i), ps); own_unflag_params_from(n, i + 1, ps) };
 for_syntax own_unmark => fn(n, key) => if syntax_property(n, key) == 0 then 0 else { syntax_annotate(n, key, 0); 0 };
 for_syntax own_unflag_from => fn(n, i) =>
   if i >= syntax_child_count(n) then 0 else { own_unflag(syntax_child(n, i)); own_unflag_from(n, i + 1) };
@@ -7132,7 +7166,7 @@ check core lambda =>
       syntax_warning(lam, "Own can't fully check this: nothing calls it, so the analysis never reached it");
       own_quiet_lambdas(body, 0)
     } else 0;
-    if syntax_property(lam, "own_seen") == 0 then { syntax_annotate(lam, "own_seen", 1); 0 } else own_unflag(body);
+    if syntax_property(lam, "own_seen") == 0 then { syntax_annotate(lam, "own_seen", 1); 0 } else { own_unflag(body); own_unflag_params(body, ps) };
     own_tmp_scan(body);
     own_pflags_clear(lam, 0);
     own_mv_mark_lambda(lam, body, ps);
@@ -7152,7 +7186,7 @@ check core lambda =>
       own_dassign_params(lam, body, ps, m);
       own_dcl_left(lam, body, 0, own_capture_count(lam), m);
       own_cparams_mark(lam, body, ps, m);
-      own_mparams_mark(body, ps, m);
+      own_mparams_mark(body, ps, m, analysis_function_id(lam));
       (let any = own_bparams_mark(body, ps, analysis_function_id(lam)) in
        let at = own_block_of(body) in if at == 0 then 0 else if any then { syntax_annotate(at, "own_bparams", analysis_function_id(lam)); 0 } else own_unmark(at, "own_bparams"));
       own_fields_left(m)
@@ -7250,7 +7284,7 @@ for_syntax own_let_expand => fn(n) =>
                                       b, rhs, flags(body), dropped("end")), "__D__", own_dflag_var(b, name))
      else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; $4; __r__ }", b, rhs, flags(body), dropped(if string_equal(name, "__m__") then "rest" else "end")))
   else if (if syntax_property(n, "own_cdrop") == 0 then false else own_owns_text(own_node_set(rhs, 0, ""))) then
-    own_stay_moves(syntax_set_property(n, "own_cdrop", 0))
+    own_stay_moves(syntax_set_property(n, "own_cdrop", 0), [])
   else if syntax_property(n, "own_drop") == 0 then
     (if mv == 0 then n else syntax_template("expr", "{ let $1 = $2; $3 }", b, rhs, flags(body)))
   else if syntax_property(n, "own_drop") >= 1000 then
@@ -7390,9 +7424,11 @@ analysis_form_macro block =>
   else
   let roots = own_tmp_roots(n, []) in
   if syntax_property(n, "own_mparams") != 0 then
-    own_mparams_wrap(own_mparam_names(n, ""), n, own_stay_moves(syntax_set_property(n, "own_mparams", 0)))
+    (let fid = syntax_property(n, "own_mparams") in
+     let names = own_mparam_names(n, fid, "") in
+     own_mparams_wrap(names, n, own_stay_moves(syntax_set_property(n, "own_mparams", 0), own_mparam_ids(n, names, fid)), fid))
   else if syntax_property(n, "own_cparams") != 0 then
-    own_cparams_wrap(own_cparam_names(n, ""), n, syntax_set_property(n, "own_cparams", 0))
+    own_cparams_wrap(own_cparam_names(n, syntax_property(n, "own_cparams"), ""), n, syntax_set_property(n, "own_cparams", 0))
   else if is_nil(roots) == 0 then own_tmp_block(n, roots)
   else if syntax_property(n, "own_ffs") != 0 then
     own_ff_wrap(n, syntax_property(n, "own_ffs"), syntax_property(n, "own_ffe"), syntax_set_property(n, "own_ffs", 0))
@@ -7446,7 +7482,7 @@ for_syntax own_dparams_wrap => fn(names, at, body) =>
                       own_dparams_wrap(own_rest(names, " "), at, body),
                       syntax_int64(syntax_property(at, cat3("own_dinit_", name, ""))),
                       # (A counted one's moves were copies: `own_cparams` drops it.)
-                      if own_has_word(own_cparam_names(at, ""), name, " ") then syntax_parse("expr", "0")
+                      if own_has_word(own_cparam_names(at, 0, ""), name, " ") then syntax_parse("expr", "0")
                       else (let x = syntax_identifier_like(at, name) in own_drop_of(x, own_must_param(at, name, x), "path", 0))),
       "__D__", own_dflag_var(at, name));
 for_syntax own_mv_declare => fn(names, at, body) =>

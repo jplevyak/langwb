@@ -7471,6 +7471,7 @@ expect_eval "constructor_field_name" \
 expect_stdout "s24_unreached_parts" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { h.n = 1; f(t); 0 } } } fn main() { println(1); 0 }')" "$(printf '1\n0')"
 expect_stdout "s24_unreached_arm" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { h.n = 1; f(t); 0 } } } fn main() { let l = End; f(&mut l); println(2); 0 }')" "$(printf '2\n0')"
 expect_error "s24_unreached_same_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l.h = A("z", 1); h.n = 1; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l.h' while 'h' borrows it mutably (rule 4)"
+expect_error "s24_own_name_taken" "$(printf '#lang own\n%s\n%s' 'type File = File(k); drop File(k) { println(100 + k) }' 'fn main() { let a = File(3); let g = |k| { let f = |a| a + 1; drop(a); f(k) }; println(g(0)); println(a.k); 0 }')" "3:102: error: 'a' was moved into the closure at 3:37"
 expect_error "s24_unreached_whole_bad" "$(printf '#lang own\n%s\n%s' "$FV12_TYPES" 'fn f(l) { match &mut l { End => 0, R(h, t) => { l = End; f(t); 0 } } } fn main() { println(1); 0 }')" "3:48: error: can't assign to 'l' while 't' borrows 'l.t' mutably (rule 4)"
 # FV-16: a move in code that never runs, of a parameter the code that runs only
 # reads, is no error. FV-17: what only such code keeps is still dropped once.
@@ -8890,6 +8891,8 @@ OWN
 # FV-77: a closure assigns a variable outside, in a function called twice (`need_`).
 # FV-78: closures of one function that hold different ones, at one call (`s24_one_maker_`, below).
 # FV-79: and that keep values with different drops (`own_drop_`).
+# FV-80: a closure that keeps a string or a record (`kept_text_`).
+# FV-81: a function in a closure has a parameter named as what the closure takes (`own_name_`).
 while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
 alias_b1|101 0|type O = N | Sm(v); fn f(x, c) { if c > 1 { N } else { let y = x; if c > 0 { N } else { Sm(y) } } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
 alias_b2|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
@@ -8933,6 +8936,24 @@ own_drop_s4|103 11 204 7 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a
 own_drop_s5|103 11 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(8) } fn main() { println(go(1)); 0 }
 own_drop_s6|204 12 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(8) } fn main() { println(go(len(Nil))); 0 }
 own_drop_s7|103 11 204 12 0|type G = G(k); drop G(k) { println(200 + k) } fn go(c) { let g = if c > 0 { let a = File(3); |k| { let r = k + a.k; drop(a); r } } else { let b = G(4); |k| { let r = k + b.k; drop(b); r } }; g(8) } fn main() { println(go(1)); println(go(len(Nil))); 0 }
+kept_text_q9|103 11 5 0|fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(if c > 0 { 11 } else { 5 }) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_b1|5 5 0|fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(Cons(1, Nil)) } else { kp(st(4)) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_b7|7 6 0|fn kp(a) { |k| { drop(a); k } } fn main() { let g = kp(Cons(1, Nil)); let h = kp(st(4)); println(g(7)); println(h(6)); 0 }
+kept_text_c1|103 5 5 0|fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_c2|103 5 5 0|fn go(c) { let a = if c > 0 { File(3) } else { st(4) }; let g = |k| { drop(a); k }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_d1|103 5 5 0|fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5) } fn lp(n) { if n < 0 { 0 } else { println(go(n)); lp(n - 1) } } fn main() { lp(1) }
+kept_text_d2|2 2 0|fn kp(a) { |k| { drop(a); k } } fn go(c) { let s = st(4); let g = if c > 0 { kp(Cons(1, Nil)) } else { kp(s) }; g(len(Nil) + 2) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_d7|3 13 0|fn sh(a, c) { let g = |k| { drop(a); k }; if c > 0 { g(3) } else { g(13) } } fn main() { println(sh(Cons(1, Nil), 1)); println(sh(st(3), 0)); 0 }
+kept_text_d9|5 5 0|fn kp(a) { |k| { let h = |j| { drop(a); j }; h(k) } } fn go(c) { let g = if c > 0 { kp(Cons(1, Nil)) } else { kp(st(4)) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_d10|103 5 5 0|fn kp(a) { |k| { let h = |j| { drop(a); j }; h(k) } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_d12|103 5 5 0|fn kp(x) { let a = x; |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_e2|4 2 0|fn kp(a) { |k| { let b = Cons(k, a); len(b) } } fn go(c) { let l = Cons(1, Nil); let g = if c > 0 { kp(Cons(2, Cons(3, l))) } else { kp(l) }; g(5) } fn main() { println(go(1)); println(go(0)); 0 }
+kept_text_e4|5 6 0|fn kp(a, b) { |k| { drop(a); drop(b); k } } fn go(c) { let g = if c > 0 { kp(Cons(1, Nil), st(1)) } else { kp(st(4), Cons(1, Nil)) }; g(5 + c) } fn main() { println(go(0)); println(go(1)); 0 }
+kept_text_e5|103 5 6 0|fn kp(a, b) { |k| { drop(b); drop(a); k } } fn go(c) { let g = if c > 0 { kp(Cons(1, Nil), st(1)) } else { kp(st(4), File(3)) }; g(5 + c) } fn main() { println(go(0)); println(go(1)); 0 }
+kept_text_e8|5 5 0|fn kp(a) { |k| { drop(a); k } } fn go(c, b) { let g = if c > 0 { kp(b) } else { kp(st(4)) }; g(5) } fn main() { let l = Cons(1, Nil); println(go(1, l)); println(go(0, l)); 0 }
+own_name_f1|103 1 0|fn main() { let a = File(3); let g = |k| { let f = |a| a + 1; drop(a); f(k) }; println(g(0)); 0 }
+own_name_f2|4 103 0|fn main() { let a = File(3); let g = |k| { let f = |a| a + 1; f(k) + a.k }; println(g(0)); drop(a); 0 }
+own_name_f3|1 1 0|fn kp(a) { |k| { let f = |a| a + 1; drop(a); f(k) } } fn go(c) { let g = if c > 0 { kp(Cons(1, Nil)) } else { kp(st(4)) }; g(0) } fn main() { println(go(1)); println(go(0)); 0 }
 OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
