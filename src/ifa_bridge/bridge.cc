@@ -4857,6 +4857,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   std::set<std::string> targets;  // Step 14 A1
   bool any_pure_call = false, any_impure_call = false;  // Step 14 A4
   struct ContourAccum {
+    const void *id = nullptr;
     bool impure_call = false;
     std::vector<int> arg_modes;  // Step 17 M0
     std::vector<std::string> arg_mode_reasons;
@@ -4912,6 +4913,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         auto [it, inserted] = es_slot.emplace(es, contour_accums.size());
         if (inserted) contour_accums.emplace_back();
         slot = it->second;
+        contour_accums[slot].id = es;
       } else {
         slot = contour_accums.size();
         contour_accums.emplace_back();
@@ -5336,6 +5338,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   attr.contours.reserve(contour_accums.size());
   for (auto &ca : contour_accums) {
     ContourAttr out_ca;
+    out_ca.id = ca.id;
     out_ca.type_names.assign(ca.types.begin(), ca.types.end());
     out_ca.field_names = std::move(ca.fields);
     out_ca.is_monomorphic = (out_ca.type_names.size() == 1);
@@ -5528,13 +5531,15 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                     for (Sym *m : v->type->has) members.push_back(m);
                   else if (v->type)
                     members.push_back(v->type);
-                  std::vector<std::pair<Fun *, bool>> plains, closures;  // (function, written at id)
+                  std::vector<std::pair<Fun *, bool>> plains;  // (function, written at id)
+                  std::vector<std::pair<Sym *, bool>> closures;  // (closure type, its function is)
                   bool any = false, all = true;
                   for (Sym *m : members) {
                     Fun *g = member_fun(m);
                     if (!g) { all = false; continue; }
                     bool hit = fun_origin_id(g) == id;
-                    (m->fun ? plains : closures).push_back({g, hit});
+                    if (m->fun) plains.push_back({g, hit});
+                    else closures.push_back({m, hit});
                     if (hit) any = true;
                     else all = false;
                   }
@@ -5567,10 +5572,9 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                     in.push_back({llvm::ConstantInt::get(i1, 0), Builder->GetInsertBlock()});
                     Builder->SetInsertPoint(load);
                     llvm::Value *fn = Builder->CreateLoad(ptr_ty, val, "cis.fn");
-                    for (auto &[g, hit] : closures) {
+                    for (auto &[ct, hit] : closures) {
                       if (!hit) continue;
-                      llvm::Function *lf = g->cg_string ? TheModule->getFunction(g->cg_string) : nullptr;
-                      if (lf) r = Builder->CreateOr(r, Builder->CreateICmpEQ(fn, lf));
+                      if (llvm::Value *id = closure_identity_token(ct)) r = Builder->CreateOr(r, Builder->CreateICmpEQ(fn, id));
                     }
                   }
                   Builder->CreateBr(done);
@@ -6946,9 +6950,46 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   // Capture per-function contours and call-site -> contour edges across ALL
   // IFA-cloned Fun instances sharing this lambda's canonical Sym name (in the
   // exact same `pdb->fa->funs` x `f->ess` order as `extract_sym_attr`).
+  auto contours_of = [&](Sym *fn, std::vector<EntrySet *> &out) {
+    for (Fun *f : pdb->fa->funs)
+      if (f && f->sym && (f->sym == fn || (fn->name && f->sym->name == fn->name)))
+        for (EntrySet *es : f->ess) if (es) out.push_back(es);
+  };
+  // A contour with those of the functions written in it that it makes or calls.
+  auto made_by = [&](EntrySet *es, const std::vector<EntrySet *> &nested) {
+    std::set<const void *> made{es};
+    for (bool more = true; more;) {
+      more = false;
+      for (EntrySet *n : nested) {
+        if (made.count(n)) continue;
+        for (AEdge *e : n->edges) {
+          if (!e) continue;
+          AVar *def = e->closure && e->closure->defs.n == 1 ? e->closure->defs[0] : nullptr;
+          const void *by = def && def->contour_is_entry_set ? def->contour : e->from;
+          if (!made.count(by)) continue;
+          made.insert(n);
+          more = true;
+          break;
+        }
+      }
+    }
+    return made;
+  };
   for (const auto &[fn_node_id, fn_rec] : fn_syms) {
     if (!fn_rec.fn_sym) continue;
     FnContourInfo info;
+    std::vector<EntrySet *> own, nested;
+    contours_of(fn_rec.fn_sym, own);
+    if (auto it = fn_lambda_nodes().find(fn_rec.fn_sym); own.size() > 1 && it != fn_lambda_nodes().end()) {
+      auto walk = [&](auto &&self, const syntax::SyntaxObj *n) -> void {
+        if (!n) return;
+        if (n->node_id != fn_node_id)
+          if (auto in = fn_syms.find(n->node_id); in != fn_syms.end() && in->second.fn_sym && in->second.fn_sym != fn_rec.fn_sym)
+            contours_of(in->second.fn_sym, nested);
+        for (const syntax::SyntaxObj *c : n->children) self(self, c);
+      };
+      walk(walk, it->second);
+    }
     info.fn_node_id = fn_node_id;
     info.param_node_ids = fn_rec.param_node_ids;
     std::set<std::pair<uint64_t, int>> seen_calls;
@@ -6961,6 +7002,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       for (int ci = 0; ci < f->ess.n; ++ci) {
         EntrySet *es = f->ess[ci];
         if (!es) continue;
+        info.made.push_back(made_by(es, nested));
         for (AEdge *e : es->edges) {
           if (!e || !e->pnode || e->pnode->lvals.n == 0 || !e->pnode->lvals[0]) continue;
           Sym *res_sym = e->pnode->lvals[0]->sym;

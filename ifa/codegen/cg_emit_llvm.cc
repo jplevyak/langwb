@@ -958,6 +958,21 @@ static llvm::Value *fun_identity_token(Sym *f) {
   return new llvm::GlobalVariable(*TheModule, i8, true, llvm::GlobalValue::PrivateLinkage,
                                   llvm::ConstantInt::get(i8, 0), name);
 }
+// What slot 0 of a closure of type `ct` holds (llvm_internal.h).
+static llvm::Value *closure_slot0_token(Sym *ct) {
+  if (!closure_function_shared(ct)) {
+    Sym *h0 = ct->has[0];
+    Sym *f = !h0 ? nullptr : h0->fun ? h0 : h0->type && h0->type->fun ? h0->type : nullptr;
+    return f ? fun_identity_token(cg_value_fun(f->fun)->sym) : nullptr;
+  }
+  char name[64];
+  snprintf(name, sizeof(name), "_CG_cloid_%d", ct->id);
+  if (llvm::GlobalVariable *gv = TheModule->getGlobalVariable(name, true)) return gv;
+  llvm::Type *i8 = llvm::Type::getInt8Ty(*TheContext);
+  // (Not a constant: two of those may be made one.)
+  return new llvm::GlobalVariable(*TheModule, i8, false, llvm::GlobalValue::PrivateLinkage,
+                                  llvm::ConstantInt::get(i8, 0), name);
+}
 
 // The allocator generated code calls (ifa.h, ifa_cg_set_allocator): GC_malloc
 // unless the front end names its own, called with the object's kind when
@@ -3392,6 +3407,7 @@ bool emit_send_make(EmitCtx &ctx, PNode *pn) {
     put_result(ctx, dst_var, res);
     for (unsigned i = 3; i < (unsigned)pn->rvals.n && i - 3 < st->getNumElements(); i++) {
       llvm::Value *part = pn->rvals.v[i] ? value_for_var(ctx, pn->rvals.v[i]) : nullptr;
+      if (i == 3 && closure_function_shared(ct)) part = closure_slot0_token(ct);
       if (!part) continue;
       Builder->CreateStore(coerce_slot_value(part, st->getElementType(i - 3)), Builder->CreateStructGEP(st, res, i - 3));
     }
@@ -4528,6 +4544,7 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
     for (int i = 0; i < pn->rvals.n && static_cast<unsigned>(i) < nfields; ++i) {
       if (!pn->rvals.v[i]) continue;
       llvm::Value *val = value_for_var(ctx, pn->rvals.v[i]);
+      if (!i && closure_function_shared(dst_var->type)) val = closure_slot0_token(dst_var->type);
       if (!val) continue;
       llvm::Value *ep = Builder->CreateStructGEP(closure_struct, dst, static_cast<unsigned>(i));
       llvm::Type *ety = closure_struct->getElementType(static_cast<unsigned>(i));
@@ -4684,7 +4701,12 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
     if (dst_var && res_slot) put_result(ctx, dst_var, Builder->CreateLoad(res_ty, res_slot, "arity.val"));
     return;
   }
-  if (!single_target && callees->n > 1) {
+  // Closures of several types are told apart below, even if all call one function.
+  Vec<Sym *> v0_closures;
+  if (pn->rvals.n && pn->rvals[0] && !pn->rvals[0]->sym->is_symbol && closure_member_types(pn->rvals[0]->type, v0_closures) &&
+      v0_closures.n > 1)
+    single_target = nullptr;
+  if (!single_target && (callees->n > 1 || v0_closures.n > 1)) {
     // ifa/issues/030 classtag dispatch (mirrors cg.cc's
     // emit_send_call polymorphic branch). Group candidates by
     // receiver class; branch on the instance's classtag (slot 0);
@@ -5294,38 +5316,43 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
     // are compared first, by the value itself, and only a value none of
     // them is can be a closure whose slot 0 is read (a closure is a heap
     // struct, never a function's address).
-    std::vector<Sym *> clo_types;
-    if (v0->type && v0->type->type_kind == Type_SUM) {
-      for (Sym *m : v0->type->has) {
-        if (m && m->type_kind == Type_FUN && !m->fun && m->has.n) clo_types.push_back(m);
-        else if (m && m->fun) continue;  // a plain function (its symbol, or its type)
-        else if (m != sym_nil_type) { clo_types.clear(); break; }
-      }
-    }
-    llvm::Value *clo_ptr = clo_types.empty() ? nullptr : fv0;
+    // Closures of one function that hold other things have a type each, and
+    // slot 0 says which (closure_slot0_token): the version of the function
+    // to call is the one the analysis has that type call.
+    Vec<Sym *> clo_types;
+    if (v0->type && v0->type->type_kind == Type_SUM) closure_member_types(v0->type, clo_types);
+    llvm::Value *clo_ptr = clo_types.n ? fv0 : nullptr;
     llvm::Value *clo_fn = nullptr;  // slot 0, loaded before the first closure candidate
-    auto closure_type_of = [&](Fun *fv) -> Sym * {
+    auto closure_types_of = [&](Fun *fv, std::vector<Sym *> &out) {
       for (Sym *ct : clo_types) {
         Sym *h0 = ct->has[0];
-        if (h0 && (h0 == fv->sym || h0->fun == fv || (h0->type && h0->type->fun == fv))) return ct;
+        bool of = h0 && (h0 == fv->sym || h0->fun == fv || (h0->type && h0->type->fun == fv));
+        if (closure_function_shared(ct) ? closure_type_calls(ct, fv) : of) out.push_back(ct);
       }
-      return nullptr;
     };
     // Plain candidates first, then closures (see above).
     std::vector<llvm::Function *> cands;
-    std::vector<Fun *> order;
+    std::vector<std::pair<Fun *, Sym *>> order;  // and the closure type that calls it
     Vec<Fun *> by_value;
     for (int pass = 0; pass < 2; pass++) {
       for (int fi = 0; fi < callees->n; fi++) {
         Fun *fv = (*callees)[fi];
         if (!fv || !fv->cg_string) return;
-        bool is_clo = clo_ptr && closure_type_of(fv);
-        if (is_clo != (pass == 1)) continue;
+        std::vector<Sym *> cts;
+        if (clo_ptr) closure_types_of(fv, cts);
+        if (cts.empty() != (pass == 0)) continue;
+        if (!pass) cts.push_back(nullptr);
         llvm::Function *lf = TheModule->getFunction(fv->cg_string);
         if (!lf) return;
-        cands.push_back(lf);
-        order.push_back(fv);
-        if (!is_clo) by_value.add(fv);
+        for (Sym *ct : cts) {
+          for (auto &o : order)
+            if (ct && o.second == ct && !(identical_c_signature(o.first, fv) && clones_interchangeable(o.first, fv)))
+              codegen_fail(pn, "the closure '%s' does not decide which of its two versions this calls",
+                           fv->sym && fv->sym->name ? fv->sym->name : "?");
+          cands.push_back(lf);
+          order.push_back({fv, ct});
+        }
+        if (!pass) by_value.add(fv);
       }
     }
     poly_dispatch_refuse_one_value(pn, by_value, nullptr);  // issues/276
@@ -5337,14 +5364,14 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
       tmp.CreateStore(llvm::Constant::getNullValue(res_ty), fres_slot);
     }
     for (size_t fi = 0; fi < order.size(); fi++) {
-      Fun *fv = order[fi];
+      Fun *fv = order[fi].first;
       llvm::Function *lf = cands[fi];
-      Sym *ct = clo_ptr ? closure_type_of(fv) : nullptr;
+      Sym *ct = order[fi].second;
       if (ct && !clo_fn) clo_fn = Builder->CreateLoad(llvm::PointerType::getUnqual(*TheContext), clo_ptr, "clo_fn");
       llvm::BasicBlock *hit_bb = llvm::BasicBlock::Create(*TheContext, "fnid.hit", cur_fn);
       llvm::BasicBlock *next_bb = llvm::BasicBlock::Create(*TheContext, "fnid.next", cur_fn);
       // A function has one value whatever its clones (cg_value_fun).
-      llvm::Value *id = ct ? nullptr : fun_identity_token(cg_value_fun(fv)->sym);
+      llvm::Value *id = ct ? closure_slot0_token(ct) : fun_identity_token(cg_value_fun(fv)->sym);
       llvm::Value *cmp = Builder->CreateICmpEQ(ct ? clo_fn : fv0, id && id->getType()->isPointerTy() ? id : lf, "fncmp");
       Builder->CreateCondBr(cmp, hit_bb, next_bb);
       Builder->SetInsertPoint(hit_bb);
@@ -6716,6 +6743,8 @@ bool cg_emit_llvm(FA *fa, Fun *main_fun) {
 
 // ifa/issues/212: the type mapper, for llvm.cc's exported entry points.
 llvm::Type *cg_llvm_type_of(Sym *s) { return sym_to_llvm_type(s); }
+
+llvm::Value *closure_identity_token(Sym *ct) { return closure_slot0_token(ct); }
 
 llvm::Value *llvm_emit_get_var(Var *v) {
   return g_active_emit_ctx ? value_for_var(*g_active_emit_ctx, v) : nullptr;

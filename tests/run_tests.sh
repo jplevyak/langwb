@@ -8888,6 +8888,8 @@ OWN
 # FV-75: `let y = x`, `x` a parameter no call's record is kept through: a string is.
 # FV-76: a closure in a closure, given to a call.
 # FV-77: a closure assigns a variable outside, in a function called twice (`need_`).
+# FV-78: closures of one function that hold different ones, at one call (`s24_one_maker_`, below).
+# FV-79: and that keep values with different drops (`own_drop_`).
 while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
 alias_b1|101 0|type O = N | Sm(v); fn f(x, c) { if c > 1 { N } else { let y = x; if c > 0 { N } else { Sm(y) } } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
 alias_b2|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
@@ -8920,6 +8922,17 @@ need_v8|103 1 2 0 103 1 2 0 0|fn go(c) { let x = Cons(File(3), Nil); let g = |k|
 need_w2|103 1 0 103 1 0 0|type O = N | Sm(v); fn go(c) { let x = N; if c < 5 { x = Sm(File(3)); 0 } else { 0 }; let g = |k| { x = N; 1 }; println(g(1)); match x { N => 0, Sm(v) => v.k }; println(0); 0 } fn main() { go(1); go(0); 0 }
 need_w3|103 1 0 103 1 0 0|fn ap(f) { f(1) } fn go(c) { let x = Cons(File(3), Nil); println(ap(|k| { ap(|j| { x = Nil; 1 }) })); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
 need_w4|103 0 104 0 0|fn go(c, y) { let x = y; let g = |k| { if k > 0 { x = Nil; 1 } else { 0 } }; g(1); println(len(x)); 0 } fn main() { go(1, Cons(File(3), Nil)); go(0, Cons(File(4), Nil)); 0 }
+own_drop_q1|103 11 104 12 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(File(4)) }; g(8) } fn main() { println(go(1)); println(go(0)); 0 }
+own_drop_q2|103 11 204 7 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(if c > 0 { 8 } else { 3 }) } fn main() { println(go(1)); println(go(0)); 0 }
+own_drop_q3|1 103 2 204 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; if c > 5 { g(1) } else { 0 } } fn main() { println(1); go(1); println(2); go(0); 0 }
+own_drop_q5|1 103 204 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn mk(c) { if c > 0 { kp(File(3)) } else { kp(G(4)) } } fn main() { println(1); { let a = mk(1); 0 }; { let b = mk(0); 0 }; 0 }
+own_drop_q6|1 103 204 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn mk(c) { if c > 0 { kp(File(3)) } else { kp(G(4)) } } fn main() { println(1); { let a = Cons(mk(1), Nil); 0 }; { let b = Cons(mk(0), Nil); 0 }; 0 }
+own_drop_q7|103 11 6 0|type G = G(k); fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(if c > 0 { 8 } else { 2 }) } fn main() { println(go(1)); println(go(0)); 0 }
+own_drop_s3|103 11 204 7 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn ap(f, k) { f(k) } fn main() { println(ap(kp(File(3)), 8)); println(ap(kp(G(4)), 3)); 0 }
+own_drop_s4|103 11 204 7 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn main() { let f = kp(File(3)); let g = kp(G(4)); println(f(8)); println(g(3)); 0 }
+own_drop_s5|103 11 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(8) } fn main() { println(go(1)); 0 }
+own_drop_s6|204 12 0|type G = G(k); drop G(k) { println(200 + k) } fn kp(a) { |k| { let r = k + a.k; drop(a); r } } fn go(c) { let g = if c > 0 { kp(File(3)) } else { kp(G(4)) }; g(8) } fn main() { println(go(len(Nil))); 0 }
+own_drop_s7|103 11 204 12 0|type G = G(k); drop G(k) { println(200 + k) } fn go(c) { let g = if c > 0 { let a = File(3); |k| { let r = k + a.k; drop(a); r } } else { let b = G(4); |k| { let r = k + b.k; drop(b); r } }; g(8) } fn main() { println(go(1)); println(go(len(Nil))); 0 }
 OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
@@ -9021,6 +9034,28 @@ box|16|fn go(n) { let g = |k| k + n; let m = n; g = |k| { m = k; m }; g(3) + m }
 boxhere|0|fn go(n) { let m = n; let g = |k| { m = m + k; m }; g(3) + m }
 cyc|40|fn go(n) { let g = |k| k; g = |k| if k > 1 { k } else { g(k + n) }; g(0) }
 OWN
+# FV-78: two closures of one function, holding different functions, at one call. (What
+# they leak is FV-46's.)
+_own24_prints() {
+  local f="$STG/own24_$1" got plain
+  printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
+  "$LANGWB" build "$f.own" -o "$f" >/dev/null 2>&1 || true
+  got="$(LANGWB_FREE_SCRIBBLE=1 "$f" 2>/dev/null | tr '\0\n' '? ')" || true
+  plain="$("$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
+  if [[ "$got" == "$2 " && "$plain" == "$2 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_$1]: expected '$2', got '$got' built, '$plain' run" >&2; FAIL=$((FAIL + 1)); fi
+}
+OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "one_maker_$name" "$want" "$OWN24_ON"$'\n'"$prog"; done <<'OWN'
+if|4 15 0|fn go(n, c) { let g = if c > 0 { on(|k| k + n) } else { on(|k| k * n) }; g(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
+list|16 -2 0|fn go(n, c) { let g = |k| k + n; hd(Cons(tw(g), Nil), 1) + hd(Cons(tw(mt(5, c)), Nil), 3) } fn main() { println(go(1, 1)); println(go(2, 0)); 0 }
+record|4 15 0|fn go(n, c) { let r = if c > 0 { R(on(|k| k + n), 1) } else { R(on(|k| k * n), 2) }; (r.f)(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
+three|4 15 2 0|fn go(c, n) { let g = if c > 1 { |k| k - 1 } else { if c > 0 { on(|k| k + n) } else { on(|k| k * n) } }; g(3) } fn main() { println(go(1, 1)); println(go(0, 5)); println(go(2, 5)); 0 }
+nested|5 25 0|fn go(n, c) { let g = if c > 0 { on(on(|k| k + n + 1)) } else { on(tw(|k| k * n)) }; g(if c > 0 { 3 } else { 1 }) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
+box|4 15 0|fn cn(f) { let c = 0; |k| { c = c + 1; f(k) } } fn go(c, n) { let g = if c > 0 { cn(|k| k + n) } else { cn(|k| k * n) }; g(3) } fn main() { println(go(1, 1)); println(go(0, 5)); 0 }
+same|4 8 0|fn go(n, c) { let g = if c > 0 { on(mt(n, 1)) } else { on(mt(n, 1)) }; g(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
+OWN
+expect_eval s24_one_maker_ml 'let on = fn (f) => fn (k) => f(k) in let pick = fn (c, n) => if c > 0 then on(fn (k) => k + n) else on(fn (k) => k * n) in pick(1, 2)(3) * 100 + pick(0, 5)(3)' 515
 got="$(python3 -I tests/own_closure_leaks.py --langwb "$LANGWB" --kinds AB --seed 1 --programs 12 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_leaks]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'

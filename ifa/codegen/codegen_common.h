@@ -49,6 +49,14 @@ int is_closure_var(Var *v);
 // assign_type_cg_strings_pass2), so call sites unpack it the
 // same way as a plain closure. See issues/002 Case B.
 Sym *closure_fun_type(Var *v);
+// The closure types a value of type `t` may have (`t`, or a SUM's members).
+// False if it may be something else too, but for None and plain functions.
+bool closure_member_types(Sym *t, Vec<Sym *> &out);
+// Does a call of a closure of type `ct` reach `f`, by the analysis's edges?
+bool closure_type_calls(Sym *ct, Fun *f);
+// Is `ct`'s function also the function of a closure of another type? Its
+// address then doesn't say which of them a closure is.
+bool closure_function_shared(Sym *ct);
 // The closure type of `v` when `index` is a constant that names one of its
 // parts (function, then captures), else null.
 Sym *closure_const_slot(Var *v, Var *index);

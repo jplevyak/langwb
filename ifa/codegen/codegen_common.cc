@@ -1340,6 +1340,49 @@ Sym *closure_fun_type(Var *v) {
   return nullptr;
 }
 
+bool closure_member_types(Sym *t, Vec<Sym *> &out) {
+  if (!t) return false;
+  if (t->type_kind == Type_FUN && !t->fun && t->has.n) {
+    out.add(t);
+    return true;
+  }
+  if (t->type_kind != Type_SUM) return false;
+  for (Sym *m : t->has) {
+    if (m && m->type_kind == Type_FUN && !m->fun && m->has.n) out.add(m);
+    else if (m && m->fun) continue;  // a plain function (its symbol, or its type)
+    else if (m != sym_nil_type) { out.clear(); return false; }
+  }
+  return out.n > 0;
+}
+
+bool closure_type_calls(Sym *ct, Fun *f) {
+  for (EntrySet *es : f->ess) if (es)
+    for (AEdge *e : es->edges)
+      if (e && e->closure && e->closure->type == ct && e->from && e->from->out_edges.set_in(e)) return true;
+  return false;
+}
+
+// The function a closure CreationSet is made of, if it is one.
+static Sym *closure_function(CreationSet *cs) {
+  if (!cs || cs->sym != sym_closure || !cs->type || !cs->vars.n || !cs->vars[0] || !cs->vars[0]->out) return nullptr;
+  Sym *f = nullptr;
+  for (CreationSet *c : cs->vars[0]->out->sorted) {
+    if (!c || !c->sym || !c->sym->is_fun || f) return nullptr;
+    f = c->sym;
+  }
+  return f;
+}
+
+bool closure_function_shared(Sym *ct) {
+  Sym *f = nullptr;
+  for (CreationSet *cs : ct->creators)
+    if (cs && cs->type == ct && (f = closure_function(cs))) break;
+  if (!f) return false;
+  for (CreationSet *cs : fa->css)
+    if (cs && cs->type != ct && closure_function(cs) == f) return true;
+  return false;
+}
+
 int is_closure_var(Var *v) { return closure_fun_type(v) != nullptr; }
 
 Sym *closure_const_slot(Var *v, Var *index) {

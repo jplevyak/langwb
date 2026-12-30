@@ -27,6 +27,7 @@ struct ParamModeAttr {
 
 // Per-contour IFA analysis facts for a single SyntaxObj node.
 struct ContourAttr {
+  const void *id = nullptr;  // which contour (its EntrySet), as FnContourInfo::made names it
   bool is_monomorphic = false;
   bool has_const_i64 = false;
   int64_t const_i64 = 0;
@@ -172,6 +173,10 @@ struct FnContourInfo {
     std::vector<uint64_t> arg_node_ids;
   };
   std::vector<CallSite> call_sites;
+  // For each contour, itself and those of the functions written in this one
+  // that it makes (as closures) or calls. A nested function's contours are
+  // numbered on their own, so an index says nothing about them (FV-79).
+  std::vector<std::set<const void *>> made;
 };
 
 class AnalysisAttrs {
@@ -264,8 +269,8 @@ class AnalysisAttrs {
     }
     const NodeAttr *raw = get_raw(node_id);
     if (!raw) return nullptr;
-    if (active_contour_ >= 0 && static_cast<size_t>(active_contour_) < raw->contours.size()) {
-      const ContourAttr &c = raw->contours[static_cast<size_t>(active_contour_)];
+    if (const ContourAttr *only = active_made_ ? active_contour_of(*raw) : nullptr) {
+      const ContourAttr &c = *only;
       auto &cached = contour_views_[node_id];
       cached.analyzed = raw->analyzed;
       cached.is_monomorphic = c.is_monomorphic;
@@ -377,25 +382,25 @@ class AnalysisAttrs {
   // constant overrides for per-contour analysis-stage specialization.
   class ScopedView {
    public:
-    ScopedView(const AnalysisAttrs *attrs, int contour_idx,
+    ScopedView(const AnalysisAttrs *attrs, const FnContourInfo &fn, int contour_idx,
                std::unordered_map<uint64_t, NodeAttr> overrides = {})
         : attrs_(attrs),
-          prev_contour_(attrs->active_contour_),
+          prev_made_(attrs->active_made_),
           prev_overrides_(std::move(attrs->active_overrides_)),
           prev_views_(std::move(attrs->contour_views_)) {
-      attrs_->active_contour_ = contour_idx;
+      attrs_->active_made_ = static_cast<size_t>(contour_idx) < fn.made.size() ? &fn.made[static_cast<size_t>(contour_idx)] : nullptr;
       attrs_->active_overrides_ = std::move(overrides);
       attrs_->contour_views_.clear();
     }
     ~ScopedView() {
-      attrs_->active_contour_ = prev_contour_;
+      attrs_->active_made_ = prev_made_;
       attrs_->active_overrides_ = std::move(prev_overrides_);
       attrs_->contour_views_ = std::move(prev_views_);
     }
 
    private:
     const AnalysisAttrs *attrs_;
-    int prev_contour_;
+    const std::set<const void *> *prev_made_;
     std::unordered_map<uint64_t, NodeAttr> prev_overrides_;
     std::unordered_map<uint64_t, NodeAttr> prev_views_;
   };
@@ -432,7 +437,18 @@ class AnalysisAttrs {
   std::set<std::pair<std::string, size_t>> record_fields_written_;
   std::unordered_map<std::string, ClosureCaptures> closure_captures_;
   std::unordered_map<std::string, std::vector<std::string>> record_field_names_;
-  mutable int active_contour_ = -1;
+  // The one contour in view that has this node; null if several do (what they
+  // have in common is the merged attribute) or none.
+  const ContourAttr *active_contour_of(const NodeAttr &raw) const {
+    const ContourAttr *only = nullptr;
+    for (const ContourAttr &c : raw.contours) {
+      if (!c.id || !active_made_->count(c.id)) continue;
+      if (only) return nullptr;
+      only = &c;
+    }
+    return only;
+  }
+  mutable const std::set<const void *> *active_made_ = nullptr;  // the contours in view (ScopedView)
   mutable std::unordered_map<uint64_t, NodeAttr> active_overrides_;
   mutable std::unordered_map<uint64_t, NodeAttr> contour_views_;
   mutable bool record_const_demands_ = false;

@@ -47,6 +47,9 @@ void llvm_build_type_strings(FA *fa);
 // callbacks invoked from emit_send_primitive().
 llvm::Value *llvm_emit_get_var(Var *v);
 void llvm_emit_put_result(Var *dst, llvm::Value *val);
+// What slot 0 of a closure of type `ct` holds: its function's address, or, if
+// closures of several types have that function, a token of `ct`'s own.
+llvm::Value *closure_identity_token(Sym *ct);
 llvm::Type *llvm_emit_type(Sym *s);
 llvm::Value *llvm_emit_record_field(Sym *rec_ty, llvm::Value *obj, int idx, Sym **out_field_ty);
 llvm::Value *llvm_emit_classtag_eq(Sym *rec_ty, llvm::Value *obj);

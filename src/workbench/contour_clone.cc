@@ -695,7 +695,7 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           bool all_ok = true;
 
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
-            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
+            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, *finfo, ci);
             syntax::SyntaxObj *exp_lam =
                 expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {
@@ -803,7 +803,7 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           std::unordered_map<int, size_t> contour_to_group;
           bool all_ok = true;
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
-            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
+            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, *finfo, ci);
             syntax::SyntaxObj *exp_lam =
                 expand_analysis_stage_contour_aware(rlam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {
@@ -930,7 +930,7 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           std::unordered_map<int, size_t> contour_to_group;
           bool all_ok = true;
           for (int ci = 0; ci < finfo->contour_count; ++ci) {
-            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, ci);
+            ifa_bridge::AnalysisAttrs::ScopedView view(&attrs, *finfo, ci);
             syntax::SyntaxObj *exp_lam =
                 expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
             if (!exp_lam) {

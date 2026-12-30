@@ -832,23 +832,35 @@ Fixed after M6:
   then `g(1)` and a read of `x`. The scope of `x` marks each assignment whose old value
   needs a drop, and checking the closure's body again cleared the mark. Only that scope
   sets or clears it now. `tests/own_wide_random.py --nested` found it.
-- **FV-78 (open, general; not a matter of freeing): two closures one function makes,
-  each holding another closure, called at one place, call the wrong one:**
+- **FV-78 (general, in `ifa/`): two closures of one function, each holding another
+  closure, called at one place, called the wrong one:**
 
       fn on(f) { |k| f(k) }
       fn go(n, c) { let g = if c > 0 { on(|k| k + n) } else { on(|k| k * n) }; g(3) }
 
-  `go(5, 0)` gives 3, not 15, and may crash; the same in a list or a record
-  (`Cons(on(..), Nil)`). The same program in MiniLang crashes. The analysis never
-  reaches the second closure held (Own warns "nothing calls it"). With `|k| f(k)` written in both places it
-  is right. Builds of 2026-12-26 gave an error instead ("cannot resolve the call").
-  pyc, as of 2026-12-21, runs the same program in Python right.
-  `tests/own_closure_leaks.py` found it.
+  `go(5, 0)` gave 3, not 15, or crashed; MiniLang too. A call had one edge for each
+  function it reaches, and an edge took its arguments once: the second closure's
+  captured values were lost. That is as old as IFA; builds until 2026-12-26 refused
+  such a program for another reason. Now each closure has an edge of its own
+  (`AEdge::closure`); closures that lead a call to different versions of the
+  function have different types (`determine_clones`); and where a function has
+  closures of several types, slot 0 of a closure says which type it is
+  (`closure_slot0_token`). `tests/own_closure_leaks.py` found it. pyc has the same
+  bug with bound methods (`f = a.m if c else b.m`), and needs more than this.
+- **FV-79: a closure dropped what it kept as another type:** `fn kp(a) { |k| { drop(a); k } }`,
+  then `kp(File(3))(8)` and `kp(G(4))(3)`: `G`'s drop ran on the `File`, and `File`'s
+  on the `G`. A function used at two types gets a copy for each, and the closure in
+  it was given the facts of its contour of the same number, though a closure's contours are
+  numbered on their own. Each contour now names those it makes
+  (`FnContourInfo::made`).
+- **FV-80 (open): a string a closure drops is freed twice** where the same function also
+  makes one that drops a record, and one of the two is chosen:
+  `let g = if c > 0 { kp(File(3)) } else { kp(st(4)) }; g(5)`.
 
 Open: closures that something else may hold still leak (FV-46), and so may the box of a
 variable they assign. So does a list with no drop that a closure replaces, where another
 call of the same function gives one with a drop
-(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Nothing known is freed too soon, but FV-78 is open: a wrong call.
+(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Of what is freed too soon, FV-80 is known.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
@@ -915,8 +927,7 @@ with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
   but those of kind C. **Done:** `s24_leak_*` hold the bytes a turn, and
   `tests/own_closure_leaks.py` writes programs of kind A (`--kinds AB`: and B; never
   a cycle), knows what each must print, and with `--no-leaks` fails on any leak.
-  It found FV-78, to be fixed before C1: about 1 kind A program in 35 is wrong
-  for that reason, whatever is counted.
+  It found FV-78 (fixed): about 1 kind A program in 35 was wrong for that reason.
 - **C1: closures held by closures (A).** A capture that is a closure owning nothing is
   a counted part of its holder (`own_part_set`, `own_counted`): the holder takes a
   count when it is made (`hook analysis_lambda`) and gives it back when it is freed
