@@ -2616,6 +2616,18 @@ for_syntax own_consume_lent => fn(u, into, moved) => {
 for_syntax own_lent_by_mode => fn(u, moved) =>
   let e = own_find(moved, u, 0) in
   if is_nil(e) != 0 then false else syntax_property(own_nth(e, 0), "own_by_mode") != 0;
+# Whether `a` is a parameter the function only reads, by other names (`let y = p`), on
+# every path here (`own_by_mode` 2: a part of one). Where that is kept or dropped, no
+# record comes in any call, only a string or a number, or the function would keep the
+# parameter: it is as good as its value (FV-75).
+for_syntax own_never_kept => fn(a, moved) =>
+  let u = own_unwrap(a) in
+  if syntax_is_identifier(u) == false then false
+  else if own_is_borrow_local(moved, u) == false then false else own_all_by_mode(moved, u);
+for_syntax own_all_by_mode => fn(l, id) =>
+  let e = own_find(l, id, 0) in
+  if is_nil(e) != 0 then true
+  else if syntax_property(own_nth(e, 0), "own_by_mode") != 1 then false else own_all_by_mode(own_skip(e), id);
 # `let x = r` or `x = r`, with both borrows, lends again: no move.
 for_syntax own_unretain => fn(u) => { own_unmark(u, "own_retain"); own_unmark(own_leaf(u), "own_retain") };
 for_syntax own_consume_alias => fn(rhs, moved) =>
@@ -3034,7 +3046,8 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
                else if own_is_borrow_alias(rhs, moved) then own_lent_by_mode(own_unwrap(rhs), moved)
                else if own_binds_borrowed_part(rhs, moved) then own_lent_by_mode(own_unwrap(syntax_argument(own_unwrap(rhs), 0)), moved)
                else false)
-           then syntax_annotate(id, "own_by_mode", 1) else own_unmark(id, "own_by_mode") in
+           then syntax_annotate(id, "own_by_mode", if pm != 0 then 1 else if own_is_borrow_alias(rhs, moved) then syntax_property(own_nth(own_find(moved, own_unwrap(rhs), 0), 0), "own_by_mode") else 2)
+           else own_unmark(id, "own_by_mode") in
   # (Closures a branch or a block gives: FV-37.)
   let given = if own_is_tail_form(rhs) then string_length(analysis_closure_type_name(own_unwrap(rhs))) != 0 else false in
   let kc = if (if both then true else if given then own_droppable(rhs) else false) then syntax_annotate(id, "own_kc", 1) else own_unmark(id, "own_kc") in
@@ -5255,7 +5268,7 @@ for_syntax own_arg_at => fn(call, i, a, moved) =>
     (if own_moves_both(a, moved) then own_move_both(a, call, i, moved)
      else
     # (With no type: an arm no value reaches.)
-    (if (if analysis_type_count(a) == 0 then false else own_is_borrow_arg(a, moved)) then { syntax_error(a, "drop needs an owned value, not a borrow"); moved }
+    (if (if analysis_type_count(a) == 0 then false else if own_never_kept(a, moved) then false else own_is_borrow_arg(a, moved)) then { syntax_error(a, "drop needs an owned value, not a borrow"); moved }
      else own_consume(a, call, i, moved)))
   else if own_implicit_lend(call, i, a, moved) != 0 then {
     let r = own_root(own_unwrap(a)) in
@@ -5281,6 +5294,7 @@ for_syntax own_arg_at => fn(call, i, a, moved) =>
     # (Never run, and an owned value if it were: FV-16.)
     else if (if analysis_type_count(call) != 0 then false else if own_is_constructor_call(call) == false then false
              else if own_is_lend(a) then false else own_lent_by_mode(own_unwrap(a), moved)) then 0
+    else if (if own_is_constructor_call(call) then own_never_kept(a, moved) else false) then { own_retain_mark(own_unwrap(a)); 0 }
     else if own_call_of(call, "OwnOk") then
       syntax_error(a, "a function that may fail can't return a borrow (its result would hold it, rule 3): return a value, or copy(...)")
     else if (if own_call_of(call, "OwnDone") then true else own_call_of(call, "OwnNames")) then

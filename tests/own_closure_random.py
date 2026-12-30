@@ -32,6 +32,7 @@ fn after(a, f, k) { f(k); println(a.k); 0 }
 '''
 # What a refusal may be for; any other error is a failure.
 REFUSED = ['(rule ', ' was dropped at ', ' was moved into ', ' was used up by a call', ' is moved on this path but not on the other', ' a value of its own: it borrows ']
+BORROWS = REFUSED[-1]
 TAKEN = 'a closure took it, and would find the new value'
 
 
@@ -201,7 +202,10 @@ def run(lw, out, seed, i):
     b = sh([lw, 'build', f + '.own', '-o', f + '.bin'])
     if b.returncode or 'error:' in b.stderr:
         errors = [x for x in b.stderr.split('\n') if 'error:' in x]
-        if errors and all(any(w in x for w in REFUSED + [TAKEN]) for x in errors):
+        # (`let l = p` borrows a parameter that is only read: assigning `l` is an error, and
+        # so is each place that gives `l` away.)
+        borrows = any(BORROWS in x for x in errors)
+        if errors and all(any(w in x for w in REFUSED + [TAKEN] + [' an owned value, not a borrow'] * borrows) for x in errors):
             return i, 'refused'
         return i, 'BAD: not compiled'
     if must_refuse:

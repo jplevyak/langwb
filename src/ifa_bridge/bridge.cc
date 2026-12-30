@@ -4552,15 +4552,15 @@ void compute_param_modes_in(FA *fa, bool live_only) {
           // reads or writes is borrowed (the checker's rule 3 keeps such a
           // closure from being stored or returned).
           Fun *cf = pn->rvals[0] && pn->rvals[0]->sym ? pn->rvals[0]->sym->fun : nullptr;
-          auto capture_kept = [&](int i) {
-            if (!cf) return true;
+          auto capture_is = [&](int i, int mode) {
+            if (!cf) return mode == PM_Keep;
             for (Fun *h : pdb->fa->funs) {
               if (!h || (h != cf && h->sym != cf->sym && !(h->sym && cf->sym && h->sym->ast && h->sym->ast == cf->sym->ast)))
                 continue;
               for (EntrySet *hes : h->ess) {
                 auto mit = g_param_modes.find(hes);
                 if (mit != g_param_modes.end() && static_cast<size_t>(i) < mit->second.size() &&
-                    mit->second[static_cast<size_t>(i)].mode == PM_Keep)
+                    mit->second[static_cast<size_t>(i)].mode == mode)
                   return true;
               }
             }
@@ -4569,8 +4569,16 @@ void compute_param_modes_in(FA *fa, bool live_only) {
           if (made_here) {
             Deriv held{0, 0, true, 0, 0, {}};
             for (int i = 1; i < pn->rvals.n; ++i) {
-              if (!pn->rvals[i] || !owned(pn->rvals[i], es) || !capture_kept(i)) continue;
+              if (!pn->rvals[i] || !owned(pn->rvals[i], es)) continue;
               Deriv c = get(pn->rvals[i]);
+              if (!capture_is(i, PM_Keep)) {
+                // One it writes is written wherever the closure is called:
+                // by a function it is given to, which has no edge from here
+                // (FV-76).
+                if (sinks && capture_is(i, PM_Write))
+                  each_bit(c.whole | c.part, [&](int k) { raise(k, PM_Write, "makes a closure that writes it", 1); });
+                continue;
+              }
               held = join(held, Deriv{0, 0, true, sunk_whole(c), sunk_part(c), c.origin});
             }
             add(res, held);

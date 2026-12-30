@@ -8885,6 +8885,32 @@ ren_n3|1 0|type B = B(r, n); fn go(b, i) { if i > 5 { b } else { b = B(b.r, i); 
 ren_n4|1 0|type B = B(r, n); type C = C(b, k); fn main() { let x = C(B(Cons(1, Nil), 1), 2); let y = x; x = C(x.b, 3); x = C(B(Nil, 0), 3); println(len(y.b.r)); 0 }
 ren_n5|1 1 0|type B = B(r, n); fn main() { let c = shared(B(Cons(1, Nil), 2)); let x = get(c); let q = x.r; x = B(Nil, 1); set(c, B(Nil, 3)); println(len(q)); let g = |k| { x = B(q, k); 0 }; g(1); println(len(x.r)); 0 }
 OWN
+# FV-75: `let y = x`, `x` a parameter no call's record is kept through: a string is.
+# FV-76: a closure in a closure, given to a call.
+while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
+alias_b1|101 0|type O = N | Sm(v); fn f(x, c) { if c > 1 { N } else { let y = x; if c > 0 { N } else { Sm(y) } } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
+alias_b2|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
+alias_b6|101 102 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(File(2), len(Nil)); 0 }
+alias_b7|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { 0 } else { drop(y); 0 } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
+alias_b8|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), 0); 0 }
+alias_b9|100 101 102 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let i = 0; while i < 3 { let r = f(File(i), 1); let s = f(st(3), i); i = i + 1; }; 0 }
+alias_c2|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(Cons(1, Nil), 0); 0 }
+alias_c4|101 0|type O = N | Sm(v); fn g(x) { Sm(x) } fn f(x, c) { let y = x; if c > 0 { N } else { g(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), 0); 0 }
+alias_c6|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; let z = y; if c > 0 { N } else { Sm(z) } } fn main() { let r = f(File(1), 1); let s = f(st(3), 0); 0 }
+alias_c8|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; let b = N; if c > 0 { 0 } else { b = Sm(y); 0 }; 0 } fn main() { let r = f(File(1), 1); let s = f(st(3), 0); 0 }
+alias_d1|s3 101 s3 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let q = st(3); let s = f(q, len(Nil)); match s { N => 0, Sm(v) => { println(v); 0 } }; { let r = f(File(1), 1); 0 }; println(q); 0 }
+alias_d4|5 101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let s = f(5, len(Nil)); match s { N => 0, Sm(v) => { println(v); 0 } }; let r = f(File(1), 1); 0 }
+alias_d5|s3 101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { Nil } else { Cons(y, Cons(y, Nil)) } } fn main() { let s = f(st(3), len(Nil)); match s { Nil => 0, Cons(v, t) => { println(v); 0 } }; let r = f(File(1), 1); 0 }
+alias_e2|101 0|type O = N | Sm(v); type P = P(a, b); fn f(x) { match x { P(a, b) => Sm(a) } } fn main() { let p = P(File(1), 2); let r = f(p); 0 }
+alias_e5|101 102 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(File(2), 0); 0 }
+alias_e8|s1 101 s1 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { 0 } else { println(y); drop(y); 0 } } fn main() { let q = st(1); f(q, len(Nil)); f(File(1), 1); println(q); 0 }
+alias_f1|101 0|type O = N | Sm(v); type R = R(k); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let q = R(5); let s = f(q, 0); let t = f(q, 0); let r = f(File(1), 1); 0 }
+alias_f2|s3 s3 101 s3 0|type O = N | Sm(v); fn f(x, c) { let y = x; let t = |k| { if c > 0 { N } else { Sm(y) } }; let a = t(1); let b = t(2); if c > 0 { 0 } else { println(y); println(y); 0 } } fn main() { let q = st(3); f(q, 0); f(File(1), 1); println(q); 0 }
+alias_f3|7 101 0|type O = N | Sm(v); fn g(x, c) { let y = x; let z = y; if c > 0 { 0 } else { drop(z); drop(y); 0 } } fn main() { let s = st(3); g(s, 0); g(s, len(Nil)); println(str_len(s) + 5); g(File(1), 1); 0 }
+nest_i6|109 103 0|type L = L(f, n); fn ap(f, k) { f(k) } fn wr(x, k) { ap(|j| { x.f = File(j); 0 }, k) } fn main() { let l = L(File(9), 0); wr(l, 3); 0 }
+nest_i7|109 25 125 0|fn ap(f, k) { f(k) } fn main() { let l = File(9); ap(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, 25); println(l.k); 0 }
+nest_i9|9 9 109 0|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); before(|k| { ap(|k| { println(l.k); 0 }, k); 0 }, &l, 25); 0 }
+OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
 ren_b6|is moved out, and the loop's next turn assigns it|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let i = 0; while i < 2 { i = i + 1; x = B(File(i + 1), 1); eat(x.r) }; x = B(File(9), 2); 0 } fn main() { go(1); 0 }
@@ -8893,6 +8919,18 @@ ren_m1|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by
 ren_m2|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn go(c) { let x = B(M(1), M(3)); fin(x.r); x = B(M(2), M(4)); match x { B(r, n) => { fin(r); fin(n) } }; 0 } fn main() { go(1); go(0); 0 }
 ren_c2|can't move 'x.r' while 'g' borrows 'x' mutably|type B = B(r, n); fn go(c) { let x = B(File(1), 1); let g = |k| { x = B(File(2), 1); 0 }; eat(x.r); g(c); 0 } fn main() { go(1); 0 }
 ren_c3|is moved out and never put back|type B = B(r, n); fn go(c) { let x = B(File(1), 1); eat(x.r); let g = |k| { x = B(File(2), 1); 0 }; g(c); 0 } fn main() { go(1); 0 }
+alias_d2|a borrow can't be stored in a new object (rule 3)|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let q = File(4); let y = &q; let z = Sm(y); let s = f(st(1), 0); let r = f(File(1), 1); 0 }
+alias_d3|a borrow can't be stored in a new object (rule 3)|type O = N | Sm(v); fn f(x, c, q) { let y = x; if c > 0 { N } else { y = &q; Sm(y) } } fn main() { let q = File(4); let s = f(st(1), 0, q); let r = f(File(1), 1, q); 0 }
+alias_e4|a borrow can't be stored in a new object (rule 3)|type O = N | Sm(v); fn f(x) { let y = &x; Sm(y) } fn main() { let r = f(File(1)); 0 }
+alias_e7|drop needs an owned value, not a borrow|type O = N | Sm(v); fn f(x, c) { let y = x; let q = File(7); if c > 5 { y = &q; 0 } else { 0 }; if c > 6 { drop(y); 0 } else { 0 }; 0 } fn main() { f(st(1), len(Cons(1, Nil)) + 6); f(File(2), 0); 0 }
+alias_a2|can't assign 'l' a value of its own: it borrows 'p'|type O = N | Sm(v); fn f(p) { let l = p; println(l.k); l = File(25); drop(l); 0 } fn main() { f(File(1)); 0 }
+nest_h2|this closure changes 'l', and argument|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); before(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, &l, 25); 0 }
+nest_h3|can't use 'l' while 'g' borrows it mutably|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); let g = |k| { ap(|k| { l = File(k); 0 }, k); 0 }; let r = &l; g(25); println(r.k); 0 }
+nest_h7|this closure changes 'l', and argument|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn after(a, f, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); after(&l, |k| { ap(|k| { l = File(k); 0 }, k); 0 }, 25); 0 }
+nest_i2|this closure changes 'l', and argument|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); before(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, &l, 25); eat(l); 0 }
+nest_i3|this closure changes 'l', and argument|type L = L(f, n); fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.f.k); 0 } fn main() { let l = L(File(9), 0); before(|k| { ap(|k| { l.f = File(k); 0 }, k); 0 }, &l, 25); 0 }
+nest_i4|can't lend 'l' mutably while 'r' borrows it|type L = L(f, n); fn ap(f, k) { f(k) } fn wr(x, k) { ap(|j| { x.f = File(j); 0 }, k) } fn main() { let l = L(File(9), 0); let r = &l; wr(&mut l, 3); println(r.f.k); 0 }
+nest_i8|can't lend 'l' mutably while 'r' borrows it|fn ap(f, k) { f(k) } fn main() { let l = File(9); let r = &l; ap(|k| { ap(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, k); 0 }, 25); println(r.k); 0 }
 fld_must|which must go to fin (rule 13)|type B = B(r, n); type M = M(k); must M by fin; fn fin(m) { drop(m); 0 } fn go(c) { let x = B(M(1), 1); if c > 0 { fin(x.r) } else { 0 }; x.r = M(2); match x { B(r, n) => fin(r) }; 0 } fn main() { go(1); go(0); 0 }
 try_b1|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { scope { spawn { y = File(2); 0 } 0 } }; }
 try_b2|a value of its own: it borrows|fn main() { let x = File(1); lock mutex(x) as y { y = File(2); 0 }; }

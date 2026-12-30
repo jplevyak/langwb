@@ -814,6 +814,20 @@ Fixed after M6:
   counted, as one a `match` takes is (FV-64). And `x`'s hold on its old value was
   never let go of: a leak.
 
+- **FV-75: a false error on a parameter's second name.** `fn f(x, c) { let y = x; if
+  c > 0 { None } else { Some(y) } }`, given a `File` where `c` is 1 and a string
+  where it is 0, was refused at `Some(y)` ("a borrow can't be stored"), and at
+  `drop(y)`; with `x` for `y` it was not. The function only reads `x`, so `y` borrows
+  it; but then no record comes to where `y` is kept, only a string or a number, which
+  can be. (A part of the parameter, `let z = x.a`, is still refused there.)
+  `tests/own_mixed_random.py` found it.
+- **FV-76: a closure's write was missed** when it was made in another closure and given
+  to a call: `before(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, &l, 25)` was
+  accepted, and `before` read `l`'s old value, freed. The analysis gave the outer
+  closure's `l` the mode "read". Making a closure that writes a capture is now a
+  write of it (`compute_param_modes`, which also says so for a function's
+  parameter). `tests/own_closure_random.py` found it.
+
 Open: closures that something else may hold still leak (FV-46), and so may the box of a
 variable they assign. §15 is a plan for them. Nothing known is freed too soon.
 
