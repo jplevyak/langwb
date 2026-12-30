@@ -3679,7 +3679,13 @@ for_syntax own_binds_owned_fields_from => fn(n, i) =>
 for_syntax own_one_path => fn(a, b, before, other, clo) =>
   if is_nil(a) != 0 then 0
   else {
-    if own_nth(a, 1) != 0 then 0
+    # (A field moved on one path: a store after it asks for a flag, FV-72.)
+    if own_nth(a, 1) != 0 then
+      (if own_is_borrow_entry(a) then 0
+       else if is_nil(own_find(b, own_nth(a, 0), own_nth(a, 1))) == 0 then 0
+       else if own_was_moved(b, own_nth(a, 0)) then 0
+       else if own_unreached_value(other, own_nth(a, 0)) then 0
+       else { syntax_annotate(own_nth(a, 2), "own_ffp", 1); 0 })
     else if own_is_borrow_entry(a) then 0
     else if own_was_moved(b, own_nth(a, 0)) then 0
     # Moved before the `if`, and assigned again on the other path only: it
@@ -6124,6 +6130,115 @@ for_syntax own_cstore_mark => fn(e, n) =>
   if is_nil(e) != 0 then 0
   else if own_is_borrow_entry(e) then 0
   else if own_shares(own_nth(e, 2)) then syntax_annotate(n, "own_cstore", 1) else 0;
+# FV-72: a field moved out on some path, then assigned, has a flag, as a variable has (FO-39):
+# each move sets it (`analysis_field`), and the store drops the old value if it is
+# clear, then clears it. The moves and the stores are marked (`own_ff` 1), then
+# numbered, one number for each field of each variable. The store declares the flag
+# if it holds every move (`x.r = if c { f() } else { x.r }`), and the function's
+# block otherwise. A field is put back before its variable's scope ends, so its flag
+# is clear when the function, or a loop's next turn, comes there again.
+# (One moved on every path has none: there is no old value, nor one that must be used.)
+for_syntax own_ff_partly => fn(l, id, f) =>
+  let e = own_find(l, id, f) in
+  if is_nil(e) != 0 then false else if syntax_property(own_nth(e, 2), "own_ffp") != 0 then true else own_ff_partly(own_skip(e), id, f);
+# Moved before a loop that puts it back: it is there from the second turn on.
+for_syntax own_ff_loop => fn(l, m2, body) =>
+  if is_nil(l) != 0 then 0
+  else {
+    if own_nth(l, 1) == 0 then 0
+    else if own_is_borrow_entry(l) then 0
+    else if is_nil(own_find(m2, own_nth(l, 0), own_nth(l, 1))) == 0 then 0
+    else if own_sets_field(body, own_nth(l, 0), own_nth(l, 1)) then {
+      syntax_annotate(own_nth(l, 2), "own_ffp", 1);
+      own_ff_saw(body, l, m2)
+    } else 0;
+    own_ff_loop(own_skip(l), m2, body)
+  };
+# (The body's stores were checked before that was known: those the move `e` reaches.)
+for_syntax own_ff_saw_key => fn(u) => cat3("own_ff_saw:", syntax_location(u), "");
+for_syntax own_ff_saw => fn(n, e, m2) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else {
+    if (if syntax_core_form_is(n, "set_field") then syntax_property(n, own_ff_saw_key(own_nth(e, 2))) != 0 else false)
+    then { syntax_annotate(own_nth(e, 2), "own_ff", 1); own_ff_moves(m2, own_nth(e, 0), own_nth(e, 1), n) } else 0;
+    own_ff_saw_from(n, 0, e, m2)
+  };
+for_syntax own_ff_saw_from => fn(n, i, e, m2) =>
+  if i >= syntax_child_count(n) then 0 else { own_ff_saw(syntax_child(n, i), e, m2); own_ff_saw_from(n, i + 1, e, m2) };
+for_syntax own_ff_note => fn(l, id, f, n) =>
+  let e = own_find(l, id, f) in
+  if is_nil(e) != 0 then 0 else { syntax_annotate(n, own_ff_saw_key(own_nth(e, 2)), 1); own_ff_note(own_skip(e), id, f, n) };
+for_syntax own_ff_moves => fn(l, id, f, n) =>
+  if is_nil(l) != 0 then { compile_time_set("own_ff_any", 1); syntax_annotate(n, "own_ff", 1); 0 }
+  else {
+    if (if own_is_id(l, id) then own_same_field(own_nth(l, 1), f) else false) then { syntax_annotate(own_nth(l, 2), "own_ff", 1); 0 } else 0;
+    own_ff_moves(own_skip(l), id, f, n)
+  };
+# The first node marked `k`. (A closure's own are its own check's.)
+for_syntax own_ff_first => fn(n, k) =>
+  if syntax_core_form_is(n, "lambda") then 0 else if syntax_property(n, "own_ff") == k then n else own_ff_first_from(n, 0, k);
+for_syntax own_ff_first_from => fn(n, i, k) =>
+  if i >= syntax_child_count(n) then 0 else let f = own_ff_first(syntax_child(n, i), k) in if f != 0 then f else own_ff_first_from(n, i + 1, k);
+for_syntax own_ff_id => fn(n) => own_unwrap(syntax_core_child(n, "obj"));
+# Those marked `j` of `id`'s field `f` are marked `k`: how many.
+for_syntax own_ff_number => fn(n, id, f, j, k) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else
+    let here = if (if syntax_property(n, "own_ff") != j then false else if syntax_free_identifiers_equal(own_ff_id(n), id) then own_same_field(syntax_core_child(n, "field"), f) else false)
+               then { syntax_annotate(n, "own_ff", k); 1 } else 0 in
+    here + own_ff_number_from(n, 0, id, f, j, k);
+for_syntax own_ff_number_from => fn(n, i, id, f, j, k) =>
+  if i >= syntax_child_count(n) then 0 else own_ff_number(syntax_child(n, i), id, f, j, k) + own_ff_number_from(n, i + 1, id, f, j, k);
+# The other stores of it in the block clear the flag too.
+for_syntax own_ff_resets => fn(n, id, f, k) =>
+  if syntax_core_form_is(n, "lambda") then 0
+  else {
+    if (if syntax_core_form_is(n, "set_field") == false then false else if syntax_property(n, "own_ff") != 0 then false
+        else if syntax_free_identifiers_equal(own_ff_id(n), id) then own_same_field(syntax_core_child(n, "field"), f) else false)
+    then { syntax_annotate(n, "own_ff", k); syntax_annotate(n, "own_ff_reset", 1) } else n;
+    own_ff_resets_from(n, 0, id, f, k)
+  };
+for_syntax own_ff_resets_from => fn(n, i, id, f, k) =>
+  if i >= syntax_child_count(n) then 0 else { own_ff_resets(syntax_child(n, i), id, f, k); own_ff_resets_from(n, i + 1, id, f, k) };
+# `j` 1: those a store holds are numbered, the others marked -1. `j` -1: the others.
+for_syntax own_ff_all => fn(body, j, k, at) =>
+  let u = own_ff_first(body, j) in
+  if u == 0 then k
+  else
+    let id = own_ff_id(u) in
+    let f = syntax_core_child(u, "field") in
+    let all = own_ff_number(body, id, f, j, k) in
+    if j != 1 then { (if at == 0 then 0 else own_ff_resets(at, id, f, k)); own_ff_all(body, j, k + 1, at) }
+    else if (if syntax_core_form_is(u, "set_field") then own_ff_number(u, id, f, k, k) == all else false) then { syntax_annotate(u, "own_ff_own", 1); own_ff_all(body, j, k + 1, at) }
+    else { own_ff_number(body, id, f, k, 0 - 1); own_ff_all(body, j, k, at) };
+# The innermost block that holds the others: one of the program's (Own's own, around
+# a `match` say, would declare a name the program's code doesn't see).
+for_syntax own_ff_block => fn(n) =>
+  let b = if syntax_property(n, "own_ff") < 0 then 0 else own_ff_block_from(n, 0, 0) in
+  if b != 0 then b else if syntax_production_is(n, "block") then n else 0;
+for_syntax own_ff_block_from => fn(n, i, at) =>
+  if i >= syntax_child_count(n) then (if at == 0 then 0 else own_ff_block(at))
+  else if own_ff_first(syntax_child(n, i), 0 - 1) == 0 then own_ff_block_from(n, i + 1, at)
+  else if at == 0 then own_ff_block_from(n, i + 1, syntax_child(n, i)) else 0;
+for_syntax own_ff_mark => fn(body) =>
+  if compile_time_get("own_ff_any") == 0 then 0
+  else {
+    compile_time_set("own_ff_any", 0);
+    let k = own_ff_all(body, 1, compile_time_get("own_ff_n") + 2, 0) in
+    let u = own_ff_first(body, 0 - 1) in
+    if u == 0 then { compile_time_set("own_ff_n", k); 0 }
+    else
+      let at = own_ff_block(body) in
+      let e = own_ff_all(body, 0 - 1, k, at) in {
+        compile_time_set("own_ff_n", e);
+        if at == 0 then syntax_error(u, cat3("", own_q(own_place_text(u)), " is moved out, then assigned, and it has no drop flag here: put both in one block"))
+        else { syntax_annotate(at, "own_ffs", k); syntax_annotate(at, "own_ffe", e); 0 }
+      }
+  };
+for_syntax own_ff_var => fn(n, k) => syntax_identifier_like(n, cat3("__own_f_", int64_to_string(k), "__"));
+for_syntax own_ff_wrap => fn(at, k, e, body) =>
+  if k >= e then body
+  else syntax_replace(syntax_template("expr", "{ let __D__ = 0; $1 }", own_ff_wrap(at, k + 1, e, body)), "__D__", own_ff_var(at, k));
 # `place`'s old value, let go if it is counted (known once every check ran).
 prim own_drop_counted transfer => transfer_result_int64();
 analysis_macro own_drop_counted =>
@@ -6207,6 +6322,14 @@ for_syntax own_walk => fn(n, moved) =>
         else if syntax_is_identifier(o) then is_nil(own_find(m, o, syntax_core_child(n, "field"))) != 0
         else true)
     then syntax_annotate(n, "own_drop", 1)
+    # Moved out before, on some path at least: a flag says whether it was (FV-72).
+    else if (if syntax_is_identifier(o) == false then false else if own_droppable(rhs) then true
+             else own_old_field_droppable(o, syntax_text(syntax_core_child(n, "field")), 0))
+    then {
+      own_cstore_mark(own_find(m, o, syntax_core_child(n, "field")), n);
+      own_ff_note(m, o, syntax_core_child(n, "field"), n);
+      if own_ff_partly(m, o, syntax_core_child(n, "field")) then own_ff_moves(m, o, syntax_core_child(n, "field"), n) else 0
+    }
     else if syntax_is_identifier(o) then own_cstore_mark(own_find(m, o, syntax_core_child(n, "field")), n) else 0;
     if syntax_is_identifier(o) then
       (let e = own_find(m, o, 0) in
@@ -6260,6 +6383,7 @@ for_syntax own_walk => fn(n, moved) =>
     let m2 = own_p_on(mb) in
     let end = if own_p_is_never(m2) then m1 else m2 in
     let asked = own_loop_assigns(moved, moved, end, body) in
+    let fields = own_ff_loop(moved, end, body) in
     let carried = own_new_moves(end, moved) in
     let again = own_loop_carried(carried, end, body) in
     let ct = own_loop(syntax_core_child(n, "test"), if own_p_is_never(m2) then [] else carried, false) in
@@ -6807,7 +6931,7 @@ for_syntax own_other_part_needs_drop => fn(t, f, k) =>
 for_syntax own_unflag => fn(n) => {
   own_unmark(n, "own_dflag"); own_unmark(n, "own_dset"); own_unmark(n, "own_dparam"); own_unmark(n, "own_dparams"); own_unmark(n, "own_mparam"); own_unmark(n, "own_mparams");
   own_unmark(n, "own_cparam"); own_unmark(n, "own_cparams"); own_unmark(n, "own_retain");
-  own_unmark(n, "own_drop"); own_unmark(n, "own_cstore");
+  own_unmark(n, "own_drop"); own_unmark(n, "own_cstore"); own_unmark(n, "own_ff"); own_unmark(n, "own_ffs"); own_unmark(n, "own_ff_own"); own_unmark(n, "own_ffp"); own_unmark(n, "own_ff_reset");
   if syntax_core_form_is(n, "let") then { own_unmark(n, "own_undo"); own_unmark(n, "own_cdrop"); own_unmark(n, "own_wild_flag") } else 0;
   if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dclosure"); own_unmark(n, "own_dneeds"); own_unmark(n, "own_vneeds") } else 0;
   if syntax_core_form_is(n, "lambda") then own_unflag_captures(own_unwrap(n), syntax_core_child(own_unwrap(n), "body"))
@@ -6852,6 +6976,7 @@ check core lambda =>
     if compile_time_get("own_f_any") == 0 then 0 else own_f_unasked(body);
     if compile_time_get("own_f_try") == 0 then 0 else { compile_time_set_syntax("own_u_lam", lam); own_f_tries(body, body) };
     let m = own_consume(body, lam, 0 - 5, []) in {
+      own_ff_mark(body);
       own_dflag_params(lam, body, ps, m, m);
       own_dassign_params(lam, body, ps, m);
       own_dcl_left(lam, body, 0, own_capture_count(lam), m);
@@ -7098,6 +7223,8 @@ analysis_form_macro block =>
   else if syntax_property(n, "own_cparams") != 0 then
     own_cparams_wrap(own_cparam_names(n, ""), n, syntax_set_property(n, "own_cparams", 0))
   else if is_nil(roots) == 0 then own_tmp_block(n, roots)
+  else if syntax_property(n, "own_ffs") != 0 then
+    own_ff_wrap(n, syntax_property(n, "own_ffs"), syntax_property(n, "own_ffe"), syntax_set_property(n, "own_ffs", 0))
   else if syntax_property(n, "own_dparams") != 0 then
     own_dparams_wrap(own_dparam_names(n, ""), n, syntax_set_property(n, "own_dparams", 0))
   else if syntax_property(n, "own_mv_params") == 0 then n
@@ -7245,6 +7372,22 @@ for_syntax own_store_check => fn(n) =>
        " else { 0 }; ");
 analysis_form_macro setf_e =>
   let n = syntax_form() in
+  if syntax_property(n, "own_ff_reset") != 0 then
+    syntax_replace(syntax_template("expr", "{ $1; __D__ = 0; 0 }", syntax_set_property(syntax_set_property(n, "own_ff_reset", 0), "own_ff", 0)),
+                   "__D__", own_ff_var(own_ff_id(n), syntax_property(n, "own_ff")))
+  else if syntax_property(n, "own_ff") != 0 then
+    let f = syntax_text(syntax_core_child(n, "field")) in
+    let o = syntax_identifier_like(syntax_core_child(n, "obj"), "__own_obj__") in
+    syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(
+      syntax_parse("expr", cat3(cat3(if syntax_property(n, "own_ff_own") != 0 then "{ let __D__ = 0; let __O__ = __obj__; let __n__ = __rhs__; " else "{ let __O__ = __obj__; let __n__ = __rhs__; ",
+                                     if own_oracle(0) then own_store_check(n) else "",
+                                     cat3("if __D__ == 0 { __DROP__ } else { ",
+                                          if syntax_property(n, "own_cstore") == 0 then "0" else cat3("own_drop_counted(__O__.", f, ")"),
+                                          " }; __D__ = 0; __O__.")), f, " = __n__ }")),
+      "__DROP__", own_drop_of(syntax_parse("expr", string_concat("__O__.", f)), syntax_core_child(n, "field"), "old", n)),
+      "__O__", o), "__D__", own_ff_var(own_ff_id(n), syntax_property(n, "own_ff"))),
+      "__obj__", syntax_core_child(n, "obj")), "__rhs__", syntax_core_child(n, "rhs"))
+  else
   if syntax_property(n, "own_cstore") != 0 then
     (let f = syntax_text(syntax_core_child(n, "field")) in
      syntax_replace(syntax_replace(syntax_replace(
@@ -7327,7 +7470,7 @@ for_syntax own_read_text => fn(n) =>
 hook analysis_field =>
   # (A field read of a value made for it is rewritten: the call it is an
   # argument of still drops it after, FN-35.)
-  let n = syntax_form() in own_keep_mark(n, "own_drop", own_keep_marks(n, own_drop_result(n, own_retain_wrap(n,
+  let n = syntax_form() in own_keep_mark(n, "own_drop", own_keep_marks(n, own_ff_set(n, own_drop_result(n, own_retain_wrap(n,
   if own_oracle(0) == false then own_tmp_field(n)
   # (Under the oracle too, now it frees: M5.)
   else if own_droppable_user(syntax_core_child(n, "obj")) == false then own_share_wrap(n, own_tmp_field(n))
@@ -7340,7 +7483,10 @@ hook analysis_field =>
                                      own_trap(cat3("a field of a dropped value read: ", own_q(own_read_text(n)), ""),
                                               syntax_location(n)), " else { 0 }; "),
                                 cat3("__o__.", syntax_text(syntax_core_child(n, "field")), " }"), "")),
-      "__obj__", syntax_core_child(n, "obj"))))));
+      "__obj__", syntax_core_child(n, "obj")))))));
+for_syntax own_ff_set => fn(n, r) =>
+  if syntax_property(n, "own_ff") < 2 then r
+  else syntax_replace(syntax_template("expr", "{ __D__ = 1; $1 }", r), "__D__", own_ff_var(own_ff_id(n), syntax_property(n, "own_ff")));
 # A field read of a value made for it (`copy(&b).v`, `get(c).v`): the
 # value is dropped once the field is read (a counted field is retained
 # first). A field that is an owned record is left (the temporary is not

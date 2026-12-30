@@ -790,12 +790,23 @@ Fixed after M6:
   `g` yet, which reached a branch where `g` turned out to be none. It now waits. The
   wide tester left out every case that was refused; it now reports this message.
 
-Open (nothing is freed too soon): closures that something else may hold still leak
+- **FV-72: a field's old value was never dropped** when the field had been moved out on
+  some path, then assigned: `x.r = if c > 0 { File(2) } else { x.r }`, or
+  `if c > 0 { eat(x.r) } else { 0 }; x.r = File(2)`, or a move before a loop that
+  assigns the field each turn. Such a field has a flag now, as a variable has (FO-39):
+  each move sets it, and the store drops the old value if it is clear. The store
+  declares the flag if it holds every move, and otherwise the innermost block that
+  holds them all. A field moved on every path (`replace`) needs none. Rule 13 missed
+  it too: a must-use value lost this way is an error now.
+
+Open (FV-73, below, aside, nothing is freed too soon): closures that something else may hold still leak
 (FV-46), and so may the box of a variable they assign. §15 is a plan for them.
 
-Open, FV-72: a field's old value is never dropped when it is assigned a new one in one
-branch and kept in the other: `x.r = if c > 0 { File(2) } else { x.r }` never drops
-the first `File` when `c > 0` (a `try`'s `then` and `else` too).
+**Open, FV-73: a value dropped twice.** A variable assigned while one of its fields is
+moved out drops its old value whole, the moved field too: `x = B(x.r, 2)`, or
+`eat(x.r); x = B(File(2), 1)`, with `x.r` a `File`. (Not if rule 8 shares the field:
+then the move was a copy.) At the end of `x`'s scope the same is an error, "moved out
+and never put back".
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
