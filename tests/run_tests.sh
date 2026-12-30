@@ -9090,6 +9090,27 @@ given_name|6 0|fn w(f) { @i@ f } fn go(n) { let f = @k@ k + n; let g = w(f); let
 given_out|4 0|fn w(f) { @i@ f } fn mk(n) { let f = @k@ k + n; let g = w(f); g(0) } fn go(n) { let h = mk(n); h(3) } fn main() { println(go(str_len("a"))); 0 }
 given_let|6 0|fn pick(g) { g(0) } fn go(n) { let f = @k@ k + n; let g = @i@ f; let h = pick(g); h(3) + f(1) } fn main() { println(go(str_len("a"))); 0 }
 OWN
+# FV-83: a closure that owns nothing, given to a function that uses up another call's.
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "used_up_$name" "$want" "$prog"; done <<'OWN'
+given_back|6 0|fn pick(g) { g(0) } fn w(f) { @i@ f } fn go(n) { let g = w(@k@ k + n); let h = pick(g); let j = pick(g); h(3) + j(1) } fn main() { println(go(str_len("a"))); 0 }
+held|8 0|fn pick(g) { g(0) } fn go(n) { let f = @k@ k + n; let g = @i@ f; let h = pick(g); let j = pick(g); h(3) + j(1) + f(1) } fn main() { println(go(str_len("a"))); 0 }
+twice|5 0|type File = File(k); fn pick(g) { g(0) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = pick(kp(File(n))); let s = pick(a) + pick(a) + a(1); s + r.k } fn main() { println(go(str_len("a"))); 0 }
+field|5 0|type File = File(k); type R = R(f, n); fn pick(g) { g(0) } fn kp(x) { @i@ x } fn go(n) { let q = R(@i@ i + n, 1); let r = pick(kp(File(n))); pick(q.f) + pick(q.f) + (q.f)(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
+branch|2 0|type File = File(k); fn pick(g) { g(0) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let b = @i@ i - n; let r = pick(kp(File(n))); pick(if n > 3 { a } else { b }) + a(1) + b(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
+through|6 0|type File = File(k); fn pick(g) { g(0) } fn two(g) { pick(g) + pick(g) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = pick(kp(File(n))); two(a) + a(2) + r.k } fn main() { println(go(str_len("a"))); 0 }
+loop|5 0|type File = File(k); fn pick(g) { g(0) } fn kp(x) { @i@ x } fn go(n) { let r = pick(kp(File(n))); let i = 0; let a = @i@ i + n; let s = 0; while i < 4 { s = s + pick(a); i = i + 1; } s + r.k } fn main() { println(go(str_len("a"))); 0 }
+handed_on|5 0|type File = File(k); fn ap(k) { k(0) } fn aq(k) { ap(k) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = aq(kp(File(n))); aq(a) + aq(a) + a(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
+handed_on_name|5 0|type File = File(k); fn ap(k) { k(0) } fn aq(k) { let j = k; ap(j) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = aq(kp(File(n))); aq(a) + aq(a) + a(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
+OWN
+# FV-84: the call of a variable that may be closures of one function holding others of
+# different kinds, or a closure of another function.
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "call_arms_$name" "$want" "$prog"; done <<'OWN'
+box|8 19 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mc(5); let g2 = cp(id(g1), @k@ g1(k) + 5); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mc(2)) } else { o4 }; }; let o8 = g2; g2 = @k@ o8(k) + 2; println(ap(o8, 2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
+few|8 12 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mc(5); let g2 = cp(g1, mk(5)); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mk(2)) } else { o4 }; }; let o8 = g2; println(o8(2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
+lambda|8 17 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mk(5); let g2 = cp(g1, @k@ g1(k) + 5); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mk(2)) } else { o4 }; }; let o8 = g2; println(o8(2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
+OWN
+got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_closure_once]: $got" >&2; FAIL=$((FAIL + 1)); }
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'
 while IFS='|' read -r name want prog; do run_test_async _own24_prints "one_maker_$name" "$want" "$OWN24_ON"$'\n'"$prog"; done <<'OWN'
 if|4 15 0|fn go(n, c) { let g = if c > 0 { on(|k| k + n) } else { on(|k| k * n) }; g(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }

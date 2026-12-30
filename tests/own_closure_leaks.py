@@ -9,7 +9,8 @@ kept in a record or a list, and replaced, in branches and loops (kind A). With
 `--kinds B`, closures also assign a variable (its box); none is in a cycle (C).
 Each program is written in Python too, which says what it must print, with freed
 memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), and nothing may be freed twice.
-Leaks are counted; `--no-leaks`: and are an error.
+Leaks are counted; `--no-leaks`: and are an error. `--once`: closures are also given to
+a function that uses up what some other call gives it (FV-83).
 """
 import argparse
 import os
@@ -34,6 +35,12 @@ fn ap(f, k) { f(k) }
 fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } }
 '''
 
+ONCE = '''type File = File(k);
+drop File(k) { 0 }
+fn kp(x) { |k| { drop(x); k } }
+fn once(f, k) { f(k) }
+'''
+
 
 def box(m, a):
     def f(k):
@@ -47,8 +54,8 @@ PY = {'mk': lambda n: lambda k: k + n, 'mt': lambda n, c: (lambda k: k + n) if c
 
 
 class Gen:
-    def __init__(self, r, boxes):
-        self.r, self.boxes, self.n, self.own, self.py = r, boxes, 0, [], []
+    def __init__(self, r, boxes, once=False):
+        self.r, self.boxes, self.n, self.own, self.py, self.once = r, boxes, 0, [], [], once
 
     def nm(self, x):
         self.n += 1
@@ -110,7 +117,9 @@ class Gen:
             k = r.choice(['let', 'let', 'let', 'var', 'set', 'set', 'grow', 'call', 'call', 'rec', 'list', 'if', 'loop'] + ['num'] * self.boxes)
             o, p = self.clo(env, var, ms, r.randint(0, 2))
             a = r.randint(0, 3)
-            if k == 'num':
+            if self.once and r.random() < .3:
+                self.put(depth, f'println(once({o}, {a}));', f'out.append(({p})({a}))')
+            elif k == 'num':
                 m = self.nm('m')
                 self.put(depth, f'let {m} = {a};', f'{m} = [{a}]')
                 ms.append(m)
@@ -149,8 +158,10 @@ class Gen:
         self.put(depth, 'println(n);', 'out.append(n)')
 
     def program(self):
+        if self.once:
+            self.put(0, 'println(once(kp(File(n)), 7));', 'out.append(7)')
         self.block(0, [], [], [], self.r.randint(3, 7))
-        own = HEAD + 'fn go(n, c) {\n' + '\n'.join(self.own) + '\n  0 }\nfn main() { go(1, 1); go(2, 0); go(3, 1); 0 }\n'
+        own = HEAD + (ONCE if self.once else '') + 'fn go(n, c) {\n' + '\n'.join(self.own) + '\n  0 }\nfn main() { go(1, 1); go(2, 0); go(3, 1); 0 }\n'
         env = {**PY, 'out': []}
         exec('def go(n, c):\n' + '\n'.join(self.py) + '\ngo(1, 1); go(2, 0); go(3, 1)', env)
         return own, [str(x) for x in env['out']] + ['0']
@@ -158,7 +169,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), 'B' in a.kinds).program()
+    text, want = Gen(random.Random(a.seed * 100003 + i), 'B' in a.kinds, a.once).program()
     with open(f + '.own', 'w') as h:
         h.write(text)
 
@@ -188,6 +199,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--kinds', default='A', choices=['A', 'AB'], help='AB: closures that assign a variable, too')
     ap.add_argument('--no-leaks', action='store_true', help='a leak is an error')
+    ap.add_argument('--once', action='store_true', help='functions that use up a closure, too')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()
     found, lost = defaultdict(list), 0

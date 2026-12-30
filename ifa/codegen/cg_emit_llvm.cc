@@ -2725,6 +2725,31 @@ static bool emit_send_coerce(EmitCtx &ctx, PNode *pn) {
 //   prim_isinstance(x, nil) → icmp eq ptr x, null
 // The IF1 SEND shape is `(__primitive, "is"/"isinstance",
 // arg0, arg1)` with operands at rvals[2] and rvals[3].
+//
+// Is the first part of a closure function `f` (split_callees asks)? Where closures of
+// several types have that function, that part is a token for the type, not the
+// function's address (closure_slot0_token): any of those will do. nullptr: not
+// such a test, or none of those types.
+static llvm::Value *emit_closure_part_is(llvm::Value *part, Var *part_var, Sym *f) {
+  PNode *def = part_var->def;
+  if (!def || !def->prim || def->prim->index != P_prim_index_object || def->rvals.n < 3 || !def->rvals[1] ||
+      !part->getType()->isPointerTy())
+    return nullptr;
+  Sym *k = get_constant(def->rvals[2]);
+  Vec<Sym *> types;
+  if (!k || k->imm.v_int64 != 0 || !closure_member_types(def->rvals[1]->type, types)) return nullptr;
+  llvm::Value *res = nullptr;
+  Vec<llvm::Value *> tested;
+  for (Sym *ct : types) {
+    if (!closure_function_shared(ct) || !closure_type_of_function(ct, f)) continue;
+    llvm::Value *id = closure_slot0_token(ct);
+    if (!id || !tested.set_add(id)) continue;
+    llvm::Value *eq = Builder->CreateICmpEQ(part, id, "is");
+    res = res ? Builder->CreateOr(res, eq) : eq;
+  }
+  return res;
+}
+
 static bool emit_send_is(EmitCtx &ctx, PNode *pn) {
   if (!pn || !pn->prim) return false;
   if (pn->prim->index != P_prim_is &&
@@ -2913,7 +2938,8 @@ static bool emit_send_is(EmitCtx &ctx, PNode *pn) {
       }
     }
   }
-  llvm::Value *res = Builder->CreateICmpEQ(lhs, rhs,
+  llvm::Value *res = rhs_var->sym && rhs_var->sym->is_fun ? emit_closure_part_is(lhs, lhs_var, rhs_var->sym) : nullptr;
+  if (!res) res = Builder->CreateICmpEQ(lhs, rhs,
       cg_get_string(dst_var) ? cg_get_string(dst_var) : "is");
   // Coerce to dst type (typically i1, but FA may widen).
   llvm::Type *dst_ty = sym_to_llvm_type(dst_var->type);

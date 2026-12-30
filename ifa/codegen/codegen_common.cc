@@ -1373,6 +1373,12 @@ static Sym *closure_function(CreationSet *cs) {
   return f;
 }
 
+bool closure_type_of_function(Sym *ct, Sym *f) {
+  for (CreationSet *cs : ct->creators)
+    if (cs && cs->type == ct && closure_function(cs) == f) return true;
+  return false;
+}
+
 bool closure_function_shared(Sym *ct) {
   Sym *f = nullptr;
   for (CreationSet *cs : ct->creators)

@@ -57,6 +57,8 @@ bool closure_type_calls(Sym *ct, Fun *f);
 // Is `ct`'s function also the function of a closure of another type? Its
 // address then doesn't say which of them a closure is.
 bool closure_function_shared(Sym *ct);
+// Is `ct` a type of closures of the function `f`?
+bool closure_type_of_function(Sym *ct, Sym *f);
 // The closure type of `v` when `index` is a constant that names one of its
 // parts (function, then captures), else null.
 Sym *closure_const_slot(Var *v, Var *index);

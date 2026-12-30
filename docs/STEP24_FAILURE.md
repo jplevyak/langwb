@@ -987,22 +987,19 @@ Found on the way:
 - **FV-82 (fixed).** `let h = pick(|i| f)`, where `pick` calls what it is given, freed `f`
   at `h`'s end though `f` was used later: a wrong answer, since FV-46. A closure given by
   a call is the call's own only if the function wrote it, or no argument holds another.
-- **FV-83 (open).** `pick(g)` twice, where `g` is `|i| f`: `pick` uses its closure up and
-  frees it, so the second call has a freed one, and the program crashes. Called directly,
-  `g(1); g(2)` is an error. It was so before C1.
-- **FV-84 (open).** This crashes, with `OWN_FREE=0` too, so it is not a free. It did before C1:
-
-  ```
-  fn mk(n) { |k| k + n }  fn mc(n) { let m = n; |k| { m = m + k; m } }
-  fn cp(f, g) { |k| f(g(k)) }  fn id(f) { f }  fn ap(f, k) { f(k) }
-  fn go(n, c) {
-    let g1 = mc(5); let g2 = cp(id(g1), |k| g1(k) + 5);
-    let o4 = g2; g2 = |k| o4(k) + 1;
-    let i5 = 3; while i5 > 0 { i5 = i5 - 1; g2 = if c > 0 { cp(mk(n + 3), mc(2)) } else { o4 }; };
-    let o8 = g2; g2 = |k| o8(k) + 2;
-    println(ap(o8, 2)); 0 }
-  fn main() { go(1, 1); go(2, 0); go(3, 1); 0 }
-  ```
+- **FV-83 (fixed): a closure was freed by each call that used it up.** `pick(a)` in a loop,
+  where `a` is `|i| i + n` and `pick` calls what it is given: if any other call gives `pick` a closure
+  that a call uses up (`|i| x`, `x` a `File`), `pick` frees what it is given, and so freed `a` each
+  time. Crashes and wrong answers: 10 of 110 random programs with such a function
+  (`own_closure_leaks.py --once`), and none of 440 now. A closure that owns nothing, given
+  from a variable or a field, is given a count for the call (`own_up_mark`), and the free in the function
+  lets go of one.
+- **FV-84 (fixed, in ifa): a call took the wrong branch.** Where a variable may hold closures of
+  one function that hold others of different kinds, or a closure of another function, ifa's
+  `split_callees` asks first which function the closure is of. It compared the closure's
+  first part with the function's address, but FV-78 put a token of the closure's type there. The test now
+  accepts the tokens of that function's closure types (`emit_closure_part_is`). Wrong before
+  FV-78 too: there it called one version with the other's closure.
 
 Left:
 
