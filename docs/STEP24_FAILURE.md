@@ -832,11 +832,23 @@ Fixed after M6:
   then `g(1)` and a read of `x`. The scope of `x` marks each assignment whose old value
   needs a drop, and checking the closure's body again cleared the mark. Only that scope
   sets or clears it now. `tests/own_wide_random.py --nested` found it.
+- **FV-78 (open, general; not a matter of freeing): two closures one function makes,
+  each holding another closure, called at one place, call the wrong one:**
+
+      fn on(f) { |k| f(k) }
+      fn go(n, c) { let g = if c > 0 { on(|k| k + n) } else { on(|k| k * n) }; g(3) }
+
+  `go(5, 0)` gives 3, not 15, and may crash; the same in a list or a record
+  (`Cons(on(..), Nil)`). The same program in MiniLang crashes. The analysis never
+  reaches the second closure held (Own warns "nothing calls it"). With `|k| f(k)` written in both places it
+  is right. Builds of 2026-12-26 gave an error instead ("cannot resolve the call").
+  pyc, as of 2026-12-21, runs the same program in Python right.
+  `tests/own_closure_leaks.py` found it.
 
 Open: closures that something else may hold still leak (FV-46), and so may the box of a
 variable they assign. So does a list with no drop that a closure replaces, where another
 call of the same function gives one with a drop
-(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Nothing known is freed too soon.
+(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Nothing known is freed too soon, but FV-78 is open: a wrong call.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
@@ -859,7 +871,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (not started)
+## 15. Plan: Count Closures (C0 done)
 
 **What leaks today.** 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -871,8 +883,21 @@ tried and are freed. These are not:
 | B. the box of a variable a closure assigns | `fn mc() { let n = 1; \|k\| { n = n + k; n } }`, `g = \|k\| { n = k; n }` | the box, and the closure if a function gave it |
 | C. a cycle | `g = \|k\| if k > 1 { k } else { g(k + n) }` | the closure and the box of `g` |
 
-A program that makes such closures in a loop grows without end. That is the reason
-to do this; one that makes a few loses a few bytes.
+With the collector, as Own runs by default, it takes these back: a loop of a million
+turns stays at 2.3 MB. Under `no collector;` (OWN.md) such a loop grows without end,
+and that is the reason to do this (C0, measured 2026-12-30; `alloc` is what Own
+itself didn't free, the same either way):
+
+| Each turn makes | Leaks a turn | 1,000,000 turns, `no collector;` |
+|---|---|---|
+| `cp(\|k\| .., \|k\| ..)` | 32 bytes | 163 MB |
+| `tw(\|k\| ..)`, `tw(mk(n))` | 16 | 92 MB |
+| `cp(a, cp(a, a))` | 64 | 558 MB |
+| `let o = g; g = \|k\| o(k) + 1` | 16 | 141 MB |
+| `mc(n)`, a box and its closure | 32 | 163 MB |
+| `g = \|k\| { m = k; m }`, a box | 16 | 92 MB |
+| a cycle | 40 | 163 MB |
+| `\|k\| a(k) + 1`, `a` a local; a box used only where it is made | 0 | 1.8 MB |
 
 **The idea.** Count them, as strings are counted. The runtime needs nothing new:
 `own_rt_retain` and `own_rt_release` take any heap block. A closure's free already
@@ -887,7 +912,11 @@ with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
 
 - **C0: tests and numbers.** The examples above as tests that expect a leak, and a
   loop of 100,000 of A and B with its memory. A tester option that fails on any leak
-  but those of kind C.
+  but those of kind C. **Done:** `s24_leak_*` hold the bytes a turn, and
+  `tests/own_closure_leaks.py` writes programs of kind A (`--kinds AB`: and B; never
+  a cycle), knows what each must print, and with `--no-leaks` fails on any leak.
+  It found FV-78, to be fixed before C1: about 1 kind A program in 35 is wrong
+  for that reason, whatever is counted.
 - **C1: closures held by closures (A).** A capture that is a closure owning nothing is
   a counted part of its holder (`own_part_set`, `own_counted`): the holder takes a
   count when it is made (`hook analysis_lambda`) and gives it back when it is freed

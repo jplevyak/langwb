@@ -8994,6 +8994,35 @@ got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --program
   echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 600 --programs 15 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_nested]: $got" >&2; FAIL=$((FAIL + 1)); }
+# The plan to count closures (docs/STEP24_FAILURE.md §15, C0): what each turn of a loop
+# leaks today, in bytes. A closure held by another; `mc`, `box`: a variable's box;
+# `cyc`: a cycle. C1 is to make the first six 0, C2 the boxes.
+_own24_leaks() {
+  local f="$STG/own24_leak_$1" n got=() per
+  for n in 10 110; do
+    printf '#lang own\n%s\nfn main() { let i = 0; let s = 0; while i < %s { i = i + 1; s = go(i); } println(s); 0 }\n' "$3" "$n" > "$f$n.own"
+    "$LANGWB" build "$f$n.own" -o "$f$n" >/dev/null 2>&1 || true
+    got+=("$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$f$n" 2>&1 | sed -n 's/^alloc bytes=.*not_freed=\([0-9]*\).*/\1/p')") || true
+  done
+  per=$(( (${got[1]:-0} - ${got[0]:-0}) / 100 ))
+  if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})" >&2; FAIL=$((FAIL + 1)); fi
+}
+while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
+cp|32|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
+tw|16|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
+twname|32|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
+renew|16|fn go(n) { let g = |k| k + n; let o = g; g = |k| o(k) + 1; g(3) }
+cp3|64|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(a, a)); h(3) }
+mk|16|fn mk(n) { |k| k + n } fn tw(f) { |k| f(f(k)) } fn go(n) { tw(mk(n))(3) }
+hold|0|fn go(n) { let a = |k| k + n; let h = |k| a(k) + 1; h(3) }
+mc|32|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); c(1) + c(2) }
+box|16|fn go(n) { let g = |k| k + n; let m = n; g = |k| { m = k; m }; g(3) + m }
+boxhere|0|fn go(n) { let m = n; let g = |k| { m = m + k; m }; g(3) + m }
+cyc|40|fn go(n) { let g = |k| k; g = |k| if k > 1 { k } else { g(k + n) }; g(0) }
+OWN
+got="$(python3 -I tests/own_closure_leaks.py --langwb "$LANGWB" --kinds AB --seed 1 --programs 12 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_closure_leaks]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
