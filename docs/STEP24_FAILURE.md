@@ -893,9 +893,9 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 done)
+## 15. Plan: Count Closures (C0, C1 done)
 
-**What leaks today.** 16 bytes and up each, and never a memory error. A second name,
+**What leaked at C0** (A no longer does: C1, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
 tried and are freed. These are not:
 
@@ -944,6 +944,7 @@ with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
   (`own_type_releases`), by the glue of its type, which may be recursive
   (`g = |k| o(k) + 1` in a loop). Where the maker of a closure frees it today
   (`own_rt_free_clo`, `own_free_text`), it lets go of a count, and frees at the last.
+  **Done** (2026-12-30), as below.
 - **C2: boxes (B).** The variable and each closure that has its box hold a count of
   it. The variable's end lets go instead of leaving it alone. Code generation makes the
   box, and `variable_box(x)` reaches it from the variable only: a closure's own free
@@ -953,6 +954,65 @@ with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
 
 Each milestone ends with the full suite, the ten testers with leaks reported, and
 the compile time of `drop_flags.own` (9.5 s with nothing cached), which may not grow by more than 5%.
+
+### C1: what was built
+
+The six programs of kind A in `s24_leak_*` leak nothing now, and fourteen more were added (one, `never_called`, leaks as before).
+
+Under `no collector;`, 1,000,000 turns of `cp(|k| .., |k| ..)`, of `cp(a, cp(a, a))` and
+of `let o = g; g = |k| o(k) + 1` stay at 1.8 MB (91, 558 and 141 MB before). Compile
+time is up 2-3% on `drop_flags.own` and `higher_order.own`.
+
+- **The count is taken where the closure is written** (`own_clo_takes`), for each capture
+  that is a closure in every type it may have. A boxed variable is a record there, so it
+  is not counted (C2). A local `fn` takes none, as no hook sees it: what it holds is
+  left as it was.
+- **Each free of a closure lets go of a count** (`own_clo_let_go`). At the last, a glue
+  function that calls itself gives back what the closure holds; it asks `closure_is`
+  which one it has. In a program where no closure takes a count, frees are written as
+  before. (Where one does, every free lets go of one: a closure that nothing calls has
+  not all it holds in its types, so "none holds this one" can't be told from them, and
+  a first version that did freed two twice in 400 random programs.)
+- **A captured closure that the body may give away** (`|i| f`) is counted and never
+  given back: a leak, not a use after free.
+- **More frees are allowed:** a closure that others hold (`own_only_lent`,
+  `own_arg_held`), a parameter the function only calls or lends (`own_clo_par_lent`),
+  and a function whose every result is a closure written there (`own_fn_fresh`).
+- **A second name** (`let o = g; g = |k| o(k) + 1`) has a count of its own.
+- **Boxes keep the old rule** (`own_no_counts`): a counted closure may outlive the
+  variable whose box it has.
+
+Found on the way:
+
+- **FV-82 (fixed).** `let h = pick(|i| f)`, where `pick` calls what it is given, freed `f`
+  at `h`'s end though `f` was used later: a wrong answer, since FV-46. A closure given by
+  a call is the call's own only if the function wrote it, or no argument holds another.
+- **FV-83 (open).** `pick(g)` twice, where `g` is `|i| f`: `pick` uses its closure up and
+  frees it, so the second call has a freed one, and the program crashes. Called directly,
+  `g(1); g(2)` is an error. It was so before C1.
+- **FV-84 (open).** This crashes, with `OWN_FREE=0` too, so it is not a free. It did before C1:
+
+  ```
+  fn mk(n) { |k| k + n }  fn mc(n) { let m = n; |k| { m = m + k; m } }
+  fn cp(f, g) { |k| f(g(k)) }  fn id(f) { f }  fn ap(f, k) { f(k) }
+  fn go(n, c) {
+    let g1 = mc(5); let g2 = cp(id(g1), |k| g1(k) + 5);
+    let o4 = g2; g2 = |k| o4(k) + 1;
+    let i5 = 3; while i5 > 0 { i5 = i5 - 1; g2 = if c > 0 { cp(mk(n + 3), mc(2)) } else { o4 }; };
+    let o8 = g2; g2 = |k| o8(k) + 2;
+    println(ap(o8, 2)); 0 }
+  fn main() { go(1, 1); go(2, 0); go(3, 1); 0 }
+  ```
+
+Left:
+
+- A function that comes after its caller in the file isn't known when the caller is checked, so
+  what is given to it leaks, as before. Defined first, it doesn't.
+- What a closure that is never called holds (`never_called`: 32 bytes), for the same reason.
+- A closure held by a record or a list, picked by an `if` from two names, or given
+  back by `id(g)`, is not counted: of 120 random programs of kind A
+  (`own_closure_leaks.py`, seed 31), 94 still leak something (103 before), 16,512 bytes
+  in all (27,736 before).
 
 ### Risks
 

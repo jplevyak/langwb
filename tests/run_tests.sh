@@ -9030,29 +9030,45 @@ got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 60
   echo "FAIL [s24_wide_nested]: $got" >&2; FAIL=$((FAIL + 1)); }
 # The plan to count closures (docs/STEP24_FAILURE.md §15, C0): what each turn of a loop
 # leaks today, in bytes. A closure held by another; `mc`, `box`: a variable's box;
-# `cyc`: a cycle. C1 is to make the first six 0, C2 the boxes.
+# `cyc`: a cycle. C1 made the first six 0; C2 is to do the boxes.
 _own24_leaks() {
-  local f="$STG/own24_leak_$1" n got=() per
+  local f="$STG/own24_leak_$1" n got=() per twice=""
   for n in 10 110; do
     printf '#lang own\n%s\nfn main() { let i = 0; let s = 0; while i < %s { i = i + 1; s = go(i); } println(s); 0 }\n' "$3" "$n" > "$f$n.own"
     "$LANGWB" build "$f$n.own" -o "$f$n" >/dev/null 2>&1 || true
-    got+=("$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$f$n" 2>&1 | sed -n 's/^alloc bytes=.*not_freed=\([0-9]*\).*/\1/p')") || true
+    LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$f$n" > "$f$n.out" 2>&1 || twice=" (it failed)"
+    grep -q freed_twice "$f$n.out" && twice=" (freed twice)" || true
+    got+=("$(sed -n 's/^alloc bytes=.*not_freed=\([0-9]*\).*/\1/p' "$f$n.out")") || true
   done
   per=$(( (${got[1]:-0} - ${got[0]:-0}) / 100 ))
-  if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" ]]; then PASS=$((PASS + 1)); else
-    echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})" >&2; FAIL=$((FAIL + 1)); fi
+  if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" && -z "$twice" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice" >&2; FAIL=$((FAIL + 1)); fi
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
-cp|32|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
-tw|16|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
-twname|32|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
-renew|16|fn go(n) { let g = |k| k + n; let o = g; g = |k| o(k) + 1; g(3) }
-cp3|64|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(a, a)); h(3) }
-mk|16|fn mk(n) { |k| k + n } fn tw(f) { |k| f(f(k)) } fn go(n) { tw(mk(n))(3) }
+cp|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
+tw|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
+twname|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
+renew|0|fn go(n) { let g = |k| k + n; let o = g; g = |k| o(k) + 1; g(3) }
+cp3|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(a, a)); h(3) }
+mk|0|fn mk(n) { |k| k + n } fn tw(f) { |k| f(f(k)) } fn go(n) { tw(mk(n))(3) }
 hold|0|fn go(n) { let a = |k| k + n; let h = |k| a(k) + 1; h(3) }
 mc|32|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); c(1) + c(2) }
 box|16|fn go(n) { let g = |k| k + n; let m = n; g = |k| { m = k; m }; g(3) + m }
 boxhere|0|fn go(n) { let m = n; let g = |k| { m = m + k; m }; g(3) + m }
+same|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, a); h(3) }
+mixed|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(|k| k - n, a)); h(3) }
+both_new|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, cp(|k| k - n, |k| k * n)); h(3) }
+chain|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let i = cp(a, a); let h = cp(a, i); h(3) }
+twice|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(tw(|k| k + n)); h(3) }
+in_body|0|fn mk(n) { |k| k + n } fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = |j| cp(mk(j), mk(n))(j); h(3) + h(4) }
+loop|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let g = |k| k + n; let i = 0; while i < 3 { let o = g; g = |k| o(k) + 1; i = i + 1; } g(3) }
+branch|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = if n > 0 { cp(a, a) } else { |k| a(k) }; h(3) }
+body_maker|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let a = |k| k + n; let b = |j| tw(a)(j); b(3) + b(4) }
+lends|0|type F = F(n); fn tw(f) { |k| f(f(k)) } fn go(n) { let x = F(n); let a = |k| k + x.n; let h = tw(a); h(3) }
+second|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let h = g; g = mk(n + 1); h(3) + g(3) }
+second_two|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let h = g; let i = g; g = mk(n + 1); let j = g; g = mk(4); h(3) + g(3) + i(1) + j(2) }
+second_if|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); if n > 5 { let h = g; g = mk(n + 1); println(h(3)); } g(3) }
+never_called|32|fn mk(n) { |k| k + n } fn cp(f, g) { |k| f(g(k)) } fn go(n) { if n > 5 { let g = cp(mk(n), |k| k + n + 3); n } else { let g = cp(|k| k + n, |k| k + n + 5); g(1) } }
 cyc|40|fn go(n) { let g = |k| k; g = |k| if k > 1 { k } else { g(k + n) }; g(0) }
 OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
@@ -9066,6 +9082,14 @@ _own24_prints() {
   if [[ "$got" == "$2 " && "$plain" == "$2 " ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s24_$1]: expected '$2', got '$got' built, '$plain' run" >&2; FAIL=$((FAIL + 1)); fi
 }
+# C1: a closure that gives back the one it holds: that one is not the call's to free.
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "held_$name" "$want" "$prog"; done <<'OWN'
+given|6 0|fn pick(g) { g(0) } fn go(n) { let f = @k@ k + n; let r = { let h = pick(@i@ f); h(3) }; r + f(1) } fn main() { println(go(str_len("a"))); 0 }
+given_if|6 0|fn pick(g) { g(0) } fn go(n) { let f = @k@ k + n; let r = 0; if n > 0 { let h = pick(@i@ f); r = h(3); } r + f(1) } fn main() { println(go(str_len("a"))); 0 }
+given_name|6 0|fn w(f) { @i@ f } fn go(n) { let f = @k@ k + n; let g = w(f); let h = g(0); h(3) + f(1) } fn main() { println(go(str_len("a"))); 0 }
+given_out|4 0|fn w(f) { @i@ f } fn mk(n) { let f = @k@ k + n; let g = w(f); g(0) } fn go(n) { let h = mk(n); h(3) } fn main() { println(go(str_len("a"))); 0 }
+given_let|6 0|fn pick(g) { g(0) } fn go(n) { let f = @k@ k + n; let g = @i@ f; let h = pick(g); h(3) + f(1) } fn main() { println(go(str_len("a"))); 0 }
+OWN
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'
 while IFS='|' read -r name want prog; do run_test_async _own24_prints "one_maker_$name" "$want" "$OWN24_ON"$'\n'"$prog"; done <<'OWN'
 if|4 15 0|fn go(n, c) { let g = if c > 0 { on(|k| k + n) } else { on(|k| k * n) }; g(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
