@@ -3081,7 +3081,7 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
             else if (if own_is_lend(rhs) then own_is_fresh(rhs) else false) then own_check_gives(body, [], [id], id) else 0 in
   let vn = if own_assigned(body, id) then
              (if (if own_is_borrow_local(m1, id) then false else if own_droppable(rhs) then true else own_assigned_drops(body, id))
-              then own_vneeds(body, id) else 0) else 0 in
+              then own_vneeds(body, id, 1) else own_vneeds(body, id, 0)) else 0 in
   let mt = if consume then own_consume(body, into, k, m1) else own_walk(body, m1) in
   let m2 = own_p_all(n, id, m1, mt) in {
     if syntax_text_is(id, "__m__") then
@@ -3200,12 +3200,13 @@ for_syntax own_assigned_drops => fn(n, id) =>
 for_syntax own_assigned_drops_from => fn(n, i, id) =>
   if i >= syntax_child_count(n) then false
   else if own_assigned_drops(syntax_child(n, i), id) then true else own_assigned_drops_from(n, i + 1, id);
-for_syntax own_vneeds => fn(n, id) => {
-  if own_sets(n, id) then syntax_annotate(n, "own_vneeds", 1) else 0;
-  own_vneeds_from(n, 0, id)
+# (Only here: a closure checked again has no say in what the variables outside it need, FV-77.)
+for_syntax own_vneeds => fn(n, id, on) => {
+  if own_sets(n, id) == false then 0 else if on != 0 then { syntax_annotate(n, "own_vneeds", 1); 0 } else own_unmark(n, "own_vneeds");
+  own_vneeds_from(n, 0, id, on)
 };
-for_syntax own_vneeds_from => fn(n, i, id) =>
-  if i >= syntax_child_count(n) then 0 else { own_vneeds(syntax_child(n, i), id); own_vneeds_from(n, i + 1, id) };
+for_syntax own_vneeds_from => fn(n, i, id, on) =>
+  if i >= syntax_child_count(n) then 0 else { own_vneeds(syntax_child(n, i), id, on); own_vneeds_from(n, i + 1, id, on) };
 # A closure that keeps a capture with a drop needs dropping (FO-40).
 for_syntax own_keeps_droppable => fn(lam, i, n) =>
   if i >= n then false
@@ -7103,7 +7104,7 @@ for_syntax own_unflag => fn(n) => {
   own_unmark(n, "own_cparam"); own_unmark(n, "own_cparams"); own_unmark(n, "own_retain");
   own_unmark(n, "own_drop"); own_unmark(n, "own_cstore"); own_unmark(n, "own_ff"); own_unmark(n, "own_ffs"); own_unmark(n, "own_ff_own"); own_unmark(n, "own_ffp"); own_unmark(n, "own_ff_reset");
   if syntax_core_form_is(n, "let") then { own_unmark(n, "own_undo"); own_unmark(n, "own_cdrop"); own_unmark(n, "own_wild_flag") } else 0;
-  if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dclosure"); own_unmark(n, "own_dneeds"); own_unmark(n, "own_vneeds"); own_af_clear(n, 0) } else 0;
+  if syntax_core_form_is(n, "assign") then { own_unmark(n, "own_dassign"); own_unmark(n, "own_drop"); own_unmark(n, "own_dclosure"); own_unmark(n, "own_dneeds"); own_af_clear(n, 0) } else 0;
   if syntax_core_form_is(n, "lambda") then own_unflag_captures(own_unwrap(n), syntax_core_child(own_unwrap(n), "body"))
   else own_unflag_from(n, 0)
 };

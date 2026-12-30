@@ -827,9 +827,16 @@ Fixed after M6:
   closure's `l` the mode "read". Making a closure that writes a capture is now a
   write of it (`compute_param_modes`, which also says so for a function's
   parameter). `tests/own_closure_random.py` found it.
+- **FV-77: a value replaced in a closure was never dropped** when the function making
+  the closure was called twice: `let x = Cons(File(3), Nil); let g = |k| { x = Nil; 1 };`
+  then `g(1)` and a read of `x`. The scope of `x` marks each assignment whose old value
+  needs a drop, and checking the closure's body again cleared the mark. Only that scope
+  sets or clears it now. `tests/own_wide_random.py --nested` found it.
 
 Open: closures that something else may hold still leak (FV-46), and so may the box of a
-variable they assign. §15 is a plan for them. Nothing known is freed too soon.
+variable they assign. So does a list with no drop that a closure replaces, where another
+call of the same function gives one with a drop
+(`fn go(y) { let x = y; let g = |k| { x = Nil; 1 }; ... }`). §15 is a plan for them. Nothing known is freed too soon.
 
 `tests/own_lend_random.py` lends through branches and blocks, and borrows across
 their ends.
@@ -841,7 +848,10 @@ are often equal, and makes, joins and assigns closures of numbers. A case the ch
 left out; `--why` counts the reasons. It now also writes `try`s that give up, tasks,
 `lock`s, shared cells, and records that rule 8 shares; those found FV-62 to
 69, and 72. It replaces variables whole with some of their fields moved out
-(FV-73). A case that is refused with "has no type" is reported (FV-71).
+(FV-73), and writes closures, and closures made in them, that change a variable
+outside while it or another is lent (`--nested`: mostly these; with FV-76 not
+fixed, about one case in fifteen went wrong). A case that is refused with
+"has no type" is reported (FV-71).
 
 `tests/own_closure_random.py` writes programs of closures and local `fn`s that
 assign, read and take one variable. Before FV-24 to 26 were fixed, about one in

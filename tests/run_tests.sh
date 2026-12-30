@@ -8887,6 +8887,7 @@ ren_n5|1 1 0|type B = B(r, n); fn main() { let c = shared(B(Cons(1, Nil), 2)); l
 OWN
 # FV-75: `let y = x`, `x` a parameter no call's record is kept through: a string is.
 # FV-76: a closure in a closure, given to a call.
+# FV-77: a closure assigns a variable outside, in a function called twice (`need_`).
 while IFS='|' read -r name want prog; do own24_freed "own_shared_out_$name" "$want" "$OWN24_LEAVE"$'\n'"$prog"; done <<'OWN'
 alias_b1|101 0|type O = N | Sm(v); fn f(x, c) { if c > 1 { N } else { let y = x; if c > 0 { N } else { Sm(y) } } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
 alias_b2|101 0|type O = N | Sm(v); fn f(x, c) { let y = x; if c > 0 { N } else { Sm(y) } } fn main() { let r = f(File(1), 1); let s = f(st(3), len(Nil)); 0 }
@@ -8910,6 +8911,15 @@ alias_f3|7 101 0|type O = N | Sm(v); fn g(x, c) { let y = x; let z = y; if c > 0
 nest_i6|109 103 0|type L = L(f, n); fn ap(f, k) { f(k) } fn wr(x, k) { ap(|j| { x.f = File(j); 0 }, k) } fn main() { let l = L(File(9), 0); wr(l, 3); 0 }
 nest_i7|109 25 125 0|fn ap(f, k) { f(k) } fn main() { let l = File(9); ap(|k| { ap(|k| { l = File(k); 0 }, k); 0 }, 25); println(l.k); 0 }
 nest_i9|9 9 109 0|fn ap(f, k) { f(k) } fn before(f, a, k) { f(k); println(a.k); 0 } fn main() { let l = File(9); before(|k| { ap(|k| { println(l.k); 0 }, k); 0 }, &l, 25); 0 }
+need_a6|103 1 0|fn ap(f) { f(1) } fn main() { let x = Cons(File(3), Nil); println({ let g = |k| { x = Nil; 1 }; ap(g) }); 0 }
+need_v1|103 1 0 103 1 0 0|fn go(c) { let x = Cons(File(3), Nil); let g = |k| { x = Nil; 1 }; println(g(1)); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
+need_v2|103 1 0 103 1 0 0|fn go(c) { let x = Cons(File(3), Nil); let g = |k| { { let h = |j| { x = Nil; 1 }; h(k) } }; println(g(1)); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
+need_v3|103 1 0 103 1 0 0|fn go(x) { let g = |k| { x = Nil; 1 }; println(g(1)); println(len(x)); 0 } fn main() { go(Cons(File(3), Nil)); go(Cons(File(3), Nil)); 0 }
+need_v4|103 1 0 103 1 0 0|fn go(c) { let x = Cons(File(3), Nil); fn g(k) { x = Nil; 1 } println(g(1)); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
+need_v8|103 1 2 0 103 1 2 0 0|fn go(c) { let x = Cons(File(3), Nil); let g = |k| { x = Nil; 1 }; println(g(1)); let h = |k| { x = Nil; 2 }; println(h(1)); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
+need_w2|103 1 0 103 1 0 0|type O = N | Sm(v); fn go(c) { let x = N; if c < 5 { x = Sm(File(3)); 0 } else { 0 }; let g = |k| { x = N; 1 }; println(g(1)); match x { N => 0, Sm(v) => v.k }; println(0); 0 } fn main() { go(1); go(0); 0 }
+need_w3|103 1 0 103 1 0 0|fn ap(f) { f(1) } fn go(c) { let x = Cons(File(3), Nil); println(ap(|k| { ap(|j| { x = Nil; 1 }) })); println(len(x)); 0 } fn main() { go(1); go(0); 0 }
+need_w4|103 0 104 0 0|fn go(c, y) { let x = y; let g = |k| { if k > 0 { x = Nil; 1 } else { 0 } }; g(1); println(len(x)); 0 } fn main() { go(1, Cons(File(3), Nil)); go(0, Cons(File(4), Nil)); 0 }
 OWN
 # FV-68: a closure or a task may not assign a borrow a value of its own.
 while IFS='|' read -r name want prog; do expect_error "s24_own_shared_out_${name}_bad" "$(printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$prog" | tr '@' '|')" "$want"; done <<'OWN'
@@ -8982,6 +8992,8 @@ b7|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let x = match n { 0 => m
 OWN
 got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 30 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 600 --programs 15 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_wide_nested]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"

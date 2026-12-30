@@ -10,7 +10,9 @@ call (that makes it, passes it on, or returns a borrow), a branch, a block, a
 argument (read, written or kept), a new record, a `match`, a capture or a
 result. Some of it is in a `try` (which may give up, and put things back), a
 `scope`'s tasks or a `lock`, and some goes through shared cells. A variable is
-replaced whole, some of its fields moved out before or into the new value. Two of the types,
+replaced whole, some of its fields moved out before or into the new value.
+Closures, and closures made in them, change a variable outside, alone or while
+it or another is lent (`--nested`: mostly these). Two of the types,
 `Pt` and `Strs`, are never written, so Own shares their values (rule 8). The generator doesn't know which cases Own must refuse: those with an
 error are left out, and the rest built again. What is left is run with freed
 memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), and as it is when nothing is freed
@@ -87,7 +89,8 @@ fn setq(p, x) { p.q = x; 1 }
 fn may(k) { if k > 0 { fail } }
 fn may_(x, k) { if k > 0 { fail } x }
 fn putc(c, x) { set(c, x); 1 }
-'''
+fn apk(f, k) { f(k) }
+''' + ''.join(f'fn bf{t}(f, a, k) {{ f(k) + sh{t}(a) }}\nfn af{t}(a, f, k) {{ let n = f(k); n + sh{t}(a) }}\n' for t in 'SFLRBPQ')
 FIELDS = {'R': [('f', 'F'), ('s', 'S'), ('l', 'L'), ('n', 'N')], 'P': [('s', 'S'), ('q', 'Q')], 'B': [('r', 'R'), ('s', 'S')], 'F': [('k', 'N')]}
 OWNED = 'SFLRB'
 PLAIN = 'SPQ'  # (With no `drop` in it: a `try` can put it back, a cell can copy it.)
@@ -96,6 +99,7 @@ DROP = re.compile(r'2\d{5}')
 
 
 class Case:
+    nested = False  # (`--nested`)
     def __init__(self, rng):
         self.r, self.n = rng, 0
         self.fns = []
@@ -407,6 +411,71 @@ class Case:
             return f'if {self.cond()} {{ {sub()} }} else {{ {sub()} }}'
         return f'{{ let {g} = {sub()}; {r.choice([g, f"idc({g})", f"comp({g}, {sub()})"])} }}'
 
+    # What a closure does to a variable outside it, `v`; it ends in a number.
+    def act(self, env, v, d):
+        r, (x, t) = self.r, v[:2]
+        rest = [w for w in env if w is not v]
+        new = lambda: self.own(rest, t, min(d, 1))
+        k = r.choice(['set', 'set', 'set', 'back', 'read', 'field', 'twice', 'if', 'loop', 'any'])
+        if k == 'back':
+            return f'eat{t}({x}); {x} = {new()}; sh{t}({x})'
+        if k == 'read':
+            return f'sh{t}({x})'
+        if k == 'field' and t in 'RBP':
+            f, ft = r.choice(FIELDS[t])
+            return f'{x}.{f} = {self.own(rest, ft, min(d, 1))}; 2'
+        if k == 'twice':
+            return f'{x} = {new()}; {x} = {new()}; 3'
+        if k == 'if':
+            return f'if {self.cond()} {{ {x} = {new()}; 4 }} else {{ {self.num(rest, 0)} }}'
+        if k == 'loop':
+            i = self.nm('i')
+            return f'let {i} = 2; while {i} > 0 {{ {x} = {new()}; {i} = {i} - 1; }} 5'
+        if k == 'any':
+            return f'{self.stmt([list(w) for w in env], 1)} 6'
+        return f'{x} = {new()}; 1'
+
+    def nest(self, env, v, d):
+        """A closure that changes `v`, itself or in closures it makes."""
+        r = self.r
+        k, f0, self.fails = self.nm('k'), self.fails, False
+        inner = lambda: self.nest(env, v, d - 1)
+        h = self.nm('h')
+        how = 'act' if d <= 0 else r.choice(['act', 'ap', 'apk', 'let', 'fn', 'idc', 'comp', 'arg', 'held', 'pick'])
+        if how == 'act':
+            b = self.act(env, v, d)
+        elif how == 'ap':
+            b = f'ap({inner()})'
+        elif how == 'apk':
+            b = f'{self.act(env, v, 0) + "; " if r.random() < .3 else ""}apk({inner()}, {k})'
+        elif how == 'let':
+            b = f'let {h} = {inner()}; {h}({k}){f" + ap({h})" if r.random() < .4 else ""}'
+        elif how == 'fn':
+            b = f'fn {h}({self.nm("k")}) {{ {self.act(env, v, d - 1)} }} {h}({k})'
+        elif how == 'idc':
+            b = f'ap(idc({inner()}))'
+        elif how == 'comp':
+            b = f'(comp({inner()}, {self.clo(env, 0)}))({k})'
+        elif how == 'pick':
+            b = f'ap(if {self.cond()} {{ {inner()} }} else {{ {inner()} }})'
+        else:  # beside, or while, something is lent
+            b = self.beside(env, v, d - 1)
+        self.fails = f0
+        return f'|{k}| {{ {b} }}'
+
+    def beside(self, env, v, d):
+        """A closure that changes `v`, called while `v` or another is lent: a number."""
+        r = self.r
+        vs = [w for w in env if w[2] in ('own', 'ref', 'out') and not w[3]]
+        w = v if r.random() < .35 or not vs else r.choice(vs)
+        a, f = (w[0] if w[2] == 'ref' or r.random() < .4 else '&' + w[0]), self.nest(env, v, d)
+        g, b = self.nm('g'), self.nm('b')
+        return r.choice([f'bf{w[1]}({f}, {a}, 1)', f'af{w[1]}({a}, {f}, 1)',
+                         f'{{ let {g} = {f}; bf{w[1]}({g}, {a}, 1) + {g}(2) }}',
+                         f'{{ let {g} = {f}; let {b} = {a}; {g}(1) + sh{w[1]}({b}) }}',
+                         f'{{ let {b} = {a}; let {g} = {f}; let n{b} = sh{w[1]}({b}); n{b} + ap({g}) }}',
+                         f'{{ let {g} = {f}; let n{g} = {g}(1); n{g} + sh{w[1]}({a}) }}'])
+
     def set(self, env, d):
         t = self.r.choice('RBP')
         vs = self.vars(env, t, ('own', 'out'))
@@ -459,6 +528,10 @@ class Case:
         r = self.r
         t = r.choice(ALL)
         x = self.nm('x')
+        if self.nested and r.random() < .75:
+            s = f'let {x} = {self.make(t)};'
+            env.append([x, t, 'own', False])
+            return s
         k = r.random()
         if r.random() < .12:
             t = r.choice(PLAIN)
@@ -486,10 +559,18 @@ class Case:
 
     def stmt(self, env, d):
         r = self.r
-        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw', 'cell', 'cell', 'try', 'lock', 'scope', 'renew', 'renew'] + ['fail', 'fail'] * self.fails)
+        k = r.choice(['let', 'let', 'show', 'show', 'assign', 'field', 'drop', 'if', 'while', 'call', 'match', 'throw', 'cell', 'cell', 'try', 'lock', 'scope', 'renew', 'renew', 'nest', 'nest'] + ['fail', 'fail'] * self.fails)
         t = r.choice(ALL)
         if k == 'let':
             return self.let(env, d)
+        if (k == 'nest' or self.nested and r.random() < .6) and d > 0:
+            vs = [v for v in env if v[2] in (('own',) if self.quiet else ('own', 'out')) and not v[3]]
+            if vs:
+                v, g = r.choice(vs), self.nm('g')
+                n = r.randint(1, 3)
+                s = self.beside(env, v, n) if r.random() < .6 else r.choice(
+                    [f'ap({self.nest(env, v, n)})', f'{{ let {g} = {self.nest(env, v, n)}; {g}(1) + {g}(2) }}'])
+                return s + ';' if self.quiet else f'println({s});'
         if k == 'renew' and d > 0:
             return self.renew(env, d)
         if k == 'cell':
@@ -680,11 +761,13 @@ def main():
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--keep', help='a directory for the programs')
     ap.add_argument('--leaks', action='store_true')
+    ap.add_argument('--nested', action='store_true', help='mostly closures that change a variable (FV-76)')
     ap.add_argument('--why', action='store_true', help='count why cases are refused')
     ap.add_argument('--only', type=int, help='this program')
     ap.add_argument('--case', type=int, help='this case of it')
     a = ap.parse_args()
     a.langwb = os.path.abspath(a.langwb)
+    Case.nested = a.nested
     with tempfile.TemporaryDirectory() as t:
         d = a.keep or t
         os.makedirs(d, exist_ok=True)
