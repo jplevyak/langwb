@@ -5145,6 +5145,12 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
   // hover and the explorer. Only for a node that is one function.
   // IFA's clones of a function are Funs of their own, written at the same
   // node: they are its contours too.
+  // (A name of a function is that function's own symbol. Where only closures
+  // call it, no value above says so: FV-85.)
+  if (fn_vals.empty() && s->is_fun && s->fun && s->fun->ess.n) {
+    fn_vals.insert(s->fun);
+    fn_captures = std::max(fn_captures, 0);
+  }
   const syntax::SyntaxObj *fn_at = nullptr;
   bool one_fn = !fn_vals.empty();
   for (Fun *g : fn_vals) {

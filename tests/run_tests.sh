@@ -9083,6 +9083,15 @@ box_loop|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n)
 box_assigns_text|0|fn ap(f) { f(1) } fn go(n) { let c = |k| k + n; let x = "a"; let r = ap(|k| { let g = |j| { x = if c(j) > 3 { "b" } else { str_concat("s", int_to_str(n)) }; 1 }; g(1) + str_len(&x) }); r + c(1) + str_len(x) }
 box_and_closure|0|fn mc(f, n) { let m = n; |i| |k| { m = f(k) + m; m } } fn go(n) { let c = mc(|k| k * n, n); let d = c(1); d(2) + d(3) + c(2)(1) }
 box_two_and_closures|0|fn mc(f, g, n) { let m = n; let q = 0; |i| |k| { q = g(k) + 1; m = f(q) + m; m } } fn go(n) { let c = mc(|k| k * n, |k| k + n, n); let d = c(1); d(2) + d(3) + c(2)(1) }
+task_makes|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { scope { spawn { let h = cp(|k| k + 1, |k| k * n); println(h(1)); } spawn { let h = cp(|k| k - n, |k| k * n); println(h(2)); } }; n }
+task_counter|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { scope { spawn { let c = mc(n); println(c(1) + c(2)); } spawn { let d = mc(2); println(d(1)); } }; n }
+task_two_hold|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; scope { spawn { let h = cp(a, a); println(h(1)); } spawn { let h = cp(a, cp(a, a)); println(h(2)); } }; a(3) }
+task_sets|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let m = n; scope { spawn { m = m + 5; } }; let c = |k| { m = m + k; m }; let d = mc(m); c(1) + d(2) }
+task_box|0|fn mk(n) { let m = n; let r = 0; scope { spawn { r = m + 1; } }; |k| { m = m + k + r; m } } fn go(n) { let c = mk(n); c(1) + c(2) }
+task_box_only|0|fn mk(n) { let m = n; scope { spawn { m = m + 1; } }; |k| { m = m + k; m } } fn go(n) { let c = mk(n); c(1) + c(2) }
+task_chain|0|fn w(f) { |i| f(i) } fn go(n) { let f = |k| k + n; let g = w(f); scope { spawn { println(w(g)(1)); } spawn { println(w(f)(2)); } }; g(3) }
+made_in_two|0|fn w(f) { |i| f(i) } fn go(n) { let f = |k| k + n; let t = || { let h = w(f); h(1) }; let u = || { let h = w(f); h(2) }; t() + u() + f(3) }
+made_in_two_of_two|0|fn w(f) { |i| f(i) } fn go(n) { let f = |k| k + n; let e = |k| k - n; let t = || { let h = w(f); h(1) }; let u = || { let h = w(e); h(2) }; t() + u() + f(3) + e(1) }
 cyc|40|fn go(n) { let g = |k| k; g = |k| if k > 1 { k } else { g(k + n) }; g(0) }
 OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
@@ -9128,6 +9137,9 @@ box|8 19 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } f
 few|8 12 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mc(5); let g2 = cp(g1, mk(5)); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mk(2)) } else { o4 }; }; let o8 = g2; println(o8(2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
 lambda|8 17 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mk(5); let g2 = cp(g1, @k@ g1(k) + 5); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mk(2)) } else { o4 }; }; let o8 = g2; println(o8(2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
 OWN
+# C3: closures made, held and called by tasks, with threads and without.
+got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --tasks --kinds AB --seed 7 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s24_closure_tasks]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_once]: $got" >&2; FAIL=$((FAIL + 1)); }
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'

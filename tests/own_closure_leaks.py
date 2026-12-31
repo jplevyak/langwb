@@ -10,7 +10,8 @@ kept in a record or a list, and replaced, in branches and loops (kind A). With
 Each program is written in Python too, which says what it must print, with freed
 memory overwritten (`LANGWB_FREE_SCRIBBLE=1`), and nothing may be freed twice.
 Leaks are counted; `--no-leaks`: and are an error. `--once`: closures are also given to
-a function that uses up what some other call gives it (FV-83).
+a function that uses up what some other call gives it (FV-83). `--tasks`: tasks make, hold
+and call them too (C3), and each program is also built with OWN_THREADS=1 and run five times.
 """
 import argparse
 import os
@@ -54,8 +55,8 @@ PY = {'mk': lambda n: lambda k: k + n, 'mt': lambda n, c: (lambda k: k + n) if c
 
 
 class Gen:
-    def __init__(self, r, boxes, once=False):
-        self.r, self.boxes, self.n, self.own, self.py, self.once = r, boxes, 0, [], [], once
+    def __init__(self, r, boxes, once=False, tasks=False):
+        self.r, self.boxes, self.n, self.own, self.py, self.once, self.tasks = r, boxes, 0, [], [], once, tasks
 
     def nm(self, x):
         self.n += 1
@@ -117,7 +118,9 @@ class Gen:
             k = r.choice(['let', 'let', 'let', 'var', 'set', 'set', 'grow', 'call', 'call', 'rec', 'list', 'if', 'loop'] + ['num'] * self.boxes)
             o, p = self.clo(env, var, ms, r.randint(0, 2))
             a = r.randint(0, 3)
-            if self.once and r.random() < .3:
+            if self.tasks and depth < 2 and r.random() < .35:
+                self.scope(depth, env, ms)
+            elif self.once and r.random() < .3:
                 self.put(depth, f'println(once({o}, {a}));', f'out.append(({p})({a}))')
             elif k == 'num':
                 m = self.nm('m')
@@ -157,6 +160,20 @@ class Gen:
                 self.put(depth, f'println(ap({o}, {a}));', f'out.append(({p})({a}))')
         self.put(depth, 'println(n);', 'out.append(n)')
 
+    # One task, or two. (The last spawned runs first, without threads. Where closures
+    # assign variables, the second is given none from outside: that would be a race.)
+    def scope(self, depth, env, ms):
+        r = self.r
+        at = len(self.py)
+        self.put(depth, 'scope { spawn {', 'if True:')
+        self.block(depth + 1, env, [], ms, r.randint(1, 3))
+        if r.random() < .5:
+            first, self.py = self.py[at:], self.py[:at]
+            self.put(depth, '} spawn {', 'if True:')
+            self.block(depth + 1, [] if self.boxes else env, [], [], r.randint(1, 3))
+            self.py += first
+        self.put(depth, '} };', '')
+
     def program(self):
         if self.once:
             self.put(0, 'println(once(kp(File(n)), 7));', 'out.append(7)')
@@ -169,7 +186,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), 'B' in a.kinds, a.once).program()
+    text, want = Gen(random.Random(a.seed * 100003 + i), 'B' in a.kinds, a.once, a.tasks).program()
     with open(f + '.own', 'w') as h:
         h.write(text)
 
@@ -186,6 +203,14 @@ def run(a, out, i):
         return i, 'BAD: wrong output', left
     if 'freed_twice' in r.stderr:
         return i, 'BAD: freed twice', left
+    if a.tasks:
+        t = sh([a.langwb, 'build', f + '.own', '-o', f + '.thr'], OWN_THREADS='1')
+        if t.returncode or 'error:' in t.stderr:
+            return i, 'BAD: not compiled with threads', left
+        for _ in range(5):
+            r = sh([f + '.thr'], LANGWB_FREE_SCRIBBLE='1', LANGWB_ALLOC_STATS='1')
+            if r.returncode or 'freed_twice' in r.stderr or sorted(r.stdout.split()) != sorted(want):
+                return i, 'BAD: with threads', left
     if left:
         return i, 'BAD: leaks' if a.no_leaks else 'leaks', left
     return i, 'right', left
@@ -200,6 +225,7 @@ def main():
     ap.add_argument('--kinds', default='A', choices=['A', 'AB'], help='AB: closures that assign a variable, too')
     ap.add_argument('--no-leaks', action='store_true', help='a leak is an error')
     ap.add_argument('--once', action='store_true', help='functions that use up a closure, too')
+    ap.add_argument('--tasks', action='store_true', help='tasks, too, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()
     found, lost = defaultdict(list), 0

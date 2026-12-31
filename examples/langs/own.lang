@@ -3488,11 +3488,10 @@ for_syntax own_box_frees => fn(n, id) =>
 for_syntax own_box_counts => fn(n, id) =>
   if own_box_countable(n, id) == false then false
   else { compile_time_set("own_clo_counts_any", 1); compile_time_set("own_box_any", 1); own_box_note(n, id); true };
-# (Not where a local `fn` or a task has it: those take no counts.)
+# (Not where a local `fn` has it: that takes no counts. A task's closure does, and gives
+# them back at its scope's end, once it is joined: C3.)
 for_syntax own_box_countable => fn(n, id) =>
-  if (if syntax_core_form_is(n, "letrec") then own_mentions(syntax_core_child(n, "rhs"), id)
-      else if syntax_core_form_is(n, "let") then (if own_is_task(own_unwrap(syntax_core_child(n, "bind"))) then own_mentions(syntax_core_child(n, "rhs"), id) else false)
-      else false) then false
+  if (if syntax_core_form_is(n, "letrec") then own_mentions(syntax_core_child(n, "rhs"), id) else false) then false
   else if (if syntax_core_form_is(n, "lambda") then (if own_mentions(n, id) then (if own_box_index(n, id) < 0 then true else own_caps_steady(n) == false) else false) else false) then false
   else own_box_countable_from(n, 0, id);
 for_syntax own_box_countable_from => fn(n, i, id) =>

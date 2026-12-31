@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0, C1, C2 done)
+## 15. Plan: Count Closures (C0 to C3 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1022,7 +1022,7 @@ every other box is freed at the variable's end, as it was (FV-13).
 - **The variable's end lets go of its count**, for a `let` and for a parameter.
 - **A closure that assigns a counted variable can be freed** where its maker or its last
   holder is done with it. Before, any that assigned a variable was left alone.
-- **Not counted:** a box that a local `fn` or a task has, since those take no counts.
+- **Not counted:** a box that a local `fn` has, since that takes no counts. (Nor one a task has, until C3.)
 - **Nor one that a closure has which assigns anything but numbers, or uses up what it
   captured.** The checks note a capture by its place. Such an assignment is written out with
   its drop and its flag, which come first in the closure then and move the places. The first
@@ -1035,6 +1035,23 @@ every other box is freed at the variable's end, as it was (FV-13).
 Left: what the box holds, if that is a closure (`f = |j| j + k`, `f` boxed); the box of a closure
 that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A and B
 (seed 91), 91 leak something (102 before), 19,296 bytes in all (33,552 before).
+
+### C3: what was built
+
+- **Counts are right in tasks**, with threads and without: each is taken and given back under the
+  block table's lock. `own_closure_leaks.py --tasks` writes programs whose tasks make, hold and
+  call closures, and builds each with `OWN_THREADS=1` too, and runs that five times: 240 programs
+  had no wrong output, crash or block freed twice.
+- **A box that a task has is counted.** A task's closure takes counts as any other does, and gives
+  them back at its scope's end, once it is joined.
+- **FV-85 (fixed): a closure made in two closures was never freed.** `w(f)` in each of two
+  closures (or tasks): where only closures call `w`, `analysis_function_id(w)` was 0, so Own didn't
+  know that what `w` gives is new. A name of a function is now that function, if anything
+  reaches it.
+- **What it costs.** All tasks share the one lock. Four tasks that do nothing but make and free
+  closures (300,000 turns each) take 2.8 s on threads, and 0.19 s without. It was so before
+  C3, and for anything a task frees: the same with a string takes 0.28 s, and 0.06 s without.
+  With one task: 0.07 s and 0.04 s. A lock for each part of the table would help; not done.
 
 ### Risks
 
