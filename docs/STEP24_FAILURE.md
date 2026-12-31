@@ -1133,7 +1133,7 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   (`--tasks`: with threads), and knows what each must print. On the code before this step, 9 of 60 crash
   and 6 don't compile; now none (seed 20).
 - **What still leaks.** About 6 in 10 of the tester's programs leak something, some 90 bytes each. Seen when
-  shrunk: `drop(r)` after a function gave back a closure of `&r` (`kept_t9`), and closures nothing calls
+  shrunk: `drop(r)` after a function gave back a closure of `&r` (`kept_t9`, fixed: FV-91), and closures nothing calls
   (`kept_never_called`; that one was freed before, while the list still had it).
 
 - **What it costs.** A million turns that each make a record, a list of two, or a cell with closures in it
@@ -1160,10 +1160,26 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   bytes and 6,688. With every closure called at the end (`--call-all`, seeds 50, 51), 85 of 140 and 78.
 - A count is taken only where one of the choices is a named closure (`own_up_mix`): between two new ones there is
   nothing to count, and marking them stopped the free of one never called.
-- **What seems to leak most now** (3 of 6 programs shrunk) is a record or a list a function gave a closure out of: `gf(&r)`, `nth(&l, 1)`
-  (`part_given`). It counts as kept by the function, which never lets go of it: 40 bytes and up a call. Next, a closure
-  that borrows, given to a variable from outside its block (`h = g`, FV-88), and a closure picked by a
-  function's own result.
+- **What still leaks:** the closure a function was given and doesn't return (`pk(f, g, c)`), a closure that borrows,
+  given to a variable from outside its block (`h = g`, FV-88), a closure picked by a function's own result, and one
+  read by a local closure (`let h = |x| x.f`, `part_k6`).
+
+### FV-91 (fixed): a function that gives a closure out of a record lost the record
+
+`fn gf(r) { r.f }` with a closure in `r.f`: the analysis said that `gf` keeps `r`, as if the closure had moved out,
+so the caller gave `r` away. The checker, for which such a closure is counted, saw a copy, and `gf` dropped nothing.
+The record leaked, and **its `drop` never ran**, nor that of a `File` in it.
+
+Now the analysis (`compute_param_modes_in`, `bridge.cc`) takes `r.f` for a copy where all it may be is closures that
+own nothing (no record captured), as it does a string. So `r` is only lent. By `match`, a part still moves.
+
+- `gf(&r)` where `r` has a `drop` was refused, and is accepted.
+- `fn hh(r) { |k| { let g = r.f; .. g } }` was accepted, and leaked `r`: it borrows `r`, so it can't be returned
+  (rule 3), as with a string or a number in `r.f`.
+- Of the tester's programs of seeds 50 and 51 (`--call-all`), 127 build before and after: 78 leaked at each call and
+  72 do, 3,704 bytes and 3,312. It refused 10 of the 140 (seeds 50, 51), and refuses none.
+- **Open:** some programs it refused now fail in code generation, as they did on main with `r.f` for `gf(&r)`: "the
+  closure does not decide which of its two versions this calls" (tester seed 70, program 65). An error, not a wrong result.
 
 ### Risks
 

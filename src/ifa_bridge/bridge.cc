@@ -4249,6 +4249,25 @@ void compute_param_modes_in(FA *fa, bool live_only) {
     }
     return false;
   };
+  // Whether all a variable may hold is closures that own nothing: no record in
+  // what they captured. Such a closure is counted, as a string is, so taking
+  // it out by `r.f` is a copy, not a move (FV-91). (By `match`, it moves.)
+  std::function<bool(AType *, std::set<CreationSet *> &)> owns_none = [&](AType *t, std::set<CreationSet *> &seen) {
+    for (CreationSet *cs : *t) {
+      if (!cs || !cs->sym) return false;
+      if (cs->sym->type_kind == Type_RECORD) return false;
+      if (cs->sym != sym_closure || !seen.insert(cs).second) continue;
+      for (int i = 1; i < cs->vars.n; ++i)
+        if (cs->vars[i] && cs->vars[i]->out && !owns_none(cs->vars[i]->out, seen)) return false;
+    }
+    return true;
+  };
+  auto counted_closure = [&](Var *v, EntrySet *es) {
+    if (!owned(v, es)) return false;
+    AVar *av = make_AVar(v, es);
+    std::set<CreationSet *> seen;
+    return owns_none(av->out, seen);
+  };
   // Which parameters a variable's value may be (`whole`), may be a part of
   // (`part`), and whether it may be an object this contour made (`fresh`);
   // for a fresh object, which parameters (or their parts) it may hold
@@ -4263,6 +4282,8 @@ void compute_param_modes_in(FA *fa, bool live_only) {
     // Step 17 M5 (W8 a): a borrow of it (`transfer_result_lends`): 1
     // shared, 2 mutable. Returning a borrow is not keeping it.
     int lent = 0;
+    // The parts of `part` not read by `r.f`: a `match` took them.
+    uint64_t taken = 0;
   };
   auto bit = [](int i) { return i < 64 ? (uint64_t{1} << i) : uint64_t{0}; };
   auto name_of = [](Sym *s) { return s && s->name ? std::string(s->name) : std::string("?"); };
@@ -4336,6 +4357,16 @@ void compute_param_modes_in(FA *fa, bool live_only) {
       auto it = d.find(v);
       return it == d.end() ? Deriv{} : it->second;
     };
+    // What `v` is where it is kept: a counted closure read by `r.f` is no part of a
+    // parameter.
+    auto got = [&](Var *v) {
+      Deriv x = get(v);
+      if ((x.part & ~x.taken) && !x.lent && counted_closure(v, es)) {
+        x.part &= x.taken;
+        if (!(x.part | x.cpart)) x.origin.clear();
+      }
+      return x;
+    };
     bool grew = false;
     auto add = [&](Var *v, Deriv x) {
       if (!v) return;
@@ -4344,8 +4375,10 @@ void compute_param_modes_in(FA *fa, bool live_only) {
                cur.cpart | x.cpart, cur.origin};
       nx.origin.insert(x.origin.begin(), x.origin.end());
       nx.lent = cur.lent | x.lent;
+      nx.taken = cur.taken | x.taken;
       if (nx.whole != cur.whole || nx.part != cur.part || nx.fresh != cur.fresh || nx.cwhole != cur.cwhole ||
-          nx.cpart != cur.cpart || nx.origin.size() != cur.origin.size() || nx.lent != cur.lent) {
+          nx.cpart != cur.cpart || nx.origin.size() != cur.origin.size() || nx.lent != cur.lent ||
+          nx.taken != cur.taken) {
         cur = nx;
         grew = true;
       }
@@ -4354,6 +4387,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
       Deriv r{a.whole | b.whole, a.part | b.part, a.fresh || b.fresh, a.cwhole | b.cwhole, a.cpart | b.cpart, a.origin};
       r.origin.insert(b.origin.begin(), b.origin.end());
       r.lent = a.lent | b.lent;
+      r.taken = a.taken | b.taken;
       return r;
     };
     // Parts moved out (by parameter and field, with why) and fields stored
@@ -4401,6 +4435,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             if (!lv || !rv) continue;
             Deriv r = get(rv);
             if (sinks && !is_local(lv) && owned(rv, es)) {
+              const Deriv r = got(rv);
               each_bit(sunk_whole(r), [&](int k) { raise(k, PM_Keep, "assigns it to '" + name_of(lv->sym) + "'"); });
               each_bit(sunk_part(r), [&](int k) { raise(k, PM_Write, "assigns a part of it to '" + name_of(lv->sym) + "'"); });
               note_moved(r, "assigns its field '%s' to '" + name_of(lv->sym) + "'");
@@ -4422,6 +4457,9 @@ void compute_param_modes_in(FA *fa, bool live_only) {
               // A part of a parameter's object, or what a fresh object holds.
               Deriv ld{s.cwhole, s.whole | s.part | s.cpart, s.fresh && !s.cwhole && !s.cpart, 0, 0, s.origin};
               ld.lent = s.lent;  // a part of a borrow is borrowed
+              const syntax::SyntaxObj *n = code_node(pn);
+              // (A `match` reads by a call, `variant_field(..)`; `r.f` is at its name.)
+              if (!n || n->core.kind == parse::CoreFormKind::App) ld.taken = ld.part;
               if (pn->rvals.n >= 4 && pn->rvals[3] && pn->rvals[3]->sym) {
                 each_bit(s.whole, [&](int k) { ld.origin.emplace(k, name_of(pn->rvals[3]->sym)); });
               }
@@ -4434,7 +4472,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             Var *self = pn->rvals[1];
             Var *val = pn->rvals[pn->rvals.n - 1];
             std::string fld = pn->rvals.n >= 5 ? name_of(pn->rvals[3]->sym) : std::string("a field");
-            Deriv s = get(self), v = get(val);
+            Deriv s = get(self), v = got(val);
             const uint64_t s_params = s.whole | s.part;
             const bool fresh_only = s.fresh && !s_params;
             if (fresh_only) {
@@ -4468,7 +4506,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             if (!sinks || pn->rvals.n < 1) continue;
             Var *rv = pn->rvals[pn->rvals.n - 1];
             if (!owned(rv, es)) continue;
-            Deriv r = get(rv);
+            Deriv r = got(rv);
             // A borrow of a parameter (or of a part of it) returned: the
             // caller's argument is lent for as long as the result is used.
             if (r.lent) {
@@ -4500,7 +4538,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
                                     : std::string("a primitive");
             for (int a = 0; a < 64 && 2 + a < pn->rvals.n; ++a) {
               if (!(kept & (uint64_t{1} << a)) || !pn->rvals[2 + a] || !owned(pn->rvals[2 + a], es)) continue;
-              Deriv v = get(pn->rvals[2 + a]);
+              Deriv v = got(pn->rvals[2 + a]);
               const std::string says = kept_says(pn);
               each_bit(sunk_whole(v), [&](int k) {
                 raise(k, PM_Keep, says.empty() ? "passes it to '" + pname + "', which keeps it" : says);
@@ -4570,7 +4608,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             Deriv held{0, 0, true, 0, 0, {}};
             for (int i = 1; i < pn->rvals.n; ++i) {
               if (!pn->rvals[i] || !owned(pn->rvals[i], es)) continue;
-              Deriv c = get(pn->rvals[i]);
+              Deriv c = got(pn->rvals[i]);
               if (!capture_is(i, PM_Keep)) {
                 // One it writes is written wherever the closure is called:
                 // by a function it is given to, which has no edge from here
@@ -4609,6 +4647,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             if (!sinks || !pm || !owned(a->var, es)) continue;
             const std::string callee = fun_shown(g, true);
             if (pm->mode == PM_Keep) {
+              const Deriv av = got(a->var);
               each_bit(sunk_whole(av), [&](int k) { raise(k, PM_Keep, "passes it to " + callee + ", which keeps it"); });
               note_moved(av, "passes its field '%s' to " + callee + ", which keeps it");
               each_bit(sunk_part(av), [&](int k) { raise(k, PM_Write, "passes a part of it to " + callee + ", which keeps it"); });
