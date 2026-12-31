@@ -144,18 +144,31 @@ typedef struct {
   uint32_t kind;
   uint64_t extra;  // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
 } wb_block;
-static wb_block *wb_blocks;
-static size_t wb_blocks_cap, wb_blocks_used;
-static pthread_mutex_t wb_blocks_lock = PTHREAD_MUTEX_INITIALIZER;
-// The table is locked once a program has started a thread (`_CG_wb_spawn`
+// The table is in parts, each with its own lock, by the block's address: tasks
+// on threads rarely wait for each other's (with one lock, four that only made
+// and freed closures took 15 times as long as one after another).
+#define WB_PARTS_LOG2 6
+#define WB_PARTS (1 << WB_PARTS_LOG2)
+typedef struct {
+  wb_block *blocks;
+  size_t cap, used;
+  pthread_mutex_t lock;
+} __attribute__((aligned(64))) wb_part;
+static wb_part wb_parts[WB_PARTS] = {[0 ... WB_PARTS - 1] = {.lock = PTHREAD_MUTEX_INITIALIZER}};
+static inline uint64_t wb_block_hash(void *p) { return (uint64_t)(uintptr_t)p * 0x9E3779B97F4A7C15ull; }
+static inline wb_part *wb_part_of(void *p) { return &wb_parts[wb_block_hash(p) >> (64 - WB_PARTS_LOG2)]; }
+// Whether the part has any block (read without its lock, to skip it: a block
+// handed to another thread was added before that).
+static inline int wb_part_empty(wb_part *t) { return !__atomic_load_n(&t->cap, __ATOMIC_RELAXED); }
+// A part is locked once a program has started a thread (`_CG_wb_spawn`
 // sets this before it starts one): before that, nothing can race on it,
 // and every allocation and free skips the lock (Step 19 M5).
 static int wb_threaded;
-static inline void wb_blocks_lock_take(void) {
-  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_lock(&wb_blocks_lock);
+static inline void wb_part_take(wb_part *t) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_lock(&t->lock);
 }
-static inline void wb_blocks_lock_give(void) {
-  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_unlock(&wb_blocks_lock);
+static inline void wb_part_give(wb_part *t) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_unlock(&t->lock);
 }
 static int wb_counting;  // LANGWB_ALLOC_STATS=1 in a built program
 static uint64_t wb_kind_n[WB_KINDS], wb_kind_bytes[WB_KINDS], wb_kind_freed[WB_KINDS],
@@ -163,79 +176,90 @@ static uint64_t wb_kind_n[WB_KINDS], wb_kind_bytes[WB_KINDS], wb_kind_freed[WB_K
 static uint64_t wb_freed_bytes, wb_freed_blocks;
 static uint64_t wb_freed_twice;  // counted with the collector only
 #define WB_REMOVED ((void *)1)
-static size_t wb_block_slot(void *p) {
-  size_t h = (size_t)(((uintptr_t)p * 0x9E3779B97F4A7C15ull) >> 20) & (wb_blocks_cap - 1);
+static size_t wb_block_slot(wb_part *t, void *p) {
+  size_t h = (size_t)(wb_block_hash(p) >> 20) & (t->cap - 1);
   size_t tomb = (size_t)-1;
-  while (wb_blocks[h].p && wb_blocks[h].p != p) {
-    if (wb_blocks[h].p == WB_REMOVED && tomb == (size_t)-1) tomb = h;
-    h = (h + 1) & (wb_blocks_cap - 1);
+  while (t->blocks[h].p && t->blocks[h].p != p) {
+    if (t->blocks[h].p == WB_REMOVED && tomb == (size_t)-1) tomb = h;
+    h = (h + 1) & (t->cap - 1);
   }
-  return wb_blocks[h].p == p || tomb == (size_t)-1 ? h : tomb;
+  return t->blocks[h].p == p || tomb == (size_t)-1 ? h : tomb;
 }
-// (`wb_blocks_lock` held.)
-static size_t wb_blocks_add_locked(void *p, size_t size, int kind) {
-  // (`wb_blocks_used` counts entries and tombstones: a rehash drops the
-  // tombstones, and sizes the table to the live entries, Step 19 M5.)
-  if ((wb_blocks_used + 1) * 2 > wb_blocks_cap) {
-    wb_block *old = wb_blocks;
-    size_t old_cap = wb_blocks_cap, live = 0;
+// `p`'s entry in its part `t` (held), or 0.
+static wb_block *wb_block_in(wb_part *t, void *p) {
+  if (!t->cap) return NULL;
+  wb_block *b = &t->blocks[wb_block_slot(t, p)];
+  return b->p == p ? b : NULL;
+}
+// (The part held.)
+static wb_block *wb_blocks_add_held(wb_part *t, void *p, size_t size, int kind) {
+  // (`used` counts entries and tombstones: a rehash drops the
+  // tombstones, and sizes the part to the live entries, Step 19 M5.)
+  if ((t->used + 1) * 2 > t->cap) {
+    wb_block *old = t->blocks;
+    size_t old_cap = t->cap, live = 0, cap = 256;
     for (size_t i = 0; i < old_cap; ++i)
       if (old[i].p && old[i].p != WB_REMOVED) ++live;
-    wb_blocks_cap = 1024;
-    while (wb_blocks_cap < (live + 1) * 4) wb_blocks_cap *= 2;
-    wb_blocks = (wb_block *)calloc(wb_blocks_cap, sizeof(wb_block));
-    wb_blocks_used = 0;
+    while (cap < (live + 1) * 4) cap *= 2;
+    t->blocks = (wb_block *)calloc(cap, sizeof(wb_block));
+    __atomic_store_n(&t->cap, cap, __ATOMIC_RELAXED);
+    t->used = 0;
     for (size_t i = 0; i < old_cap; ++i)
       if (old[i].p && old[i].p != WB_REMOVED) {
-        wb_blocks[wb_block_slot(old[i].p)] = old[i];
-        ++wb_blocks_used;
+        t->blocks[wb_block_slot(t, old[i].p)] = old[i];
+        ++t->used;
       }
     free(old);
   }
-  size_t i = wb_block_slot(p);
-  if (!wb_blocks[i].p) ++wb_blocks_used;
-  wb_blocks[i].p = p;
-  wb_blocks[i].size = (uint32_t)size;
-  wb_blocks[i].kind = (uint32_t)kind;
-  wb_blocks[i].extra = 0;
-  return i;
+  wb_block *b = &t->blocks[wb_block_slot(t, p)];
+  if (!b->p) ++t->used;
+  b->p = p;
+  b->size = (uint32_t)size;
+  b->kind = (uint32_t)kind;
+  b->extra = 0;
+  return b;
 }
 static void wb_blocks_add(void *p, size_t size, int kind) {
-  wb_blocks_lock_take();
-  wb_blocks_add_locked(p, size, kind);
-  wb_blocks_lock_give();
+  wb_part *t = wb_part_of(p);
+  wb_part_take(t);
+  wb_blocks_add_held(t, p, size, kind);
+  wb_part_give(t);
 }
 // The block that starts at `p` is being freed: its size, and kind, and
 // its entry removed; 0 if it has none, or if it is a global's (left as
 // it is: a global lives to the end). One lookup (Step 19 M5).
 static size_t wb_blocks_take(void *p, int *kind, int *global) {
   *global = 0;
-  if (!p || !wb_blocks_cap) return 0;
-  wb_blocks_lock_take();
-  size_t i = wb_block_slot(p), size = 0;
-  if (wb_blocks[i].p == p) {
-    *kind = (int)wb_blocks[i].kind;
+  wb_part *t = wb_part_of(p);
+  if (!p || wb_part_empty(t)) return 0;
+  size_t size = 0;
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, p);
+  if (b) {
+    *kind = (int)b->kind;
     if (*kind == WB_KIND_GLOBAL) {
       *global = 1;
     } else {
-      size = wb_blocks[i].size ? wb_blocks[i].size : 1;
-      wb_blocks[i].p = WB_REMOVED;
+      size = b->size ? b->size : 1;
+      b->p = WB_REMOVED;
     }
   }
-  wb_blocks_lock_give();
+  wb_part_give(t);
   return size;
 }
 // The size of the block that starts at `p` (0: none); `take` removes it.
 static size_t wb_blocks_find(void *p, int take, int *kind) {
-  if (!p || !wb_blocks_cap) return 0;
-  wb_blocks_lock_take();
-  size_t i = wb_block_slot(p), size = 0;
-  if (wb_blocks[i].p == p) {
-    size = wb_blocks[i].size ? wb_blocks[i].size : 1;
-    if (kind) *kind = (int)wb_blocks[i].kind;
-    if (take) wb_blocks[i].p = WB_REMOVED;
+  wb_part *t = wb_part_of(p);
+  if (!p || wb_part_empty(t)) return 0;
+  size_t size = 0;
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, p);
+  if (b) {
+    size = b->size ? b->size : 1;
+    if (kind) *kind = (int)b->kind;
+    if (take) b->p = WB_REMOVED;
   }
-  wb_blocks_lock_give();
+  wb_part_give(t);
   return size;
 }
 
@@ -704,45 +728,34 @@ static int wb_is_heap(void *p) {
   return 0;
 #endif
 }
-// Every count changes under the table's lock, so counts are atomic when
+// Every count changes under its part's lock (`wb_part`), so counts are atomic when
 // tasks run on threads (Step 19 M4): a value rule 8 shares may be
 // retained and released by several tasks at once.
 int64_t _CG_wb_retain(void *p) {
   if (!p) return 0;
-  wb_blocks_lock_take();
-  size_t i = wb_blocks_cap ? wb_block_slot(p) : 0;
-  if (wb_blocks_cap && wb_blocks[i].p == p) {
-    ++wb_blocks[i].extra;
-  } else if (wb_is_heap(p)) {
+  wb_part *t = wb_part_of(p);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, p);
 #ifndef WB_NO_COLLECTOR
-    // (With the collector: the block's first count, added under the lock
-    // so two tasks retaining it at once don't both add it.)
-    i = wb_blocks_add_locked(p, GC_size(p), 0);
-    ++wb_blocks[i].extra;
+  // (With the collector: the block's first count, added while the part is held
+  // so two tasks retaining it at once don't both add it.)
+  if (!b && wb_is_heap(p)) b = wb_blocks_add_held(t, p, GC_size(p), 0);
 #endif
-  }
-  wb_blocks_lock_give();
+  if (b) ++b->extra;
+  wb_part_give(t);
   return (int64_t)(uintptr_t)p;
 }
 // One holder lets go: 1 when it was the last (its glue then drops what it
 // holds and frees it), else 0 (another holds it, or it is static).
 int64_t _CG_wb_release(void *p) {
   if (!p) return 0;
-  int found = 0;
-  wb_blocks_lock_take();
-  if (wb_blocks_cap) {
-    size_t i = wb_block_slot(p);
-    if (wb_blocks[i].p == p) {
-      found = 1;
-      if (wb_blocks[i].extra) {
-        --wb_blocks[i].extra;
-        wb_blocks_lock_give();
-        return 0;
-      }
-    }
-  }
-  wb_blocks_lock_give();
-  return found || wb_is_heap(p);
+  wb_part *t = wb_part_of(p);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, p);
+  int found = b != NULL, held = b && b->extra;
+  if (held) --b->extra;
+  wb_part_give(t);
+  return held ? 0 : found || wb_is_heap(p);
 }
 
 int64_t _CG_wb_free(void *o);
@@ -783,9 +796,9 @@ int64_t _CG_wb_free(void *o) {
     return 0;
 #endif
   }
-  __atomic_fetch_add(&wb_freed_bytes, size, __ATOMIC_RELAXED);
-  __atomic_fetch_add(&wb_freed_blocks, 1, __ATOMIC_RELAXED);
   if (wb_counting) {
+    __atomic_fetch_add(&wb_freed_bytes, size, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&wb_freed_blocks, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&wb_kind_freed[kind], size, __ATOMIC_RELAXED);
     __atomic_fetch_add(&wb_kind_freed_n[kind], 1, __ATOMIC_RELAXED);
   }

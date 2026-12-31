@@ -1048,10 +1048,22 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   closures (or tasks): where only closures call `w`, `analysis_function_id(w)` was 0, so Own didn't
   know that what `w` gives is new. A name of a function is now that function, if anything
   reaches it.
-- **What it costs.** All tasks share the one lock. Four tasks that do nothing but make and free
-  closures (300,000 turns each) take 2.8 s on threads, and 0.19 s without. It was so before
-  C3, and for anything a task frees: the same with a string takes 0.28 s, and 0.06 s without.
-  With one task: 0.07 s and 0.04 s. A lock for each part of the table would help; not done.
+- **FV-86 (open): a closure given to another variable may be freed twice.** Older than Step 24. In
+  `let g = || { println(z.v); println(v.v); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }`
+  `h` drops the closure and `v` where it isn't called, and `g`'s end and `v`'s free them again.
+  Test `s22_m3_closure_renamed_borrows` prints the right thing, but crashed in the collector in about
+  1 run in 150 with `OWN_ORACLE=1`; built, with `LANGWB_ALLOC_STATS=1`, it says `freed_twice=4` each time.
+- **What it costs.** All tasks shared one lock: four that did nothing but make and free closures
+  (300,000 turns each) took 2.9 s on threads, and 0.19 s one after another. The block table is now in 64
+  parts, each with its own lock (`wb_part`). Seconds, on threads (before, after), and one after another:
+
+  | Four tasks making | Collector: before | after | one after another | `no collector;`: before | after | one after another |
+  |---|---|---|---|---|---|---|
+  | closures | 2.9 | 0.86 | 0.19 | 1.89 | 0.07 | 0.13 |
+  | strings | 0.28 | 0.27 | 0.06 | 0.53 | 0.02 | 0.05 |
+
+  What is left is the collector's own lock, which each `GC_FREE` takes. Leaving small blocks to the
+  collector while there are threads gave 0.37 and 0.05; not done.
 
 ### Risks
 
