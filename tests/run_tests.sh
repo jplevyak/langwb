@@ -8991,6 +8991,7 @@ bor_r4|needs an owned value, not a borrow|fn f(p) { let g = |k| { p = File(2); 0
 bor_r10|a value of its own: it borrows|fn main() { let m = mutex(st(1)); lock m as y { scope { spawn { y = st(7); 0 } 0 } }; lock m as y { println(y); 0 }; }
 OWN
 # Closures something else may hold: not freed, or not all, and never too soon.
+# (`fv86_`: a field named as a captured variable is.)
 _own24_held() {
   local bin="$AOT_TMP_DIR/s24_held_$1" got
   printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$3" | tr '@' '|' > "$bin.own"
@@ -8999,6 +9000,9 @@ _own24_held() {
   if [[ "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else echo "FAIL [s24_own_held_$1]: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_held "$name" "$want" "$prog"; done <<'OWN'
+fv86_called|48 0 200 48 1 201 0|type Box = Box(v, w); type File = File(k); drop File(k) { println(200 + k) } fn go(i) { let z = Box(48, 1); let v = File(i); let g = || { println(z.v); println(v.k); drop(v); 0 }; g(); 0 } fn main() { go(0); go(1); 0 }
+fv86_renamed|200 48 1 201 0|type Box = Box(v, w); type File = File(k); drop File(k) { println(200 + k) } fn go(i) { let z = Box(48, 1); let v = File(i); let g = || { println(z.v); println(v.k); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 } } fn main() { go(0); go(1); 0 }
+fv86_set|49 0 200 49 1 201 0|type Box = Box(v, w); type File = File(k); drop File(k) { println(200 + k) } fn go(i) { let z = Box(48, 1); let v = File(i); let g = || { z.v = z.v + 1; println(z.v); println(v.k); drop(v); 0 }; g(); 0 } fn main() { go(0); go(1); 0 }
 m1|9 0|fn comp(f, g) { |k| f(g(k)) } fn go(n) { let h = comp(|k| k + n, |k| k + n + 4); println(h(3)); } fn main() { go(str_len("a")); }
 m2|9 0|fn comp(f, g) { |k| f(g(k)) } fn mk(n) { let a = |k| k + n; let b = |k| k + n + 4; comp(a, b) } fn go(n) { let h = mk(n); println(h(3)); } fn main() { go(str_len("a")); }
 m4|4 4 0|fn go(n) { let f = |k| k + n; let g = |i| f; let h = g(0); println(h(3)); println(f(3)); } fn main() { go(str_len("a")); }
@@ -9140,6 +9144,9 @@ OWN
 # C3: closures made, held and called by tasks, with threads and without.
 got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --tasks --kinds AB --seed 7 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_tasks]: $got" >&2; FAIL=$((FAIL + 1)); }
+# Variables named as fields are (FV-86).
+got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_once]: $got" >&2; FAIL=$((FAIL + 1)); }
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'

@@ -1048,11 +1048,13 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   closures (or tasks): where only closures call `w`, `analysis_function_id(w)` was 0, so Own didn't
   know that what `w` gives is new. A name of a function is now that function, if anything
   reaches it.
-- **FV-86 (open): a closure given to another variable may be freed twice.** Older than Step 24. In
-  `let g = || { println(z.v); println(v.v); drop(v); 0 }; let h = g; if i > 0 { h(); 0 } else { 0 }`
-  `h` drops the closure and `v` where it isn't called, and `g`'s end and `v`'s free them again.
-  Test `s22_m3_closure_renamed_borrows` prints the right thing, but crashed in the collector in about
-  1 run in 150 with `OWN_ORACLE=1`; built, with `LANGWB_ALLOC_STATS=1`, it says `freed_twice=4` each time.
+- **FV-86: a field named as a captured variable is was taken for it.** Older than Step 24. In
+  `let g = || { println(z.v); println(v.k); drop(v); 0 }` the search for the captured `v` found the
+  name in `z.v`, which has no type, so Own didn't see that the closure takes `v`: it was dropped again
+  where it was made, and the closure's own memory freed twice. A name after a dot is no longer looked at
+  (`own_field_name_at`). `s22_m3_closure_renamed_borrows` printed the right thing, but crashed in the
+  collector in about 1 run in 150 with `OWN_ORACLE=1`. `tests/own_names_random.py` builds each random
+  program with fields named as variables and with names of their own, and compares them.
 - **What it costs.** All tasks shared one lock: four that did nothing but make and free closures
   (300,000 turns each) took 2.9 s on threads, and 0.19 s one after another. The block table is now in 64
   parts, each with its own lock (`wb_part`). Seconds, on threads (before, after), and one after another:
