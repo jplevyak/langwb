@@ -9,6 +9,8 @@ held by other closures. Some borrow a list, and are given out of the block that 
 them. What each program must print is worked out beside it. It is
 run with freed memory overwritten and counted: a wrong line, a crash or a block
 freed twice is an error; a leak is only reported (`--no-leaks`: an error too).
+`--call-all`: every closure
+left at the end is called, since one nothing calls has no type, and leaks.
 With `--tasks`, some of it runs in tasks, and is run with threads as well.
 """
 import argparse
@@ -28,6 +30,7 @@ fn mk(n) { |k| k + n }
 fn mt(n, c) { let g = if c > 0 { |k| k + n } else { |k| k - n }; g }
 fn on(f) { |k| f(k) + 1 }
 fn id(f) { f }
+fn pk(f, g, c) { if c > 0 { f } else { g } }
 fn ap(f, k) { f(k) }
 fn wr(f, n) { R(f, n) }
 fn wl(f, l) { Cons(f, l) }
@@ -45,7 +48,8 @@ fn aq(f, k) { if k > 90 { aq(f, k - 1) } else { let z = Cons(k, Cons(k, Nil)); f
 
 
 class Gen:
-    def __init__(self, r):
+    def __init__(self, r, every=False):
+        self.all = every
         self.r, self.n, self.out, self.src = r, 0, [], []
         # Each a list of (name, value): closures, records [f, n], lists, cells [f], pairs [f, g].
         self.clo, self.rec, self.lst, self.cel, self.par = [], [], [], [], []
@@ -60,7 +64,7 @@ class Gen:
         a = r.randint(1, 9)
         opts = ['mk', 'lam', 'mt']
         if d > 0:
-            opts += ['on', 'id', 'hold', 'if', 'blk']
+            opts += ['on', 'id', 'hold', 'if', 'blk', 'pk']
         if self.clo:
             opts += ['var'] * 4
         if self.rec:
@@ -74,6 +78,11 @@ class Gen:
         k = r.choice(opts)
         if k == 'mk':
             return f'mk(n + {a})', lambda x: x + 1 + a
+        if k == 'pk':
+            t, f = self.c(d - 1)
+            u, g = self.c(d - 1)
+            s = r.randint(0, 2)
+            return f'pk({t}, {u}, n - {s})', g if s else f
         if k == 'lam':
             return f'|k| k * {a} + n', lambda x: x * a + 1
         if k == 'mt':
@@ -322,10 +331,19 @@ class Gen:
             self.stmt()
         for l in (self.rec, self.par, self.cel, self.clo):
             for v, x in l:
-                if self.r.random() < .5:
+                if self.r.random() < .5 or self.all:
                     t, f = (v, x) if l is self.clo else (f'get({v})', x[0]) if l is self.cel else (f'({v}.{"f" if l is self.rec else "a"})', x[0])
                     self.put(f'println({t}(2));')
                     self.out.append(f(2))
+                if self.all and l is self.par:
+                    self.put(f'println(({v}.b)(3));')
+                    self.out.append(x[1](3))
+        for v, x in self.lst if self.all else []:
+            y = 1
+            for f in x:
+                y = f(y)
+            self.put(f'println(all(&{v}, 1));')
+            self.out.append(y)
         body = '\n  '.join(self.src)
         main = 'go(1); go(1);' if not tasks else 'scope { spawn { go(1); } spawn { go(1); } spawn { go(1); } };'
         return HEAD + f'fn go(n) {{\n  {body}\n  0 }}\nfn main() {{ {main} println(0); 0 }}\n', self.out * (3 if tasks else 2) + [0, 0]
@@ -333,7 +351,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i)).program(a.tasks)
+    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all).program(a.tasks)
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -375,6 +393,7 @@ def main():
     ap.add_argument('--programs', type=int, default=40)
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--no-leaks', action='store_true', help='a leak is an error')
+    ap.add_argument('--call-all', action='store_true')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()

@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C4 done)
+## 15. Plan: Count Closures (C0 to C5 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1133,8 +1133,7 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   (`--tasks`: with threads), and knows what each must print. On the code before this step, 9 of 60 crash
   and 6 don't compile; now none (seed 20).
 - **What still leaks.** About 6 in 10 of the tester's programs leak something, some 90 bytes each. Seen when
-  shrunk: a result of `id(..)` that is stored, a closure picked by an `if` from two functions and one
-  field, `drop(r)` after a function gave back a closure of `&r` (`kept_t9`), and closures nothing calls
+  shrunk: `drop(r)` after a function gave back a closure of `&r` (`kept_t9`), and closures nothing calls
   (`kept_never_called`; that one was freed before, while the list still had it).
 
 - **What it costs.** A million turns that each make a record, a list of two, or a cell with closures in it
@@ -1149,6 +1148,23 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
 
   Compiling takes about 3% (`drop_flags.own`) to 4% (`higher_order.own`) longer, and `drop_flags.own` with
   nothing cached about 5%: 11.4 and 13.1 s before, 12.1 and 13.7 after.
+### C5: named closures passed through and picked
+
+- **`let h = id(g)`.** The call takes a count for `g` already; what comes back has it, so `h` is freed as a
+  closure made there (`own_up_passed`, `own_clo_made_args`), and `g` at its own end.
+- **`let h = if c { mk(1) } else { g }`.** A count is taken for `g` on its branch (`own_up_let`), so `h` has one
+  of its own whichever it gets. The same for a branch or a block given to a call that only reads it, and for a
+  block's own closure given on one branch only (`own_always_gives`): the other branch never freed it.
+- Each free asks for the mark that takes the count (`own_tail_counted`): with no mark, it leaks.
+- **What it saved is little:** of 200 programs of the tester (seeds 31, 33), 104 leaked before and 93 after, 7,568
+  bytes and 6,688. With every closure called at the end (`--call-all`, seeds 50, 51), 85 of 140 and 78.
+- A count is taken only where one of the choices is a named closure (`own_up_mix`): between two new ones there is
+  nothing to count, and marking them stopped the free of one never called.
+- **What seems to leak most now** (3 of 6 programs shrunk) is a record or a list a function gave a closure out of: `gf(&r)`, `nth(&l, 1)`
+  (`part_given`). It counts as kept by the function, which never lets go of it: 40 bytes and up a call. Next, a closure
+  that borrows, given to a variable from outside its block (`h = g`, FV-88), and a closure picked by a
+  function's own result.
+
 ### Risks
 
 - **A count too few is a use after free,** where today there is only a leak. Each
