@@ -1114,9 +1114,11 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   nothing was checked, in or out of a block or an `if`, and `mk(1).f(3)` crashed. Older than this step. Now even
   the first such call is an error (`own_once_held`), as the record would still have the closure. A `match` that
   takes the record apart, `match r { R(f, m) => f(3) }`, gives it to be called.
-- **FV-90 (open): `get(c)` of a cell whose value has a `drop` makes a second owner.**
-  `let c = shared(File(1)); let f = get(c); f.k` drops the `File` twice: `get` copies the value, and
-  nothing checks that it may be copied. So does a cell's closure that uses up what it holds.
+- **FV-90 (fixed): `copy` or `get` of a closure that owns what it keeps gave it two owners.** Both copy
+  records, but give a closure as it is: `let h = copy(&g); h(3); g(4)` crashed or freed twice, and so did
+  `get(c)(3)`. An error now, for a record that holds one too (`own_copy_clo`). A closure that owns nothing is
+  counted, and may be copied. (This entry first said that `get` of any value with a `drop` was wrong. It isn't:
+  `get(c)` of a `File` makes a second `File`, as `copy` does, and each is dropped.)
 - **Parameters were numbered from the wrong end** (`own_clo_note_pars`, C1): `own_ids` gives them last
   to first. With two or more this only missed frees; no wrong one was found.
 - **A count taken by class, let go of without asking.** A copy of a function that makes closures has

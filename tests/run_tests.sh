@@ -9120,6 +9120,15 @@ kept_m4|0|type List = Nil | Cons(head, tail); type R = R(f, n); type P = P(a, b)
 kept_never_called|16|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn put(l, f) { l.head = f; 0 } fn go(n) { let x = File(n); let l = Cons(|k| k, Nil); put(&mut l, |k| { drop(x); k }); x = File(2); 0 }
 kept_t9|40|type List = Nil | Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(200 + k) } fn mk(n) { |k| k + n } fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn gf(r) { r.f } fn go(n) { let r = R(mk(n), 1); let g = gf(&r); drop(r); println(g(1)); 0 }
 OWN
+# FV-90: a closure that owns what it keeps isn't copied, by `copy` or `get`.
+while IFS='|' read -r name want prog; do expect_error "s24_copy_clo_${name}_bad" "$(printf '#lang own\n%s\n' "$prog" | tr '@' '|')" "$want"; done <<'OWN'
+clo|'g' can't be copied: it is, or holds, a closure that owns what it keeps|type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let x = File(n); let g = @k@ { drop(x); k }; let h = copy(&g); println(h(3)); println(g(4)); 0 } fn main() { go(0); go(1); 0 }
+rec|'r' can't be copied: it is, or holds, a closure that owns what it keeps|type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let x = File(n); let r = R(@k@ { drop(x); k }, 1); let q = copy(&r); println(match q { R(f, m) => f(3) }); 0 } fn main() { go(0); go(1); 0 }
+list|'g' can't be copied: it is, or holds, a closure that owns what it keeps|type List = Nil @ Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn eat(l) { drop(l); 0 } fn go(n) { let l = Cons(n, Nil); let g = @k@ { drop(l); k }; let h = copy(&g); println(h(3)); println(g(4)); 0 } fn main() { go(0); go(1); 0 }
+get|what a cell or a mutex holds can't be copied: it is, or holds, a closure that owns what it keeps|type List = Nil @ Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn go(n) { let x = File(n); let c = shared(@k@ { drop(x); k }); println((get(c))(3)); 0 } fn main() { go(0); go(1); 0 }
+set|what a cell or a mutex holds can't be copied: it is, or holds, a closure that owns what it keeps|type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let x = File(n); let c = shared(@k@ k); set(c, @k@ { drop(x); k }); println(get(c)(2)); 0 } fn main() { go(0); go(1); 0 }
+fn|'v' can't be copied: it is, or holds, a closure that owns what it keeps|type List = Nil @ Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn eat(l) { drop(l); 0 } fn cp(v) { copy(v) } fn go(n) { println(cp(n)); let x = File(n); let g = @k@ { drop(x); k }; let h = cp(&g); println(h(3)); 0 } fn main() { go(0); go(1); 0 }
+OWN
 # FV-89: a call can't use up a closure a record still has.
 while IFS='|' read -r name want prog; do expect_error "s24_field_once_${name}_bad" "$(printf '#lang own\n%s\n' "$prog" | tr '@' '|')" "$want"; done <<'OWN'
 fld|in 'r.f', and the record still has it|type List = Nil @ Cons(head, tail); type R = R(f, n); type W = W(r, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let x = File(n); let r = R(@k@ { drop(x); k }, 1); println((r.f)(3)); 0 } fn main() { go(0); go(1); 0 }
@@ -9134,6 +9143,7 @@ OWN
 # A closure nothing calls, stored in a field that is read: null is stored (ifa/issues/181).
 # `early_*`: a closure that borrows, given out of the block it is made in, was freed there (FV-88).
 # `once_*`: calls of a closure that uses up what it holds, allowed (FV-89).
+# `copy_*`: copies that are allowed (FV-90); of a value with a `drop`, each is dropped.
 _own24_unused() {
   local f="$STG/own24_unused_$1" got
   printf '#lang own\n%s\nfn main() { go(0); go(1); println(0); 0 }\n' "$3" > "$f.own"
@@ -9157,6 +9167,12 @@ once_a4|100 3 101 3 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); t
 once_b3|100 3 101 3 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type W = W(r, n); type File = File(k); drop File(k) { println(100 + k) } fn mk(n) { let x = File(n); |k| { drop(x); k } } fn go(n) { println(mk(n)(3)); 0 }
 once_e4|4 100 1 4 101 1 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type W = W(r, n); type File = File(k); drop File(k) { println(100 + k) } fn mk(n) { let x = File(n); |k| { drop(x); k } } fn go(n) { let r = R(mk(n), 1); let q = R(|k| k, 2); println((q.f)(4)); println(match r { R(f, m) => f(m) }); 0 }
 once_f2|103 3 104 4 103 4 104 5 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type W = W(r, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let r = R(|k| { let y = File(k); drop(y); k + n }, 1); println((r.f)(3)); println((r.f)(4)); 0 }
+copy_a3|0 100 100 1 101 101 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn go(n) { let f = File(n); let g = copy(&f); println(g.k); 0 }
+copy_c2|100 101 0 0 |type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let x = File(n); let g = |k| { drop(x); k }; let h = copy(&g); 0 }
+copy_c6|3 4 4 5 0 0 |type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn go(n) { let g = |k| k + n; let h = copy(&g); println(h(3)); println(g(4)); 0 }
+copy_d3|3 4 100 4 5 101 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn eat(l) { drop(l); 0 } fn go(n) { let x = File(n); let g = |k| x.k + k; let h = copy(&g); println(h(3)); println(g(4)); 0 }
+copy_d4|1 2 1 3 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn eat(l) { drop(l); 0 } fn go(n) { let l = Cons(|k| k + n, Nil); let m = copy(&l); println(len(&m)); println(match &m { Nil => 0, Cons(h, t) => h(2) }); 0 }
+copy_d6|1 100 1 101 0 0 |type List = Nil | Cons(head, tail); type R = R(f, n); type File = File(k); drop File(k) { println(100 + k) } fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn eat(l) { drop(l); 0 } fn go(n) { let x = File(n); let m = mutex(R(|k| { drop(x); k }, 1)); lock m as r { println(r.n); 0 }; 0 }
 OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
 # they leak is FV-46's.)

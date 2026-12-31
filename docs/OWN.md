@@ -71,7 +71,9 @@ fn main() {
 - **`&x` lends** it for reading, **`&mut x`** for writing. A lend lasts
   while the borrow is used, at most to the end of the statement that made
   it or the block of the `let` that holds it.
-- **`copy(e)`** is a deep copy, written for the types `e` can hold.
+- **`copy(e)`** is a deep copy, written for the types `e` can hold. A
+  copy of a value with a `drop` is dropped too. A closure that owns what it
+  keeps can't be copied, nor a record that holds one.
 - **`replace(place, v)`** puts `v` in `place` and gives back the old value.
 - **A field can move out to be put back**: `s.items = Cons(x, s.items)` is
   fine (Own has no unwinding), but a field moved out and not put back

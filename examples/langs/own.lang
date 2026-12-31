@@ -6536,6 +6536,25 @@ for_syntax own_once_reason => fn(call) =>
 for_syntax own_once_site => fn(call) =>
   let i = own_once_capture(call) in
   if i < 0 then 0 else analysis_function_param_mode_site(syntax_core_child(call, "fn"), i);
+# FV-90: `copy` (and `get`, which is one) copies records, but a closure only by its
+# handle: one that owns what it keeps would have two owners. (One that owns nothing is counted.)
+for_syntax own_copy_clo => fn(a) =>
+  if own_clo_owner(own_node_set(a, 0, ""), "") == false then 0
+  else
+    let e = if own_is_lend(a) then syntax_argument(own_unwrap(a), 0) else a in
+    syntax_error(e, cat3(if own_reads_handle(e) then "what a cell or a mutex holds" else if own_shown_name(e) then own_q(own_place_text(e)) else "this value",
+                         " can't be copied: ", "it is, or holds, a closure that owns what it keeps, and a closure isn't copied"));
+for_syntax own_clo_owner => fn(ts, seen) =>
+  if string_length(ts) == 0 then false
+  else
+    let t = own_first(ts, " ") in
+    if (if own_has_word(seen, t, " ") then false else if own_is_handle_type(t) then false
+        else if own_is_closure_type(t) then (if own_set_needs_drop(t, "") then true else own_set_needs_free(t))
+        else own_clo_owner_in(t, 0, own_add_word(seen, t, " "))) then true
+    else own_clo_owner(own_rest(ts, " "), seen);
+for_syntax own_clo_owner_in => fn(t, k, seen) =>
+  if k >= analysis_record_field_count(t) then false
+  else if own_clo_owner(own_field_set(t, k, 0, ""), seen) then true else own_clo_owner_in(t, k + 1, seen);
 # FV-89: the field that still has the closure the callee `e` gives.
 # 0: it was made for the call, or is a variable's.
 for_syntax own_once_held => fn(e) =>
@@ -6993,6 +7012,7 @@ for_syntax own_walk => fn(n, moved) =>
      if (if (if own_clo_call(f) then true else own_clo_here(f)) == false then false else if own_reaches_any(own_node_set(n, 0, ""), own_node_set(f, 0, ""), " ", true) then false
          else if own_arg_held_in(n, 0 - 1, 0, own_node_set(f, 0, "")) then false else own_free_site(f))
      then syntax_annotate(n, "own_fn_site", compile_time_get("own_free_n")) else own_unmark(n, "own_fn_site"));
+    if own_call_of(n, "own_copy") then own_copy_clo(syntax_argument(n, 0)) else 0;
     own_call_once(n, own_walk(syntax_core_child(n, "fn"), own_walk_args(n, 0, own_call_actions(n, 0, moved))))
   }
   else if syntax_core_form_is(n, "if") then
