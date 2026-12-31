@@ -1472,6 +1472,7 @@ static AEdge *new_AEdge(Match *m, PNode *p, EntrySet *from) {
 
 static AEdge *copy_AEdge(AEdge *ee, EntrySet *to) {
   AEdge *e = new_AEdge(ee->match, ee->pnode, ee->from);
+  e->closure = ee->closure;
   set_entry_set(e, to);
   if (!e->args.n) e->args.copy(ee->args);
   if (!e->rets.n) e->rets.copy(ee->rets);
@@ -2639,11 +2640,12 @@ static void add_send_constraints(PNode *p, EntrySet *es) {
   }
 }
 
-static void get_AEdges(Fun *f, PNode *p, EntrySet *from, Vec<AEdge *> &edges) {
+static void get_AEdges(Fun *f, PNode *p, EntrySet *from, AVar *a0, Vec<AEdge *> &edges) {
+  CreationSet *closure = closure_of_captured(a0);
   Vec<AEdge *> *ve = from->out_edge_map.get(p);
   if (!ve) from->out_edge_map.put(p, (ve = new Vec<AEdge *>));
   for (AEdge *e : *ve) if (e) {
-    if (f == e->fun) edges.add(e);
+    if (f == e->fun && e->closure == closure) edges.add(e);
   }
   // Issue 035: ve is a hash set — when several split-product edges
   // exist for this (pnode, fun), its iteration order follows heap
@@ -2652,6 +2654,7 @@ static void get_AEdges(Fun *f, PNode *p, EntrySet *from, Vec<AEdge *> &edges) {
   qsort_by_id(edges);
   if (!edges.n) {
     AEdge *e = new_AEdge(f, p, from);
+    e->closure = closure;
     ve->set_add(e);
     edges.add(e);
   }
@@ -2707,7 +2710,7 @@ static void record_args_rets(AEdge *e, Vec<AVar *> &a) {
 
 static void make_AEdges(Match *m, PNode *p, EntrySet *from, Vec<AVar *> &args) {
   Vec<AEdge *> edges;
-  get_AEdges(m->fun, p, from, edges);
+  get_AEdges(m->fun, p, from, args.n ? args[0] : nullptr, edges);
   for (AEdge *e : edges) {
     if (!e->match)
       e->match = m;
@@ -9110,8 +9113,12 @@ static void recv_formal_positions(EntrySet *es, AVar *r, CreationSet *L, Vec<MPo
 //
 // Bounded: three levels of nested query, 4000 walk states and 64 objects
 // per query, memoized per pass. Past a bound the answer is "any object",
-// which can only over-approximate.
-static const int kHeapDepth = 3, kHeapStates = 4000, kHeapObjs = 64;
+// which can only over-approximate. The memo is per call context, and a
+// recursive reader has thousands: once kHeapOverflows contexts of one
+// receiver and container passed a bound, the rest of the pass answers "any
+// object" for that pair at once (issues/226: 42 pairs asked 40,000 times, 3
+// in 4 past the bound, 4000 states each; the analysis did not end).
+static const int kHeapDepth = 3, kHeapStates = 4000, kHeapObjs = 64, kHeapOverflows = 16;
 static CallCtx *callctx_step(AVar *a, AVar *x, CallCtx *c, bool &ok, int walk);
 static bool is_load_result(AVar *a);
 static bool av_holds(AVar *y, CreationSet *L) { return y && y->out && y->out->type && y->out->type->set_in(L); }
@@ -9122,11 +9129,13 @@ static const ObjVec *heap_pts(AVar *R, CallCtx *C, CreationSet *L) {
   static int depth = 0, gen = -1;
   static std::map<std::tuple<AVar *, CallCtx *, CreationSet *>, const ObjVec *> memo;
   CallIndex &ix = callindex();
-  if (gen != ix.gen) { memo.clear(); gen = ix.gen; }
+  static std::map<std::pair<AVar *, CreationSet *>, int> overflows;
+  if (gen != ix.gen) { memo.clear(); overflows.clear(); gen = ix.gen; }
   if (!R || !L || depth >= kHeapDepth) return nullptr;
   auto key = std::make_tuple(R, C, L);
   auto m = memo.find(key);
   if (m != memo.end()) return m->second;
+  if (auto o = overflows.find({R, L}); o != overflows.end() && o->second >= kHeapOverflows) return nullptr;
   memo[key] = nullptr;  // a query reached from itself: any object
   ++depth;
   ObjVec out;
@@ -9151,6 +9160,7 @@ static const ObjVec *heap_pts(AVar *R, CallCtx *C, CreationSet *L) {
       }
   }
   --depth;
+  if (overflow) ++overflows[{R, L}];
   const ObjVec *r = overflow ? nullptr : objvec_intern(out);
   memo[key] = r;
   return r;
@@ -11157,15 +11167,100 @@ static const int kStoreWalkStates = 200000;
 // shares, and stage 1 has yet to separate it. The caller waits while a higher
 // stage is acting; answering on those types made a new CreationSet, hence a
 // new contour, whose scalars were unsettled in turn.
+//
+// The source may be several CreationSets, and a child's CreationSet may
+// differ from the source's while its type does not. Two classes that hold
+// each other (`U(x)`, `B(left, right)`) copied into themselves gave a new `U`
+// and a new `B` in turn, each holding all the earlier ones and itself: no
+// child ever went back first. So children compare by structure (cs_simulates).
+struct CSPairs {
+  std::set<std::pair<CreationSet *, CreationSet *>> held;    // assumed, or shown
+  std::set<std::pair<CreationSet *, CreationSet *>> failed;  // no under some assumptions is no
+  std::vector<std::pair<CreationSet *, CreationSet *>> trail;
+  int steps = 0;
+};
+static bool cs_simulates(CreationSet *q, CreationSet *c, CSPairs &assumed);
+
+// Is every value of `t` one that `of` holds already, by structure?
+static bool type_simulates(AType *of, AType *t, CSPairs &assumed) {
+  if (!t) return true;
+  for (CreationSet *c : t->type->sorted) {
+    if (!c || !c->sym) continue;
+    if (!of) return false;
+    if (of->type->set_in(c)) continue;
+    bool found = false;
+    for (CreationSet *q : of->type->sorted)
+      if (q && q->sym == c->sym) {
+        const size_t mark = assumed.trail.size();
+        if (cs_simulates(q, c, assumed)) { found = true; break; }
+        for (; assumed.trail.size() > mark; assumed.trail.pop_back()) assumed.held.erase(assumed.trail.back());
+      }
+    if (!found) return false;
+  }
+  return true;
+}
+
+// Does `q` hold in each field everything `c` holds there? Coinductive: a pair
+// met again while it is being compared is assumed, so two recursive
+// structures of the same shape are equal. Bounded; past the bound, no.
+static bool cs_simulates(CreationSet *q, CreationSet *c, CSPairs &assumed) {
+  if (q == c) return true;
+  if (!q || !c || q->sym != c->sym) return false;
+  if (c->sym->type_kind != Type_RECORD) return !c->sym->element && !c->vars.n;
+  if (!c->defs.n || !q->defs.n) return false;
+  if (assumed.held.count({q, c})) return true;
+  if (assumed.failed.count({q, c}) || ++assumed.steps > 4096) return false;
+  assumed.held.insert({q, c});
+  assumed.trail.push_back({q, c});
+  for (AVar *iv : c->vars) {
+    if (!iv || !iv->out || !iv->out->type->sorted.n) continue;
+    AVar *of = iv->var->avars.get(q);
+    if (!type_simulates(of ? of->out : nullptr, iv->out, assumed)) {
+      assumed.failed.insert({q, c});
+      return false;
+    }
+  }
+  return true;
+}
+
+// Does the copy `d` store in the fields of `cs` only what `one` holds?
+static bool copy_stores_simulated(AVar *d, CreationSet *cs, CreationSet *one) {
+  CSPairs assumed;
+  for (AVar *iv : cs->vars) {
+    if (!iv) continue;
+    AVar *of = iv->var->avars.get(one);
+    for (AVar *w : iv->backward) {
+      if (!w || !w->contour_is_entry_set || w->contour != d->contour || !w->out) continue;
+      if (!type_simulates(of ? of->out : nullptr, w->out, assumed)) return false;
+    }
+  }
+  return true;
+}
+
+static bool older_equal(CreationSet *a, CreationSet *b) {
+  CSPairs ab, ba;
+  return a->id < b->id && cs_simulates(a, b, ab) && cs_simulates(b, a, ba);
+}
+
 static CreationSet *copy_source_cs(AVar *d, CreationSet *cs, bool *unsettled) {
   PNode *p = d && d->var ? d->var->def : nullptr;
   if (!p || !p->prim || p->prim->index != P_prim_copy || !d->contour_is_entry_set || !p->rvals.n) return nullptr;
   AVar *src = make_AVar(p->rvals[p->rvals.n - 1], (EntrySet *)d->contour);
   CreationSet *one = nullptr;
+  bool several = false;
   for (CreationSet *c : src->out->sorted) {
     if (!c || c->sym != cs->sym) continue;
-    if (one) return nullptr;
-    one = c;
+    if (one) several = true;
+    else one = c;
+  }
+  if (several) {
+    // Of several equal ones, the oldest: two that hold the same would
+    // otherwise pass the copy back and forth. A parent that is older and
+    // equal keeps it (the caller moves nothing).
+    CreationSet *home = nullptr;
+    for (CreationSet *c : src->out->sorted)
+      if (c && c->sym == cs->sym && c != cs && (!home || c->id < home->id) && copy_stores_simulated(d, cs, c)) home = c;
+    return home && older_equal(cs, home) ? cs : home;
   }
   if (!one || one == cs) return nullptr;
   bool scalar_differs = false;
@@ -11191,7 +11286,7 @@ static CreationSet *copy_source_cs(AVar *d, CreationSet *cs, bool *unsettled) {
     *unsettled = true;
     return nullptr;
   }
-  return one;
+  return older_equal(cs, one) ? cs : one;
 }
 
 // A front end's demand (ifa_demand_content_separation): does an object of
@@ -11744,6 +11839,51 @@ static bool holds_content_demanded(CreationSet *cs) {
           brecvs.add(thing1);
           backtrack_untagged(es, pn, brecvs, amb, nullptr);
         }
+    }
+  }
+  // pyc issues/226: a copy whose field cannot be represented. The copy is
+  // made once in its contour, so its CreationSet cannot be partitioned; the
+  // values met in the formal the copy reads, when that holds several
+  // CreationSets of the class whose fields differ. `Constant.__deepcopy__`
+  // with an int Constant and a str one in `self`: each gets its own part.
+  // Two of them must be representable and differ, or the mix was made
+  // upstream of this contour and splitting here settles nothing.
+  // Asked of the content itself, so it needs no dispatch on the copy.
+  // A formal the untagged backtrack named goes first: it may settle this.
+  if (higher_stages_idle && !per_cs_formals.n) {
+    for (CreationSet *cs : fa->css) {
+      if (!cs || !cs->sym || cs->sym->type_kind != Type_RECORD) continue;
+      Vec<AVar *> bad;
+      for (AVar *iv : cs->vars) if (iv && elem_irrepresentable(iv)) bad.add(iv);
+      if (!bad.n) continue;
+      for (AVar *d : cs->defs) {
+        PNode *pn = d && d->var ? d->var->def : nullptr;
+        if (!pn || !pn->prim || pn->prim->index != P_prim_copy || !d->contour_is_entry_set || !pn->rvals.n) continue;
+        EntrySet *es = (EntrySet *)d->contour;
+        AVar *src = make_AVar(pn->rvals[pn->rvals.n - 1], es);
+        for (MPosition *mp : es->fun->positional_arg_positions) {
+          AVar *fv = es->args.get(mp);
+          if (!fv || !fv->out || (fv != src && !src->backward.in(fv))) continue;
+          Vec<CreationSet *> *same = new Vec<CreationSet *>;
+          bool others = false, differ = false;
+          for (CreationSet *c : fv->out->type->sorted) {
+            if (!c || !c->sym) continue;
+            if (c->sym == cs->sym) same->set_add(c);
+            else others = true;
+          }
+          if (same->set_count() < 2) continue;
+          for (AVar *iv : bad) {
+            AType *t0 = nullptr;
+            for (CreationSet *c : *same) {
+              AVar *m = c ? iv->var->avars.get(c) : nullptr;
+              if (!m || !m->out || elem_irrepresentable(m)) continue;
+              if (!t0) t0 = m->out->type;
+              else if (t0 != m->out->type) differ = true;
+            }
+          }
+          if (differ && per_cs_formals.set_add(fv) && others) per_cs_named.put(fv, same);
+        }
+      }
     }
   }
   for (AVar *fv : per_cs_formals) {
@@ -12733,7 +12873,7 @@ static bool holds_content_demanded(CreationSet *cs) {
           CreationSet *ncs = copy_source_cs(defs.v[i], cs, &unsettled);
           for (int j = i + 1; ncs && j < defs.n; j++)
             if (gid[(size_t)j] == gid[(size_t)i] && copy_source_cs(defs.v[j], cs, &unsettled) != ncs) ncs = nullptr;
-          if (!ncs && unsettled && !higher_stages_idle) {
+          if (ncs == cs || (!ncs && unsettled && !higher_stages_idle)) {
             gcs[(size_t)gid[(size_t)i]] = cs;  // stays with the parent until the types settle
             continue;
           }
