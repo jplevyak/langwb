@@ -1680,6 +1680,22 @@ static void c_copy_reconvert(FILE *fp, Var *src, Var *dst) {
             dst->type->has[i]->name ? dst->type->has[i]->name : "?");
 }
 
+// Store the clone of each slot-dispatched method made for the version of the
+// class the new object `lv`, made in `f`, is.
+static void c_install_method_slots(FILE *fp, Fun *f, Var *lv) {
+  if (!lv || !cg_get_string(lv)) return;
+  Vec<PolymorphicSlot> *pslots = cg_new_to_val_map.get(f);
+  if (!pslots) return;
+  cchar *dst_t = cg_get_string(lv->type);
+  for (PolymorphicSlot &ps : *pslots) {
+    if (ps.classes && !ps.classes->set_in(lv->type)) continue;
+    if (!cg_field_live(lv->type, ps.slot)) continue;
+    if (!cg_get_string(ps.fun_val)) continue;
+    cg_note_slot_use(lv->type, ps.slot, 0);
+    fprintf(fp, "  ((%s)%s)->e%d = (void*)%s;\n", dst_t, cg_get_string(lv), ps.slot, cg_get_string(ps.fun_val));
+  }
+}
+
 // The `clone` hook (`copy`, `clone`, `clone_vector`). (ifa/issues/200 D2)
 static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
   switch (n->prim->index) {
@@ -1710,7 +1726,18 @@ static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
       if (!dst_t || !src_t || cg_repr(dt).untyped() || cg_repr(n->rvals[n->rvals.n - 1]).untyped()) {
         if (cg_get_string(n->lvals[0]))
           fprintf(fp, "%s = (%s)", cg_get_string(n->lvals[0]), c_type(n->lvals[0]));
-        fprintf(fp, "_CG_prim_copy_any((void*)%s);\n", cg_get_string(n->rvals[n->rvals.n - 1]));
+        const bool typed = dst_t && !cg_repr(dt).untyped();
+        fprintf(fp, "_CG_prim_copy_any((void*)%s, ", cg_get_string(n->rvals[n->rvals.n - 1]));
+        if (typed)
+          fprintf(fp, "sizeof(*(%s)0));\n", dst_t);
+        else
+          fputs("0);\n", fp);
+        // pyc issues/226: the copied bytes carry the tag of whichever version
+        // the source was; the copy is of its own.
+        if (typed && cg_get_string(n->lvals[0]) && cg_tag_is_concrete(dt))
+          fprintf(fp, "  if (%s) ((%s)%s)->__pyc_tag = &%s;  /* ifa/206 */\n", cg_get_string(n->lvals[0]), dst_t,
+                  cg_get_string(n->lvals[0]), cg_tag_name(dt));
+        if (typed) c_install_method_slots(fp, f, n->lvals[0]);
         break;
       }
       if (cg_get_string(n->lvals[0])) fprintf(fp, "%s = ", cg_get_string(n->lvals[0]));
@@ -1724,6 +1751,7 @@ static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
         fprintf(fp, "  ((%s)%s)->__pyc_tag = &%s;  /* ifa/206 */\n", dst_t, cg_get_string(n->lvals[0]),
                 cg_tag_name(n->lvals[0]->type));
       c_copy_reconvert(fp, n->rvals[n->rvals.n - 1], n->lvals[0]);
+      c_install_method_slots(fp, f, n->lvals[0]);
       break;
     }
     case P_prim_clone_vector:
@@ -1755,22 +1783,7 @@ static int c_prim_clone(FILE *fp, FA *fa, Fun *f, PNode *n) {
       if (n->prim->index == P_prim_clone) c_unset_stamp(fp, n->lvals[0]);
       if (n->prim->index == P_prim_clone && n->rvals.n == 3) c_copy_reconvert(fp, n->rvals[2], n->lvals[0]);
       // After cloning, populate any method pointer slots for polymorphic dispatch.
-      if (n->prim->index == P_prim_clone && cg_get_string(n->lvals[0])) {
-        Vec<PolymorphicSlot> *pslots = cg_new_to_val_map.get(f);
-        if (pslots) {
-          cchar *dst_t = cg_get_string(n->lvals[0]->type);
-          for (int si = 0; si < pslots->n; si++) {
-            int slot = (*pslots)[si].slot;
-            Fun *fun_val = (*pslots)[si].fun_val;
-            if ((*pslots)[si].classes && !(*pslots)[si].classes->set_in(n->lvals[0]->type)) continue;
-            if (!cg_field_live(n->lvals[0]->type, slot)) continue;
-            if (!cg_get_string(fun_val)) continue;
-            cg_note_slot_use(n->lvals[0]->type, slot, 0);
-            fprintf(fp, "  ((%s)%s)->e%d = (void*)%s;\n",
-                    dst_t, cg_get_string(n->lvals[0]), slot, cg_get_string(fun_val));
-          }
-        }
-      }
+      if (n->prim->index == P_prim_clone) c_install_method_slots(fp, f, n->lvals[0]);
       break;
     }
   }
@@ -3428,7 +3441,7 @@ class CBackendEmitter : public VirtualCGEmitter {
           for (int ci = 0; ci < classes.n; ci++, nb++) {
             {
               Vec<Sym *> ms;
-              cg_tag_family_members(classes[ci], ms);  // ifa/206: a split family's every tag
+              dispatch_arm_tag_members(pn, classes[ci], ms);  // ifa/206: a split family's every tag
               fprintf(fp, "  %sif (", nb ? "else " : "");
               for (int mi = 0; mi < ms.n; mi++)
                 fprintf(fp, "%s(*(_CG_TypeObject**)(void*)%s) == &%s", mi ? " || " : "", recv_str, cg_tag_name(ms[mi]));
@@ -4149,8 +4162,6 @@ void c_codegen_print_c(FILE *fp, FA *fa, Fun *init) {
   // after it, the members stayed and only their stores disappeared.
   cg_elide_unread_slots(fa);
   build_type_strings(fp, fa, globals);
-  cg_build_new_to_val_map(fa);
-  cg_build_dispatch_arm_plans(fa);  // ifa/121
   if (globals.n) {
     fputs("\n/*\n Global Variables\n*/\n\n", fp);
   }
