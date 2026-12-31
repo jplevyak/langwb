@@ -893,9 +893,9 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0, C1 done)
+## 15. Plan: Count Closures (C0, C1, C2 done)
 
-**What leaked at C0** (A no longer does: C1, below). 16 bytes and up each, and never a memory error. A second name,
+**What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
 tried and are freed. These are not:
 
@@ -1010,6 +1010,31 @@ Left:
   back by `id(g)`, is not counted: of 120 random programs of kind A
   (`own_closure_leaks.py`, seed 31), 94 still leak something (103 before), 16,512 bytes
   in all (27,736 before).
+
+### C2: what was built
+
+A box is counted only if a closure that has it may outlive the variable (`own_box_counts`);
+every other box is freed at the variable's end, as it was (FV-13).
+
+- **Each closure that has the box takes a count** when it is made
+  (`own_rt_retain(variable_box(m))`), and gives it back when it is freed. No change to
+  `closure_capture` was needed: of a boxed variable it reads the box.
+- **The variable's end lets go of its count**, for a `let` and for a parameter.
+- **A closure that assigns a counted variable can be freed** where its maker or its last
+  holder is done with it. Before, any that assigned a variable was left alone.
+- **Not counted:** a box that a local `fn` or a task has, since those take no counts.
+- **Nor one that a closure has which assigns anything but numbers, or uses up what it
+  captured.** The checks note a capture by its place. Such an assignment is written out with
+  its drop and its flag, which come first in the closure then and move the places. The first
+  version counted these, and two of the nested random programs freed the wrong variable.
+- **A closure's counts are taken after it is made**, `{ let __k__ = |k| ..; retain(x); __k__ }`.
+  Taken before, `x` became the first capture of the closure around it: the same mistake.
+- **A closure that writes a new one each time** (`|k| |j| ..`) is known to, as a function is,
+  so what it gives is freed too.
+
+Left: what the box holds, if that is a closure (`f = |j| j + k`, `f` boxed); the box of a closure
+that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A and B
+(seed 91), 91 leak something (102 before), 19,296 bytes in all (33,552 before).
 
 ### Risks
 

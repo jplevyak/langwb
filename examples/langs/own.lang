@@ -3456,7 +3456,7 @@ for_syntax own_lam_counts_at => fn(lam, fid, name, k, n) =>
   if k >= n then false
   # (An outer function is checked before the closures in it.)
   else if string_equal(analysis_function_param_name(lam, k), name) then
-    (if own_clo_cap(fid, k) != 0 then true else { own_clo_note(lam); own_clo_cap(fid, k) != 0 })
+    (if own_clo_cap(fid, k) != 0 then own_clo_cap_clo(fid, k) else { own_clo_note(lam); own_clo_cap_clo(fid, k) })
   else own_lam_counts_at(lam, fid, name, k + 1, n);
 for_syntax own_only_lent_args => fn(call, i, id) =>
   if i >= syntax_argument_count(call) then true
@@ -3481,8 +3481,45 @@ for_syntax own_box_frees => fn(n, id) =>
   # (A closure that is counted may outlive this: not here, where its box is freed.)
   else {
     compile_time_set("own_no_counts", 1);
-    let r = own_box_kept(n, id) in { compile_time_set("own_no_counts", 0); r }
+    let r = own_box_kept(n, id) in { compile_time_set("own_no_counts", 0); if r then true else own_box_counts(n, id) }
   };
+# C2: a box that a closure outliving the variable has is counted: each closure that has it
+# takes a count (`own_clo_takes`), and the variable's end lets go of its own.
+for_syntax own_box_counts => fn(n, id) =>
+  if own_box_countable(n, id) == false then false
+  else { compile_time_set("own_clo_counts_any", 1); compile_time_set("own_box_any", 1); own_box_note(n, id); true };
+# (Not where a local `fn` or a task has it: those take no counts.)
+for_syntax own_box_countable => fn(n, id) =>
+  if (if syntax_core_form_is(n, "letrec") then own_mentions(syntax_core_child(n, "rhs"), id)
+      else if syntax_core_form_is(n, "let") then (if own_is_task(own_unwrap(syntax_core_child(n, "bind"))) then own_mentions(syntax_core_child(n, "rhs"), id) else false)
+      else false) then false
+  else if (if syntax_core_form_is(n, "lambda") then (if own_mentions(n, id) then (if own_box_index(n, id) < 0 then true else own_caps_steady(n) == false) else false) else false) then false
+  else own_box_countable_from(n, 0, id);
+for_syntax own_box_countable_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then true else if own_box_countable(syntax_child(n, i), id) then own_box_countable_from(n, i + 1, id) else false;
+# The captures keep the places the checks see. An assignment of a value that is let go of
+# is written out with its drop and its flag, and a value used up sets a flag: those come
+# first in the closure then, and a place noted here would be another variable's.
+for_syntax own_caps_steady => fn(lam) =>
+  if own_once_index(lam, 0, own_capture_count(lam)) >= 0 then false else own_sets_plain(syntax_core_child(lam, "body"));
+for_syntax own_sets_plain => fn(n) =>
+  if (if syntax_core_form_is(n, "assign") then (let set = own_node_set(syntax_core_child(n, "rhs"), 0, "") in if string_length(set) == 0 then true else own_u_plain(set) == false) else false) then false
+  else if (if syntax_core_form_is(n, "lambda") then own_once_index(n, 0, own_capture_count(n)) >= 0 else false) then false
+  else own_sets_plain_from(n, 0);
+for_syntax own_sets_plain_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then true else if own_sets_plain(syntax_child(n, i)) then own_sets_plain_from(n, i + 1) else false;
+# Which capture of `lam` variable `id` is (-1: not known).
+for_syntax own_box_index => fn(lam, id) => if own_lambda_id(lam) == 0 then 0 - 1 else own_box_index_at(lam, syntax_text(id), 0, own_capture_count(lam));
+for_syntax own_box_index_at => fn(lam, name, k, n) =>
+  if k >= n then 0 - 1
+  else if string_equal(analysis_function_param_name(lam, k), name) then (if own_capture_at(lam, k) == 0 then 0 - 1 else k)
+  else own_box_index_at(lam, name, k + 1, n);
+for_syntax own_box_note => fn(n, id) => {
+  if (if syntax_core_form_is(n, "lambda") then own_mentions(n, id) else false) then { compile_time_set(own_clo_cap_key(own_lambda_id(n), own_box_index(n, id)), 4); 0 } else 0;
+  own_box_note_from(n, 0, id)
+};
+for_syntax own_box_note_from => fn(n, i, id) =>
+  if i >= syntax_child_count(n) then 0 else { own_box_note(syntax_child(n, i), id); own_box_note_from(n, i + 1, id) };
 for_syntax own_captured => fn(n, id) =>
   if syntax_core_form_is(n, "lambda") then own_mentions(n, id) else own_captured_from(n, 0, id);
 for_syntax own_captured_from => fn(n, i, id) =>
@@ -5280,18 +5317,18 @@ for_syntax own_clo_here => fn(f) =>
   else if own_all_closures(own_node_set(f, 0, "")) == false then false
   else if own_droppable(f) then false
   else own_set_assigns(own_node_set(f, 0, "")) == false;
-# (One that assigns a variable has its box, which nothing here can free: left alone.)
+# (One that assigns a variable has its box: left alone, unless that is counted, C2.)
 for_syntax own_set_assigns => fn(set) =>
   if string_length(set) == 0 then false
   else if own_type_assigns(own_first(set, " "), 0) then true else own_set_assigns(own_rest(set, " "));
 for_syntax own_type_assigns => fn(t, k) =>
   if k >= analysis_closure_capture_count(t) then false
-  else if analysis_closure_capture_mode(t, k) == 1 then true else own_type_assigns(t, k + 1);
+  else if (if analysis_closure_capture_mode(t, k) == 1 then own_clo_cap(analysis_closure_function_id(t), k) != 4 else false) then true else own_type_assigns(t, k + 1);
 # Whether it was made for this call: by the function called, which has no other to
 # give (it captures nothing, and there are no global variables), or in an argument.
 for_syntax own_clo_made => fn(u, i) =>
-  if own_set_plain(own_node_set(syntax_core_child(u, "fn"), 0, "")) == false then false
-  else if own_fn_fresh(syntax_core_child(u, "fn")) then true
+  if own_fn_fresh(syntax_core_child(u, "fn")) then true
+  else if own_set_plain(own_node_set(syntax_core_child(u, "fn"), 0, "")) == false then false
   else own_clo_made_args(u, i);
 # C1: whether every closure function `f` may give is one written at its end, or made by
 # such a function: new at each call, whatever it is given.
@@ -5355,12 +5392,13 @@ for_syntax own_tails_lend => fn(e) =>
 # is freed; who made the captured one lets go of a count as well, and the last to
 # do so frees it. What `check core lambda` finds of each capture `k` of function
 # `fid`: 1: counted; 3: counted, and never given back, as the body may give it to
-# someone else (`|i| f`). Else it is none (a number, a box, a value it owns), or in
+# someone else (`|i| f`); 4: the box of a variable, counted (C2). Else it is none (a number, a box, a value it owns), or in
 # a local `fn`, which takes no counts.
 for_syntax own_clo_cap_key => fn(fid, k) => cat3(cat3("own_clo_cap:", int64_to_string(fid), ":"), int64_to_string(k), "");
 for_syntax own_clo_cap => fn(fid, k) => if fid == 0 then 0 else compile_time_get(own_clo_cap_key(fid, k));
 # Whether closure type `t` counts its capture `k`.
-for_syntax own_cap_counted => fn(t, k) => if own_is_closure_type(t) then own_clo_cap(analysis_closure_function_id(t), k) != 0 else false;
+for_syntax own_cap_counted => fn(t, k) => if own_is_closure_type(t) then own_clo_cap_clo(analysis_closure_function_id(t), k) else false;
+for_syntax own_clo_cap_clo => fn(fid, k) => let c = own_clo_cap(fid, k) in if c == 1 then true else c == 3;
 for_syntax own_clo_fkey => fn(what, fid) => cat3(what, int64_to_string(fid), "");
 for_syntax own_clo_set => fn(set) =>
   if string_length(set) == 0 then false
@@ -5420,7 +5458,9 @@ for_syntax own_clo_takes => fn(lam, fid, k, n, acc) =>
   if k >= n then acc
   else
     let u = if own_clo_cap(fid, k) != 0 then own_capture_at(lam, k) else 0 in
-    own_clo_takes(lam, fid, k + 1, n, if u == 0 then acc else syntax_template("expr", "{ own_rt_retain($1); $2 }", u, acc));
+    own_clo_takes(lam, fid, k + 1, n, if u == 0 then acc
+                                      else if own_clo_cap(fid, k) == 4 then syntax_template("expr", "{ let __k__ = $2; own_rt_retain(variable_box($1)); __k__ }", u, acc)
+                                      else syntax_template("expr", "{ let __k__ = $2; own_rt_retain($1); __k__ }", u, acc));
 # The closure types a free of `ts` may come to: those, and what they count.
 for_syntax own_clo_reach => fn(ts, seen) =>
   if string_length(ts) == 0 then seen
@@ -5448,7 +5488,8 @@ for_syntax own_clo_arms => fn(ts, all, done) =>
            cat3(own_clo_arms(own_rest(ts, " "), all, own_add_word(done, w, " ")), " }", ""));
 for_syntax own_clo_gives => fn(all, id, k, n) =>
   if k >= n then ""
-  else cat3(if own_clo_cap(id, k) == 1 then cat3("__own_clo_go__(closure_capture(__v__, ", int64_to_string(k), ")); ") else "",
+  else cat3(if own_clo_cap(id, k) == 1 then cat3("__own_clo_go__(closure_capture(__v__, ", int64_to_string(k), ")); ")
+            else if own_clo_cap(id, k) == 4 then cat3("own_rt_unref(closure_capture(__v__, ", int64_to_string(k), ")); ") else "",
             own_clo_gives(all, id, k + 1, n), "");
 # The free of closure `v` (text), one of `set`, written by a hook. In a program where a
 # closure takes a count, each free lets go of one: which closures may be held can't be told
@@ -5465,7 +5506,7 @@ for_syntax own_clo_all_plain => fn(ts) =>
   else if own_clo_none_given(own_first(ts, " "), 0) then own_clo_all_plain(own_rest(ts, " ")) else false;
 for_syntax own_clo_none_given => fn(t, k) =>
   if k >= analysis_closure_capture_count(t) then true
-  else if own_clo_cap(analysis_closure_function_id(t), k) == 1 then false else own_clo_none_given(t, k + 1);
+  else if (let c = own_clo_cap(analysis_closure_function_id(t), k) in if c == 1 then true else c == 4) then false else own_clo_none_given(t, k + 1);
 # The free of closure `v`, of set `set`, if it is one of those ("" for none).
 for_syntax own_free_text => fn(set, v, site) => own_free_text_by(set, v, site, false);
 # (`hook`: written by a hook, which no other hook sees: with the counts it has.)
@@ -7570,7 +7611,8 @@ for_syntax own_box_mark => fn(n, id) =>
 for_syntax own_box_mark_from => fn(n, i, id) =>
   if i >= syntax_child_count(n) then false else if own_box_mark(syntax_child(n, i), id) then true else own_box_mark_from(n, i + 1, id);
 for_syntax own_box_free => fn(b, rhs, body) =>
-  syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_free(variable_box($1)); __r__ }", b, rhs, body);
+  if compile_time_get("own_box_any") != 0 then syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_unref(variable_box($1)); __r__ }", b, rhs, body)
+  else syntax_template("expr", "{ let $1 = $2; let __r__ = { $3 }; own_rt_free(variable_box($1)); __r__ }", b, rhs, body);
 # A local `fn`'s closure (`own_fn_frees`).
 analysis_form_macro bitems =>
   let n = syntax_form() in
@@ -7645,6 +7687,9 @@ for_syntax own_bparam_names_from => fn(n, i, fid, acc) =>
   if i >= syntax_child_count(n) then acc else own_bparam_names_from(n, i + 1, fid, own_bparam_names(syntax_child(n, i), fid, acc));
 for_syntax own_bparams_wrap => fn(names, at, body) =>
   if string_length(names) == 0 then body
+  else if compile_time_get("own_box_any") != 0 then
+    syntax_template("expr", "{ let __r__ = $1; own_rt_unref(variable_box($2)); __r__ }",
+                    own_bparams_wrap(own_rest(names, " "), at, body), syntax_identifier_like(at, own_first(names, " ")))
   else syntax_template("expr", "{ let __r__ = $1; own_rt_free(variable_box($2)); __r__ }",
                        own_bparams_wrap(own_rest(names, " "), at, body), syntax_identifier_like(at, own_first(names, " ")));
 
@@ -7742,7 +7787,7 @@ for_syntax own_lam_retains => fn(lam, t, k, n, acc) =>
   if k >= n then acc
   else
     let u = if own_counted(own_part_set(t, k)) then own_capture_at(lam, k) else 0 in
-    own_lam_retains(lam, t, k + 1, n, if u == 0 then acc else syntax_template("expr", "{ own_rt_retain($1); $2 }", u, acc));
+    own_lam_retains(lam, t, k + 1, n, if u == 0 then acc else syntax_template("expr", "{ let __k__ = $2; own_rt_retain($1); __k__ }", u, acc));
 hook analysis_lambda =>
   let n = syntax_form() in
   let set = own_node_set(n, 0, "") in

@@ -9030,7 +9030,7 @@ got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 60
   echo "FAIL [s24_wide_nested]: $got" >&2; FAIL=$((FAIL + 1)); }
 # The plan to count closures (docs/STEP24_FAILURE.md §15, C0): what each turn of a loop
 # leaks today, in bytes. A closure held by another; `mc`, `box`: a variable's box;
-# `cyc`: a cycle. C1 made the first six 0; C2 is to do the boxes.
+# `cyc`: a cycle. C1 made the first six 0, C2 the boxes.
 _own24_leaks() {
   local f="$STG/own24_leak_$1" n got=() per twice=""
   for n in 10 110; do
@@ -9052,8 +9052,8 @@ renew|0|fn go(n) { let g = |k| k + n; let o = g; g = |k| o(k) + 1; g(3) }
 cp3|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(a, a)); h(3) }
 mk|0|fn mk(n) { |k| k + n } fn tw(f) { |k| f(f(k)) } fn go(n) { tw(mk(n))(3) }
 hold|0|fn go(n) { let a = |k| k + n; let h = |k| a(k) + 1; h(3) }
-mc|32|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); c(1) + c(2) }
-box|16|fn go(n) { let g = |k| k + n; let m = n; g = |k| { m = k; m }; g(3) + m }
+mc|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); c(1) + c(2) }
+box|0|fn go(n) { let g = |k| k + n; let m = n; g = |k| { m = k; m }; g(3) + m }
 boxhere|0|fn go(n) { let m = n; let g = |k| { m = m + k; m }; g(3) + m }
 same|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, a); h(3) }
 mixed|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let a = |k| k + n; let h = cp(a, cp(|k| k - n, a)); h(3) }
@@ -9069,6 +9069,20 @@ second|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let h = g; g = mk(n + 
 second_two|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let h = g; let i = g; g = mk(n + 1); let j = g; g = mk(4); h(3) + g(3) + i(1) + j(2) }
 second_if|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); if n > 5 { let h = g; g = mk(n + 1); println(h(3)); } g(3) }
 never_called|32|fn mk(n) { |k| k + n } fn cp(f, g) { |k| f(g(k)) } fn go(n) { if n > 5 { let g = cp(mk(n), |k| k + n + 3); n } else { let g = cp(|k| k + n, |k| k + n + 5); g(1) } }
+box_param|0|fn mc(n) { |k| { n = n + k; n } } fn go(n) { let c = mc(n); c(1) + c(2) }
+box_held|0|fn cp(f, g) { |k| f(g(k)) } fn mk(n) { let m = n; let c = |k| { m = m + k; m }; cp(c, |k| k + 1) } fn go(n) { let h = mk(n); h(3) + h(4) }
+box_two_holders|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let m = n; let c = |k| { m = m + k; m }; let h = cp(c, c); h(3) + m }
+box_inner|0|fn mc(n) { let m = n; |k| |j| { m = m + k + j; m } } fn go(n) { let c = mc(n); let d = c(1); d(2) + d(3) }
+box_given|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn ap(f, k) { f(k) } fn go(n) { ap(mc(n), 1) + mc(2)(n) }
+box_turns|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); let i = 0; while i < 3 { let o = c; c = mc(o(i)); i = i + 1; } c(1) }
+box_branch|0|fn mc(n, c) { let m = n; let f = |k| { m = m + k; m }; if c > 5 { f } else { |k| m + k } } fn go(n) { let c = mc(n, n); c(1) + c(2) }
+box_read|0|fn mc(n) { let m = n; let g = |k| m + k; m = m + 1; g } fn go(n) { let c = mc(n); c(1) + c(2) }
+made_by_closure|0|fn mk(n) { |k| |j| j + k + n } fn go(n) { let c = mk(n); let d = c(1); let e = c(2); d(1) + e(2) + c(3)(4) }
+box_chain|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn tw(f) { |k| f(f(k)) } fn go(n) { let c = mc(n); let d = tw(c); let e = tw(d); e(1) + c(1) }
+box_loop|0|fn mc(n) { let m = n; |k| { m = m + k; m } } fn go(n) { let c = mc(n); let r = 0; let i = 0; while i < 3 { let j = i; let h = |k| { j = j + c(k); j }; r = r + h(1); i = i + 1; } r }
+box_assigns_text|0|fn ap(f) { f(1) } fn go(n) { let c = |k| k + n; let x = "a"; let r = ap(|k| { let g = |j| { x = if c(j) > 3 { "b" } else { str_concat("s", int_to_str(n)) }; 1 }; g(1) + str_len(&x) }); r + c(1) + str_len(x) }
+box_and_closure|0|fn mc(f, n) { let m = n; |i| |k| { m = f(k) + m; m } } fn go(n) { let c = mc(|k| k * n, n); let d = c(1); d(2) + d(3) + c(2)(1) }
+box_two_and_closures|0|fn mc(f, g, n) { let m = n; let q = 0; |i| |k| { q = g(k) + 1; m = f(q) + m; m } } fn go(n) { let c = mc(|k| k * n, |k| k + n, n); let d = c(1); d(2) + d(3) + c(2)(1) }
 cyc|40|fn go(n) { let g = |k| k; g = |k| if k > 1 { k } else { g(k + n) }; g(0) }
 OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
@@ -9101,6 +9115,11 @@ through|6 0|type File = File(k); fn pick(g) { g(0) } fn two(g) { pick(g) + pick(
 loop|5 0|type File = File(k); fn pick(g) { g(0) } fn kp(x) { @i@ x } fn go(n) { let r = pick(kp(File(n))); let i = 0; let a = @i@ i + n; let s = 0; while i < 4 { s = s + pick(a); i = i + 1; } s + r.k } fn main() { println(go(str_len("a"))); 0 }
 handed_on|5 0|type File = File(k); fn ap(k) { k(0) } fn aq(k) { ap(k) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = aq(kp(File(n))); aq(a) + aq(a) + a(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
 handed_on_name|5 0|type File = File(k); fn ap(k) { k(0) } fn aq(k) { let j = k; ap(j) } fn kp(x) { @i@ x } fn go(n) { let a = @i@ i + n; let r = aq(kp(File(n))); aq(a) + aq(a) + a(1) + r.k } fn main() { println(go(str_len("a"))); 0 }
+OWN
+# C2: a closure that sets a counted string: its captures don't keep their places, so no box is counted.
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "box_$name" "$want" "$prog"; done <<'OWN'
+places|13 4 51 23 0|type File = File(k); fn ap(f) { f(1) } fn apk(f, k) { f(k) } fn cp(f, g) { @k@ f(g(k)) } fn go(c) { let r = File(c); let x = st(c); println({ let g = @k@ { cp(@a@ { ap(@b@ { let h = @d@ { let q = @e@ { let y = r; let w = @z@ { x = st(32); 1 }; let n = y.k; n + ap(w) }; let m = q(1); m + str_len(&x) }; h(b) + ap(h) }) }, @k@ k + 2)(k) }; let n = g(1); n + str_len(&x) }); println(r.k + str_len(x)); 0 } fn st(k) { str_concat("s", int_to_str(k)) } fn main() { go(1); go(20); 0 }
+places_after|6 4 4 26 4 23 0|type File = File(k); fn ap(f) { f(1) } fn apk(f, k) { f(k) } fn cp(f, g) { @k@ f(g(k)) } fn st(k) { str_concat("s", int_to_str(k)) } fn go(c) { let r = File(c); let x = st(c); let g = @k@ { cp(@a@ { let h = @e@ { r.k + e + str_len(x) }; h(a) }, @k@ k + 2)(k) }; println(g(1)); println(ap(@a@ { let h = @b@ { x = if c == 1 { "a31" } else { st(32) }; 1 }; h(a) + str_len(&x) })); println(r.k + str_len(x)); 0 } fn main() { go(1); go(20); 0 }
 OWN
 # FV-84: the call of a variable that may be closures of one function holding others of
 # different kinds, or a closure of another function.
