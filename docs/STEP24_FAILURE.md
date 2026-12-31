@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C6 done)
+## 15. Plan: Count Closures (C0 to C7 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1193,8 +1193,35 @@ that has `nth` or a closure that borrows about 19, a block that gives a named cl
   nothing gets doesn't stop a result being new.
 - Which parameter an argument is now allows for a closure's captures, which come first (`own_arg_param`).
 - **Of the same programs, 57 leak and 77 did:** 2,800 bytes a call and 3,536. 32 are better, none worse.
-- **What still leaks:** the lists and the blocks above; a function given both records and closures (`given_mixed`); a
+- **What still leaks:** the lists (fixed: C7) and the blocks above; a function given both records and closures (`given_mixed`); a
   variable assigned another closure (`h = g`); what a local closure gives (`let h = |f, g| ..` with a capture).
+
+### C7: lists of closures
+
+The second largest group of C6's count, a list of closures. Walking it was not the cause; three other things were:
+
+- **A field that holds closures in one value and numbers in another was not counted.** A program with a list of
+  numbers and one of closures freed the cells of the second and none of its closures. `own_clo_set` now leaves
+  numbers out (`own_no_numbers`), so counts are taken and let go of alike; `closure_is` tells a number apart. (One
+  variable can't hold both: the compiler refuses that.)
+- **A copy of a function, made for other types, that the first calls.** `nth` calls the copy of itself, checked after it,
+  so what it gives was not known to be new. That is now undecided (3), which a caller takes for not new, until the
+  copy is checked (`own_fresh_note`). It waits for one function only.
+- **A local given on some paths only**, `Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h }`: nothing let go of `h` on the
+  others. It takes a count where it is given, and is freed at its end (`own_local_gives`), as a parameter does in C6.
+
+**Of the same programs of the tester (seeds 50, 51), 32 leak and 57 did:** 1,152 bytes a call and 2,800. 38 are
+better, none worse. A loop of three million `nth(&l, i)` takes 0.26 s, and took 0.22; four others are the same.
+
+**Compiling costs more where more is freed.** Of ten of these programs, five compile in about the same time, four take
+5 to 25% longer, and one half as long again (1.4 s to 2.2 s): its written-out code is 2.5 times as long, as each
+drop of a list has the code that frees each kind of closure in it, one of which holds another. Sharing that code
+between drops would help every program with such closures; it isn't done.
+
+**What still leaks.** Of the 32, 18 leak with every closure called: about 9 give a closure with `nth` out of a list whose
+closures come from two functions, about 5 pass one read from a cell to a call (`ap(get(c), 3)`), and 2 are blocks. Also
+functions that call each other (`list_e3`), one that gives what it was given last (`list_e1`), and the mixed functions,
+variables and local closures of C6.
 
 ### Risks
 
