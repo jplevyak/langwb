@@ -1064,8 +1064,19 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   | closures | 2.9 | 0.86 | 0.19 | 1.89 | 0.07 | 0.13 |
   | strings | 0.28 | 0.27 | 0.06 | 0.53 | 0.02 | 0.05 |
 
-  What is left is the collector's own lock, which each `GC_FREE` takes. Leaving small blocks to the
-  collector while there are threads gave 0.37 and 0.05; not done.
+  What was left is the collector's own lock, which each `GC_FREE` takes. While two or more threads run, a
+  block of 128 bytes or less is cleared and left for the collector to find (`WB_LEAVE_MAX`); it still
+  counts as freed in `LANGWB_ALLOC_STATS`. Four tasks, on threads:
+
+  | | before | after | peak memory |
+  |---|---|---|---|
+  | closures | 0.85 | 0.41 | same (2 MB) |
+  | strings | 0.27 | 0.05 | same (2 MB) |
+  | closures, beside a list of 3 million | 2.19 | 1.89 | 110 to 148 MB |
+  | strings up to 1 KB, beside that list | 2.83 | 2.92 | 110 to 116 MB |
+
+  With no limit on the size the last one took 4.7: the garbage costs more collections than the lock did.
+  With one task nothing waits for the lock, and leaving blocks only cost (12% beside a list of 1 GB).
 
 ### Risks
 

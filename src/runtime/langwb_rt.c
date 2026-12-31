@@ -762,6 +762,10 @@ int64_t _CG_wb_free(void *o);
 // Releases a value that holds nothing (a string), freeing it if last.
 int64_t _CG_wb_unref(void *p) { return _CG_wb_release(p) ? _CG_wb_free(p) : 0; }
 
+#ifndef WB_NO_COLLECTOR
+static int64_t wb_tasks;  // threads made and not joined yet
+enum { WB_LEAVE_MAX = 128 };
+#endif
 int64_t _CG_wb_free(void *o) {
   static int scribble = -1;
   if (scribble < 0) {
@@ -811,7 +815,12 @@ int64_t _CG_wb_free(void *o) {
     free(o);
   } else {
 #ifndef WB_NO_COLLECTOR
-    GC_FREE(o);
+    // (GC_FREE takes the collector's one lock, which tasks running at once
+    // wait for: they leave a small block for it to find. Cleared, so that
+    // nothing is kept by one a stale word on a stack points at. Larger ones
+    // cost more collections than the lock does.)
+    if (size <= WB_LEAVE_MAX && __atomic_load_n(&wb_tasks, __ATOMIC_RELAXED) > 1) memset(o, 0, size);
+    else GC_FREE(o);
 #endif
   }
   return 1;
@@ -1118,6 +1127,7 @@ int64_t _CG_wb_spawn(void *f, void *a) {
   t->started = pthread_create(&t->th, NULL, wb_thread_main, t) == 0;
 #else
   t->started = GC_pthread_create(&t->th, NULL, wb_thread_main, t) == 0;
+  if (t->started) __atomic_fetch_add(&wb_tasks, 1, __ATOMIC_RELAXED);
 #endif
   if (!t->started) t->f(t->a);
   return (int64_t)(intptr_t)t;
@@ -1128,7 +1138,10 @@ int64_t _CG_wb_join(int64_t h) {
 #ifdef WB_NO_COLLECTOR
   if (t->started) pthread_join(t->th, NULL);
 #else
-  if (t->started) GC_pthread_join(t->th, NULL);
+  if (t->started) {
+    GC_pthread_join(t->th, NULL);
+    __atomic_fetch_sub(&wb_tasks, 1, __ATOMIC_RELAXED);
+  }
 #endif
   wb_table_free(t);
   return 1;
