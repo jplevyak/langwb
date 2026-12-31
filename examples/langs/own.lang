@@ -5579,7 +5579,9 @@ for_syntax own_fresh_tails_in => fn(e, env) =>
   else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_fresh_tails_in(syntax_core_child(u, "body"), own_tail_env(u, env))
   else if own_clo_read(u) then true
   else if syntax_core_form_is(u, "app") then (if own_is_lend(u) then false else if own_is_no_return(u) then true else own_fn_fresh(syntax_core_child(u, "fn")))
-  else if syntax_is_identifier(u) then (let r = own_env_get(env, u) in if r == 0 then false else own_fresh_tails_in(r, own_env_after(env, u)))
+  else if syntax_is_identifier(u) then (let r = own_env_get(env, u) in
+     # (A parameter it gives with a count, C6, or where nothing gets.)
+     if r == 0 then (if own_tail_counted(u) then true else string_length(own_node_set(u, 0, "")) == 0) else own_fresh_tails_in(r, own_env_after(env, u)))
   else false;
 for_syntax own_is_no_return => fn(u) => own_call_of(u, "match_failure");
 # (Or counted by the call, `id(g)`: what comes back has that count.)
@@ -5673,11 +5675,51 @@ for_syntax own_clo_note_caps => fn(lam, fid, ts, k, n) =>
 # in nothing the function gives or stores but closures, which count it (1; 2: not so).
 for_syntax own_clo_par_key => fn(fid, k) => cat3(cat3("own_clo_par:", int64_to_string(fid), ":"), int64_to_string(k), "");
 # (`ps`, as `own_ids` gives them, from the last, `k`, to the first.)
+# A read of `name` in `n` that has a type: code that runs; 0 if none.
+for_syntax own_find_typed => fn(n, name) =>
+  if syntax_is_identifier(n) then (if syntax_text_is(n, name) == false then 0 else if string_length(own_node_set(n, 0, "")) == 0 then 0 else n)
+  else if own_binds_inside(n, name) then 0
+  else if own_binds_name(n, name) then own_find_typed(syntax_core_child(n, "rhs"), name)
+  else own_find_typed_from(n, 0, name);
+for_syntax own_find_typed_from => fn(n, i, name) =>
+  if i >= syntax_child_count(n) then 0
+  else if own_field_name_at(n, i) then own_find_typed_from(n, i + 1, name)
+  else let r = own_find_typed(syntax_child(n, i), name) in if r != 0 then r else own_find_typed_from(n, i + 1, name);
+# C6: a parameter the function gives at an end (`if c > 0 { f } else { g }`), and else only
+# lends or stores: what is given takes a count there. So the function keeps none of its
+# caller's, and the caller lets go of each it made, the one not given too.
+for_syntax own_par_gives => fn(body, ps) =>
+  if is_nil(ps) != 0 then 0
+  else {
+    let p = head(ps) in
+    let u = own_find_typed(body, syntax_text(p)) in
+    if (if u == 0 then true else if own_clo_set(own_node_set(u, 0, "")) == false then true else if own_owned(u) then true
+        else if own_assigned(body, p) then true else compile_time_get("own_no_counts") != 0) then 0
+    else if own_par_tails(body, p, 1) == false then 0
+    else if (if own_only_lent(body, p) then own_not_called(body, p) else false) then { compile_time_set("own_clo_counts_any", 1); 0 }
+    else { own_par_tails(body, p, 0); 0 };
+    own_par_gives(body, tail(ps))
+  };
+# Marks each end of `e` that is `id` (`on`), or unmarks it: whether there is one.
+for_syntax own_par_tails => fn(e, id, on) =>
+  let u = own_unwrap(e) in
+  if syntax_is_identifier(u) then
+    (if syntax_free_identifiers_equal(u, id) == false then false
+     else { (if on != 0 then { syntax_annotate(u, "own_up", 1); syntax_annotate(own_leaf(u), "own_up", 1); 0 } else { own_unmark(u, "own_up"); own_unmark(own_leaf(u), "own_up") }); true })
+  else if syntax_core_form_is(u, "if") then
+    (let a = own_par_tails(syntax_core_child(u, "then"), id, on) in let b = own_par_tails(syntax_core_child(u, "else"), id, on) in if a then true else b)
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_par_tails(syntax_child(u, syntax_child_count(u) - 1), id, on))
+  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then
+    (if syntax_free_identifiers_equal(own_unwrap(syntax_core_child(u, "bind")), id) then false else own_par_tails(syntax_core_child(u, "body"), id, on))
+  else false;
 for_syntax own_clo_note_pars => fn(lam, body, ps, k) =>
   if is_nil(ps) != 0 then 0
   else {
-    let u = own_find_read(body, syntax_text(head(ps))) in
-    if (if u == 0 then true else own_clo_set(own_node_set(u, 0, "")) == false) then 0
+    let u = own_find_typed(body, syntax_text(head(ps))) in
+    # (One it never uses, or only where nothing gets, is in nothing either.)
+    if (if u == 0 then own_assigned(body, head(ps)) == false else false) then
+      (let key = own_clo_par_key(analysis_function_id(lam), k) in if compile_time_get(key) == 0 then compile_time_set(key, 1) else 0)
+    else if (if u == 0 then true else own_clo_set(own_node_set(u, 0, "")) == false) then 0
     else {
       let key = own_clo_par_key(analysis_function_id(lam), k) in
       # (Or gives to a call that uses it up, and does the same with it: that lets go of it.)
@@ -5697,7 +5739,7 @@ for_syntax own_clo_sto_key => fn(fid, k) => cat3(cat3("own_clo_sto:", int64_to_s
 for_syntax own_clo_stored => fn(call, i) =>
   let fid = analysis_function_id(syntax_core_child(call, "fn")) in
   if fid == 0 then false
-  else if compile_time_get(own_clo_sto_key(fid, i)) != 1 then false
+  else if compile_time_get(own_clo_sto_key(fid, own_arg_param(call, i))) != 1 then false
   else let a = syntax_argument(call, i) in if own_clo_set(own_node_set(a, 0, "")) then own_owned(a) == false else false;
 for_syntax own_not_called => fn(n, id) =>
   if (if syntax_core_form_is(n, "app") then own_reads_var(syntax_core_child(n, "fn"), id) else false) then false
@@ -5707,7 +5749,10 @@ for_syntax own_not_called_from => fn(n, i, id) =>
   if i >= syntax_child_count(n) then true else if own_not_called(syntax_child(n, i), id) then own_not_called_from(n, i + 1, id) else false;
 for_syntax own_clo_par_lent => fn(call, i) =>
   if compile_time_get("own_no_counts") != 0 then false
-  else let fid = analysis_function_id(syntax_core_child(call, "fn")) in if fid == 0 then false else compile_time_get(own_clo_par_key(fid, i)) == 1;
+  else let fid = analysis_function_id(syntax_core_child(call, "fn")) in if fid == 0 then false else compile_time_get(own_clo_par_key(fid, own_arg_param(call, i))) == 1;
+# Which parameter argument `i` is: a closure's captures come first.
+for_syntax own_arg_param => fn(call, i) =>
+  let k = analysis_function_param_count(syntax_core_child(call, "fn")) - syntax_argument_count(call) in if k < 0 then i else i + k;
 # What capture `k` of function `fid` may be, in the closure types `ts`.
 for_syntax own_caps_of => fn(ts, fid, k, acc) =>
   if string_length(ts) == 0 then acc
@@ -7756,6 +7801,7 @@ check core lambda =>
     own_pflags_clear(lam, 0);
     own_mv_mark_lambda(lam, body, ps);
     own_clo_note(lam);
+    if (if own_frees(0) then analysis_function_id(lam) != 0 else false) then own_par_gives(body, ps) else 0;
     # (What it gives by calling itself is new if the rest is.)
     if analysis_function_id(lam) == 0 then 0
     else (let key = own_clo_fkey("own_clo_fresh:", analysis_function_id(lam)) in {

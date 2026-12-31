@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C5 done)
+## 15. Plan: Count Closures (C0 to C6 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1160,8 +1160,7 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   bytes and 6,688. With every closure called at the end (`--call-all`, seeds 50, 51), 85 of 140 and 78.
 - A count is taken only where one of the choices is a named closure (`own_up_mix`): between two new ones there is
   nothing to count, and marking them stopped the free of one never called.
-- **What still leaks:** the closure a function was given and doesn't return (`pk(f, g, c)`), a closure that borrows,
-  given to a variable from outside its block (`h = g`, FV-88), a closure picked by a function's own result, and one
+- **What still leaks** (more in C6): a closure that borrows, given to a variable from outside its block (`h = g`, FV-88), a closure picked by a function's own result, and one
   read by a local closure (`let h = |x| x.f`, `part_k6`).
 
 ### FV-91 (fixed): a function that gives a closure out of a record lost the record
@@ -1180,6 +1179,22 @@ own nothing (no record captured), as it does a string. So `r` is only lent. By `
   72 do, 3,704 bytes and 3,312. It refused 10 of the 140 (seeds 50, 51), and refuses none.
 - **Open:** some programs it refused now fail in code generation, as they did on main with `r.f` for `gf(&r)`: "the
   closure does not decide which of its two versions this calls" (tester seed 70, program 65). An error, not a wrong result.
+
+### C6: a function that gives one of its closures
+
+`fn pk(f, g, c) { if c > 0 { f } else { g } }`: each caller gave up both, `pk` gave one back, and nothing freed the
+other. To choose what to fix, the 77 leaking programs of the tester's seeds 50 and 51 were each reduced, with every
+closure in them still called. Of the 52 that still leaked: `pk` about 26, a list walked by `all(&l, ..)` in a program
+that has `nth` or a closure that borrows about 19, a block that gives a named closure (`{ let b = g; ..; b }`) about 6.
+
+- **A parameter given at an end, and else only lent or stored, takes a count there** (`own_par_gives`). The function
+  then keeps nothing of its caller's, as one that stores a closure (C4): the caller frees what it made, given or not.
+- A parameter never used, or used only where nothing gets, is in nothing either: the caller frees it. An end where
+  nothing gets doesn't stop a result being new.
+- Which parameter an argument is now allows for a closure's captures, which come first (`own_arg_param`).
+- **Of the same programs, 57 leak and 77 did:** 2,800 bytes a call and 3,536. 32 are better, none worse.
+- **What still leaks:** the lists and the blocks above; a function given both records and closures (`given_mixed`); a
+  variable assigned another closure (`h = g`); what a local closure gives (`let h = |f, g| ..` with a capture).
 
 ### Risks
 
