@@ -6536,9 +6536,25 @@ for_syntax own_once_reason => fn(call) =>
 for_syntax own_once_site => fn(call) =>
   let i = own_once_capture(call) in
   if i < 0 then 0 else analysis_function_param_mode_site(syntax_core_child(call, "fn"), i);
+# FV-89: the field that still has the closure the callee `e` gives.
+# 0: it was made for the call, or is a variable's.
+for_syntax own_once_held => fn(e) =>
+  let u = own_unwrap(e) in
+  if (if syntax_core_form_is(u, "field") then true else own_call_of(u, "variant_field")) then u
+  else if syntax_core_form_is(u, "if") then (let a = own_once_held(syntax_core_child(u, "then")) in if a != 0 then a else own_once_held(syntax_core_child(u, "else")))
+  else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then 0 else own_once_held(syntax_child(u, syntax_child_count(u) - 1)))
+  else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_once_held(syntax_core_child(u, "body"))
+  else 0;
 for_syntax own_call_once => fn(call, moved) =>
   let f = own_unwrap(syntax_core_child(call, "fn")) in
-  if syntax_is_identifier(f) == false then moved
+  if syntax_is_identifier(f) == false then {
+    let h = if own_once_capture(call) < 0 then 0 else own_once_held(f) in
+    if h == 0 then 0
+    else syntax_error_note(call, cat3("this call uses up the closure in ", if syntax_core_form_is(h, "field") then own_q(cat3(own_place_text(own_unwrap(syntax_core_child(h, "obj"))), ".", syntax_text(syntax_core_child(h, "field")))) else "a field",
+                                      ", and the record still has it: take the record apart with 'match', and call the part"),
+                           if own_once_site(call) != 0 then own_once_site(call) else call, own_once_reason(call));
+    moved
+  }
   else if own_once_capture(call) < 0 then {
     # (A copy of a function made for one contour has the marks of the whole:
     # where this copy's closure keeps nothing, its variable's end frees it.)

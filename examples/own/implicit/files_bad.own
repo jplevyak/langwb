@@ -32,7 +32,7 @@ fn drop_a_borrow(f) {
 fn one_branch(c) {
   let f = open("e"); let l = Log(|y| 0, 0);
   if c == 1 { l.file = |y| drop(f); 0 } else { 0 };  # a closure stored on
-  (l.file)(0);                           # one path: no flag can say so
+  match l { Log(g, m) => g(0) };         # one path: no flag can say so
   0
 }
 

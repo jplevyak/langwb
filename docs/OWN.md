@@ -260,6 +260,8 @@ fn main() {
   nothing that `b.f` owns.
 - A closure that keeps a value with a drop owns it: the value is dropped
   with the closure (at its scope's end) unless a call used the closure up.
+  A closure in a record's field can't be called so, as the record still has
+  it: `(r.f)(3)` is an error, and `match r { R(f, m) => f(3) }` is fine.
 - A record read out of a value nothing holds (`mk().w`) is an error when
   something else in that value has a `drop`: bind it first.
 - A value's fields are dropped after it (a `Log` closes its `File`), and a

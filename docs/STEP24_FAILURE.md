@@ -1108,10 +1108,15 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   give it to what is around it, or to a variable from outside (`h = g`). It was then called after its
   free: wrong output, or a crash. In the pushed code since Step 19. Such a closure is now freed there only if nothing
   can take it out (`own_block_keeps`).
-- **FV-89 (open): a closure that uses up what it holds can be called through a field, again and again.**
+- **FV-89 (fixed): a closure that uses up what it holds could be called through a field, again and again.**
   `let r = R(|k| { drop(x); k }, 1); (r.f)(3); (r.f)(4)` drops `x` at each call, and once more with `r`. By its
   variable's name such a call uses the closure up, and a second one is an error; through a field
-  nothing is checked. Older than this step, with or without the counts.
+  nothing was checked, in or out of a block or an `if`, and `mk(1).f(3)` crashed. Older than this step. Now even
+  the first such call is an error (`own_once_held`), as the record would still have the closure. A `match` that
+  takes the record apart, `match r { R(f, m) => f(3) }`, gives it to be called.
+- **FV-90 (open): `get(c)` of a cell whose value has a `drop` makes a second owner.**
+  `let c = shared(File(1)); let f = get(c); f.k` drops the `File` twice: `get` copies the value, and
+  nothing checks that it may be copied. So does a cell's closure that uses up what it holds.
 - **Parameters were numbered from the wrong end** (`own_clo_note_pars`, C1): `own_ids` gives them last
   to first. With two or more this only missed frees; no wrong one was found.
 - **A count taken by class, let go of without asking.** A copy of a function that makes closures has
