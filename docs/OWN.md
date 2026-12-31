@@ -288,9 +288,10 @@ fn main() {
   at the end of a local one that is only called or lent, and after a
   call made with one the callee doesn't keep. The box of a variable a closure
   assigns is freed at the variable's end, if no closure that has it may outlive
-  it. One a function makes and returns is freed so by the caller. (One that
-  keeps only numbers, and that a record, another closure or a second variable may
-  hold, isn't freed, nor is such a box.) A value rule 8 shares is
+  it. One a function makes and returns is freed so by the caller. One that
+  owns nothing is counted where another closure, or a record's or a cell's
+  field, holds it, and the last holder frees it (Step 24 §15, which lists what
+  still isn't freed: a cycle, for one). A value rule 8 shares is
   counted (Step 19 M4): each place that holds it (a variable, a
   parameter that keeps it, a field) is a holder, and the last frees it.
 - Strings and cell and mutex handles are copied, not moved, and counted

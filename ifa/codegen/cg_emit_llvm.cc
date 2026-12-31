@@ -1414,6 +1414,11 @@ bool emit_send_setter(EmitCtx &ctx, PNode *pn) {
   llvm::Value *obj = field_live || set_bit ? value_for_var(ctx, pn->rvals.v[1]) : nullptr;
   llvm::Value *val = value_for_var(ctx, pn->rvals.v[4]);
   if ((field_live || set_bit) && !obj) return false;
+  // A closure nothing calls has no type and no value, but the field may be
+  // read (a test of its class, a count). Null is stored: what was there may
+  // be freed, so it can't be left.
+  if (!val && codegen_is_unused_closure(pn->rvals.v[4]))
+    val = llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(*TheContext));
   if (!val && (field_live || res_live)) return false;
 
   auto store_field = [&](llvm::StructType *st, int si) {

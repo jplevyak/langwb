@@ -2890,10 +2890,14 @@ void assign_type_cg_strings_pass1(Vec<Sym *> &allsyms, FILE *fp) {
 // Failure reporting with PNode / Var context (phase 5.3)
 // -------------------------------------------------------------
 
-bool codegen_makes_unused_closure(PNode *pn) {
-  if (!pn || pn->prim || pn->lvals.n != 1 || !pn->lvals[0] || pn->lvals[0]->type) return false;
-  form_AVarMapElem(x, pn->lvals[0]->avars) if (x->value && x->value->unused_closures) return true;
+bool codegen_is_unused_closure(Var *v) {
+  if (!v || v->type) return false;
+  form_AVarMapElem(x, v->avars) if (x->value && x->value->unused_closures) return true;
   return false;
+}
+
+bool codegen_makes_unused_closure(PNode *pn) {
+  return pn && !pn->prim && pn->lvals.n == 1 && codegen_is_unused_closure(pn->lvals[0]);
 }
 
 void codegen_unresolved_send(PNode *pn, Vec<Fun *> *candidates, cchar *why) {

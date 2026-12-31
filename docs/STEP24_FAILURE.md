@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C3 done)
+## 15. Plan: Count Closures (C0 to C4 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -951,6 +951,8 @@ with a `drop` moves (FO-40), and is not counted. Rules and errors don't change.
   needs a way to reach the box of a capture, a small addition to `closure_capture`.
 - **C3: tasks.** Counts are taken under a lock, so they are right in tasks. What it
   costs is measured there.
+- **C4: closures kept in records, lists and cells.** Added after C3. Such a closure was
+  never freed. **Done** (2026-12-30), as below.
 
 Each milestone ends with the full suite, the ten testers with leaks reported, and
 the compile time of `drop_flags.own` (9.5 s with nothing cached), which may not grow by more than 5%.
@@ -1078,6 +1080,68 @@ that also keeps a value with a `drop`; cycles. Of 110 random programs of kinds A
   With no limit on the size the last one took 4.7: the garbage costs more collections than the lock did.
   With one task nothing waits for the lock, and leaving blocks only cost (12% beside a list of 1 GB).
 
+### C4: what was built
+
+- **A field has a count of its own** if what it may hold are closures that own nothing
+  (`own_clo_part`). Storing one takes a count, unless it was just made and is given to the field
+  (`own_up_on`, `own_up_store`). Dropping the record, taking it apart in a `match`, and
+  storing over the field each let go of one (`own_clo_field`, `own_old_clo`); `copy` takes one.
+- **A read out of a field takes a count too** (`own_clo_read`), and what it gives is then treated
+  as a closure made there: the code that frees a new closure frees it. The checks mark
+  these reads (`own_clo_reads`), since the hooks also see what the drops read, which must take
+  none. Two kinds of read take no count:
+  - one only called or lent, `(r.f)(1)`, `&r.f` (`own_clo_callee`, `own_clo_lent`);
+  - one out of a parameter the function only reads, if the closure is only called or lent
+    (`own_clo_steady`): `match l { Cons(h, t) => h(k) }`. The caller has the record, and rule 4 lets
+    nothing change it. Without this, walking a list of closures took 9 times as long.
+- **A parameter that is only stored** (`fn wr(f, n) { R(f, n) }`) is lent by the caller, which
+  frees its own (`own_clo_stored`).
+- **A block that gives a closure it made** (`{ let b = mk(1); println(b(1)); b }`) counts as making it
+  (`own_tail_env`).
+- **FV-87 (fixed): a closure that never took its count gave one back.** In the pushed code
+  since C1. A function analyzed again after the checks has no captures to ask about when the hook sees
+  its closures, so no count was taken, but the glue let go of one:
+  `r.f = on(|k| g2(k) + 1)` freed `g2` twice. The checks now keep the captures' names
+  (`own_clo_cap_name`).
+- **FV-88 (fixed): a block freed the closure it gave.** `ap({ let g = |k| len(l) + k; g })`: a closure
+  that borrows can't be returned by a function, so it was freed where its variable ends; but a block may
+  give it to what is around it, or to a variable from outside (`h = g`). It was then called after its
+  free: wrong output, or a crash. In the pushed code since Step 19. Such a closure is now freed there only if nothing
+  can take it out (`own_block_keeps`).
+- **FV-89 (open): a closure that uses up what it holds can be called through a field, again and again.**
+  `let r = R(|k| { drop(x); k }, 1); (r.f)(3); (r.f)(4)` drops `x` at each call, and once more with `r`. By its
+  variable's name such a call uses the closure up, and a second one is an error; through a field
+  nothing is checked. Older than this step, with or without the counts.
+- **Parameters were numbered from the wrong end** (`own_clo_note_pars`, C1): `own_ids` gives them last
+  to first. With two or more this only missed frees; no wrong one was found.
+- **A count taken by class, let go of without asking.** A copy of a function that makes closures has
+  other numbers, so the test on one side could miss a closure the other side frees. If every class
+  takes a count, neither side asks now (`own_up_take`).
+- **In ifa: a closure nothing calls, stored in a field that is read,** had no value to store, and the
+  LLVM backend stopped with `no code generated for primitive 'prim_setter'` (ifa/issues/181).
+  Older than this step, but the counts read more fields. It now stores null, as the C backend does. (Not
+  storing would leave the old closure there, which may be freed.)
+- **Tests.** `s24_leak_kept_*`, `s24_unused_*`, and `tests/own_stored_random.py`, which writes programs that
+  keep closures in records, lists, cells and pairs, or give one that borrows out of a block
+  (`--tasks`: with threads), and knows what each must print. On the code before this step, 9 of 60 crash
+  and 6 don't compile; now none (seed 20).
+- **What still leaks.** About 6 in 10 of the tester's programs leak something, some 90 bytes each. Seen when
+  shrunk: a result of `id(..)` that is stored, a closure picked by an `if` from two functions and one
+  field, `drop(r)` after a function gave back a closure of `&r` (`kept_t9`), and closures nothing calls
+  (`kept_never_called`; that one was freed before, while the list still had it).
+
+- **What it costs.** A million turns that each make a record, a list of two, or a cell with closures in it
+  and call one, and 100,000 walks of a list of 100 closures. Seconds, and peak memory:
+
+  | | Collector: before | after | `no collector;`: before | after |
+  |---|---|---|---|---|
+  | record | 0.04, 2 MB | 0.06, 2 MB | 0.18, 82 MB | 0.05, 2 MB |
+  | list of two | 0.09, 2 MB | 0.13, 2 MB | 0.40, 164 MB | 0.10, 2 MB |
+  | cell | 0.09, 3 MB | 0.15, 3 MB | 0.40, 198 MB | 0.10, 2 MB |
+  | walk | 0.01, 2 MB | 0.01, 2 MB | 0.01, 2 MB | 0.01, 2 MB |
+
+  Compiling takes about 3% (`drop_flags.own`) to 4% (`higher_order.own`) longer, and `drop_flags.own` with
+  nothing cached about 5%: 11.4 and 13.1 s before, 12.1 and 13.7 after.
 ### Risks
 
 - **A count too few is a use after free,** where today there is only a leak. Each

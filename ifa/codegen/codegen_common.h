@@ -568,6 +568,8 @@ void codegen_unresolved_send(PNode *pn, Vec<Fun *> *candidates, cchar *why);
 // (remove_unused_closures took it out of its result, which has no type but
 // may still be passed around): any value will do for it.
 bool codegen_makes_unused_closure(PNode *pn);
+// Whether `v` holds only such closures.
+bool codegen_is_unused_closure(Var *v);
 
 // -------------------------------------------------------------
 // Primitive emission contract (phase 2.3 stub)
