@@ -7623,6 +7623,14 @@ MetaCacheEntry meta_cache_entry(const syntax::SyntaxObj *root, const PrimRegistr
 }
 }  // namespace
 
+void (*on_meta_module_compile)(bool) = nullptr;
+namespace {
+struct TellCompile {
+  TellCompile() { if (on_meta_module_compile) on_meta_module_compile(true); }
+  ~TellCompile() { if (on_meta_module_compile) on_meta_module_compile(false); }
+};
+}  // namespace
+
 std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *root,
                                                       PrimRegistry *prims) {
   if (!root) return nullptr;
@@ -7638,6 +7646,7 @@ std::shared_ptr<LLVMJitModule> compile_persistent_i64(const syntax::SyntaxObj *r
       return std::shared_ptr<LLVMJitModule>(hit, &llvm_jit_free_persistent);
     }
   }
+  const TellCompile tell;
   const size_t errors_before = diag::error_count();
 
   ResolutionInfo resolved;

@@ -4263,6 +4263,10 @@ for_syntax own_must_param_at => fn(ps, id, at, m) =>
     own_must_moved_all(m, head(ps))
   }
   else own_must_param_at(tail(ps), id, at, m);
+# Parameter `id` is kept in no call.
+for_syntax own_param_callers => fn(lam, id) =>
+  let k = own_param_index(lam, syntax_text(id), 0) in
+  if k < 0 then false else let mode = analysis_function_param_mode(lam, k) in if mode < 0 then false else mode < 2;
 # (`all`: every move, `m` the ones still to look at: a flag is set by each
 # move, the ones before the first marked too, FV-6.)
 for_syntax own_dflag_params => fn(lam, body, ps, m, all) =>
@@ -4278,8 +4282,7 @@ for_syntax own_dflag_params => fn(lam, body, ps, m, all) =>
          (if own_dassign_walk(body, own_nth(m, 0), 3) then 0
           # Kept in no call (none reaches the move): it is its caller's, which
           # drops it (FV-8).
-          else if (let k = own_param_index(lam, syntax_text(own_nth(m, 0)), 0) in
-                   if k < 0 then false else let mode = analysis_function_param_mode(lam, k) in if mode < 0 then false else mode < 2) then 0
+          else if own_param_callers(lam, own_nth(m, 0)) then 0
           else {
             syntax_annotate(own_block_of(body), "own_dparams", 1);
             (let key = fn(what) => own_pflag_key(what, analysis_function_id(lam), own_param_index(lam, syntax_text(own_nth(m, 0)), 0)) in {
@@ -4976,7 +4979,7 @@ for_syntax own_f_moved => fn(u) =>
   else 0;
 # FV-4: the parameters moved that may hold a record or a lent string: the
 # function takes a count of a string, and then owns what it has either way.
-for_syntax own_mparams_mark => fn(body, ps, m, fid) =>
+for_syntax own_mparams_mark => fn(lam, body, ps, m, fid) =>
   if is_nil(m) != 0 then 0
   else {
     let id = own_nth(m, 0) in
@@ -4984,6 +4987,8 @@ for_syntax own_mparams_mark => fn(body, ps, m, fid) =>
         else if own_among(ps, id) == false then false
         else if own_frees(0) == false then false
         else if own_flagged_param(m) then true
+        # (Kept in no call, as the move isn't reached: its caller lets go of it, FV-98.)
+        else if own_param_callers(lam, id) then false
         else own_owns_text(own_node_set(own_nth(m, 2), 0, ""))) then {
       # (Which, for every copy: in one where the move isn't reached it has no
       # type, and the count is needed still. With a drop flag, whatever it
@@ -4993,7 +4998,7 @@ for_syntax own_mparams_mark => fn(body, ps, m, fid) =>
       syntax_annotate(own_nth(m, 2), "own_mparam_of", fid);
       if own_block_of(body) == 0 then 0 else { syntax_annotate(own_block_of(body), "own_mparams", fid); 0 }
     } else 0;
-    own_mparams_mark(body, ps, own_skip(m), fid)
+    own_mparams_mark(lam, body, ps, own_skip(m), fid)
   };
 for_syntax own_flagged_param => fn(m) =>
   let s = own_dflag_site(m) in if s == 0 then false else syntax_property(s, "own_dparam") != 0;
@@ -8005,7 +8010,7 @@ check core lambda =>
       own_dassign_params(lam, body, ps, m);
       own_dcl_left(lam, body, 0, own_capture_count(lam), m);
       own_cparams_mark(lam, body, ps, m);
-      own_mparams_mark(body, ps, m, analysis_function_id(lam));
+      own_mparams_mark(lam, body, ps, m, analysis_function_id(lam));
       (let any = own_bparams_mark(body, ps, analysis_function_id(lam)) in
        let at = own_block_of(body) in if at == 0 then 0 else if any then { syntax_annotate(at, "own_bparams", analysis_function_id(lam)); 0 } else own_unmark(at, "own_bparams"));
       own_fields_left(m)

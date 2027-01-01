@@ -6202,6 +6202,11 @@ lsp_expect "s21_hover" "$STG/r21/hover.own" '[["h", 1, 28]]' "DIAG
 H n : int64
 
 Range: 3 or more."
+# With nothing cached, `own.lang` takes longer to compile (some 15 s) than an evaluation
+# may: the time limit doesn't count that.
+got="$(cd "$STG/r21" && LANGWB_META_CACHE="$STG/r21/cold" LANGWB_LSP_TIMEOUT_MS=12000 python3 "$AOT_TMP_DIR/lsp_query.py" "$LANGWB_ABS" hover.own '[["h", 1, 28]]' 2>&1)" || true
+if [[ "$got" == "DIAG "$'\n'"H n : int64"* ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s21_hover_cold]: $got" >&2; FAIL=$((FAIL + 1)); fi
 cat > "$STG/r21/tests.own" <<'OWN'
 #lang own
 fn f(a, n) { if a > 1 and n != 0 { a / n } else { 0 } }
@@ -7336,6 +7341,10 @@ passed_on|s9 s1 2 3 102 0|fn h(x) { Ok(x) } fn g(x) { h(x) } fn f(x) { g(x) } fn
 recursive|s1 2 s9 s1 0|fn rep(x, n) { if n == 0 { x } else { rep(x, n - 1) } } fn main() { let s = st(1); println(rep(s, 5)); let b = rep(B(2), 4); println(b.k); println(st(9)); println(s); 0 }
 renamed|s1 2 0|fn f(x) { let y = x; y } fn g(x) { f(x) } fn main() { let r = g(st(1)); println(r); let q = g(B(2)); println(q.k); 0 }
 matched|s0 s1 s1 103 0|fn f(x) { peek(x); Cons(x, Nil) } fn main() { let a = st(1); let r = f(a); println(st(0)); println(a); match r { Nil => 0, Cons(v, t) => { println(v); 0 } }; f(B(2)); f(F(3)); 0 }
+unreached|0 0 0|fn sh(r) { match r { Ok(v) => 1, Failed => 0 } } fn f(x, c) { peek(x); if c > 1 { Ok(x) } else { Failed } } fn main() { println(sh(f(st(18), 1))); println(sh(f(B(1), 1))); 0 }
+unreached_used|0 0 s5 0|fn sh(r) { match r { Ok(v) => 1, Failed => 0 } } fn f(x, c) { peek(x); if c > 1 { Ok(x) } else { Failed } } fn main() { let s = st(5); println(sh(f(s, 1))); println(sh(f(B(1), 1))); println(s); 0 }
+unreached_once|0 1 s5 0|fn sh(r) { match r { Ok(v) => 1, Failed => 0 } } fn f(x, c) { peek(x); if c > 1 { Ok(x) } else { Failed } } fn main() { let s = st(5); println(sh(f(s, 1))); println(sh(f(B(1), 2))); println(s); 0 }
+unreached_cell|0 0 0 4 0|fn sh(r) { match r { Ok(v) => 1, Failed => 0 } } fn f(x, c) { peek(x); if c > 1 { Ok(x) } else { Failed } } fn main() { let c = shared(4); println(sh(f(c, 1))); println(sh(f(B(1), 1))); println(sh(f(st(3), 1))); println(get(c)); 0 }
 one_path|s0 s0 s4 s4 0|fn f(x, c) { if c > 0 { Ok(x) } else { Failed } } fn main() { let i = 0; while i < 2 { f(B(7), i); let s = st(4); let a = f(s, i); println(st(0)); if i > 0 { match a { Ok(v) => { println(v); 0 }, Failed => 0 }; println(s); 0 } else { 0 }; i = i + 1; }; 0 }
 constant|s0 s9 s0 s9 0|fn f(x, c) { drop(x); 0 } fn main() { let i = 0; while i < 2 { let a = st(9); f(a, i); println(st(0)); println(a); f(B(8), 1); i = i + 1; }; 0 }
 handle|1 4 s2 9 0|fn f(x) { x } fn a(k) { let c = shared(k); f(c) } fn main() { let r = a(1); let n = f(4); let s = f(st(2)); let z = shared(9); println(get(r)); println(n); println(s); println(get(z)); 0 }

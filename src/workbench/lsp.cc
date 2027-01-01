@@ -935,7 +935,18 @@ struct Worker {
   std::string uri;
   std::string out;
   long deadline_ms = 0;
+
+  // `compiling`: a module of a language. That takes what it takes (all of `own.lang`
+  // 15 s, and several times that on a busy machine), and none of the document's code
+  // runs: the limit is for the rest. (Ten times it, in case the compiler hangs.)
+  void restart_limit(bool compiling) { deadline_ms = now_ms() + lsp_timeout_ms() * (compiling ? 10 : 1); }
 };
+
+// What a worker sends, before the document's index, as it starts and ends compiling a
+// module of a language (one that is not cached).
+constexpr char kCompiling = '\x01', kCompiled = '\x02';
+int progress_fd = -1;  // in the worker
+void send_progress(bool compiling) { (void)!write(progress_fd, compiling ? &kCompiling : &kCompiled, 1); }
 
 // Evaluates `text` in a forked child, which builds its own Workbench and
 // sends back the document index.
@@ -955,6 +966,8 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
     int devnull = open("/dev/null", O_WRONLY);
     if (devnull >= 0) dup2(devnull, STDOUT_FILENO);
     close(STDIN_FILENO);
+    progress_fd = fds[1];
+    ifa_bridge::on_meta_module_compile = send_progress;
     std::string data;
     reserve_evaluation_heap();
     {
@@ -977,7 +990,8 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
     close(fds[0]);
     return false;
   }
-  *w = Worker{pid, fds[0], uri, {}, now_ms() + lsp_timeout_ms()};
+  *w = Worker{pid, fds[0], uri, {}};
+  w->restart_limit(false);
   return true;
 }
 
@@ -1216,7 +1230,11 @@ int run_lsp_server(const LspOptions &opts) {
       char tmp[65536];
       ssize_t n = read(worker.fd, tmp, sizeof tmp);
       if (n > 0) {
-        worker.out.append(tmp, static_cast<size_t>(n));
+        size_t at = 0;
+        if (worker.out.empty())
+          while (at < static_cast<size_t>(n) && (tmp[at] == kCompiling || tmp[at] == kCompiled)) ++at;
+        if (at) worker.restart_limit(tmp[at - 1] == kCompiling);
+        worker.out.append(tmp + at, static_cast<size_t>(n) - at);
       } else {
         finish_worker(/*timed_out=*/false);
       }

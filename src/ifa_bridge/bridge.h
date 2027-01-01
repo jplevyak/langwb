@@ -135,6 +135,10 @@ bool compile_and_run_in_process_i64(const langwb::syntax::SyntaxObj *root, int64
                                     PrimRegistry *prims = nullptr,
                                     CompileInfo *out_info = nullptr);
 
+// Called, if set, with true as a meta module is about to be compiled (not loaded from
+// the cache), and with false when it has been: the language server's time limit waits.
+extern void (*on_meta_module_compile)(bool);
+
 // Pre-compiles `root` through IFA + LLVM LLJIT into a persistent native handle
 // (calling ifa_reset() before returning) so it can be invoked repeatedly inside
 // FA::analyze without re-entering IFA.

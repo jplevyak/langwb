@@ -1341,14 +1341,16 @@ with it what each program should print, and so do `own_mixed_random.py`, `own_sh
 `own_wide_random.py`, which only compared one build with another. It doesn't know when a value is dropped: that each `drop`
 runs once is checked, but not its place in the output.
 
-**FV-98 (open):** a string leaks when a function that drops it on one path is given a record in another call, and both calls
-take that path: 9 bytes here (a leak, not a wrong result; older than FV-93). `own_mixed_random.py --seed 42`, program 43.
+**FV-98 (fixed):** a string leaked when a function that moves it on a path no call reaches is given a record in another call
+(9 bytes; older than FV-93). `own_mixed_random.py --seed 42`, program 43. In
 
 ```text
-fn f(x, c) { if c > 0 { peek(x); if c > 1 { Ok(x) } else { Failed } } else { Failed } }
-fn main() { let r = f(st(18), 1); match r { Ok(v) => { println(v); 0 }, Failed => 0 };
-            let q = f(B(1), 1); match q { Ok(v) => { println(v.k); 0 }, Failed => 0 }; 0 }
+fn f(x, c) { peek(x); if c > 1 { Ok(x) } else { Failed } }
+fn main() { f(st(18), 1); f(B(1), 1); 0 }
 ```
+
+`f` took a count of the string, as a function that moves what may be a string or a record does (FV-4), and nothing let go of
+it: a parameter kept in no call is its caller's, and has no drop flag (FV-8). Now such a function takes no count either.
 
 ### Risks
 
