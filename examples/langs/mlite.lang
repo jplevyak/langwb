@@ -315,7 +315,9 @@ for_syntax zero_in_some_contour => fn (d, i, n) =>
 check call safe_div =>
   let val d = syntax_argument(syntax_form(), 1) in
     if (analysis_is_constant_int64(d) and analysis_constant_int64(d) == 0)
-       or zero_in_some_contour(d, 0, analysis_contour_count(d)) then
+       or zero_in_some_contour(d, 0, analysis_contour_count(d))
+       or analysis_int_zero(d) == 1
+       or analysis_int_zero_call(d) != 0 then
       syntax_error(d, "safe_div: divisor is always zero")
     # Its `Result` is the only report of a zero divisor (Step 14 A2).
     else if not analysis_is_live(syntax_form()) then

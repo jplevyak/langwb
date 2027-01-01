@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -233,7 +234,7 @@ class PrimRegistry {
     }
     return default_view_.get();
   }
-  const std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> &module_views() const {
+  const std::map<uint32_t, std::shared_ptr<const ModuleView>> &module_views() const {
     return module_views_;
   }
   // An imported module's views, language scopes and language aliases join
@@ -370,7 +371,7 @@ class PrimRegistry {
   bool no_collector_ = false;
   std::set<std::string> separate_sites_;
   std::vector<uint32_t> language_scopes_;
-  std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
+  std::map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
   std::shared_ptr<const ModuleView> default_view_;
   std::vector<AdtDef> adts_;
   StrMap<AdtVariant> variant_map_;

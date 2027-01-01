@@ -55,28 +55,13 @@ class ExpansionObserver {
                                const char *reason = "") = 0;
 };
 
-class ScopeAllocator {
- public:
-  ScopeId fresh(ScopeKind kind = ScopeKind::Other) {
-    ScopeId id = ++next_id_;
-    if (observer_) observer_->scope_allocated(id, kind);
-    return id;
-  }
-  ExpansionObserver *observer() const { return observer_; }
-  void set_observer(ExpansionObserver *o) { observer_ = o; }
-
- private:
-  ScopeId next_id_ = 0;
-  ExpansionObserver *observer_ = nullptr;
-};
-
 // (The parser's nodes hold them too: parse/str.h.)
 using parse::Str;
 
 // A set of lexical / macro-introduction scopes (Racket sets-of-scopes
-// model), interned: each distinct set exists once, and adding, removing or
-// flipping a scope is memoized, so the copies of a large subtree that
-// expansion makes share their sets and compare them by pointer.
+// model), interned: each distinct set exists once, and adding or flipping
+// a scope is memoized, so the copies of a large subtree that expansion makes
+// share their sets and compare them by pointer.
 class ScopeSet {
  public:
   ScopeSet();
@@ -95,6 +80,39 @@ class ScopeSet {
 
  private:
   const Rep *rep_;
+};
+
+class ScopeAllocator {
+ public:
+  // FO-15: the scopes each expansion's unhygienic names start from, by its
+  // introduction scope, with its macro's definition scope. Stored on the
+  // allocator that issued `intro` so nested compilations using a separate
+  // allocator never clobber it and fresh evaluations start clean.
+  struct UnhygienicSite {
+    ScopeId def_scope = 0;
+    ScopeSet scopes;
+  };
+
+  ScopeId fresh(ScopeKind kind = ScopeKind::Other) {
+    ScopeId id = ++next_id_;
+    if (observer_) observer_->scope_allocated(id, kind);
+    return id;
+  }
+  ExpansionObserver *observer() const { return observer_; }
+  void set_observer(ExpansionObserver *o) { observer_ = o; }
+
+  const UnhygienicSite *unhygienic_site(ScopeId intro) const {
+    auto it = unhygienic_sites_.find(intro);
+    return it == unhygienic_sites_.end() ? nullptr : &it->second;
+  }
+  void record_unhygienic_site(ScopeId intro, ScopeId def_scope, const ScopeSet &scopes) {
+    unhygienic_sites_[intro] = UnhygienicSite{def_scope, scopes};
+  }
+
+ private:
+  ScopeId next_id_ = 0;
+  ExpansionObserver *observer_ = nullptr;
+  std::unordered_map<ScopeId, UnhygienicSite> unhygienic_sites_;
 };
 
 // Hygienic syntax tree node carrying source span, grammar symbol, ScopeSet,

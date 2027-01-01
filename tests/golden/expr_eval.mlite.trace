@@ -1,6 +1,6 @@
 begin
 module 0 examples/mlite/expr_eval.mlite lang=mlite scope=1 source_bytes=1787
-module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=21672
+module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=21749
   form 1 decl 20:0 grammar=53 "grammar { ..."
   form 1 decl 60:0 grammar=15 "grammar { ..."
   form 1 decl 81:0 "for_syntax cat3 => fn (a, b, c) => strin..."
@@ -36,20 +36,20 @@ module 1 examples/langs/mlite.lang lang=- scope=0 source_bytes=21672
   form 1 decl 288:0 "analysis_macro fast_pow => ..."
   form 1 decl 310:0 "for_syntax zero_in_some_contour => fn (d..."
   form 1 decl 315:0 "check call safe_div => ..."
-  form 1 decl 328:0 "check core binop '/' '%' => ..."
-  form 1 decl 340:0 "check call assert => ..."
+  form 1 decl 330:0 "check core binop '/' '%' => ..."
+  form 1 decl 342:0 "check call assert => ..."
 run 0 prim-transfer abs_i ok passes=2
-  form 1 decl 353:0 "prim abs_i pure c_call "llabs" transfer ..."
+  form 1 decl 355:0 "prim abs_i pure c_call "llabs" transfer ..."
 run 1 prim-transfer clock_ticks ok passes=2
-  form 1 decl 357:0 "prim clock_ticks c_call "clock" transfer..."
-  form 1 decl 358:0 "prim exit_with c_call "exit" (int64) -> ..."
-  form 1 decl 361:0 "hook module_begin => ..."
-  form 1 decl 369:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
-  form 1 decl 371:0 "syntax_ext power { ..."
-  form 1 decl 384:0 grammar=8 "grammar { ..."
-  form 1 decl 396:0 "syntax_rule form unless_e(_, $c:expr, _,..."
-  form 1 decl 403:0 "provide print, println, true, false, ..."
-  form 1 decl 412:0 "allow declarations import, export, type,..."
+  form 1 decl 359:0 "prim clock_ticks c_call "clock" transfer..."
+  form 1 decl 360:0 "prim exit_with c_call "exit" (int64) -> ..."
+  form 1 decl 363:0 "hook module_begin => ..."
+  form 1 decl 371:0 grammar=1 "grammar expr += 'using' 'syntax' "[a-zA-..."
+  form 1 decl 373:0 "syntax_ext power { ..."
+  form 1 decl 386:0 grammar=8 "grammar { ..."
+  form 1 decl 398:0 "syntax_rule form unless_e(_, $c:expr, _,..."
+  form 1 decl 405:0 "provide print, println, true, false, ..."
+  form 1 decl 414:0 "allow declarations import, export, type,..."
 end module 1 ok forms=47
   form 0 lang 1:0 -> module 1 "#lang mlite"
 module 2 examples/mlite/std/result.mlite lang=mlite scope=3 source_bytes=1300

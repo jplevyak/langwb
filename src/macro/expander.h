@@ -4,6 +4,7 @@
 #include <functional>
 #include <cstdlib>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -276,7 +277,7 @@ class MacroExpander {
                                       parse::GrammarDef *active_gdef) const {
     syntax::SyntaxObj *cur = root;
     if (datum_hook_ || app_hook_ || field_hook_ || record_hook_)
-      cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef);
+      cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef, nullptr);
     if (cur && (ident_hook_ || lambda_hook_)) cur = apply_ident_hook(cur, grammar, scopes, attrs, active_gdef);
     return cur;
   }
@@ -400,21 +401,6 @@ class MacroExpander {
   // Helper to extract call arguments from an `args` subtree.
   static std::vector<syntax::SyntaxObj *> collect_call_args(syntax::SyntaxObj *args_node);
 
-  // FO-15: the scopes each expansion's unhygienic names start from, by its
-  // introduction scope, with its macro's definition scope.
-  struct UnhygienicSite {
-    syntax::ScopeId def_scope = 0;
-    syntax::ScopeSet scopes;
-  };
-  const UnhygienicSite *unhygienic_site(syntax::ScopeId intro) const {
-    auto it = unhygienic_sites_.find(intro);
-    return it == unhygienic_sites_.end() ? nullptr : &it->second;
-  }
-  void record_unhygienic_site(syntax::ScopeId intro, syntax::ScopeId def_scope,
-                              const syntax::ScopeSet &scopes) const {
-    unhygienic_sites_[intro] = UnhygienicSite{def_scope, scopes};
-  }
-
   // Internal recursive entry point shared by MacroContext::local_expand.
   syntax::SyntaxObj *expand_node(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
                                  syntax::ScopeAllocator &scopes,
@@ -426,16 +412,15 @@ class MacroExpander {
   syntax::SyntaxObj *apply_ident_hook(syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar,
                                       syntax::ScopeAllocator &scopes, const ifa_bridge::AnalysisAttrs *attrs,
                                       parse::GrammarDef *active_gdef) const;
-  syntax::SyntaxObj *apply_datum_and_app_hooks(syntax::SyntaxObj *node,
-                                               const parse::DynamicGrammar &grammar,
-                                               syntax::ScopeAllocator &scopes,
-                                               const ifa_bridge::AnalysisAttrs *attrs,
-                                               parse::GrammarDef *active_gdef) const;
+  syntax::SyntaxObj *apply_datum_and_app_hooks(
+      syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar, syntax::ScopeAllocator &scopes,
+      const ifa_bridge::AnalysisAttrs *attrs, parse::GrammarDef *active_gdef,
+      const syntax::BindingEnv<uint64_t> *lexical_env) const;
 
   std::unordered_map<std::string, MacroFn> form_macros_;
   std::unordered_map<std::string, MacroFn> call_macros_;
   std::shared_ptr<const Interface> interface_;
-  std::unordered_map<syntax::ScopeId, std::shared_ptr<const Interface>> module_interfaces_;
+  std::map<syntax::ScopeId, std::shared_ptr<const Interface>> module_interfaces_;
   std::vector<syntax::ScopeId> language_scopes_;
   const ifa_bridge::PrimRegistry *program_prims_ = nullptr;
   // Call macros visible only to identifiers carrying `scope`: an imported
@@ -455,7 +440,6 @@ class MacroExpander {
   MacroFn lambda_hook_;
   UsingSyntaxFn using_syntax_handler_;
   int phase_ = 0;
-  mutable std::unordered_map<syntax::ScopeId, UnhygienicSite> unhygienic_sites_;
 };
 
 }  // namespace langwb::macro

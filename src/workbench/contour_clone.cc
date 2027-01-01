@@ -208,6 +208,31 @@ syntax::SyntaxObj *rewrite_redirected_calls(
   return out ? out : node;
 }
 
+// Checks whether a record-literal initializer is guaranteed side-effect-free
+// (so dropping an unused default binding after hoisting its lambdas cannot
+// discard side effects in sibling fields).
+bool is_pure_record_init(const syntax::SyntaxObj *node) {
+  if (!node) return true;
+  using parse::CoreFormKind;
+  switch (node->core.kind) {
+    case CoreFormKind::Lambda:
+    case CoreFormKind::Datum:
+    case CoreFormKind::String:
+    case CoreFormKind::Ident:
+      return true;
+    case CoreFormKind::PassThrough:
+    case CoreFormKind::Paren:
+    case CoreFormKind::Record:
+    case CoreFormKind::None:
+      for (const syntax::SyntaxObj *c : node->children) {
+        if (!is_pure_record_init(c)) return false;
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
 // Checks whether `node` still contains any identifier referencing `name` whose
 // scopes are a superset of `binder_scopes`.
 bool has_residual_ref(const syntax::SyntaxObj *node, const std::string &name,
@@ -420,26 +445,28 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
                 .keys = tuple_keys, .clone_names = clone_names_of(clones)});
           }
           if (split) {
-            if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node->children[bodyi], redirects);
             syntax::SyntaxObj *body_rewritten =
                 rewrite_redirected_calls(node->children[bodyi], redirects);
-            bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
-            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                body_rewritten, gram, scopes, attrs, true, out_did_reanalyze_split);
-            if (!exp_body) return nullptr;
+            if (body_rewritten != node->children[bodyi]) {
+              if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node->children[bodyi], redirects);
+              bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
+              syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                  body_rewritten, gram, scopes, attrs, true, out_did_reanalyze_split);
+              if (!exp_body) return nullptr;
 
-            syntax::SyntaxObj *cur =
-                need_default
-                    ? make_clone_let(node, orig_name, orig_binder_scopes,
-                                     node->children[ri]->clone(), exp_body)
-                    : exp_body;
-            for (size_t g = clones.size(); g-- > 0;) {
-              cur = make_clone_let(node, clones[g].name, clones[g].scopes,
-                                   clone_fresh_ids(node->children[ri]), cur);
+              syntax::SyntaxObj *cur =
+                  need_default
+                      ? make_clone_let(node, orig_name, orig_binder_scopes,
+                                       node->children[ri]->clone(), exp_body)
+                      : exp_body;
+              for (size_t g = clones.size(); g-- > 0;) {
+                cur = make_clone_let(node, clones[g].name, clones[g].scopes,
+                                     clone_fresh_ids(node->children[ri]), cur);
+              }
+              stats_->contour_clones += static_cast<int>(clones.size());
+              if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
+              return cur;
             }
-            stats_->contour_clones += static_cast<int>(clones.size());
-            if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
-            return cur;
           }
         } else if (!lam) {
           // Record-stored functions in demand-reanalyze mode (`let ops = { total: fn(...) => ... }`).
@@ -518,23 +545,26 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
 
           if (!redirects.empty()) {
             syntax::SyntaxObj *body_rw = rewrite_redirected_calls(node->children[bodyi], redirects);
-            bool need_default =
-                has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
-            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                body_rw, gram, scopes, attrs, true, out_did_reanalyze_split);
-            if (!exp_body) return nullptr;
-            syntax::SyntaxObj *cur =
-                need_default ? make_clone_let(node, node->children[bi]->text,
-                                              node->children[bi]->scopes,
-                                              node->children[ri]->clone(), exp_body)
-                             : exp_body;
-            for (size_t i = hoisted.size(); i-- > 0;) {
-              cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
-                                   hoisted[i].second, cur);
+            if (body_rw != node->children[bodyi]) {
+              bool need_default =
+                  has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes) ||
+                  !is_pure_record_init(node->children[ri]);
+              syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                  body_rw, gram, scopes, attrs, true, out_did_reanalyze_split);
+              if (!exp_body) return nullptr;
+              syntax::SyntaxObj *cur =
+                  need_default ? make_clone_let(node, node->children[bi]->text,
+                                                node->children[bi]->scopes,
+                                                node->children[ri]->clone(), exp_body)
+                               : exp_body;
+              for (size_t i = hoisted.size(); i-- > 0;) {
+                cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
+                                     hoisted[i].second, cur);
+              }
+              stats_->contour_clones += static_cast<int>(hoisted.size());
+              if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
+              return cur;
             }
-            stats_->contour_clones += static_cast<int>(hoisted.size());
-            if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
-            return cur;
           }
         }
       }
@@ -765,26 +795,28 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
             if (!redirects.empty()) {
               syntax::SyntaxObj *body_rewritten =
                   rewrite_redirected_calls(node->children[bodyi], redirects);
-              bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
-              syntax::SyntaxObj *default_lam = nullptr;
-              if (need_default) {
-                default_lam =
-                    expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
-              }
-              if (!need_default || default_lam) {
-                syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                    body_rewritten, gram, scopes, attrs, false, nullptr);
-                if (!exp_body) return nullptr;
-
-                syntax::SyntaxObj *cur =
-                    need_default
-                        ? make_clone_let(node, orig_name, orig_binder_scopes, default_lam, exp_body)
-                        : exp_body;
-                for (size_t g = group_lams.size(); g-- > 0;) {
-                  cur = make_clone_let(node, clones[g].name, clones[g].scopes, group_lams[g], cur);
+              if (body_rewritten != node->children[bodyi]) {
+                bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
+                syntax::SyntaxObj *default_lam = nullptr;
+                if (need_default) {
+                  default_lam =
+                      expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
                 }
-                stats_->contour_clones += static_cast<int>(group_lams.size());
-                return cur;
+                if (!need_default || default_lam) {
+                  syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                      body_rewritten, gram, scopes, attrs, false, nullptr);
+                  if (!exp_body) return nullptr;
+
+                  syntax::SyntaxObj *cur =
+                      need_default
+                          ? make_clone_let(node, orig_name, orig_binder_scopes, default_lam, exp_body)
+                          : exp_body;
+                  for (size_t g = group_lams.size(); g-- > 0;) {
+                    cur = make_clone_let(node, clones[g].name, clones[g].scopes, group_lams[g], cur);
+                  }
+                  stats_->contour_clones += static_cast<int>(group_lams.size());
+                  return cur;
+                }
               }
             }
           }
@@ -872,28 +904,31 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
 
         if (!redirects.empty()) {
           syntax::SyntaxObj *body_rw = rewrite_redirected_calls(node->children[bodyi], redirects);
-          bool need_default =
-              has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
-          syntax::SyntaxObj *exp_rhs = nullptr;
-          if (need_default) {
-            exp_rhs = expand_analysis_stage_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
-                                                  false, nullptr);
-            if (!exp_rhs) return nullptr;
-          }
-          syntax::SyntaxObj *exp_body =
-              expand_analysis_stage_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
-          if (!exp_body) return nullptr;
+          if (body_rw != node->children[bodyi]) {
+            bool need_default =
+                has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes) ||
+                !is_pure_record_init(node->children[ri]);
+            syntax::SyntaxObj *exp_rhs = nullptr;
+            if (need_default) {
+              exp_rhs = expand_analysis_stage_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
+                                                    false, nullptr);
+              if (!exp_rhs) return nullptr;
+            }
+            syntax::SyntaxObj *exp_body =
+                expand_analysis_stage_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
+            if (!exp_body) return nullptr;
 
-          syntax::SyntaxObj *cur =
-              need_default ? make_clone_let(node, node->children[bi]->text,
-                                            node->children[bi]->scopes, exp_rhs, exp_body)
-                           : exp_body;
-          for (size_t i = hoisted.size(); i-- > 0;) {
-            cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
-                                 hoisted[i].second, cur);
+            syntax::SyntaxObj *cur =
+                need_default ? make_clone_let(node, node->children[bi]->text,
+                                              node->children[bi]->scopes, exp_rhs, exp_body)
+                             : exp_body;
+            for (size_t i = hoisted.size(); i-- > 0;) {
+              cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
+                                   hoisted[i].second, cur);
+            }
+            stats_->contour_clones += static_cast<int>(hoisted.size());
+            return cur;
           }
-          stats_->contour_clones += static_cast<int>(hoisted.size());
-          return cur;
         }
       }
     }

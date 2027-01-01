@@ -9409,6 +9409,50 @@ p2_qout="$("$LANGWB" explore --query "PRAGMA query_only=0; ATTACH DATABASE '$AOT
 if [[ "$p2_qout" == *"not authorized"* && ! -e "$AOT_TMP_DIR/p2_evil.db" ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [p2_sqlite_ro_authorizer]: got '$p2_qout'" >&2; FAIL=$((FAIL + 1)); fi
 
+# Phase 1 follow-up fixes: corrupt grammar cache recovery, >64KB JIT value output,
+# ct_* phase gating, \r string escape, Seq forward alias/boxed def, contour record side effects,
+# mlite safe_div range check, calc empty sum_loop, and >64-param mode tracking.
+p1f_gdir="$AOT_TMP_DIR/p1f_gcache"
+mkdir -p "$p1f_gdir"
+LANGWB_GRAMMAR_CACHE="$p1f_gdir" "$LANGWB" -e "1 + 2" >/dev/null 2>&1 || true
+python3 - "$p1f_gdir" <<'PY'
+import glob, os, struct, sys
+for p in glob.glob(os.path.join(sys.argv[1], "*.dpt")):
+    with open(p, "rb") as f:
+        data = f.read()
+    if len(data) >= 8:
+        klen = struct.unpack("<Q", data[:8])[0]
+        # Keep the exact key prefix so read_cached_tables matches, then corrupt the DParser payload.
+        corrupt = data[:8 + klen] + b"\xff" * 64
+        with open(p, "wb") as f:
+            f.write(corrupt)
+PY
+p1f_gout="$(LANGWB_GRAMMAR_CACHE="$p1f_gdir" "$LANGWB" -e "1 + 2" 2>&1 || true)"
+if [[ "$p1f_gout" == "3" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase1_corrupt_grammar_cache]: got '$p1f_gout'" >&2; FAIL=$((FAIL + 1)); fi
+
+p1f_big="$(timeout 15 "$LANGWB" -e 'rec dup = fn(s, n) => if n == 0 then s else dup(string_concat(s, s), n - 1) in dup("x", 17)' 2>&1 || true)"
+if [[ "${#p1f_big}" -eq 131074 ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase1_large_jit_output]: len=${#p1f_big}" >&2; FAIL=$((FAIL + 1)); fi
+
+expect_error phase1_ct_phase_gated 'compile_time_set("k", 1)' 'compile-time function'
+expect_eval phase1_string_cr_escape 'if string_length("\r") == 1 then (if string_equal("\r", "r") then 99 else 42) else 88' 42
+expect_eval phase1_seq_def_alias_cap_lambda '{ def a = 40; def g = f; def f = fn(x) => x + a; g(2) }' 42
+expect_eval phase1_seq_boxed_def_forward '{ def g = fn() => { x = x + 1; x }; def x = 41; g() }' 42
+expect_stdout phase1_contour_record_side_effect $'analysis_macro pick_tag => let a = syntax_argument(syntax_form(), 0) in if analysis_has_field(a, "a") then syntax_int64(10) else syntax_int64(20);\nlet ops = { init: println("SIDE_EFFECT"), f: fn(r) => pick_tag(r) } in ops.f({ a: 1 }) + ops.f({ b: 2 })' $'SIDE_EFFECT\n30'
+expect_error phase1_mlite_safe_div_range $'#lang mlite\nimport "examples/mlite/std/result.mlite";\nfun f(x) = let val d = x - x in safe_div(10, d) end;\nf(7)' 'safe_div: divisor is always zero'
+expect_stdout phase1_calc_sum_empty_no_eval $'#lang calc\nf(n) = sum(i, 1, n, println("CALLED") + i);\nf(println("GO"))' $'GO\n0'
+p1f_66_params="$(python3 - <<'PY'
+params = ", ".join(f"a{i}" for i in range(66))
+args = ", ".join(["0"] * 65 + ["x"])
+print("#lang own")
+print("type File = File(k);")
+print(f"fn sink({params}) {{ drop(a65); a0 }}")
+print(f"fn main() {{ let x = File(1); x.k = 2; sink({args}); x.k }}")
+PY
+)"
+expect_error phase1_param_modes_over_64 "$p1f_66_params" "was moved into 'sink'"
+
 wait_for_tests
 
 rm -rf "$STG"

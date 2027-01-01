@@ -132,7 +132,7 @@ const MacroFn *MacroExpander::find_call_macro(const syntax::SyntaxObj *callee,
 
 void MacroContext::note_unhygienic_site() {
   chained_ = false;
-  if (!expander_ || def_scope_ == 0 || intro_scope_ == 0) return;
+  if (def_scope_ == 0 || intro_scope_ == 0) return;
   // A call the template of an earlier expansion wrote carries that
   // expansion's introduction scope and the definition scope (spliced user
   // syntax has neither). Its unhygienic names are that expansion's, seen
@@ -140,7 +140,7 @@ void MacroContext::note_unhygienic_site() {
   if (call_site_scopes_.contains(def_scope_)) {
     for (syntax::ScopeId s : call_site_scopes_.raw()) {
       if (s == intro_scope_) continue;
-      const MacroExpander::UnhygienicSite *site = expander_->unhygienic_site(s);
+      const syntax::ScopeAllocator::UnhygienicSite *site = scopes_.unhygienic_site(s);
       if (!site || site->def_scope != def_scope_) continue;
       unhygienic_scopes_ = site->scopes;
       unhygienic_scopes_.flip(s);
@@ -149,8 +149,8 @@ void MacroContext::note_unhygienic_site() {
       break;
     }
   }
-  expander_->record_unhygienic_site(intro_scope_, def_scope_,
-                                    chained_ ? unhygienic_scopes_ : call_site_scopes_);
+  scopes_.record_unhygienic_site(intro_scope_, def_scope_,
+                                 chained_ ? unhygienic_scopes_ : call_site_scopes_);
 }
 
 syntax::SyntaxObj *MacroContext::unhygienic_ident(std::string_view name) const {
@@ -169,10 +169,21 @@ syntax::SyntaxObj *MacroContext::unhygienic_ident(std::string_view name) const {
 
 syntax::SyntaxObj *MacroContext::local_expand(syntax::SyntaxObj *stx) const {
   if (!stx || !expander_) return stx;
+  // Unflip the enclosing macro's definition and introduction scopes before
+  // expanding (Racket's syntax-local-introduce) so user syntax retains its own
+  // interface/lexical scopes while template syntax sees the macro's def scope,
+  // then re-flip on return so the outer macro's exit flips cancel cleanly.
+  syntax::SyntaxObj *in = stx;
+  if (def_scope_ != 0) in = in->flip_scope(def_scope_);
+  if (intro_scope_ != 0) in = in->flip_scope(intro_scope_);
   syntax::BindingEnv<uint64_t> empty_env;
   const auto &env = lexical_env_ ? *lexical_env_ : empty_env;
-  return expander_->expand_node(stx, grammar_, scopes_, attrs_, depth_ + 1, max_depth_,
-                                active_gdef_, env);
+  syntax::SyntaxObj *out = expander_->expand_node(in, grammar_, scopes_, attrs_, depth_ + 1,
+                                                  max_depth_, active_gdef_, env);
+  if (!out) return nullptr;
+  if (intro_scope_ != 0) out = out->flip_scope(intro_scope_);
+  if (def_scope_ != 0) out = out->flip_scope(def_scope_);
+  return out;
 }
 
 void MacroExpander::register_form_macro(std::string symbol_name, MacroFn fn) {
@@ -273,7 +284,8 @@ class StepRecord {
 
 syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar, syntax::ScopeAllocator &scopes,
-    const ifa_bridge::AnalysisAttrs *attrs, parse::GrammarDef *active_gdef) const {
+    const ifa_bridge::AnalysisAttrs *attrs, parse::GrammarDef *active_gdef,
+    const syntax::BindingEnv<uint64_t> *lexical_env) const {
   if (!node) return nullptr;
 
   using parse::CoreFormKind;
@@ -283,7 +295,8 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "datum", node, intro);
     syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
-    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef,
+                     lexical_env);
     ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = datum_hook_(flipped_in, ctx);
     return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:datum", node))
@@ -296,12 +309,13 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     size_t fidx = static_cast<size_t>(node->core.fields);
     syntax::SyntaxObj *with_children = copy_except(node, {fidx});
     with_children->children[fidx] = apply_datum_and_app_hooks(
-        node->children[fidx], grammar, scopes, attrs, active_gdef);
+        node->children[fidx], grammar, scopes, attrs, active_gdef, lexical_env);
     if (!with_children->children[fidx]) return nullptr;
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "record", with_children, intro);
     syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
-    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef,
+                     lexical_env);
     ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = record_hook_(flipped_in, ctx);
     return rewritten
@@ -315,12 +329,13 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
     size_t oidx = static_cast<size_t>(node->core.obj);
     syntax::SyntaxObj *with_children = copy_except(node, {oidx});
     with_children->children[oidx] = apply_datum_and_app_hooks(
-        node->children[oidx], grammar, scopes, attrs, active_gdef);
+        node->children[oidx], grammar, scopes, attrs, active_gdef, lexical_env);
     if (!with_children->children[oidx]) return nullptr;
     syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
     StepRecord step(scopes, phase_, "hook", "field", with_children, intro);
     syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
-    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+    MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef,
+                     lexical_env);
     ctx.set_intro_scope(intro);
     syntax::SyntaxObj *rewritten = field_hook_(flipped_in, ctx);
     return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:field", node))
@@ -332,23 +347,24 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
       static_cast<size_t>(node->core.fn) < node->children.size()) {
     size_t fn_idx = static_cast<size_t>(node->core.fn);
     const syntax::SyntaxObj *callee_id = unwrap_ident(node->children[fn_idx]);
-    bool is_call_macro = find_call_macro(callee_id) != nullptr;
+    bool is_call_macro = find_call_macro(callee_id, lexical_env, attrs) != nullptr;
     if (!is_call_macro) {
       const bool has_args = node->core.args >= 0 && static_cast<size_t>(node->core.args) < node->children.size();
       const size_t args_idx = has_args ? static_cast<size_t>(node->core.args) : fn_idx;
       syntax::SyntaxObj *with_children = copy_except(node, {fn_idx, args_idx});
       with_children->children[fn_idx] = apply_datum_and_app_hooks(
-          node->children[fn_idx], grammar, scopes, attrs, active_gdef);
+          node->children[fn_idx], grammar, scopes, attrs, active_gdef, lexical_env);
       if (!with_children->children[fn_idx]) return nullptr;
       if (has_args && args_idx != fn_idx) {
         with_children->children[args_idx] = apply_datum_and_app_hooks(
-            node->children[args_idx], grammar, scopes, attrs, active_gdef);
+            node->children[args_idx], grammar, scopes, attrs, active_gdef, lexical_env);
         if (!with_children->children[args_idx]) return nullptr;
       }
       syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
       StepRecord step(scopes, phase_, "hook", "app", with_children, intro);
       syntax::SyntaxObj *flipped_in = with_children->flip_scope(intro);
-      MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef);
+      MacroContext ctx(grammar, scopes, flipped_in->scopes, attrs, this, 0, 64, active_gdef,
+                       lexical_env);
       ctx.set_intro_scope(intro);
       syntax::SyntaxObj *rewritten = app_hook_(flipped_in, ctx);
       return rewritten ? step.rewrote(rewritten->flip_scope(intro)->with_origin("hook:app", node))
@@ -358,8 +374,8 @@ syntax::SyntaxObj *MacroExpander::apply_datum_and_app_hooks(
 
   syntax::SyntaxObj *out = copy_no_children(node);
   for (size_t i = 0; i < out->children.size(); ++i) {
-    out->children[i] =
-        apply_datum_and_app_hooks(node->children[i], grammar, scopes, attrs, active_gdef);
+    out->children[i] = apply_datum_and_app_hooks(node->children[i], grammar, scopes, attrs,
+                                                 active_gdef, lexical_env);
     if (!out->children[i]) return nullptr;
   }
   return out;
@@ -448,7 +464,7 @@ syntax::SyntaxObj *MacroExpander::expand(syntax::SyntaxObj *root,
     // Apply datum / app / field / record interposition hooks once over the original surface AST
     // (before macro expansion, so macro-introduced literals/calls aren't re-hooked).
     if (datum_hook_ || app_hook_ || field_hook_ || record_hook_) {
-      cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef);
+      cur = apply_datum_and_app_hooks(cur, grammar, scopes, attrs, active_gdef, top_env);
       if (!cur) return nullptr;
     }
 

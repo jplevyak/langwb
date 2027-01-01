@@ -84,6 +84,49 @@ struct ProgramMemory {
 };
 }  // namespace
 
+static bool write_all_fd(int fd, const void *data, size_t len) {
+  const char *p = static_cast<const char *>(data);
+  size_t left = len;
+  while (left > 0) {
+    ssize_t n = ::write(fd, p, left);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    p += n;
+    left -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+static bool read_exact_fd(int fd, void *data, size_t len) {
+  char *p = static_cast<char *>(data);
+  size_t left = len;
+  while (left > 0) {
+    ssize_t n = ::read(fd, p, left);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    p += n;
+    left -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+// Unlinked temporary file for forked JIT output: unlike a pipe, writes of
+// arbitrary size never block while the parent waits for child exit.
+static int make_unlinked_temp_fd() {
+  const char *dir = std::getenv("TMPDIR");
+  if (!dir || !*dir) dir = "/tmp";
+  std::string tmpl = std::string(dir) + "/langwb_jit_XXXXXX";
+  int fd = ::mkstemp(tmpl.data());
+  if (fd >= 0) ::unlink(tmpl.c_str());
+  return fd;
+}
+
 extern "C" void _CG_wb_result(int64_t value) {
   if (g_in_process_mode) {
     g_in_process_result = value;
@@ -91,7 +134,7 @@ extern "C" void _CG_wb_result(int64_t value) {
     return;
   }
   if (g_jit_result_fd >= 0) {
-    (void)::write(g_jit_result_fd, &value, sizeof(value));
+    (void)write_all_fd(g_jit_result_fd, &value, sizeof(value));
   }
 }
 
@@ -110,7 +153,7 @@ static void report_program_end(int status) {
 
 static void jit_emit_sink(const char *data, size_t len) {
   if (g_jit_result_fd >= 0 && data && len > 0) {
-    (void)::write(g_jit_result_fd, data, len);
+    (void)write_all_fd(g_jit_result_fd, data, len);
   }
 }
 
@@ -1764,6 +1807,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
             char next = inner[++i];
             if (next == 'n') unquoted.push_back('\n');
             else if (next == 't') unquoted.push_back('\t');
+            else if (next == 'r') unquoted.push_back('\r');
             else unquoted.push_back(next);
           } else {
             unquoted.push_back(inner[i]);
@@ -2255,11 +2299,24 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
         note_binder(lctx, binder, lam_val);
       } else {
         Sym *bound = new_local(lctx, binder->text.c_str());
+        attach_loc(bound, binder);
+        const bool boxed = lctx.resolved && lctx.resolved->is_boxed(binder);
+        if (boxed) lctx.boxed_syms.insert(bound);
         inner.bind(binder->text, binder->scopes, bound);
         note_binder(lctx, binder, bound);
         Sym *rhs = lower_expr(rhs_node, code, inner, lctx);
         if (!rhs) return nullptr;
-        if1_move(if1, code, rhs, bound);
+        if (boxed) {
+          Sym *box = make_box(rhs, binder, code, lctx);
+          Code *mv = if1_move(if1, code, box, bound);
+          attach_loc(mv, binder, bound);
+        } else {
+          Code *mv = if1_move(if1, code, rhs, bound);
+          attach_loc(mv, binder, bound);
+          if (auto ait = lctx.fn_arity.find(rhs); ait != lctx.fn_arity.end()) {
+            lctx.fn_arity[bound] = ait->second;
+          }
+        }
       }
       return record(
           lower_expr(node->children[static_cast<size_t>(node->core.body)], code, inner, lctx));
@@ -2314,6 +2371,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
             sym->is_fun = 1;
           } else {
             sym = new_local(lctx, binder->text.c_str());
+            if (lctx.resolved && lctx.resolved->is_boxed(binder)) {
+              lctx.boxed_syms.insert(sym);
+            }
           }
           attach_loc(sym, binder);
           inner.bind(binder->text, binder->scopes, sym);
@@ -2396,6 +2456,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       std::unordered_map<Sym *, size_t> def_index;
       for (size_t di = 0; di < defs.size(); ++di) def_index[defs[di].sym] = di;
       std::vector<bool> alias_lowered_early(defs.size(), false);
+      std::vector<bool> deferred_val_def(defs.size(), false);
       for (size_t di = 0; di < defs.size(); ++di) {
         const DefSlot &slot = defs[di];
         if (slot.lam_node) continue;
@@ -2454,12 +2515,29 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           alias_lowered_early[di] = true;
           continue;
         }
+        // Defer a bare-ident `def g = f` whose target is a capturing sibling
+        // lambda not yet lowered in Pass 2b, so `g` receives `f`'s closure
+        // rather than `f`'s raw un-closed function symbol.
+        if (const syntax::SyntaxObj *rhs_id = unwrap_ident_node(
+                slot.def_node->children[static_cast<size_t>(slot.def_node->core.rhs)])) {
+          if (auto target = inner.resolve(rhs_id->text, rhs_id->scopes)) {
+            if (auto ti = def_index.find(*target);
+                ti != def_index.end() && defs[ti->second].lam_node &&
+                !per_def_caps[ti->second].empty() && !lowered_lam_vals[ti->second]) {
+              deferred_val_def[di] = true;
+              continue;
+            }
+          }
+        }
         const syntax::SyntaxObj *binder =
             unwrap_ident_node(slot.def_node->children[static_cast<size_t>(slot.def_node->core.bind)]);
         Sym *rhs_val = lower_expr(
             slot.def_node->children[static_cast<size_t>(slot.def_node->core.rhs)], code, inner,
             lctx);
         if (!rhs_val) return nullptr;
+        if (auto lit = raw_to_lowered_lam.find(rhs_val); lit != raw_to_lowered_lam.end()) {
+          rhs_val = lit->second;
+        }
         if (lctx.resolved && lctx.resolved->is_boxed(binder)) {
           Sym *box = make_box(rhs_val, slot.def_node, code, lctx);
           Code *mv = if1_move(if1, code, box, slot.sym);
@@ -2468,6 +2546,9 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
         } else {
           Code *mv = if1_move(if1, code, rhs_val, slot.sym);
           attach_loc(mv, slot.def_node, slot.sym);
+          if (auto ait = lctx.fn_arity.find(rhs_val); ait != lctx.fn_arity.end()) {
+            lctx.fn_arity[slot.sym] = ait->second;
+          }
         }
       }
 
@@ -2486,6 +2567,30 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           if (auto lit = raw_to_lowered_lam.find(rhs_val); lit != raw_to_lowered_lam.end()) {
             rhs_val = lit->second;
           }
+          Code *mv = if1_move(if1, code, rhs_val, slot.sym);
+          attach_loc(mv, slot.def_node, slot.sym);
+          if (auto ait = lctx.fn_arity.find(rhs_val); ait != lctx.fn_arity.end()) {
+            lctx.fn_arity[slot.sym] = ait->second;
+          }
+        }
+      }
+      for (size_t di = 0; di < defs.size(); ++di) {
+        if (!deferred_val_def[di]) continue;
+        const DefSlot &slot = defs[di];
+        const syntax::SyntaxObj *binder =
+            unwrap_ident_node(slot.def_node->children[static_cast<size_t>(slot.def_node->core.bind)]);
+        Sym *rhs_val = lower_expr(
+            slot.def_node->children[static_cast<size_t>(slot.def_node->core.rhs)], code, inner,
+            lctx);
+        if (!rhs_val) return nullptr;
+        if (auto lit = raw_to_lowered_lam.find(rhs_val); lit != raw_to_lowered_lam.end()) {
+          rhs_val = lit->second;
+        }
+        if (lctx.resolved && lctx.resolved->is_boxed(binder)) {
+          Sym *box = make_box(rhs_val, slot.def_node, code, lctx);
+          Code *mv = if1_move(if1, code, box, slot.sym);
+          attach_loc(mv, slot.def_node, slot.sym);
+        } else {
           Code *mv = if1_move(if1, code, rhs_val, slot.sym);
           attach_loc(mv, slot.def_node, slot.sym);
           if (auto ait = lctx.fn_arity.find(rhs_val); ait != lctx.fn_arity.end()) {
@@ -4279,19 +4384,96 @@ void compute_param_modes_in(FA *fa, bool live_only) {
   // for a fresh object, which parameters (or their parts) it may hold
   // (`cwhole`, `cpart`), so a value stored into it and the object sunk later
   // count as that value sunk.
+  // Arbitrary-width parameter bitset with zero heap allocation for < 64 params.
+  struct ParamMask {
+    uint64_t lo = 0;
+    std::vector<uint64_t> hi;
+
+    void trim() {
+      while (!hi.empty() && hi.back() == 0) hi.pop_back();
+    }
+    static ParamMask bit(int i) {
+      ParamMask m;
+      if (i < 0) return m;
+      if (i < 64) {
+        m.lo = uint64_t{1} << i;
+      } else {
+        size_t w = static_cast<size_t>(i - 64) / 64;
+        m.hi.resize(w + 1, 0);
+        m.hi[w] = uint64_t{1} << (static_cast<size_t>(i - 64) % 64);
+      }
+      return m;
+    }
+    bool any() const { return lo != 0 || !hi.empty(); }
+    explicit operator bool() const { return any(); }
+    bool test(int i) const {
+      if (i < 0) return false;
+      if (i < 64) return (lo & (uint64_t{1} << i)) != 0;
+      size_t w = static_cast<size_t>(i - 64) / 64;
+      return w < hi.size() && (hi[w] & (uint64_t{1} << (static_cast<size_t>(i - 64) % 64))) != 0;
+    }
+    ParamMask operator|(const ParamMask &o) const {
+      ParamMask r;
+      r.lo = lo | o.lo;
+      size_t n = std::max(hi.size(), o.hi.size());
+      if (n > 0) {
+        r.hi.resize(n, 0);
+        for (size_t i = 0; i < hi.size(); ++i) r.hi[i] |= hi[i];
+        for (size_t i = 0; i < o.hi.size(); ++i) r.hi[i] |= o.hi[i];
+      }
+      return r;
+    }
+    ParamMask &operator|=(const ParamMask &o) {
+      lo |= o.lo;
+      if (o.hi.size() > hi.size()) hi.resize(o.hi.size(), 0);
+      for (size_t i = 0; i < o.hi.size(); ++i) hi[i] |= o.hi[i];
+      return *this;
+    }
+    ParamMask operator&(const ParamMask &o) const {
+      ParamMask r;
+      r.lo = lo & o.lo;
+      size_t n = std::min(hi.size(), o.hi.size());
+      if (n > 0) {
+        r.hi.resize(n, 0);
+        for (size_t i = 0; i < n; ++i) r.hi[i] = hi[i] & o.hi[i];
+        r.trim();
+      }
+      return r;
+    }
+    ParamMask &operator&=(const ParamMask &o) {
+      lo &= o.lo;
+      if (hi.size() > o.hi.size()) hi.resize(o.hi.size());
+      for (size_t i = 0; i < hi.size(); ++i) hi[i] &= o.hi[i];
+      trim();
+      return *this;
+    }
+    ParamMask and_not(const ParamMask &o) const {
+      ParamMask r;
+      r.lo = lo & ~o.lo;
+      if (!hi.empty()) {
+        r.hi = hi;
+        size_t n = std::min(r.hi.size(), o.hi.size());
+        for (size_t i = 0; i < n; ++i) r.hi[i] &= ~o.hi[i];
+        r.trim();
+      }
+      return r;
+    }
+    bool operator==(const ParamMask &o) const { return lo == o.lo && hi == o.hi; }
+    bool operator!=(const ParamMask &o) const { return !(*this == o); }
+  };
   struct Deriv {
-    uint64_t whole = 0, part = 0;
+    ParamMask whole{}, part{};
     bool fresh = false;
-    uint64_t cwhole = 0, cpart = 0;
+    ParamMask cwhole{}, cpart{};
     // For a part: the parameter and its field it came out of.
     std::set<std::pair<int, std::string>> origin;
     // Step 17 M5 (W8 a): a borrow of it (`transfer_result_lends`): 1
     // shared, 2 mutable. Returning a borrow is not keeping it.
     int lent = 0;
     // The parts of `part` not read by `r.f`: a `match` took them.
-    uint64_t taken = 0;
+    ParamMask taken{};
   };
-  auto bit = [](int i) { return i < 64 ? (uint64_t{1} << i) : uint64_t{0}; };
+  auto bit = [](int i) { return ParamMask::bit(i); };
   auto name_of = [](Sym *s) { return s && s->name ? std::string(s->name) : std::string("?"); };
 
   auto analyze = [&](EntrySet *es) {
@@ -4367,7 +4549,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
     // parameter.
     auto got = [&](Var *v) {
       Deriv x = get(v);
-      if ((x.part & ~x.taken) && !x.lent && counted_closure(v, es)) {
+      if (x.part.and_not(x.taken) && !x.lent && counted_closure(v, es)) {
         x.part &= x.taken;
         if (!(x.part | x.cpart)) x.origin.clear();
       }
@@ -4407,8 +4589,13 @@ void compute_param_modes_in(FA *fa, bool live_only) {
     // What sinking a value sinks: the value, and what a fresh one holds.
     auto sunk_whole = [](const Deriv &x) { return x.whole | x.cwhole; };
     auto sunk_part = [](const Deriv &x) { return x.part | x.cpart; };
-    auto each_bit = [](uint64_t m, auto &&fn) {
-      for (int i = 0; m; ++i, m >>= 1) if (m & 1) fn(i);
+    auto each_bit = [](const ParamMask &m, auto &&fn) {
+      for (uint64_t w = m.lo; w; w &= w - 1) fn(__builtin_ctzll(w));
+      for (size_t wi = 0; wi < m.hi.size(); ++wi) {
+        for (uint64_t w = m.hi[wi]; w; w &= w - 1) {
+          fn(64 + static_cast<int>(wi * 64) + __builtin_ctzll(w));
+        }
+      }
     };
     auto is_local = [&](Var *v) { return v && v->sym && (!v->sym->in || v->sym->in == f->sym); };
     // One pass over the function: propagate derivations; when `sinks`, also
@@ -4454,14 +4641,14 @@ void compute_param_modes_in(FA *fa, bool live_only) {
         if (pn->prim) {
           const int idx = pn->prim->index;
           if (idx == P_prim_new || idx == P_prim_make) {
-            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true, 0, 0, {}});
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{{}, {}, true, {}, {}, {}});
             continue;
           }
           if (idx == P_prim_period || idx == P_prim_index_object) {
             if (pn->rvals.n > 1 && pn->lvals.n && pn->lvals[0]) {
               Deriv s = get(pn->rvals[1]);
               // A part of a parameter's object, or what a fresh object holds.
-              Deriv ld{s.cwhole, s.whole | s.part | s.cpart, s.fresh && !s.cwhole && !s.cpart, 0, 0, s.origin};
+              Deriv ld{s.cwhole, s.whole | s.part | s.cpart, s.fresh && !s.cwhole && !s.cpart, {}, {}, s.origin};
               ld.lent = s.lent;  // a part of a borrow is borrowed
               const syntax::SyntaxObj *n = code_node(pn);
               // (A `match` reads by a call, `variant_field(..)`; `r.f` is at its name.)
@@ -4479,12 +4666,12 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             Var *val = pn->rvals[pn->rvals.n - 1];
             std::string fld = pn->rvals.n >= 5 ? name_of(pn->rvals[3]->sym) : std::string("a field");
             Deriv s = get(self), v = got(val);
-            const uint64_t s_params = s.whole | s.part;
+            const ParamMask s_params = s.whole | s.part;
             const bool fresh_only = s.fresh && !s_params;
             if (fresh_only) {
               {
-                Deriv held{0, 0, true, 0, 0, {}};
-                if (owned(val, es)) held = Deriv{0, 0, true, sunk_whole(v), sunk_part(v), v.origin};
+                Deriv held{{}, {}, true, {}, {}, {}};
+                if (owned(val, es)) held = Deriv{{}, {}, true, sunk_whole(v), sunk_part(v), v.origin};
                 add(self, held);  // the new object holds the value
               }
               // A parameter's value stored into any object, a new one too, is
@@ -4500,7 +4687,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             each_bit(s.whole, [&](int k) { stored.emplace(k, fld); });
             if (owned(val, es)) {
               each_bit(sunk_whole(v), [&](int k) {
-                if (s_params & bit(k)) raise(k, PM_Write, "stores it into its own field '" + fld + "'");
+                if (s_params.test(k)) raise(k, PM_Write, "stores it into its own field '" + fld + "'");
                 else raise(k, PM_Keep, "stores it into field '" + fld + "' of another object");
               });
               each_bit(sunk_part(v), [&](int k) { raise(k, PM_Write, "moves a part of it into field '" + fld + "'"); });
@@ -4527,7 +4714,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
               continue;
             }
             each_bit(r.whole, [&](int k) { raise(k, PM_Keep, "returns it"); set_returns(k); });
-            each_bit(r.cwhole & ~r.whole, [&](int k) {
+            each_bit(r.cwhole.and_not(r.whole), [&](int k) {
               raise(k, PM_Keep, "returns a new object that holds it", 1);
               set_returns(k, true);
             });
@@ -4567,7 +4754,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
           }
           // A copy (`transfer_result_copy`) is a new value.
           if (result_is_copy(pn)) {
-            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true, 0, 0, {}});
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{{}, {}, true, {}, {}, {}});
             continue;
           }
           // Any other primitive (`own_ref`, `own_mut`, arithmetic, ...): its
@@ -4581,7 +4768,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
         }
         // A call of a function: each callee contour's modes, by position.
         Var *res = pn->lvals.n ? pn->lvals[0] : nullptr;
-        if (res) add(res, Deriv{0, 0, true, 0, 0, {}});  // a result is the caller's to own
+        if (res) add(res, Deriv{{}, {}, true, {}, {}, {}});  // a result is the caller's to own
         // FO-40: a closure made here holds its captures, as a new object
         // holds its fields: returning or storing it keeps them. Only the
         // lowering of a capturing lambda marks a send Partial_OK (the
@@ -4611,7 +4798,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
             return false;
           };
           if (made_here) {
-            Deriv held{0, 0, true, 0, 0, {}};
+            Deriv held{{}, {}, true, {}, {}, {}};
             for (int i = 1; i < pn->rvals.n; ++i) {
               if (!pn->rvals[i] || !owned(pn->rvals[i], es)) continue;
               Deriv c = got(pn->rvals[i]);
@@ -4623,7 +4810,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
                   each_bit(c.whole | c.part, [&](int k) { raise(k, PM_Write, "makes a closure that writes it", 1); });
                 continue;
               }
-              held = join(held, Deriv{0, 0, true, sunk_whole(c), sunk_part(c), c.origin});
+              held = join(held, Deriv{{}, {}, true, sunk_whole(c), sunk_part(c), c.origin});
             }
             add(res, held);
           }
@@ -4647,7 +4834,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
               add(res, lent);
             }
             if (pm && pm->returns && res) {
-              if (pm->returns_held) add(res, Deriv{0, 0, true, sunk_whole(av), sunk_part(av), av.origin});
+              if (pm->returns_held) add(res, Deriv{{}, {}, true, sunk_whole(av), sunk_part(av), av.origin});
               else add(res, av);
             }
             if (!sinks || !pm || !owned(a->var, es)) continue;
@@ -4681,7 +4868,8 @@ void compute_param_modes_in(FA *fa, bool live_only) {
         }
       }
     };
-    for (int iter = 0; iter < 32; ++iter) {
+    const int max_local_iters = std::max(32, f->fa_all_PNodes.n + 16);
+    for (int iter = 0; iter < max_local_iters; ++iter) {
       grew = false;
       pass(false);
       if (!grew) break;
@@ -4747,7 +4935,8 @@ void compute_param_modes_in(FA *fa, bool live_only) {
     }
     return changed;
   };
-  for (bool changed = true; changed && rounds < 32; ++rounds) {
+  const int max_rounds = std::max<int>(64, static_cast<int>(all.size()) * 2 + 32);
+  for (bool changed = true; changed && rounds < max_rounds; ++rounds) {
     changed = false;
     for (EntrySet *es : all) changed = analyze(es) || changed;
     for (const auto &[n, family] : families) changed = join_family(family) || changed;
@@ -5271,6 +5460,7 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
           if (ce.read && !x.read) x.read = ce.read;
           else if (ce.tagged && !x.read) x.read = ce.tagged;
           if (ce.write && !x.write) x.write = ce.write;
+          x.fields.insert(ce.fields.begin(), ce.fields.end());
         }
       }
     for (auto &[cs, x] : fx) {
@@ -7268,13 +7458,17 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
   bool ok = false;
 
   if (in_process) {
+    // Compile the LLJIT module outside setjmp so a compile-time failure longjmp
+    // never unwinds across LLJIT's C++ stack frames.
+    LLVMJitModule *mod = llvm_jit_compile_persistent();
     bool saved_mode = g_in_process_mode;
     bool saved_has = g_in_process_has_result;
     int64_t saved_res = g_in_process_result;
     g_in_process_mode = true;
     g_in_process_has_result = false;
     g_in_process_result = 0;
-    int status = run_compile_time([&] { return llvm_jit_execute_in_process(1, argv); });
+    int status = mod ? run_compile_time([&] { return llvm_jit_call_persistent(mod, 1, argv); }) : 1;
+    if (mod) llvm_jit_free_persistent(mod);
     ok = (status == 0 && g_in_process_has_result);
     result = g_in_process_result;
     g_in_process_mode = saved_mode;
@@ -7292,9 +7486,9 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
     int status = llvm_jit_execute(1, argv);
     g_jit_result_fd = -1;
     ::close(fds[1]);
-    ssize_t nread = ::read(fds[0], &result, sizeof(result));
+    bool got = read_exact_fd(fds[0], &result, sizeof(result));
     ::close(fds[0]);
-    ok = (status == 0 && nread == static_cast<ssize_t>(sizeof(result)));
+    ok = (status == 0 && got);
     report_program_end(status);
   }
 
@@ -7393,27 +7587,33 @@ bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
 
   char arg0[] = "langwb";
   char *argv[] = {arg0, nullptr};
-  int fds[2];
-  if (::pipe(fds) != 0) {
+  int out_fd = make_unlinked_temp_fd();
+  if (out_fd < 0) {
     PrimRegistry::set_active(nullptr);
     end_ifa_run();
     return false;
   }
-  g_jit_result_fd = fds[1];
+  g_jit_result_fd = out_fd;
   _CG_wb_set_emit_sink(jit_emit_sink);
   ProgramMemory memory(PrimRegistry::active());
   int status = llvm_jit_execute(1, argv);
   _CG_wb_set_emit_sink(nullptr);
   g_jit_result_fd = -1;
-  ::close(fds[1]);
 
   std::string out_str;
-  char buf[256];
-  ssize_t n = 0;
-  while ((n = ::read(fds[0], buf, sizeof(buf))) > 0) {
-    out_str.append(buf, static_cast<size_t>(n));
+  if (::lseek(out_fd, 0, SEEK_SET) == 0) {
+    char buf[4096];
+    for (;;) {
+      ssize_t n = ::read(out_fd, buf, sizeof(buf));
+      if (n < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      if (n == 0) break;
+      out_str.append(buf, static_cast<size_t>(n));
+    }
   }
-  ::close(fds[0]);
+  ::close(out_fd);
 
   PrimRegistry::set_active(nullptr);
   end_ifa_run();
@@ -7668,10 +7868,14 @@ MetaCacheEntry meta_cache_entry(const syntax::SyntaxObj *root, const PrimRegistr
   const std::string &id = build_identity();
   if (id.empty()) return {};
   KeyHash h;
-  h.add("langwb-meta-v3");
+  h.add("langwb-meta-v4");
   h.add(static_cast<int64_t>(g_lower_phase));
   h.add(g_for_syntax_depth);
   h.add(g_helper_api);
+  if (auto mod = current_defining_module()) h.add(*mod);
+  else h.add("~nomod");
+  h.add((reg->assume_loops_terminate() ? 1 : 0) | (reg->no_collector() ? 2 : 0) |
+        (g_range_probes ? 4 : 0));
   std::unordered_map<uint32_t, int64_t> scope_ids;
   std::set<std::string> idents;
   hash_syntax(root, h, scope_ids, idents);

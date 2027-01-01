@@ -279,11 +279,27 @@ CstNode *build_cst_single(const DynamicGrammar *gram, const D_ParserTables *tabl
 
   int n = d_get_number_of_children(pn);
   node->children.reserve(static_cast<size_t>(n));
-  for (int i = 0; i < n; ++i) {
-    D_ParseNode *child = d_get_child(pn, i);
+  bool parent_internal =
+      (pn->symbol >= 0 && static_cast<unsigned int>(pn->symbol) < tables->nsymbols &&
+       (tables->symbols[pn->symbol].kind == D_SYMBOL_INTERNAL ||
+        tables->symbols[pn->symbol].kind == D_SYMBOL_EBNF));
+  auto append_child = [&](auto &self, D_ParseNode *child) -> void {
+    if (!child) return;
+    if (parent_internal && child->symbol >= 0 &&
+        static_cast<unsigned int>(child->symbol) < tables->nsymbols &&
+        tables->symbols[child->symbol].kind == D_SYMBOL_INTERNAL) {
+      // Mirror DParser's fixup_internal_symbol() for non-primary Amb branches
+      // built inside wb_ambiguity_fn before commit_tree() runs.
+      int cn = d_get_number_of_children(child);
+      for (int j = 0; j < cn; ++j) self(self, d_get_child(child, j));
+      return;
+    }
     if (CstNode *c = build_cst(gram, tables, child, amb_state)) {
       node->children.push_back(c);
     }
+  };
+  for (int i = 0; i < n; ++i) {
+    append_child(append_child, d_get_child(pn, i));
   }
   return node;
 }
@@ -529,14 +545,7 @@ bool DynamicGrammar::compile(std::string_view grammar_src, std::vector<std::stri
     tables_ = nullptr;
   }
   last_error_.clear();
-  // Everything that must survive a d_fail longjmp is constructed before setjmp.
   std::string copy(grammar_src);
-  jmp_buf jb;
-  DParserHandlerScope handlers(&jb, &last_error_);
-  if (setjmp(jb) != 0) {
-    if (last_error_.empty()) last_error_ = "grammar compilation failed";
-    return false;
-  }
   return compile_tables(copy);
 }
 
@@ -583,7 +592,7 @@ const std::string &grammar_cache_dir() {
 }
 
 // The cache file's key: the binary, then the grammar text.
-constexpr std::string_view kKeyHeader = "langwb-grammar-tables 1\n";
+constexpr std::string_view kKeyHeader = "langwb-grammar-tables 2\n";
 std::string table_key(const std::string &grammar) {
   return std::string(kKeyHeader) + disk_cache::binary_identity() + "\n" + grammar;
 }
@@ -608,13 +617,18 @@ std::string read_cached_tables(const std::string &key) {
   size_t n;
   while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, n);
   std::fclose(f);
-  // [key length (8 bytes)][key][tables]
-  if (data.size() < 8) return {};
+  // [key length (8 bytes)][key][fnv1a checksum (8 bytes)][tables]
+  if (data.size() < 16) return {};
   uint64_t klen = 0;
   std::memcpy(&klen, data.data(), 8);
-  if (klen > data.size() - 8 || data.compare(8, static_cast<size_t>(klen), key) != 0) return {};
+  if (klen > data.size() - 16 || data.compare(8, static_cast<size_t>(klen), key) != 0) return {};
+  const size_t csum_off = 8 + static_cast<size_t>(klen);
+  uint64_t stored_csum = 0;
+  std::memcpy(&stored_csum, data.data() + csum_off, 8);
+  std::string_view payload(data.data() + csum_off + 8, data.size() - (csum_off + 8));
+  if (payload.empty() || fnv1a(payload) != stored_csum) return {};
   disk_cache::touch(table_path(key));
-  return data.substr(8 + static_cast<size_t>(klen));
+  return std::string(payload);
 }
 
 void write_cached_tables(const std::string &key, const unsigned char *tables, unsigned int len) {
@@ -624,33 +638,26 @@ void write_cached_tables(const std::string &key, const unsigned char *tables, un
   FILE *f = std::fopen(tmp.c_str(), "wb");
   if (!f) return;
   uint64_t klen = key.size();
-  bool ok = std::fwrite(&klen, 8, 1, f) == 1 && std::fwrite(key.data(), 1, key.size(), f) == key.size() &&
+  uint64_t csum = fnv1a(std::string_view(reinterpret_cast<const char *>(tables), len));
+  bool ok = std::fwrite(&klen, 8, 1, f) == 1 &&
+            std::fwrite(key.data(), 1, key.size(), f) == key.size() &&
+            std::fwrite(&csum, 8, 1, f) == 1 &&
             std::fwrite(tables, 1, len, f) == len;
   ok = (std::fclose(f) == 0) && ok;
   if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) std::remove(tmp.c_str());
   disk_cache::prune_once(grammar_cache_dir());
 }
-}  // namespace
-
-bool DynamicGrammar::load_tables(unsigned char *buf, unsigned int buf_len) {
-  // With reserved words, every rule reduction is checked by `reject_reserved`
-  // (DParser calls a rule's speculative code on each reduction).
-  tables_ = read_binary_tables_from_string(buf, buf_len,
-                                           reserved_.empty() ? nullptr : reject_reserved, nullptr);
-  return tables_ != nullptr && tables_->parser_tables_gram != nullptr;
-}
-
-bool DynamicGrammar::compile_tables(std::string &copy) {
-  const std::string key = table_key(copy);
-  if (std::string cached = read_cached_tables(key); !cached.empty()) {
-    if (load_tables(reinterpret_cast<unsigned char *>(cached.data()),
-                    static_cast<unsigned int>(cached.size()))) {
-      return true;
-    }
-    if (tables_) {
-      free_BinaryTables(tables_);
-      tables_ = nullptr;
-    }
+// Pure-POD wrapper around DParser table generation so no C++ objects with
+// non-trivial destructors are live between setjmp and a d_fail longjmp.
+bool build_dparser_tables_c(char *grammar_data, unsigned char **out_buf, unsigned int *out_len,
+                            std::string *err_out) {
+  *out_buf = nullptr;
+  *out_len = 0;
+  jmp_buf jb;
+  DParserHandlerScope handlers(&jb, err_out);
+  if (setjmp(jb) != 0) {
+    if (err_out && err_out->empty()) *err_out = "grammar compilation failed";
+    return false;
   }
   char gram_name[] = "-";
   Grammar *g = new_D_Grammar(gram_name);
@@ -666,7 +673,7 @@ bool DynamicGrammar::compile_tables(std::string &copy) {
   std::strcpy(g->grammar_ident, "gram");
   g->write_pathname = gram_name;
 
-  mkdparse_from_string(g, copy.data());
+  mkdparse_from_string(g, grammar_data);
 
   // Assign a distinct rule-index action_index to every non-internal rule so
   // DParser's find_same_reductions() never merges distinct rules of the same
@@ -682,11 +689,50 @@ bool DynamicGrammar::compile_tables(std::string &copy) {
     }
   }
 
+  int rc = write_binary_tables_to_string(g, out_buf, out_len);
+  free_D_Grammar(g);
+  return rc >= 0 && *out_buf != nullptr;
+}
+}  // namespace
+
+bool DynamicGrammar::load_tables(unsigned char *buf, unsigned int buf_len) {
+  // With reserved words, every rule reduction is checked by `reject_reserved`
+  // (DParser calls a rule's speculative code on each reduction).
+  jmp_buf jb;
+  std::string err;
+  DParserHandlerScope handlers(&jb, &err);
+  D_ReductionCode spec_code = reserved_.empty() ? nullptr : reject_reserved;
+  if (setjmp(jb) != 0) {
+    if (tables_) {
+      free_BinaryTables(tables_);
+      tables_ = nullptr;
+    }
+    if (last_error_.empty() && !err.empty()) last_error_ = err;
+    return false;
+  }
+  tables_ = read_binary_tables_from_string(buf, buf_len, spec_code, nullptr);
+  return tables_ != nullptr && tables_->parser_tables_gram != nullptr;
+}
+
+bool DynamicGrammar::compile_tables(std::string &copy) {
+  const std::string key = table_key(copy);
+  if (std::string cached = read_cached_tables(key); !cached.empty()) {
+    if (load_tables(reinterpret_cast<unsigned char *>(cached.data()),
+                    static_cast<unsigned int>(cached.size()))) {
+      return true;
+    }
+    // Corrupt or incompatible cache entry: clear error and rebuild from scratch.
+    last_error_.clear();
+    if (tables_) {
+      free_BinaryTables(tables_);
+      tables_ = nullptr;
+    }
+  }
+
   unsigned char *buf = nullptr;
   unsigned int buf_len = 0;
-  int rc = write_binary_tables_to_string(g, &buf, &buf_len);
-  free_D_Grammar(g);
-  if (rc < 0 || !buf) {
+  if (!build_dparser_tables_c(copy.data(), &buf, &buf_len, &last_error_)) {
+    if (buf) FREE(buf);
     return false;
   }
   write_cached_tables(key, buf, buf_len);
@@ -787,7 +833,6 @@ bool DynamicGrammar::blame_reserved(std::string &copy, int start_state, bool par
   p->error_recovery = 0;
   p->initial_globals = &st;
   p->ambiguity_fn = wb_ambiguity_fn;
-  if (g_parse_choices) p->disambiguation_fn = wb_disambiguation_fn;
   p->syntax_error_fn = quiet_syntax_error;
   if (start_state >= 0) p->start_state = start_state;
   D_ParseNode *pn = dparse(p, copy.data(), static_cast<int>(copy.size()));

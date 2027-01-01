@@ -152,10 +152,26 @@ extern "C" int64_t _CG_stx_replace_marked(int64_t tmpl_h, const char *key, int64
   auto *repl = g_meta_session->lookup(repl_h);
   if (!tmpl || !repl) return 0;
   const langwb::syntax::Str k(key);
+  bool replaced_once = false;
+  std::function<langwb::syntax::SyntaxObj *(const langwb::syntax::SyntaxObj *)> clone_fresh =
+      [&](const langwb::syntax::SyntaxObj *src) -> langwb::syntax::SyntaxObj * {
+    if (!src) return nullptr;
+    auto *copy = src->clone_shallow();
+    copy->node_id = langwb::syntax::SyntaxObj::next_node_id();
+    copy->children.reserve(src->children.size());
+    for (const auto *c : src->children) copy->children.push_back(clone_fresh(c));
+    return copy;
+  };
   std::function<langwb::syntax::SyntaxObj *(langwb::syntax::SyntaxObj *)> walk =
       [&](langwb::syntax::SyntaxObj *n) -> langwb::syntax::SyntaxObj * {
     if (!n) return n;
-    if (auto it = n->props.find(k); it != n->props.end() && it->second == val) return repl;
+    if (auto it = n->props.find(k); it != n->props.end() && it->second == val) {
+      if (!replaced_once) {
+        replaced_once = true;
+        return repl;
+      }
+      return clone_fresh(repl);
+    }
     langwb::syntax::SyntaxObj *out = nullptr;
     for (size_t i = 0; i < n->children.size(); ++i) {
       langwb::syntax::SyntaxObj *c = walk(n->children[i]);
@@ -2242,6 +2258,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   // Where each may be called (Step 15 M0): resolve_node rejects a call
   // outside it instead of letting it evaluate to 0.
   reg.set_phase_by_prefix("stx_", PrimPhase::Syntax);
+  reg.set_phase_by_prefix("ct_", PrimPhase::Syntax);
   reg.set_phase("grammar_add_rule", PrimPhase::Syntax);
   reg.set_phase_by_prefix("attr_", PrimPhase::Analysis);
   reg.set_phase_by_prefix("fa_", PrimPhase::Transfer);
