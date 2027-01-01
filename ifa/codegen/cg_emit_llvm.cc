@@ -5368,7 +5368,15 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
       for (Sym *ct : clo_types) {
         Sym *h0 = ct->has[0];
         bool of = h0 && (h0 == fv->sym || h0->fun == fv || (h0->type && h0->type->fun == fv));
-        if (closure_function_shared(ct) ? closure_type_calls(ct, fv, ctx.fn, pn) : of) out.push_back(ct);
+        // The type names one version of its function, and this call may take
+        // another: the analysis says which, if it knows of a call here.
+        if (closure_function_shared(ct) || (h0 && h0->type && h0->type == fv->sym)) {
+          bool calls = closure_type_calls(ct, fv, ctx.fn, pn), other = false;
+          if (!calls && of && !closure_function_shared(ct))
+            for (Fun *c : *callees) other = other || (c && c != fv && closure_type_calls(ct, c, ctx.fn, pn));
+          of = calls || (of && !closure_function_shared(ct) && !other);
+        }
+        if (of) out.push_back(ct);
       }
     };
     // Plain candidates first, then closures (see above).

@@ -1327,8 +1327,13 @@ closure, among others, is not inlined now. Found by `own_stored_random.py --made
 Five of FV-93's tests had this bug's answers for the right ones (`mix_hca1`, `hda7`, `hda9`, `hea2`, `hea5`): they were the program's own
 output. All 28 are checked against a model of them in Python now.
 
-**FV-97 (open):** a few programs that wrap closures and keep them in such fields are refused in code generation: "cannot resolve the
-call ...: a candidate's formals do not match the call's operands" (1 of 90 random ones). An error, not a wrong result, and as before.
+**FV-97 (fixed):** some programs that wrap closures and keep them in fields that hold a record elsewhere were refused in
+code generation: "cannot resolve the call ...: a candidate's formals do not match the call's operands" (3 of 490 random
+ones). A closure's type names one version of its function. When only one type of closure has that function, a call that
+takes another version of it was not seen as a call of that closure. The analysis's edges for the call now say which
+version it is (`emit_send_call_impl`), as they did when several types share the function.
+
+`tests/own_wrap_random.py` writes such programs, and checks what they print against the same program in Python.
 
 ### Risks
 

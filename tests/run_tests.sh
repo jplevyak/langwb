@@ -9443,6 +9443,9 @@ wrapped_loop|14 0 0|type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } f
 wrapped_cell|5 0 0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { @k@ k + n } fn on(f) { @k@ f(k) + 1 } fn id(f) { f } fn ap(f, k) { f(k) } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let c1 = shared(@k@ k * 4 + n); println(ap(id(get(c1)), 1)); let r5 = R(on(mk(n)), 8); let g6 = replace(r5.f, on(r5.f)); let l7 = Cons(g6, Cons(r5.f, Nil)); set(c1, on(id(nth(&l7, 0)))); 0 } fn main() { go(1); println(0); 0 }
 inline_mix|8 0 0|type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } fn go(n) { let c2 = P(R(mk(3), 5), 1).a.f; let p4 = P(mk(n + 5), 1); println((p4.a)(2)); 0 } fn main() { go(1); println(0); 0 }
 inline_both|5 8 0 0|type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } fn go(n) { let p4 = P(mk(n + 5), 1); let q = P(R(mk(3), 5), 1); println((q.a.f)(2)); println((p4.a)(2)); 0 } fn main() { go(1); println(0); 0 }
+versions_cm|68 2 88 8 0 0|type List = Nil @ Cons(head, tail); type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } fn mm(n) { @k@ k * n } fn tw(f) { @k@ f(k) * 2 } fn cm(f, g) { @k@ f(g(k)) } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn go(n) { let l2 = Cons(P(R(tw(tw(mk(n + 4))), 0), 1).a.f, Cons(tw(tw(P(R(mk(n + 1), 2), 1).a.f)), Nil)); println(all(&l2, 0)); let p3 = P(tw(cm(mm(n + 1), mk(n))), 1); println((p3.a)(1)); 0 } fn main() { go(0); go(1); println(0); 0 }
+versions_cell|14 12 16 16 0 0|type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } fn mm(n) { @k@ k * n } fn tw(f) { @k@ f(k) * 2 } fn ap(f, k) { f(k) } fn go(n) { let r0 = R(mk(n + 4), 0); let p2 = P(tw(P(R(r0.f, 1), 1).a.f), 1); println((p2.a)(3)); println(ap(tw(mm(n + 3)), 2)); 0 } fn main() { go(0); go(1); println(0); 0 }
+versions_list|0 12 2 16 0 0|type List = Nil @ Cons(head, tail); type R = R(f, n); type P = P(a, b); fn mk(n) { @k@ k + n } fn tw(f) { @k@ f(k) * 2 } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn go(n) { let l2 = Cons(P(R(mk(n), 0), 1).a.f, Cons(mk(n), Nil)); println(all(&l2, 0)); let p4 = P(tw(tw(mk(n))), 1); println((p4.a)(3)); 0 } fn main() { go(0); go(1); println(0); 0 }
 OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
 # they leak is FV-46's.)
@@ -9500,6 +9503,11 @@ got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --tasks --see
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# Closures wrapped in closures; what they print is checked against Python (FV-95 to 97).
+got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --mixed --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_wrap_random --mixed]: $got" >&2; FAIL=$((FAIL + 1)); }
+got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --small --seed 3 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_wrap_random --small]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_once]: $got" >&2; FAIL=$((FAIL + 1)); }
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'
