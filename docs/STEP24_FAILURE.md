@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C9 done)
+## 15. Plan: Count Closures (C0 to C10 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1256,6 +1256,32 @@ function; here each waits for the next. Three changes:
 
 **What still leaks:** one that gives what it was given last (`ring_j4`, `list_e1`) or its parameter by another function
 (`ring_i2`); a closure read from a cell and given to a call; the blocks, mixed functions and local closures of C6.
+
+### C10: a closure read from a cell and given to a call
+
+`ap(get(c), 3)` leaked the closure, 16 bytes a call, and so did `id(get(c))`, `on(get(c))` and `pk(get(c), g)`. `get(c)` is
+`copy(&c.val)`. The checks marked that it was the call's to free, but marked the `copy`, and its hook leaves only the
+read of the field: the call found no mark. The read is marked too now (`own_mark_copied`).
+
+**Of the same 138 programs 17 leak and 22 did:** 416 bytes a call and 544. 7 are better, none worse.
+
+### FV-92 (fixed): a closure read out of a record made there was used after its free
+
+`mk(n)` a closure, `mr(n)` a record `R(mk(n), 1)`: `ap(mr(n).f, 3)`, `mr(n).f(3)` and `let h = mr(n).f` all gave a wrong answer,
+or crashed. The record is dropped once its field is read, and lets go of the closure; the count for the read
+was taken after that, when it was free already. **In the pushed code since C4,** which began to free such closures; before, they leaked.
+
+- The count is taken before the record is dropped (`own_tmp_field_of`, `own_took`).
+- One only called or lent took no count, as its record has one. A record made there doesn't last that long, so these
+  take one (`own_clo_of_made`).
+- **Left:** `&mr(n).f`, with the `&`, leaks 16 bytes.
+- No tester wrote such a read. `own_stored_random.py --made` does: on the code before, 37 of 70 programs crash,
+  free twice or print a wrong line (seed 81), and none do now.
+
+**FV-93 (open): a field that holds a closure in one value and a record in another.** `P(|k| k, 2).a` and
+`P(R(mk(4), 3), 1).a.f` in one program: the closure is freed twice, or the program doesn't build ("unresolved member 'f' of
+class 'closure'"). It builds without the frees. Older than this step. All cells are one type, so
+`shared(f)` and `shared(R(f, 8))` in one program can do it too (tester `--made`, seed 82, program 73). Two types for the two values avoid it.
 
 ### Risks
 

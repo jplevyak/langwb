@@ -11,6 +11,8 @@ run with freed memory overwritten and counted: a wrong line, a crash or a block
 freed twice is an error; a leak is only reported (`--no-leaks`: an error too).
 `--call-all`: every closure
 left at the end is called, since one nothing calls has no type, and leaks.
+`--made`: some closures are read out of a record, a pair or a copy of a cell's record
+made where it is read (`mr(mk(1), 2).f`), which is dropped at once.
 With `--tasks`, some of it runs in tasks, and is run with threads as well.
 """
 import argparse
@@ -26,6 +28,7 @@ HEAD = '''#lang own
 type List = Nil | Cons(head, tail);
 type R = R(f, n);
 type P = P(a, b);
+type W = W(r, m);
 fn mk(n) { |k| k + n }
 fn mt(n, c) { let g = if c > 0 { |k| k + n } else { |k| k - n }; g }
 fn on(f) { |k| f(k) + 1 }
@@ -43,13 +46,14 @@ fn map(l, d) { match l { Nil => Nil, Cons(h, t) => Cons(|x| h(x) + d, map(t, d))
 fn chg(r, d) { r.f = mk(d); 0 }
 fn eat(r) { (r.f)(r.n) }
 fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } }
+fn mr(f, n) { R(f, n) }
 fn aq(f, k) { if k > 90 { aq(f, k - 1) } else { let z = Cons(k, Cons(k, Nil)); f(k) + len(&z) } }
 '''
 
 
 class Gen:
-    def __init__(self, r, every=False):
-        self.all = every
+    def __init__(self, r, every=False, made=False):
+        self.all, self.made = every, made
         self.r, self.n, self.out, self.src = r, 0, [], []
         # Each a list of (name, value): closures, records [f, n], lists, cells [f], pairs [f, g].
         self.clo, self.rec, self.lst, self.cel, self.par = [], [], [], [], []
@@ -75,7 +79,16 @@ class Gen:
             opts += ['nth'] * 2
         if self.cel:
             opts += ['get'] * 2
+        if self.made and d > 0:
+            opts += ['made'] * 4
         k = r.choice(opts)
+        if k == 'made':
+            t, f = self.c(d - 1)
+            u, g = self.c(0)
+            s = r.randint(0, 1)
+            return r.choice([(f'R({t}, {a}).f', f), (f'mr({t}, {a}).f', f), (f'P({t}, {u}).a', f), (f'P({u}, {t}).b', f),
+                             (f'get(shared(R({t}, {a}))).f', f), (f'W(mr({t}, {a}), 1).r.f', f),
+                             (f'(if n > {s} {{ R({t}, {a}) }} else {{ mr({u}, {a}) }}).f', g if s else f)])
         if k == 'mk':
             return f'mk(n + {a})', lambda x: x + 1 + a
         if k == 'pk':
@@ -351,7 +364,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all).program(a.tasks)
+    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made).program(a.tasks)
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -394,6 +407,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--no-leaks', action='store_true', help='a leak is an error')
     ap.add_argument('--call-all', action='store_true')
+    ap.add_argument('--made', action='store_true', help='read some out of records made there')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()

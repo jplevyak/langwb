@@ -5356,9 +5356,15 @@ for_syntax own_free_given => fn(call, i, a) =>
   else
     let mode = own_call_mode(call, i) in
     if (if (if (if own_clo_stored(call, i) then true else if mode >= 0 then mode <= 1 else false) then (if own_uses_up(call, i) then false else own_arg_held(call, i) == false) else false) then own_free_site(a) else false)
-    then own_mark_arg(a, 1000 + compile_time_get("own_free_n"))
-    else if d >= 1000 then { own_unmark(a, "own_drop"); own_unmark(own_bare(a), "own_drop") }
+    then { own_mark_arg(a, 1000 + compile_time_get("own_free_n")); own_mark_copied(a, 1000 + compile_time_get("own_free_n")) }
+    else if d >= 1000 then { own_unmark(a, "own_drop"); own_unmark(own_bare(a), "own_drop"); own_mark_copied(a, 0) }
     else 0;
+# (`get(c)`, a `copy(&c.val)`: its hook leaves the read of the field, which is what the call finds.)
+for_syntax own_mark_copied => fn(a, how) =>
+  if own_call_of(a, "own_copy") == false then 0
+  else
+    let p = own_lent_place(syntax_argument(own_unwrap(a), 0)) in
+    if how != 0 then own_mark_arg(p, how) else { own_unmark(p, "own_drop"); own_unmark(own_bare(p), "own_drop") };
 for_syntax own_free_key => fn(site, id) => cat3(cat3("own_free_fn:", int64_to_string(site), ":"), int64_to_string(id), "");
 # Whether `e` gives a closure to be freed here (`own_free_n` is then the place's
 # number): one made there, or by a call there (FV-46). Not if one of the same function
@@ -5453,6 +5459,8 @@ for_syntax own_clo_read_mark => fn(u) =>
   if own_clo_read(u) then { compile_time_set("own_clo_counts_any", 1); syntax_annotate(u, "own_rd", 1); 0 } else own_unmark(u, "own_rd");
 for_syntax own_clo_read_wrap => fn(orig, x) =>
   if (if syntax_property(orig, "own_rd") == 0 then true else own_clo_read(orig) == false) then x
+  # (Taken already, before the record made for the read was dropped.)
+  else if syntax_property(x, "own_took") != 0 then x
   else
     let t = own_up_take(own_node_set(orig, 0, ""), "__rt__") in
     if string_equal(t, "0") then x
@@ -5512,12 +5520,15 @@ for_syntax own_clo_lent => fn(u, how) =>
   else {
     if how == 0 then syntax_annotate(u, "own_copied", 1) else 0;
     let p = own_unwrap(own_lent_place(u)) in
-    if (if syntax_core_form_is(p, "field") then true else own_call_of(p, "variant_field")) then { syntax_annotate(p, "own_callee", how); 0 } else 0
+    if (if syntax_core_form_is(p, "field") then true else own_call_of(p, "variant_field")) then { syntax_annotate(p, "own_callee", if own_clo_of_made(p) then 0 else how); 0 } else 0
   };
+# Of a record made for the read, `mk(1).f`, which is dropped before the closure runs.
+for_syntax own_clo_of_made => fn(u) => if syntax_core_form_is(u, "field") then own_root(u) == 0 else false;
 # (Nothing the call is given may change the record while the closure runs.)
 for_syntax own_clo_callee => fn(call) =>
   let u = own_unwrap(syntax_core_child(call, "fn")) in
   if syntax_core_form_is(u, "field") == false then 0
+  else if own_clo_of_made(u) then own_unmark(u, "own_callee")
   else if (if own_any_handle(own_node_set(syntax_core_child(u, "obj"), 0, "")) then false else own_args_plain(call, 0)) then { syntax_annotate(u, "own_callee", 1); 0 }
   else own_unmark(u, "own_callee");
 for_syntax own_any_handle => fn(ts) =>
@@ -8529,15 +8540,17 @@ for_syntax own_tmp_field_of => fn(n0, n, flag) =>
       let mo = syntax_annotate(syntax_core_child(n, "obj"), "own_tobj", k) in
       let read = syntax_replace_marked(n, "own_tobj", k, syntax_identifier_like(n, "__t__")) in
       let mr = syntax_annotate(read, "own_born_src", k) in
+      # (A closure's count is taken before the record lets go of its own.)
+      let took = if syntax_property(n0, "own_rd") == 0 then false else own_clo_read(n0) in
       # (One `__t__`, as the copied read names it.)
       let w = own_bind_drops(
         syntax_replace(syntax_replace(syntax_replace(
           syntax_parse("expr", cat3(if flag then "{ let __own_tm__ = 0; let __t__ = __O__; let __f__ = __F__; " else "{ let __t__ = __O__; let __f__ = __F__; ",
-                                    if own_counted(fs) then cat3(own_retain_text(fs, "__f__"), "; ", "") else "",
+                                    if own_counted(fs) then cat3(own_retain_text(fs, "__f__"), "; ", "") else if took then cat3(own_up_take(fs, "__f__"), "; ", "") else "",
                                     if flag then cat3("if __own_tm__ == 1 { ", text, "; 0 } else { 0 }; __f__ }") else cat3(text, "; __f__ }", ""))),
           "__t__", syntax_identifier_like(n, "__t__")),
           "__O__", syntax_core_child(n, "obj")), "__F__", read),
-        own_reach_of(src)) in { syntax_annotate(w, "own_born", k); w };
+        own_reach_of(src)) in { syntax_annotate(w, "own_born", k); if took then syntax_annotate(w, "own_took", 1) else 0; w };
 # A value no place holds: a call's (not a borrow it returns), a block's
 # last value, a constructor's.
 # (Its hook may have wrapped it, as the oracle's does a constructor's: FV-39.)
