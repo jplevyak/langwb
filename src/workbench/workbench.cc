@@ -636,6 +636,7 @@ void Workbench::init_using_syntax_hook() {
         if (!enclosing_scopes.empty()) {
           stx = stx->with_scopes(enclosing_scopes);
         }
+        ScopedEvalSession active_child(&child);
         return child.syntax_stage_.expand_node(stx, *ext_gram, scopes, attrs, depth, max_depth,
                                          &child.grammar_def_, lexical_env);
       });
@@ -3506,17 +3507,18 @@ void Workbench::init_builtin_prims() {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 1) return nullptr;
 
+    Workbench *wb = active_session();
     ScopeAllocator ct_scopes;
-    SyntaxObj *ct_expanded = syntax_stage_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
+    SyntaxObj *ct_expanded = wb->syntax_stage_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
     if (!ct_expanded) return nullptr;
 
     int64_t val = 0;
     ifa_bridge::ScopedAnalysisPurpose run_purpose("comptime");
-    if (!compile_and_jit_i64(ct_expanded, &val, &prims_)) {
+    if (!compile_and_jit_i64(ct_expanded, &val, &wb->prims_)) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "comptime evaluation failed\n");
       return nullptr;
     }
-    ++stats_->comptime_evals;
+    ++wb->stats_->comptime_evals;
     if (val == INT64_MIN) {
       return ctx.parse_template("expr", "((0 - 9223372036854775807) - 1)");
     }
@@ -3536,7 +3538,7 @@ void Workbench::init_builtin_prims() {
 
     int64_t exp_val = 0;
     if (ctx.attrs()->is_const_i64(args[1], &exp_val) && exp_val >= 0 && exp_val <= 16) {
-      ++stats_->analysis_unrolls;
+      ++active_session()->stats_->analysis_unrolls;
       if (exp_val == 0) return ctx.parse_template("expr", "1");
       std::string body = "b";
       for (int64_t i = 1; i < exp_val; ++i) body += " * b";
@@ -3570,7 +3572,7 @@ void Workbench::init_builtin_prims() {
           return nullptr;
         }
 
-        ++stats_->analysis_reflections;
+        ++active_session()->stats_->analysis_reflections;
         std::string sum;
         for (size_t i = 0; i < attr->field_names.size(); ++i) {
           if (i > 0) sum += " + ";
@@ -3916,6 +3918,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
              defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -3929,10 +3932,11 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(call, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
@@ -4409,6 +4413,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
                       purpose = "check-jit " + target_name, defining = defining_module_](
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -4421,10 +4426,11 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t unused = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &unused)) return false;
@@ -4474,6 +4480,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
              purpose = "hook-jit " + std::string(hook_kind), is_analysis_stage, defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -4487,10 +4494,11 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
@@ -5338,6 +5346,7 @@ bool Workbench::import_module_file(
   mod_wb.defining_module_ = found_path;
   mod_wb.cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
+  ScopedEvalSession active_mod(&mod_wb);
   // As if the language had been loaded into this module (see LangMacroReg).
   mod_wb.rescope_lang_macros(scopes);
   if (comp && comp->recorder) {
@@ -5731,6 +5740,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
     Workbench session(session_lang ? *session_lang : *this, /*share_cache=*/true);
+    ScopedEvalSession active_prog(&session);
     session.lang_search_paths_ = std::move(session_paths);
     session.compilation_ = &comp;
     session.defining_module_ = opts.source_path;
@@ -6017,6 +6027,7 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
   syntax::SyntaxObj *parsed = stx;
+  ScopedEvalSession active_single(this);
   syntax::SyntaxObj *stx0 = syntax_stage_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;

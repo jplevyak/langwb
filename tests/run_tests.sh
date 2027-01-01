@@ -9453,6 +9453,22 @@ PY
 )"
 expect_error phase1_param_modes_over_64 "$p1f_66_params" "was moved into 'sink'"
 
+# Phase 2: ScopedEvalSession fixes stale Workbench* captures in comptime and cached #lang snapshots.
+expect_eval phase2_comptime_program_macro 'syntax_rule twice($x) => ($x) + ($x); comptime(twice(21))' 42
+p2s_dir="$AOT_TMP_DIR/p2_session"
+mkdir -p "$p2s_dir"
+cat > "$p2s_dir/p2lang.lang" <<'LANG'
+macro kind_code =>
+  let id = syntax_argument(syntax_form(), 0) in
+  if string_equal(syntax_identifier_kind(id), "macro") then syntax_int64(10)
+  else if string_equal(syntax_identifier_kind(id), "primitive") then syntax_int64(20)
+  else syntax_int64(0);
+LANG
+printf '#lang p2lang\nsyntax_rule my_m($x) => $x;\nprim my_p pure c_call "llabs";\nkind_code(my_m) + kind_code(my_p)\n' > "$p2s_dir/prog.p2"
+p2s_out="$(LANGWB_LANG_PATH="$p2s_dir" "$LANGWB" "$p2s_dir/prog.p2" 2>&1 || true)"
+if [[ "$p2s_out" == "30" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase2_lang_macro_ident_kind]: got '$p2s_out'" >&2; FAIL=$((FAIL + 1)); fi
+
 wait_for_tests
 
 rm -rf "$STG"

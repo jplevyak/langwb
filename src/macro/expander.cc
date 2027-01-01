@@ -133,15 +133,16 @@ const MacroFn *MacroExpander::find_call_macro(const syntax::SyntaxObj *callee,
 void MacroContext::note_unhygienic_site() {
   chained_ = false;
   if (def_scope_ == 0 || intro_scope_ == 0) return;
-  // A call the template of an earlier expansion wrote carries that
-  // expansion's introduction scope and the definition scope (spliced user
+  const int phase = expander_ ? expander_->phase() : 0;
+  // A call the template of an earlier expansion in the same stage wrote carries
+  // that expansion's introduction scope and the definition scope (spliced user
   // syntax has neither). Its unhygienic names are that expansion's, seen
   // through this step's introduction scope instead of that one's.
   if (call_site_scopes_.contains(def_scope_)) {
     for (syntax::ScopeId s : call_site_scopes_.raw()) {
       if (s == intro_scope_) continue;
       const syntax::ScopeAllocator::UnhygienicSite *site = scopes_.unhygienic_site(s);
-      if (!site || site->def_scope != def_scope_) continue;
+      if (!site || site->def_scope != def_scope_ || site->phase != phase) continue;
       unhygienic_scopes_ = site->scopes;
       unhygienic_scopes_.flip(s);
       unhygienic_scopes_.flip(intro_scope_);
@@ -149,7 +150,7 @@ void MacroContext::note_unhygienic_site() {
       break;
     }
   }
-  scopes_.record_unhygienic_site(intro_scope_, def_scope_,
+  scopes_.record_unhygienic_site(intro_scope_, def_scope_, phase,
                                  chained_ ? unhygienic_scopes_ : call_site_scopes_);
 }
 

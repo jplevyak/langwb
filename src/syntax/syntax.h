@@ -90,6 +90,7 @@ class ScopeAllocator {
   // allocator never clobber it and fresh evaluations start clean.
   struct UnhygienicSite {
     ScopeId def_scope = 0;
+    int phase = 0;
     ScopeSet scopes;
   };
 
@@ -105,8 +106,8 @@ class ScopeAllocator {
     auto it = unhygienic_sites_.find(intro);
     return it == unhygienic_sites_.end() ? nullptr : &it->second;
   }
-  void record_unhygienic_site(ScopeId intro, ScopeId def_scope, const ScopeSet &scopes) {
-    unhygienic_sites_[intro] = UnhygienicSite{def_scope, scopes};
+  void record_unhygienic_site(ScopeId intro, ScopeId def_scope, int phase, const ScopeSet &scopes) {
+    unhygienic_sites_[intro] = UnhygienicSite{def_scope, phase, scopes};
   }
 
  private:

@@ -83,6 +83,11 @@ SRCS = src/diag/diagnostic.cc \
        src/macro/expander.cc \
        src/ifa_bridge/prim_registry.cc \
        src/ifa_bridge/meta_abi.cc \
+       src/ifa_bridge/resolve.cc \
+       src/ifa_bridge/lower.cc \
+       src/ifa_bridge/post_analyses.cc \
+       src/ifa_bridge/attrs_extract.cc \
+       src/ifa_bridge/emit_print.cc \
        src/ifa_bridge/bridge.cc \
        src/workbench/compilation.cc \
        src/workbench/sqlite_recorder.cc \

@@ -253,31 +253,12 @@ class Workbench {
                                                  const ifa_bridge::AnalysisAttrs &attrs,
                                                  bool allow_demand_reanalyze = false,
                                                  bool *out_did_reanalyze_split = nullptr);
-  // While set, the demand-driven split clones only these functions (their
-  // lambdas' node ids), and groups their calls by constant arguments only,
-  // not by record type: a check's demands are for constants, so it splits
-  // only what can make one (Step 14 C3).
-  const std::unordered_set<uint64_t> *split_only_lambdas_ = nullptr;
-  // The calls each split copy was made for (by the copy's name), so an
-  // error a check reports inside a copy can name them (Step 14 C3); and
-  // the copy the checks are inside while they run.
+  // Transient per-evaluation analysis/cloning state, scoped to one
+  // `run_staged_and_jit` run via `ScopedEvalContext`.
   struct CloneCall {
     diag::SourceRange at;
     std::string in_copy;  // the split copy the call is in, if any
   };
-  std::unordered_map<std::string, std::vector<CloneCall>> clone_call_sites_;
-  // Parameter modes as the analysis before the analysis hooks found them,
-  // by definition node: what LSP hover and the record show, since a hook
-  // may erase what made a mode (Own's `drop` keeps its argument).
-  std::unordered_map<uint64_t, std::vector<ifa_bridge::ParamModeAttr>> pre_hook_param_modes_;
-  const std::vector<CloneCall> *checking_clone_calls_ = nullptr;
-  // Checks on what analysis macros wrote: the nodes checks have already
-  // seen (only nodes not among them, and made by a macro, are checked
-  // again), and the macros a `#lang` module declared (a language's checks
-  // don't check its own macros' output: that is its implementation).
-  // A node counts as seen by id, or, for a copy an analysis macro rebuilt
-  // under a new id, by where it is, what form, which callee and which
-  // macro wrote it.
  public:
   struct CheckedNodes {
     std::unordered_set<uint64_t> ids;
@@ -289,7 +270,55 @@ class Workbench {
   };
 
  private:
-  const CheckedNodes *checked_nodes_ = nullptr;
+  struct EvalContext {
+    // While set, the demand-driven split clones only these functions (their
+    // lambdas' node ids), and groups their calls by constant arguments only,
+    // not by record type: a check's demands are for constants, so it splits
+    // only what can make one (Step 14 C3).
+    const std::unordered_set<uint64_t> *split_only_lambdas = nullptr;
+    // The calls each split copy was made for (by the copy's name), so an
+    // error a check reports inside a copy can name them (Step 14 C3); and
+    // the copy the checks are inside while they run.
+    std::unordered_map<std::string, std::vector<CloneCall>> clone_call_sites;
+    // Parameter modes as the analysis before the analysis hooks found them,
+    // by definition node: what LSP hover and the record show, since a hook
+    // may erase what made a mode (Own's `drop` keeps its argument).
+    std::unordered_map<uint64_t, std::vector<ifa_bridge::ParamModeAttr>> pre_hook_param_modes;
+    const std::vector<CloneCall> *checking_clone_calls = nullptr;
+    // Checks on what analysis macros wrote: the nodes checks have already
+    // seen (only nodes not among them, and made by a macro, are checked
+    // again).
+    const CheckedNodes *checked_nodes = nullptr;
+
+    void clear() {
+      split_only_lambdas = nullptr;
+      clone_call_sites.clear();
+      pre_hook_param_modes.clear();
+      checking_clone_calls = nullptr;
+      checked_nodes = nullptr;
+    }
+  };
+  EvalContext eval_ctx_;
+
+  // Tracks the Workbench actively expanding or checking a module/program so
+  // macros, hooks, checks, and `comptime` cloned from a cached `#lang`
+  // snapshot always inspect the active session instead of the stale snapshot.
+  class ScopedEvalSession {
+   public:
+    explicit ScopedEvalSession(Workbench *wb) : prev_(s_active_) { s_active_ = wb; }
+    ~ScopedEvalSession() { s_active_ = prev_; }
+    ScopedEvalSession(const ScopedEvalSession &) = delete;
+    ScopedEvalSession &operator=(const ScopedEvalSession &) = delete;
+    static Workbench *current() { return s_active_; }
+
+   private:
+    Workbench *prev_;
+    static inline thread_local Workbench *s_active_ = nullptr;
+  };
+  Workbench *active_session() const {
+    return ScopedEvalSession::current() ? ScopedEvalSession::current()
+                                        : const_cast<Workbench *>(this);
+  }
   bool made_by_language_only(const syntax::SyntaxObj *n) const;
   bool is_language_macro_name(const std::string &name) const;
   void snapshot_builtin_macros();
