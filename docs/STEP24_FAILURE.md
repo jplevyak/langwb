@@ -1300,8 +1300,11 @@ a record was freed twice, or the program didn't build. Not one fault but several
 Copying a closure nothing calls now keeps it, and leaks it: in two of the 227 older cases, 56 and 128 bytes more over three calls,
 where the optimizer used to throw it away.
 
-**FV-94 (open):** with `OWN_FREE=0` only, `copy` of a pair whose field may be a record and is a closure nothing calls crashes: that
-closure is never built, and the type test reads the tag of a null (`P_prim_isinstance`, `cg_emit_llvm.cc`). Freeing, the count keeps it.
+**FV-94 (fixed):** with `OWN_FREE=0` only, `copy` of a pair whose field may be a record and is a closure nothing calls crashed, or never
+ended. Two causes. The analysis drops a closure nothing uses (`remove_unused_closures`), and the type test, left with the record alone,
+read the tag of a null: a type test that may go either way is a use of the closure now (`P_prim_isinstance`,
+`ifa/analysis/fa_prims.cc`), as being beside None already was. And no check looks for closures nothing calls without the frees, so Own
+wrote a `copy` for records only, which called itself for ever: it always asks now (`own_gen`).
 
 `own_stored_random.py --made` writes such fields now. **Left:** leaks, 16 to 56 bytes: a mixed value read out of a mixed value and
 called at once (`copy(&e).f.f(1)`), and closures nothing calls. Also "the closure does not decide which of its two versions this calls",

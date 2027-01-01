@@ -926,6 +926,11 @@ switch (p->prim->index) {
               rtype = type_union(rtype, fa->type_world.false_type);
           }
         }
+        // A test that may go either way reads the object's tag: a closure
+        // nothing calls would be a null there, once it is dropped.
+        if (rtype != fa->type_world.true_type && rtype != fa->type_world.false_type)
+          for (CreationSet *cs1 : thing1->out->sorted)
+            if (cs1->sym == sym_closure) cs1->closure_used = 1;
         update_gen(result, rtype);
         break;
       }

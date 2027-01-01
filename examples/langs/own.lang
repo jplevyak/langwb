@@ -873,8 +873,8 @@ for_syntax own_gen => fn(set, outer) =>
   let inner = own_add_word(outer, own_key(set), " ") in
   cat3(cat3("fn ", own_key(set), "(__v__) { "),
        own_gen_children(own_set_children(set, ""), inner),
-       # (A closure nothing calls isn't in the set, FV-93.)
-       cat3(if (if own_all_records(set) then compile_time_get("own_uncalled") == 0 else false) then own_dispatch(set)
+       # (A closure nothing calls isn't in the set, FV-93. Without the frees no check looks for one.)
+       cat3(if (if own_all_records(set) then (if own_frees(0) then compile_time_get("own_uncalled") == 0 else false) else false) then own_dispatch(set)
             else own_copy_mixed(own_records_of(set), own_copy_other(set)), " }", ""));
 # What isn't a record is shared: a string, or a closure that owns nothing, has one more holder.
 for_syntax own_copy_other => fn(set) =>

@@ -9424,6 +9424,20 @@ mix_hha1|3 4 0 0 |type P = P(a, b); type R = R(f, n); fn mk(n) { |k| k + n } fn 
 mix_hha5|3 4 0 0 |type P = P(a, b); type R = R(f, n); fn mk(n) { |k| k + n } fn mt(n, c) { let g = if c > 0 { |k| k + n } else { |k| k - n }; g } fn wr(f, n) { R(f, n) } fn go(n) { let r5 = R(mk(n + 1), 6); let r4 = R(mk(n), 1); let g = P(mk(n), r4.f).a; println((r5.f)(2)); let z = copy(&P(R(r5.f, 6), r4.f)).a.f; 0 }
 mix_hia1|0 0 |type P = P(a, b); type R = R(f, n); fn mk(n) { |k| k + n } fn pk(f, g, c) { if c > 0 { f } else { g } } fn ap(f, n) { f(n) } fn go(n) { let g = pk(mk(n), copy(&P(R(mk(4), 4), mk(3))).a.f, n - 1); 0 }
 OWN
+# FV-94: a type test is a use of a closure nothing calls, with the frees or without.
+_own24_nofree() {
+  local f="$STG/own24_$1" free got
+  printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
+  for free in 0 1; do
+    got="$(OWN_FREE=$free timeout 60 "$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
+    if [[ "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s24_$1]: OWN_FREE=$free: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  done
+}
+while IFS='|' read -r name want prog; do run_test_async _own24_nofree "test_$name" "$want" "$prog"; done <<'OWN'
+null|3 4 0|type List = Nil | Cons(head, tail); type P = P(a, b); type R = R(f, n); fn mk(n) { @k@ k + n } fn go(n) { let r4 = R(mk(n), 1); let r5 = R(mk(n + 1), 6); r4.f = P(copy(&P(R(r5.f, 6), r4.f)).a.f, mk(n + 3)).a; println((r5.f)(2)); 0 } fn main() { go(0); go(1); 0 }
+merged|0 0|type List = Nil | Cons(head, tail); type P = P(a, b); type R = R(f, n); fn mk(n) { @k@ k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l1 = Cons(@k@ k * 1 + n, Cons(mk(n), Nil)); let l2 = Cons(copy(&P(R(P(nth(&l1, 0), @k@ k * 6 + n).a, 1), mk(n + 1))).a.f, Cons(mk(n), Nil)); 0 } fn main() { go(1); println(0); 0 }
+OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
 # they leak is FV-46's.)
 _own24_prints() {
