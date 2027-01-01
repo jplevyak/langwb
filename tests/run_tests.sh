@@ -11,9 +11,37 @@ FAIL=0
 # are tallied, and failures printed in test order, at the end. Setup steps
 # (writing test inputs) and inline checks run in order in the main shell, so
 # a check started after its inputs are written sees them.
-TEST_JOBS="${LANGWB_TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+TEST_JOBS="${LANGWB_TEST_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 TEST_RESULTS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/langwb_results.XXXXXX")
 trap 'rm -rf "$TEST_RESULTS_DIR"' EXIT
+# Portable `timeout` shim for macOS when GNU coreutils `timeout` is absent.
+if ! command -v timeout >/dev/null 2>&1; then
+  mkdir -p "$TEST_RESULTS_DIR/bin"
+  if command -v gtimeout >/dev/null 2>&1; then
+    ln -s "$(command -v gtimeout)" "$TEST_RESULTS_DIR/bin/timeout"
+  else
+    cat > "$TEST_RESULTS_DIR/bin/timeout" <<'PYSH'
+#!/usr/bin/env python3
+import os, signal, subprocess, sys
+secs = float(sys.argv[1])
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(p.wait(timeout=secs))
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=1)
+    except Exception:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except Exception:
+            pass
+    sys.exit(124)
+PYSH
+    chmod +x "$TEST_RESULTS_DIR/bin/timeout"
+  fi
+  export PATH="$TEST_RESULTS_DIR/bin:$PATH"
+fi
 # Compiled grammar tables (FC-38) go to this run's own directory, not ~/.cache.
 export LANGWB_GRAMMAR_CACHE="$TEST_RESULTS_DIR/grammars"
 # So do compiled meta modules (a language's macros and checks), unless
@@ -5449,9 +5477,14 @@ if [[ "$got4" == "$got1" && "$n4" == "$n1" ]]; then PASS=$((PASS + 1)); else
 for which in META GRAMMAR; do
   PD="$AOT_TMP_DIR/prune_$which"
   mkdir -p "$PD"
-  touch -d '40 days ago' "$PD/old.o"
-  touch -d '2 days ago' "$PD/half.o.tmp.123"
-  touch -d '10 days ago' "$PD/recent.o"
+  python3 -c '
+import os, sys, time
+now = time.time()
+for path, days in ((sys.argv[1], 40), (sys.argv[2], 2), (sys.argv[3], 10)):
+    open(path, "a").close()
+    t = now - days * 86400
+    os.utime(path, (t, t))
+' "$PD/old.o" "$PD/half.o.tmp.123" "$PD/recent.o"
   env "LANGWB_${which}_CACHE=$PD" "$LANGWB" examples/own/tree.own >/dev/null 2>&1 || true
   left="$(ls "$PD" | grep -E '^(old|half|recent)' | tr '\n' ' ')"
   if [[ "$left" == "recent.o " ]]; then PASS=$((PASS + 1)); else
@@ -5596,12 +5629,12 @@ printf 'prim boom_abort c_call "abort" () -> void;\nprim boom_exit c_call "exit"
   > "$AOT_TMP_DIR/run_end/boom.lang"
 printf '#lang boom\nboom_abort(); 1\n' > "$AOT_TMP_DIR/run_end/abort.ml"
 printf '#lang boom\nboom_exit(70); 1\n' > "$AOT_TMP_DIR/run_end/exit.ml"
-for case in "abort|134|langwb: error: the program was killed by signal 6 (Aborted)" \
+for case in "abort|134|langwb: error: the program was killed by signal 6 (" \
             "exit|70|langwb: error: the program exited with status 70"; do
   IFS='|' read -r name want_rc want_out <<<"$case"
   rc=0
   got="$(LANGWB_LANG_PATH="$AOT_TMP_DIR/run_end" "$LANGWB" "$AOT_TMP_DIR/run_end/$name.ml" 2>&1)" || rc=$?
-  if [[ "$rc" == "$want_rc" && "$got" == "$want_out" ]]; then PASS=$((PASS + 1)); else
+  if [[ "$rc" == "$want_rc" && "$got" == "$want_out"* ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [run_end_$name]: rc $rc, got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
@@ -9351,6 +9384,30 @@ got="$(python3 -I tests/own_closure_leaks.py --langwb "$LANGWB" --kinds AB --see
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
+
+# Priority 1 review fixes: bool literal constant/type classification and ScopedView field_const_i64.
+expect_eval p1_bool_const_true 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(a) then (if analysis_constant_bool(a) then syntax_int64(11) else syntax_int64(22)) else syntax_int64(99); chk(true)' 11
+expect_eval p1_bool_const_false 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(a) then (if analysis_constant_bool(a) then syntax_int64(11) else syntax_int64(22)) else syntax_int64(99); chk(false)' 22
+expect_eval p1_bool_not_int64_const 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_int64(a) then syntax_int64(99) else syntax_int64(42); chk(true)' 42
+expect_eval p1_bool_has_type 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_has_type(a, "bool") then (if analysis_has_type(a, "int64") then syntax_int64(99) else syntax_int64(42)) else syntax_int64(88); chk(true)' 42
+expect_eval p1_transfer_bool_not_int64 'prim chk_t transfer => if transfer_argument_is_constant_int64(0) then transfer_result_constant_int64(99) else transfer_result_constant_int64(42); chk_t(true)' 42
+expect_eval p1_scoped_view_field_const 'analysis_macro pick_k => let a = syntax_argument(syntax_form(), 0) in if analysis_field_is_constant_int64(a, "k") != 0 then syntax_int64(analysis_field_constant_int64(a, "k")) else syntax_int64(0); let f = fn(r) => pick_k(r) + r.v in f({ k: 7, v: 1 }) + f({ k: 7, v: 2, w: 3 })' 17
+
+# Priority 2 review fixes: Seq depth guard, Own and/or, Calc fast_pow, float list, lowercase ctor, INT64_MIN, SQLite authorizer.
+expect_error p2_seq_depth_guard 'macro loop_m => syntax_parse("expr", "{ def x = 1; loop_m() }"); loop_m()' 'macro expansion exceeded max depth'
+expect_error p2_own_or_nonbool $'#lang own\nfn main() { if false or 5 { 1 } else { 0 } }' 'must be bool'
+expect_error p2_own_and_nonbool $'#lang own\nfn main() { if true and "hi" { 1 } else { 0 } }' 'must be bool'
+expect_eval p2_own_bool_ok $'#lang own\nfn main() { if (false or true) and (true or false) { 42 } else { 0 } }' 42
+expect_eval p2_calc_qty_pow0 $'#lang calc\nimport "examples/calc/std/units.calc";\n((3 m)^0 + (1 m) / (1 m)).v' '2.0'
+expect_error p2_calc_qty_pow_neg $'#lang calc\nimport "examples/calc/std/units.calc";\n(2 m)^(0 - 1)' "quantity's exponent"
+expect_error p2_float_in_list '[1.5]' 'invalid operand'
+expect_error p2_lower_ctor_pat 'type T = A(x); match A(1) { foo(x) => x }' "'foo' is no constructor"
+expect_eval p2_comptime_int64_min 'comptime((0 - 9223372036854775807) - 1)' '-9223372036854775808'
+p2_db="$AOT_TMP_DIR/p2_ro.db"
+"$LANGWB" explore --record "$p2_db" -e "1 + 2" >/dev/null 2>&1 || true
+p2_qout="$("$LANGWB" explore --query "PRAGMA query_only=0; ATTACH DATABASE '$AOT_TMP_DIR/p2_evil.db' AS x; CREATE TABLE x.t(a INT);" "$p2_db" 2>&1 || true)"
+if [[ "$p2_qout" == *"not authorized"* && ! -e "$AOT_TMP_DIR/p2_evil.db" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [p2_sqlite_ro_authorizer]: got '$p2_qout'" >&2; FAIL=$((FAIL + 1)); fi
 
 wait_for_tests
 

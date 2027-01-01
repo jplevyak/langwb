@@ -1,5 +1,6 @@
 #include "workbench/explore_site.h"
 
+#include <charconv>
 #include <map>
 #include <unordered_map>
 
@@ -33,9 +34,14 @@ std::optional<int64_t> numbered(const std::string &path, const std::string &pref
       path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) {
     return std::nullopt;
   }
-  std::string mid = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
-  if (mid.empty() || mid.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
-  return std::stoll(mid);
+  std::string_view mid(path.data() + prefix.size(), path.size() - prefix.size() - suffix.size());
+  if (mid.empty() || mid.find_first_not_of("0123456789") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  int64_t val = 0;
+  auto [ptr, ec] = std::from_chars(mid.data(), mid.data() + mid.size(), val);
+  if (ec != std::errc() || ptr != mid.data() + mid.size()) return std::nullopt;
+  return val;
 }
 
 std::string data_script(const std::string &name, const std::string &json) {
@@ -82,7 +88,6 @@ std::string ExploreSite::tree_json(int64_t root_occ) {
     std::vector<int64_t> kids;
   };
   std::map<int64_t, Node> nodes;
-  std::unordered_map<int64_t, int64_t> parent;
   db_.each_row(
       "WITH RECURSIVE t(o) AS (SELECT ? UNION ALL SELECT n.occ_id FROM node n JOIN t ON n.parent_occ = t.o) "
       "SELECT n.occ_id, n.parent_occ, n.syntax_id, n.kind, n.symbol, n.text, n.file, n.line, n.col, "
@@ -98,7 +103,6 @@ std::string ExploreSite::tree_json(int64_t root_occ) {
                  ",\"d\":" + r.json(11) + ",\"m\":" + r.json(12) + ",\"sc\":[" +
                  (r.is_null(13) ? "" : r.text(13)) + "]";
         if (occ != root_occ && !r.is_null(1)) {
-          parent[occ] = r.integer(1);
           nodes[r.integer(1)].kids.push_back(occ);
         }
       });

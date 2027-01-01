@@ -573,7 +573,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
     const syntax::SyntaxObj *callee =
         unwrap_ident(node->children[static_cast<size_t>(node->core.fn)]);
     if (callee) {
-      if (const MacroFn *macro_fn = find_call_macro(callee, &lexical_env)) {
+      if (const MacroFn *macro_fn = find_call_macro(callee, &lexical_env, attrs)) {
         syntax::ScopeId intro = scopes.fresh(syntax::ScopeKind::MacroIntro);
         StepRecord step(scopes, phase_, "macro", callee->text, node, intro);
         syntax::SyntaxObj *flipped_in = node->flip_scope(intro);
@@ -750,7 +750,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       amb_stack.back().expanding = alt_i;
       {
         diag::CollectingSink collect;
-        diag::ScopedSink quiet(collect);
+        diag::ScopedSink quiet(collect, /*isolate_error_count=*/true);
         exp = expand_node(alt, grammar, scopes, attrs, depth, max_depth, active_gdef, lexical_env);
         alt_diags[alt_i] = std::move(collect.diags);
       }
@@ -874,7 +874,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
 
       syntax::ScopeId let_scope = scopes.fresh(syntax::ScopeKind::Let);
       out->children[bi] = node->children[bi]->add_scope(let_scope);
-      syntax::BindingEnv<uint64_t> inner_env = lexical_env;
+      syntax::BindingEnv<uint64_t> inner_env(&lexical_env);
       if (const syntax::SyntaxObj *bid = unwrap_ident(out->children[bi])) {
         inner_env.bind(bid->text, bid->scopes, bid->node_id);
       }
@@ -896,7 +896,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       syntax::SyntaxObj *out = copy_except(node, {bi, ri, bodyi});
       syntax::ScopeId rec_scope = scopes.fresh(syntax::ScopeKind::LetRec);
       out->children[bi] = node->children[bi]->add_scope(rec_scope);
-      syntax::BindingEnv<uint64_t> inner_env = lexical_env;
+      syntax::BindingEnv<uint64_t> inner_env(&lexical_env);
       if (const syntax::SyntaxObj *bid = unwrap_ident(out->children[bi])) {
         inner_env.bind(bid->text, bid->scopes, bid->node_id);
       }
@@ -920,7 +920,7 @@ syntax::SyntaxObj *MacroExpander::expand_node(
       syntax::SyntaxObj *out = copy_except(node, {pi, bodyi});
       syntax::ScopeId fn_scope = scopes.fresh(syntax::ScopeKind::Lambda);
       out->children[pi] = node->children[pi]->add_scope(fn_scope);
-      syntax::BindingEnv<uint64_t> inner_env = lexical_env;
+      syntax::BindingEnv<uint64_t> inner_env(&lexical_env);
       std::vector<syntax::SyntaxObj *> pbinders;
       collect_param_binders(out->children[pi], pbinders);
       for (syntax::SyntaxObj *pb : pbinders) {
@@ -948,14 +948,17 @@ syntax::SyntaxObj *MacroExpander::expand_node(
 
     syntax::ScopeId block_scope = scopes.fresh(syntax::ScopeKind::Block);
     std::vector<syntax::SyntaxObj *> partial;
+    std::vector<int> partial_depths;
     partial.reserve(raw_stmts.size());
-    syntax::BindingEnv<uint64_t> inner_env = lexical_env;
+    partial_depths.reserve(raw_stmts.size());
+    syntax::BindingEnv<uint64_t> inner_env(&lexical_env);
     for (syntax::SyntaxObj *s : raw_stmts) {
       syntax::SyntaxObj *scoped = s->add_scope(block_scope);
       // The block's definitions so far are in scope: a call named like a
       // macro but bound by an earlier definition here is not a macro use.
-      syntax::SyntaxObj *head =
-          expand_head(scoped, grammar, scopes, attrs, depth, max_depth, active_gdef, &inner_env);
+      int stmt_depth = depth;
+      syntax::SyntaxObj *head = expand_head(scoped, grammar, scopes, attrs, depth, max_depth,
+                                            active_gdef, &inner_env, &stmt_depth);
       if (!head) return nullptr;
       if (head->core.kind == CoreFormKind::Define && head->core.bind >= 0 &&
           static_cast<size_t>(head->core.bind) < head->children.size()) {
@@ -965,24 +968,27 @@ syntax::SyntaxObj *MacroExpander::expand_node(
         }
       }
       partial.push_back(head);
+      partial_depths.push_back(stmt_depth);
     }
 
     auto *out = node->clone_shallow();
     out->core = parse::CoreRuleMeta{.kind = CoreFormKind::Seq, .inner = -1};
     out->children.reserve(partial.size());
-    for (syntax::SyntaxObj *s : partial) {
+    for (size_t si = 0; si < partial.size(); ++si) {
+      syntax::SyntaxObj *s = partial[si];
+      int stmt_depth = partial_depths[si];
       if (s->core.kind == CoreFormKind::Define && s->core.bind >= 0 && s->core.rhs >= 0 &&
           static_cast<size_t>(s->core.bind) < s->children.size() &&
           static_cast<size_t>(s->core.rhs) < s->children.size()) {
         size_t ri = static_cast<size_t>(s->core.rhs);
         syntax::SyntaxObj *def_out = copy_except(s, {ri});
-        def_out->children[ri] = expand_node(s->children[ri], grammar, scopes, attrs, depth,
+        def_out->children[ri] = expand_node(s->children[ri], grammar, scopes, attrs, stmt_depth,
                                             max_depth, active_gdef, inner_env);
         if (!def_out->children[ri]) return nullptr;
         out->children.push_back(def_out);
       } else {
         syntax::SyntaxObj *exp_s =
-            expand_node(s, grammar, scopes, attrs, depth, max_depth, active_gdef, inner_env);
+            expand_node(s, grammar, scopes, attrs, stmt_depth, max_depth, active_gdef, inner_env);
         if (!exp_s) return nullptr;
         out->children.push_back(exp_s);
       }
@@ -1003,7 +1009,9 @@ syntax::SyntaxObj *MacroExpander::expand_node(
 syntax::SyntaxObj *MacroExpander::expand_head(
     syntax::SyntaxObj *node, const parse::DynamicGrammar &grammar, syntax::ScopeAllocator &scopes,
     const ifa_bridge::AnalysisAttrs *attrs, int depth, int max_depth,
-    parse::GrammarDef *active_gdef, const syntax::BindingEnv<uint64_t> *lexical_env) const {
+    parse::GrammarDef *active_gdef, const syntax::BindingEnv<uint64_t> *lexical_env,
+    int *out_depth) const {
+  if (out_depth) *out_depth = depth;
   if (!node) return nullptr;
   if (depth > max_depth) {
     diag::emitf(diag::Severity::Error, "macro", syntax::range_of(node),
@@ -1016,12 +1024,12 @@ syntax::SyntaxObj *MacroExpander::expand_head(
   // Unwrap PassThrough wrappers (e.g. `stmt -> expr`) so head macros are visible.
   if (node->core.kind == CoreFormKind::PassThrough && node->children.size() == 1) {
     return expand_head(node->children[0], grammar, scopes, attrs, depth, max_depth, active_gdef,
-                       lexical_env);
+                       lexical_env, out_depth);
   }
   if (node->core.kind == CoreFormKind::None && !node->is_terminal && node->children.size() == 1 &&
       !node->children[0]->is_terminal) {
     return expand_head(node->children[0], grammar, scopes, attrs, depth, max_depth, active_gdef,
-                       lexical_env);
+                       lexical_env, out_depth);
   }
 
   // Stop at Define or any non-App core form.
@@ -1052,10 +1060,11 @@ syntax::SyntaxObj *MacroExpander::expand_head(
       return nullptr;
     }
     if (expanded != flipped_in) {
+      if (phase_ == 1) ++analysis_round().rewrites;
       syntax::SyntaxObj *res = step.rewrote(
           expanded->flip_scope(intro)->with_origin(syntax::form_display_name(node), node));
       return expand_head(res, grammar, scopes, attrs, depth + 1, max_depth, active_gdef,
-                         lexical_env);
+                         lexical_env, out_depth);
     }
     step.declined();
   }
@@ -1104,7 +1113,7 @@ syntax::SyntaxObj *MacroExpander::expand_head(
           syntax::SyntaxObj *res =
               step.rewrote(expanded->flip_scope(intro)->with_origin(callee->text, node));
           return expand_head(res, grammar, scopes, attrs, depth + 1, max_depth, active_gdef,
-                             lexical_env);
+                             lexical_env, out_depth);
         }
         step.declined();
       }

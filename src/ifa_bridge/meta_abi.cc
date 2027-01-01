@@ -199,7 +199,14 @@ extern "C" int64_t _CG_stx_ident_like(int64_t h, const char *name) {
 
 extern "C" int64_t _CG_stx_int(int64_t val) {
   if (!g_meta_session || !g_meta_session->macro_ctx) return 0;
-  std::string src = (val < 0) ? ("(0 - " + std::to_string(-val) + ")") : std::to_string(val);
+  std::string src;
+  if (val == INT64_MIN) {
+    src = "((0 - 9223372036854775807) - 1)";
+  } else if (val < 0) {
+    src = "(0 - " + std::to_string(-val) + ")";
+  } else {
+    src = std::to_string(val);
+  }
   auto *stx = g_meta_session->macro_ctx->parse_template("expr", src);
   return g_meta_session->intern(stx);
 }
@@ -868,7 +875,6 @@ extern "C" int64_t _CG_attr_effects_meet(int64_t a, int64_t i, int64_t b, int64_
 // Step 19: the record groups `h`'s value may be (`analysis_value_group_*`),
 // and whether a group's objects may reach another's through fields, one
 // or more (`analysis_group_reaches`).
-namespace langwb::ifa_bridge { bool group_reaches(int from, int to); }
 static const langwb::ifa_bridge::NodeAttr *value_group_attr(int64_t h) {
   if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return nullptr;
   auto *stx = g_meta_session->lookup(h);
@@ -894,7 +900,10 @@ extern "C" int64_t _CG_attr_value_group(int64_t h, int64_t i) {
 }
 extern "C" int64_t _CG_attr_group_reaches(int64_t g, int64_t to) {
   if (syntax_stage_reads_analysis("analysis_group_reaches")) return 0;
-  return langwb::ifa_bridge::group_reaches(static_cast<int>(g), static_cast<int>(to)) ? 1 : 0;
+  if (!g_meta_session || !g_meta_session->macro_ctx || !g_meta_session->macro_ctx->attrs()) return 0;
+  return g_meta_session->macro_ctx->attrs()->group_reaches(static_cast<int>(g), static_cast<int>(to))
+             ? 1
+             : 0;
 }
 static const char *gc_string(const std::string &out);
 extern "C" const char *_CG_attr_value_group_type(int64_t h, int64_t i) {
@@ -1530,7 +1539,9 @@ extern "C" int64_t _CG_attr_contour_is_const_i64(int64_t h, int64_t c) {
   auto *stx = g_meta_session->lookup(h);
   const auto *a = g_meta_session->macro_ctx->attrs()->get_raw(stx ? stx->node_id : 0);
   if (!a || static_cast<size_t>(c) >= a->contours.size()) return 0;
-  return a->contours[static_cast<size_t>(c)].has_const_i64 ? 1 : 0;
+  const auto &ca = a->contours[static_cast<size_t>(c)];
+  if (!ca.has_const_i64 || (ca.type_names.size() == 1 && ca.type_names[0] == "bool")) return 0;
+  return 1;
 }
 
 extern "C" int64_t _CG_attr_contour_const_i64(int64_t h, int64_t c) {
@@ -1884,22 +1895,30 @@ extern "C" int64_t _CG_fa_emit_operator(const char *op) {
   AVar *res = transfer_result();
   bool ok = true;
   for (AVar *x : {a, b}) {
+    bool any = false;
     for (int i = 0; i < x->out->n; ++i) {
-      if (!cs_is_number(x->out->v[i])) {
+      CreationSet *cs = x->out->v[i];
+      if (!cs) continue;
+      any = true;
+      if (!cs_is_number(cs)) {
         if (res) type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, x, x->out, res);
         ok = false;
         break;
       }
     }
+    if (!any) ok = false;
   }
-  if (!ok) return 0;
+  if (!ok || !res) return 0;
   AType *nt = type_num_fold(prim, a->out, b->out);
   if (!nt || !nt->n) return 0;
-  if (a->out->n == 1 && b->out->n == 1 && a->out->v[0]->sym->imm.const_kind &&
+  if (a->out->n == 1 && b->out->n == 1 && a->out->v[0] && b->out->v[0] &&
+      a->out->v[0]->sym && b->out->v[0]->sym && a->out->v[0]->sym->imm.const_kind &&
       b->out->v[0]->sym->imm.const_kind) {
     Immediate imm;
     if (!fold_constant(prim->index, &a->out->v[0]->sym->imm, &b->out->v[0]->sym->imm, &imm)) {
-      Sym *rt = nt->v[0]->sym->type ? nt->v[0]->sym->type : nt->v[0]->sym;
+      Sym *rt = (nt->v[0] && nt->v[0]->sym)
+                    ? (nt->v[0]->sym->type ? nt->v[0]->sym->type : nt->v[0]->sym)
+                    : nullptr;
       // As IFA's own operators do (fa.cc): the constant goes in with
       // `update_in`, which recursion does not split on.
       if (rt == sym_int64 && imm.const_kind == IF1_NUM_KIND_INT) {
@@ -1920,10 +1939,14 @@ extern "C" int64_t _CG_fa_emit_operator(const char *op) {
 extern "C" int64_t _CG_fa_arg_is_number(int64_t idx) {
   AVar *av = transfer_arg(idx);
   if (!av || !av->out || av->out->n == 0) return 0;
+  bool any = false;
   for (int i = 0; i < av->out->n; ++i) {
-    if (!cs_is_number(av->out->v[i])) return 0;
+    CreationSet *cs = av->out->v[i];
+    if (!cs) continue;
+    any = true;
+    if (!cs_is_number(cs)) return 0;
   }
-  return 1;
+  return any ? 1 : 0;
 }
 
 // The result is field `fname` of the records argument `idx` may hold: a
@@ -1952,13 +1975,16 @@ extern "C" int64_t _CG_fa_emit_field(int64_t idx, const char *fname) {
 extern "C" int64_t _CG_fa_arg_is_int64(int64_t idx) {
   AVar *av = transfer_arg(idx);
   if (!av || !av->out || av->out->n == 0) return 0;
+  bool any = false;
   for (int i = 0; i < av->out->n; ++i) {
     CreationSet *cs = av->out->v[i];
-    if (!cs || !cs->sym) return 0;
+    if (!cs) continue;
+    any = true;
+    if (!cs->sym) return 0;
     Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
     if (t->num_kind != IF1_NUM_KIND_INT && cs->sym->num_kind != IF1_NUM_KIND_INT) return 0;
   }
-  return 1;
+  return any ? 1 : 0;
 }
 
 // A type error on argument `idx`: this call cannot take what it may hold.

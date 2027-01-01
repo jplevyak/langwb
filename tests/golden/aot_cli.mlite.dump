@@ -152,19 +152,19 @@ program "" [id=5288 type=int64 const=0]
     false
   end" [id=4654 type=bool]
         expr "c" [id=4656 type=bool]
-        expr "true" [id=4659 type=int64 const=1]
+        expr "true" [id=4659 type=bool const=1]
         expr "do
     println(str_concat("assertion failed: ", msg));
     exit_with(1);
     false
-  end" [id=4662 type=int64 const=0]
+  end" [id=4662 type=bool const=0]
           expr "println(str_concat("assertion failed: ", msg))" [id=4666 type=int64]
               expr "str_concat("assertion failed: ", msg)" [id=4671 type=string]
                   expr ""assertion failed: "" [id=4676 type=string]
                       expr "msg" [id=4681 type=string]
           expr "exit_with(1)" [id=4690 type=void_type]
               expr "1" [id=4695 type=int64 const=1]
-          expr "false" [id=4702 type=int64 const=0]
+          expr "false" [id=4702 type=bool const=0]
     ident "assert" [id=4705 type=__wb_deffn_assert_8]
     ident "assert" [id=4706 type=__wb_deffn_assert_8]
   expr "let val __id__ = 4 in __body__ end" [id=5276 type=int64 const=0]

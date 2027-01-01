@@ -162,7 +162,6 @@ class ScopedParseChoices {
   ScopedParseChoices *prev_;
   std::unordered_set<std::string> seen_;
 };
-ScopedParseChoices *active_parse_choices();
 
 // Compiles a DParser grammar from an in-memory string into relocatable binary
 // tables and parses input strings into a CstNode tree.
@@ -191,9 +190,7 @@ class DynamicGrammar {
 
   // `reserved`: words no regex terminal (an identifier) may match (FL-4).
   bool compile(std::string_view grammar_src, std::vector<std::string> reserved = {});
-  bool is_reserved(std::string_view word) const {
-    return reserved_.count(std::string(word)) != 0;
-  }
+  bool is_reserved(std::string_view word) const { return reserved_.contains(word); }
   void set_rule_meta(std::string prod_name, int rule_index, CoreRuleMeta meta);
   CoreRuleMeta lookup_rule_meta(const std::string &prod_name, int rule_index) const;
   // The text of rule `rule_index` of `prod_name` (its right-hand side and
@@ -216,8 +213,18 @@ class DynamicGrammar {
   BinaryTables *tables_ = nullptr;
   std::unordered_map<std::string, std::vector<CoreRuleMeta>> rule_meta_;
   std::unordered_map<std::string, std::vector<std::string>> rule_text_;
+  struct SvHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view sv) const noexcept {
+      return std::hash<std::string_view>{}(sv);
+    }
+  };
+  struct SvEq {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
+  };
   std::string last_error_;
-  std::unordered_set<std::string> reserved_;
+  std::unordered_set<std::string, SvHash, SvEq> reserved_;
   bool compile_tables(std::string &grammar_src);
   bool load_tables(unsigned char *buf, unsigned int buf_len);
   static int reject_reserved(void *new_ps, void **children, int n_children, int pn_offset,

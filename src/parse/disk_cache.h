@@ -10,6 +10,10 @@ namespace langwb::disk_cache {
 // How long an entry may go unused before a prune removes it.
 inline constexpr int kMaxAgeDays = 30;
 
+// Identity of the running `langwb` binary (size, modification time, inode),
+// shared by on-disk caches to invalidate entries when `langwb` is rebuilt.
+const std::string &binary_identity();
+
 // Marks the entry at `path` used now (its modification time), so a prune
 // keeps it. Best effort.
 void touch(const std::string &path);

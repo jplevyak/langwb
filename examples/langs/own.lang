@@ -73,8 +73,6 @@ for_syntax own_is_app => fn(p) => syntax_production_is(p, "pat_ctor_app");
 for_syntax own_parts => fn(p) => own_unwrap_pats(syntax_children_named(syntax_child(p, 2), "own_pat"));
 for_syntax own_unwrap_pats => fn(l) =>
   if is_nil(l) != 0 then l else cons(syntax_child(head(l), 0), own_unwrap_pats(tail(l)));
-for_syntax own_all_names => fn(ps) =>
-  if is_nil(ps) != 0 then true else if own_is_name(head(ps)) then own_all_names(tail(ps)) else false;
 # Whether pattern `p` names a part of its value.
 for_syntax own_pat_binds => fn(p) =>
   if own_is_name(p) then syntax_text_is(syntax_child(p, 0), "_") == false
@@ -6501,13 +6499,6 @@ for_syntax own_fieldless => fn(ts, any) =>
     if own_is_handle_type(t) then false
     else if analysis_record_field_count(t) == 0 then own_fieldless(own_rest(ts, " "), true)
     else false;
-for_syntax own_reads_fieldless => fn(lam, i, n) =>
-  if i >= n then false
-  else
-    let u = own_capture_at(lam, i) in
-    if (if u == 0 then false else if analysis_function_param_mode(lam, i) == 2 then false
-        else own_fieldless(own_node_set(u, 0, ""), false)) then true
-    else own_reads_fieldless(lam, i + 1, n);
 for_syntax own_lent_captures => fn(lam, i, n) =>
   if i >= n then 0 else (if own_lends_capture(lam, i) then 1 else 0) + own_lent_captures(lam, i + 1, n);
 for_syntax own_is_borrowing_closure => fn(a, moved) =>
@@ -8608,9 +8599,6 @@ for_syntax own_arg_drop => fn(c, i) =>
 for_syntax own_call_lets => fn(c, i) =>
   if i >= syntax_argument_count(c) then ""
   else cat3(cat3("let ", own_arg_name(i), " = "), own_arg_hole(i), cat3("; ", own_call_lets(c, i + 1), ""));
-for_syntax own_call_args => fn(c, i) =>
-  if i >= syntax_argument_count(c) then ""
-  else cat3(if i == 0 then "" else ", ", own_arg_name(i), own_call_args(c, i + 1));
 # (What a macro wrote, as `copy`'s, has its types inside.)
 for_syntax own_arg_typed => fn(a) => if string_length(own_node_set(a, 0, "")) != 0 then a else own_made_typed(a);
 for_syntax own_call_drops => fn(c, i) =>
@@ -8945,8 +8933,8 @@ grammar {
 
 # Prefix and boolean operators, written in Own.
 syntax_rule form not_e(_, $e:expr) => if $e { false } else { true };
-syntax_rule form or_e($a:expr, _, $b:expr) => if $a { true } else { $b };
-syntax_rule form and_e($a:expr, _, $b:expr) => if $a { $b } else { false };
+syntax_rule form or_e($a:expr, _, $b:expr) => if $a { true } else { if $b { true } else { false } };
+syntax_rule form and_e($a:expr, _, $b:expr) => if $a { if $b { true } else { false } } else { false };
 syntax_rule form if1_e(_, $c:expr, $b:block) => if $c { $b } else { 0 };
 syntax_rule form empty_block(_, _) => 0;
 

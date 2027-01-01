@@ -40,8 +40,6 @@ class GrammarDef {
  public:
   void add_rule(std::string prod_name, std::string rhs, std::string modifier = {},
                 CoreRuleMeta core = {});
-  void prepend_rule(std::string prod_name, std::string rhs, std::string modifier = {},
-                    CoreRuleMeta core = {});
   // Records the non-terminals the most recently added rule of `prod_name` names.
   void set_last_rule_refs(std::string_view prod_name, std::vector<NontermRef> refs,
                           NontermRef origin = {});
@@ -60,7 +58,6 @@ class GrammarDef {
 
   std::string render() const;
   std::string cache_key() const;
-  uint64_t content_hash() const;
 
   // Words no identifier may match (`reserve 'if', ...;`, FL-4).
   void add_reserved(std::string word) {
@@ -75,7 +72,7 @@ class GrammarDef {
   const std::vector<ProductionDef> &productions() const { return productions_; }
   bool has_production(std::string_view name) const {
     for (const auto &p : productions_) {
-      if (p.name == name) return true;
+      if (p.name == name && !p.rules.empty()) return true;
     }
     return false;
   }

@@ -197,11 +197,15 @@ syntax::SyntaxObj *rewrite_redirected_calls(
       return out;
     }
   }
-  syntax::SyntaxObj *out = copy_node(node);
-  for (size_t i = 0; i < out->children.size(); ++i) {
-    out->children[i] = rewrite_redirected_calls(out->children[i], redirects);
+  syntax::SyntaxObj *out = nullptr;
+  for (size_t i = 0; i < node->children.size(); ++i) {
+    syntax::SyntaxObj *c = rewrite_redirected_calls(node->children[i], redirects);
+    if (c != node->children[i]) {
+      if (!out) out = copy_node(node);
+      out->children[i] = c;
+    }
   }
-  return out;
+  return out ? out : node;
 }
 
 // Checks whether `node` still contains any identifier referencing `name` whose
@@ -223,7 +227,7 @@ bool has_residual_ref(const syntax::SyntaxObj *node, const std::string &name,
 syntax::SyntaxObj *make_clone_let(const syntax::SyntaxObj *let_tmpl, const std::string &clone_name,
                                   const syntax::ScopeSet &clone_scopes, syntax::SyntaxObj *rhs,
                                   syntax::SyntaxObj *body) {
-  syntax::SyntaxObj *out = let_tmpl->clone();
+  syntax::SyntaxObj *out = copy_node(let_tmpl);
   out->node_id = syntax::SyntaxObj::next_node_id();
   size_t bi = static_cast<size_t>(out->core.bind);
   size_t ri = static_cast<size_t>(out->core.rhs);
@@ -244,7 +248,7 @@ syntax::SyntaxObj *make_clone_define(const syntax::SyntaxObj *def_tmpl,
                                      const std::string &clone_name,
                                      const syntax::ScopeSet &clone_scopes,
                                      syntax::SyntaxObj *rhs) {
-  syntax::SyntaxObj *out = def_tmpl->clone();
+  syntax::SyntaxObj *out = copy_node(def_tmpl);
   out->node_id = syntax::SyntaxObj::next_node_id();
   size_t bi = static_cast<size_t>(out->core.bind);
   size_t ri = static_cast<size_t>(out->core.rhs);
@@ -1079,7 +1083,7 @@ namespace {
 struct QuietStderr {
   int saved_fd = -1;
   diag::CollectingSink collected;  // kept for the record (a probe's reason)
-  diag::ScopedSink scoped{collected};
+  diag::ScopedSink scoped{collected, /*isolate_error_count=*/true};
   QuietStderr() {
     std::fflush(stderr);
     int devnull = ::open("/dev/null", O_WRONLY);
@@ -1742,16 +1746,14 @@ namespace {
 std::unordered_set<uint64_t> functions_to_split(const syntax::SyntaxObj *root,
                                                 const ifa_bridge::AnalysisAttrs &attrs,
                                                 const std::unordered_set<uint64_t> &demands) {
-  // The innermost lambda around each node, and every lambda.
+  // The innermost lambda around each node.
   std::unordered_map<uint64_t, uint64_t> enclosing;
-  std::vector<uint64_t> lambdas;
   auto walk = [&](auto &self, const syntax::SyntaxObj *n, uint64_t lam) -> void {
     if (!n) return;
     if (lam) enclosing[n->node_id] = lam;
     uint64_t inner = lam;
     if (n->core.kind == parse::CoreFormKind::Lambda) {
       inner = n->node_id;
-      lambdas.push_back(inner);
     }
     for (const syntax::SyntaxObj *c : n->children) self(self, c, inner);
   };

@@ -394,7 +394,8 @@ class MacroExpander {
                                  syntax::ScopeAllocator &scopes,
                                  const ifa_bridge::AnalysisAttrs *attrs, int depth, int max_depth,
                                  parse::GrammarDef *active_gdef = nullptr,
-                                 const syntax::BindingEnv<uint64_t> *lexical_env = nullptr) const;
+                                 const syntax::BindingEnv<uint64_t> *lexical_env = nullptr,
+                                 int *out_depth = nullptr) const;
 
   // Helper to extract call arguments from an `args` subtree.
   static std::vector<syntax::SyntaxObj *> collect_call_args(syntax::SyntaxObj *args_node);

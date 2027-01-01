@@ -24,9 +24,15 @@ void StderrSink::emit(Diagnostic d) {
 
 Sink &current_sink() { return g_current ? *g_current : default_sink(); }
 
-ScopedSink::ScopedSink(Sink &sink) : prev_(g_current) { g_current = &sink; }
+ScopedSink::ScopedSink(Sink &sink, bool isolate_error_count)
+    : prev_(g_current), isolate_errors_(isolate_error_count), saved_errors_(g_error_count) {
+  g_current = &sink;
+}
 
-ScopedSink::~ScopedSink() { g_current = prev_; }
+ScopedSink::~ScopedSink() {
+  g_current = prev_;
+  if (isolate_errors_) g_error_count = saved_errors_;
+}
 
 void emit(Diagnostic d) {
   if (d.severity == Severity::Error) ++g_error_count;

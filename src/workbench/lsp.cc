@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,14 +36,24 @@ std::string json_escape(std::string_view s) {
   std::string out;
   out.reserve(s.size() + 2);
   out.push_back('"');
-  for (char c : s) {
+  for (unsigned char c : s) {
     switch (c) {
       case '"': out += "\\\""; break;
       case '\\': out += "\\\\"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
       case '\n': out += "\\n"; break;
       case '\r': out += "\\r"; break;
       case '\t': out += "\\t"; break;
-      default: out.push_back(c); break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof buf, "\\u%04x", c);
+          out += buf;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
     }
   }
   out.push_back('"');
@@ -155,7 +166,8 @@ class JsonParser {
     }
     return false;
   }
-  bool parse_value(JsonValue &out) {
+  bool parse_value(JsonValue &out, int depth = 0) {
+    if (depth > 256) return false;
     skip_ws();
     if (pos_ >= s_.size()) return false;
     char c = s_[pos_];
@@ -171,7 +183,7 @@ class JsonParser {
         std::string key;
         if (!parse_string(key) || !consume(':')) return false;
         JsonValue val;
-        if (!parse_value(val)) return false;
+        if (!parse_value(val, depth + 1)) return false;
         out.obj_val.emplace(std::move(key), std::move(val));
         if (consume(',')) continue;
         return consume('}');
@@ -183,7 +195,7 @@ class JsonParser {
       if (consume(']')) return true;
       while (true) {
         JsonValue val;
-        if (!parse_value(val)) return false;
+        if (!parse_value(val, depth + 1)) return false;
         out.arr_val.push_back(std::move(val));
         if (consume(',')) continue;
         return consume(']');
@@ -237,7 +249,8 @@ class JsonParser {
 };
 
 void write_lsp_message(const std::string &body) {
-  std::fprintf(stdout, "Content-Length: %zu\r\n\r\n%s", body.size(), body.c_str());
+  std::fprintf(stdout, "Content-Length: %zu\r\n\r\n", body.size());
+  if (!body.empty()) std::fwrite(body.data(), 1, body.size(), stdout);
   std::fflush(stdout);
 }
 
@@ -913,8 +926,7 @@ void assert_single_threaded() {
     std::fprintf(stderr, "langwb --lsp: %u threads before fork\n", count);
     std::abort();
   }
-  return;
-#endif
+#else
   FILE *f = std::fopen("/proc/self/status", "r");
   if (!f) return;
   char line[256];
@@ -926,6 +938,7 @@ void assert_single_threaded() {
     }
   }
   std::fclose(f);
+#endif
 }
 #endif
 
@@ -953,7 +966,10 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
     close(fds[0]);
     // The child must not write to the LSP stream.
     int devnull = open("/dev/null", O_WRONLY);
-    if (devnull >= 0) dup2(devnull, STDOUT_FILENO);
+    if (devnull >= 0) {
+      dup2(devnull, STDOUT_FILENO);
+      close(devnull);
+    }
     close(STDIN_FILENO);
     std::string data;
     reserve_evaluation_heap();
@@ -966,6 +982,7 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
     size_t off = 0;
     while (off < data.size()) {
       ssize_t n = write(fds[1], data.data() + off, data.size() - off);
+      if (n < 0 && errno == EINTR) continue;
       if (n <= 0) break;
       off += static_cast<size_t>(n);
     }
@@ -984,7 +1001,7 @@ bool start_worker(Worker *w, const LspOptions &opts, const std::string &uri,
 void stop_worker(Worker *w) {
   if (w->pid > 0) {
     kill(w->pid, SIGKILL);
-    waitpid(w->pid, nullptr, 0);
+    while (waitpid(w->pid, nullptr, 0) < 0 && errno == EINTR) {}
   }
   if (w->fd >= 0) close(w->fd);
   *w = Worker{};
@@ -992,12 +1009,16 @@ void stop_worker(Worker *w) {
 
 // Reads LSP messages from fd 0 without blocking the event loop.
 struct StdinReader {
+  static constexpr size_t kMaxMessageBytes = 64u << 20;  // 64 MiB
   std::string buf;
   bool eof = false;
 
   void fill() {
     char tmp[65536];
-    ssize_t n = read(STDIN_FILENO, tmp, sizeof tmp);
+    ssize_t n;
+    do {
+      n = read(STDIN_FILENO, tmp, sizeof tmp);
+    } while (n < 0 && errno == EINTR);
     if (n <= 0) {
       eof = true;
       return;
@@ -1005,25 +1026,66 @@ struct StdinReader {
     buf.append(tmp, static_cast<size_t>(n));
   }
 
-  bool next(std::string *body) {
-    size_t hdr_end = buf.find("\r\n\r\n");
-    size_t sep = 4;
-    if (hdr_end == std::string::npos) {
-      hdr_end = buf.find("\n\n");
-      sep = 2;
-      if (hdr_end == std::string::npos) return false;
+  static bool iequals_prefix(std::string_view s, std::string_view prefix) {
+    if (s.size() < prefix.size()) return false;
+    for (size_t i = 0; i < prefix.size(); ++i) {
+      if (std::tolower(static_cast<unsigned char>(s[i])) !=
+          std::tolower(static_cast<unsigned char>(prefix[i]))) {
+        return false;
+      }
     }
-    size_t len = 0;
-    size_t cl = buf.find("Content-Length:");
-    if (cl == std::string::npos || cl > hdr_end) {
-      buf.erase(0, hdr_end + sep);
-      return false;
-    }
-    len = static_cast<size_t>(std::strtoull(buf.c_str() + cl + 15, nullptr, 10));
-    if (buf.size() < hdr_end + sep + len) return false;
-    *body = buf.substr(hdr_end + sep, len);
-    buf.erase(0, hdr_end + sep + len);
     return true;
+  }
+
+  bool next(std::string *body) {
+    while (true) {
+      size_t crlf = buf.find("\r\n\r\n");
+      size_t lf = buf.find("\n\n");
+      size_t hdr_end = std::string::npos;
+      size_t sep = 0;
+      if (crlf != std::string::npos && (lf == std::string::npos || crlf < lf)) {
+        hdr_end = crlf;
+        sep = 4;
+      } else if (lf != std::string::npos) {
+        hdr_end = lf;
+        sep = 2;
+      } else {
+        return false;
+      }
+      // Scan header lines for case-insensitive `Content-Length:`.
+      std::string_view hdr(buf.data(), hdr_end);
+      bool found_len = false;
+      size_t len = 0;
+      size_t pos = 0;
+      while (pos < hdr.size()) {
+        size_t eol = hdr.find('\n', pos);
+        std::string_view line =
+            (eol == std::string_view::npos) ? hdr.substr(pos) : hdr.substr(pos, eol - pos);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        pos = (eol == std::string_view::npos) ? hdr.size() : eol + 1;
+        if (iequals_prefix(line, "Content-Length:")) {
+          std::string_view v = line.substr(15);
+          while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.remove_prefix(1);
+          while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) v.remove_suffix(1);
+          size_t parsed = 0;
+          auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), parsed);
+          if (ec == std::errc() && ptr == v.data() + v.size() && parsed <= kMaxMessageBytes) {
+            len = parsed;
+            found_len = true;
+          }
+          break;
+        }
+      }
+      size_t body_start = hdr_end + sep;
+      if (!found_len) {
+        buf.erase(0, body_start);
+        continue;
+      }
+      if (buf.size() - body_start < len) return false;
+      *body = buf.substr(body_start, len);
+      buf.erase(0, body_start + len);
+      return true;
+    }
   }
 };
 
@@ -1089,7 +1151,7 @@ int run_lsp_server(const LspOptions &opts) {
                 std::to_string(lsp_timeout_ms()) + " ms";
     } else {
       int status = 0;
-      waitpid(worker.pid, &status, 0);
+      while (waitpid(worker.pid, &status, 0) < 0 && errno == EINTR) {}
       worker.pid = -1;
       close(worker.fd);
       std::string out = std::move(worker.out);
@@ -1138,15 +1200,23 @@ int run_lsp_server(const LspOptions &opts) {
     } else if (method == "exit") {
       return shutdown_requested ? 0 : 1;
     } else if (method == "textDocument/didOpen" || method == "textDocument/didChange") {
+      bool have_text = false;
       std::string text;
       if (method == "textDocument/didOpen") {
-        if (td && td->get("text")) text = td->get("text")->as_string();
+        if (td && td->get("text")) {
+          text = td->get("text")->as_string();
+          have_text = true;
+        }
       } else {
         const JsonValue *cc = params ? params->get("contentChanges") : nullptr;
         if (cc && cc->kind == JsonValue::Kind::Array && !cc->arr_val.empty()) {
-          if (const JsonValue *t = cc->arr_val.back().get("text")) text = t->as_string();
+          if (const JsonValue *t = cc->arr_val.back().get("text")) {
+            text = t->as_string();
+            have_text = true;
+          }
         }
       }
+      if (!have_text) return -1;
       docs[uri] = text;
       // A newer version cancels the evaluation of an older one.
       if (worker.pid > 0 && worker.uri == uri) stop_worker(&worker);
@@ -1156,6 +1226,11 @@ int run_lsp_server(const LspOptions &opts) {
       inspected.erase(uri);
       pending.erase(std::remove(pending.begin(), pending.end(), uri), pending.end());
       if (worker.pid > 0 && worker.uri == uri) stop_worker(&worker);
+      if (!uri.empty()) {
+        write_lsp_message("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\","
+                          "\"params\":{\"uri\":" +
+                          json_escape(uri) + ",\"diagnostics\":[]}}");
+      }
       flush_deferred();
     } else if ((method == "textDocument/hover" || method == "textDocument/definition") && has_id) {
       // Answered once the document's latest version has been evaluated.
@@ -1208,13 +1283,16 @@ int run_lsp_server(const LspOptions &opts) {
       if (errno == EINTR) continue;
       break;
     }
-    if (r == 0 && worker.pid > 0) {
+    if ((r == 0 || now_ms() >= worker.deadline_ms) && worker.pid > 0) {
       finish_worker(/*timed_out=*/true);
       continue;
     }
     if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
       char tmp[65536];
-      ssize_t n = read(worker.fd, tmp, sizeof tmp);
+      ssize_t n;
+      do {
+        n = read(worker.fd, tmp, sizeof tmp);
+      } while (n < 0 && errno == EINTR);
       if (n > 0) {
         worker.out.append(tmp, static_cast<size_t>(n));
       } else {

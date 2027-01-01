@@ -337,7 +337,7 @@ struct MatchPattern {
       return true;
     }
     // `C(p, …)` or `C()`
-    if (!is_ctor(tok) && is_bool(tok)) return fail(first, "'" + tok + "' is no constructor");
+    if (!is_ctor(tok)) return fail(first, "'" + tok + "' is no constructor");
     auto sub = kids.size() == 4 ? parts(kids[2], "match_pat") : std::vector<syntax::SyntaxObj *>{};
     std::string test = "__wb_is_variant(" + path + ", \"" + tok + "\", " + std::to_string(sub.size());
     if (!sub.empty()) test += ", " + quoted(shown(pat));
@@ -450,15 +450,15 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       for_syntax_defs_(parent.for_syntax_defs_),
       syntax_exts_(parent.syntax_exts_),
       static_checks_(parent.static_checks_),
+      lang_macro_names_(parent.lang_macro_names_),
+      builtin_macro_names_(parent.builtin_macro_names_),
+      lang_prim_names_(parent.lang_prim_names_),
       decl_scope_(parent.decl_scope_),
       lang_scope_(parent.lang_scope_),
       cur_file_(parent.cur_file_),
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
-      lang_macro_names_(parent.lang_macro_names_),
-      lang_prim_names_(parent.lang_prim_names_),
-      builtin_macro_names_(parent.builtin_macro_names_),
       lang_hook_regs_(parent.lang_hook_regs_),
       iface_(parent.iface_),
       program_decl_grammar_(parent.program_decl_grammar_),
@@ -2810,16 +2810,6 @@ void Workbench::init_builtin_prims() {
                   prim_emit_result(pn, es, make_abstract_type(sym_int64));
                 }
               },
-          .emit_c =
-              [](FILE *fp, PNode *pn, Fun * /*f*/) {
-                if (pn->lvals.n > 0 && pn->lvals[0]->live) {
-                  std::fprintf(fp, "%s = (%s < %s ? %s : (%s > %s ? %s : %s));\n",
-                               pn->lvals[0]->cg_string, pn->rvals[2]->cg_string,
-                               pn->rvals[3]->cg_string, pn->rvals[3]->cg_string,
-                               pn->rvals[2]->cg_string, pn->rvals[4]->cg_string,
-                               pn->rvals[4]->cg_string, pn->rvals[2]->cg_string);
-                }
-              },
           .emit_llvm =
               [](PNode *pn, Fun * /*f*/) {
                 llvm::Value *x = llvm_emit_get_var(pn->rvals[2]);
@@ -2923,6 +2913,22 @@ void Workbench::init_builtin_prims() {
           .transfer =
               [](PNode *pn, EntrySet *es) {
                 prim_emit_result(pn, es, make_abstract_type(wb_list_type_sym()));
+              },
+          .check =
+              [](PNode *pn, EntrySet *es) {
+                if (AVar *av = prim_arg_avar(pn, es, 0); av && av->out) {
+                  for (CreationSet *cs : *av->out) {
+                    if (!cs || !cs->sym) continue;
+                    Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
+                    if (t == sym_float64 || t == sym_float32 ||
+                        t->num_kind == IF1_NUM_KIND_FLOAT) {
+                      if (AVar *res = prim_result_avar(pn, es)) {
+                        type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out, res);
+                      }
+                      return;
+                    }
+                  }
+                }
               },
           .emit_llvm =
               [](PNode *pn, Fun * /*f*/) {
@@ -3511,6 +3517,9 @@ void Workbench::init_builtin_prims() {
       return nullptr;
     }
     ++stats_->comptime_evals;
+    if (val == INT64_MIN) {
+      return ctx.parse_template("expr", "((0 - 9223372036854775807) - 1)");
+    }
     if (val < 0) {
       return ctx.parse_template("expr", "(0 - " + std::to_string(-val) + ")");
     }
@@ -4942,19 +4951,28 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
   for (auto &a : args) argv.push_back(a.data());
   argv.push_back(nullptr);
 
+  GC_atfork_prepare();
   pid_t pid = ::fork();
   if (pid < 0) {
+    GC_atfork_parent();
     diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "fork() failed invoking clang\n");
     std::filesystem::remove(ll_path);
     return false;
   }
   if (pid == 0) {
+    GC_atfork_child();
     ::execvp(clang.c_str(), argv.data());
-    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "failed to exec %s\n", clang.c_str());
+    const char msg[] = "langwb: failed to exec clang\n";
+    (void)::write(STDERR_FILENO, msg, sizeof(msg) - 1);
     _exit(127);
   }
+  GC_atfork_parent();
   int status = 0;
-  bool ok = (::waitpid(pid, &status, 0) == pid) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
+  pid_t waited = -1;
+  do {
+    waited = ::waitpid(pid, &status, 0);
+  } while (waited < 0 && errno == EINTR);
+  bool ok = (waited == pid) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
   std::filesystem::remove(ll_path);
   return ok;
 }

@@ -25,3 +25,4 @@ compile_commands.json
 
 # Generated: src/explore/site/*.inc (Makefile)
 src/explore/site/*.inc
+*.explore.db

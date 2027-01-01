@@ -14,9 +14,6 @@
 #include <cstring>
 #include <string>
 #include <unordered_set>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 extern "C" {
 #include "d.h"
@@ -526,7 +523,7 @@ int DynamicGrammar::reject_reserved(void *, void **children, int n_children, int
 }
 
 bool DynamicGrammar::compile(std::string_view grammar_src, std::vector<std::string> reserved) {
-  reserved_ = std::unordered_set<std::string>(reserved.begin(), reserved.end());
+  reserved_ = decltype(reserved_)(reserved.begin(), reserved.end());
   if (tables_) {
     free_BinaryTables(tables_);
     tables_ = nullptr;
@@ -585,39 +582,17 @@ const std::string &grammar_cache_dir() {
   return dir;
 }
 
-const std::string &binary_identity() {
-  static const std::string id = [] {
-#ifdef __APPLE__
-    char exe[4096];
-    uint32_t exe_size = sizeof(exe);
-    if (_NSGetExecutablePath(exe, &exe_size) != 0) return std::string();
-#else
-    const char *exe = "/proc/self/exe";
-#endif
-    struct stat st;
-    if (::stat(exe, &st) != 0) return std::string();
-#ifdef __APPLE__
-    const struct timespec &mtime = st.st_mtimespec;
-#else
-    const struct timespec &mtime = st.st_mtim;
-#endif
-    return std::to_string(st.st_size) + ":" + std::to_string(mtime.tv_sec) + "." +
-           std::to_string(mtime.tv_nsec);
-  }();
-  return id;
-}
-
 // The cache file's key: the binary, then the grammar text.
 constexpr std::string_view kKeyHeader = "langwb-grammar-tables 1\n";
 std::string table_key(const std::string &grammar) {
-  return std::string(kKeyHeader) + binary_identity() + "\n" + grammar;
+  return std::string(kKeyHeader) + disk_cache::binary_identity() + "\n" + grammar;
 }
 
 // Named by the grammar alone: a rebuilt `langwb` overwrites its tables for
 // the same grammar rather than adding a file.
 std::string table_path(const std::string &key) {
   std::string_view grammar = key;
-  grammar.remove_prefix(kKeyHeader.size() + binary_identity().size() + 1);
+  grammar.remove_prefix(kKeyHeader.size() + disk_cache::binary_identity().size() + 1);
   char name[32];
   std::snprintf(name, sizeof name, "/%016llx.dpt", static_cast<unsigned long long>(fnv1a(grammar)));
   return grammar_cache_dir() + name;
@@ -625,7 +600,7 @@ std::string table_path(const std::string &key) {
 
 // The tables for `key`, or empty.
 std::string read_cached_tables(const std::string &key) {
-  if (grammar_cache_dir().empty() || binary_identity().empty()) return {};
+  if (grammar_cache_dir().empty() || disk_cache::binary_identity().empty()) return {};
   FILE *f = std::fopen(table_path(key).c_str(), "rb");
   if (!f) return {};
   std::string data;
@@ -637,13 +612,13 @@ std::string read_cached_tables(const std::string &key) {
   if (data.size() < 8) return {};
   uint64_t klen = 0;
   std::memcpy(&klen, data.data(), 8);
-  if (data.size() < 8 + klen || data.compare(8, klen, key) != 0) return {};
+  if (klen > data.size() - 8 || data.compare(8, static_cast<size_t>(klen), key) != 0) return {};
   disk_cache::touch(table_path(key));
-  return data.substr(8 + klen);
+  return data.substr(8 + static_cast<size_t>(klen));
 }
 
 void write_cached_tables(const std::string &key, const unsigned char *tables, unsigned int len) {
-  if (grammar_cache_dir().empty() || binary_identity().empty()) return;
+  if (grammar_cache_dir().empty() || disk_cache::binary_identity().empty()) return;
   std::string path = table_path(key);
   std::string tmp = path + ".tmp." + std::to_string(::getpid());
   FILE *f = std::fopen(tmp.c_str(), "wb");
@@ -972,6 +947,5 @@ void ScopedParseChoices::add(ParseChoice c) {
                     "-" + std::to_string(c.end_line) + ":" + std::to_string(c.end_col);
   if (seen_.insert(key).second) choices.push_back(std::move(c));
 }
-ScopedParseChoices *active_parse_choices() { return g_parse_choices; }
 
 }  // namespace langwb::parse

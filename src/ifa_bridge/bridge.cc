@@ -10,12 +10,10 @@
 #include <csetjmp>
 #include <chrono>
 #include <map>
-#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <regex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -1000,7 +998,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       out.binder_depth[binder] = lambda_depth;
       out.note_bound(binder);
       if (node->core.is_const) out.const_binders.insert(binder);
-      ResolveEnv inner = env;
+      ResolveEnv inner(&env);
       inner.bind(binder->text, binder->scopes, binder);
       return resolve_node(node->children[static_cast<size_t>(node->core.body)], inner, prims, out,
                           lambda_depth);
@@ -1020,7 +1018,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       if (unwrap_lambda_node(node->children[static_cast<size_t>(node->core.rhs)])) {
         out.def_fn_binders.insert(binder);
       }
-      ResolveEnv inner = env;
+      ResolveEnv inner(&env);
       inner.bind(binder->text, binder->scopes, binder);
       bool rhs_ok = resolve_node(node->children[static_cast<size_t>(node->core.rhs)], inner, prims,
                                  out, lambda_depth);
@@ -1034,7 +1032,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
       }
       std::vector<const syntax::SyntaxObj *> params;
       collect_params(node->children[static_cast<size_t>(node->core.bind)], params);
-      ResolveEnv inner = env;
+      ResolveEnv inner(&env);
       for (const syntax::SyntaxObj *p : params) {
         out.binder_depth[p] = lambda_depth + 1;
         out.note_bound(p);
@@ -1193,7 +1191,7 @@ bool resolve_node(const syntax::SyntaxObj *node, const ResolveEnv &env, const Pr
         size_t n = g_ended_lets.size();
         ~EndedLetsScope() { g_ended_lets.resize(n); }
       } ended_lets_scope;
-      ResolveEnv inner = env;
+      ResolveEnv inner(&env);
       for (const syntax::SyntaxObj *s : stmts) {
         const syntax::SyntaxObj *u = s;
         while (u && u->core.kind == CoreFormKind::PassThrough && u->children.size() == 1) {
@@ -1641,7 +1639,7 @@ Sym *lower_lambda(const syntax::SyntaxObj *node, Code **enclosing_code, const En
   fn->ret->nesting_depth = LOCALLY_NESTED;
   fn->ret->in = fn;
 
-  Env inner = env;
+  Env inner(&env);
   std::vector<Sym *> closure_args;
   closure_args.reserve(1 + captures.size() + param_nodes.size());
   closure_args.push_back(fn);
@@ -2229,7 +2227,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           lctx.fn_arity[bound] = ait->second;
         }
       }
-      Env inner = env;
+      Env inner(&env);
       inner.bind(binder->text, binder->scopes, bound);
       note_binder(lctx, binder, bound);
       return record(
@@ -2242,7 +2240,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
       if (!binder) return nullptr;
       const syntax::SyntaxObj *rhs_node = node->children[static_cast<size_t>(node->core.rhs)];
       const syntax::SyntaxObj *lam_node = unwrap_lambda_node(rhs_node);
-      Env inner = env;
+      Env inner(&env);
       if (lam_node) {
         std::string fn_name =
             "__wb_recfn_" + binder->text + "_" + std::to_string(++lctx.anon_counter);
@@ -2290,7 +2288,7 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
 
       // Pass 1: pre-allocate all `Define` symbols (functions and locals) so
       // mutual recursion and forward references resolve cleanly.
-      Env inner = env;
+      Env inner(&env);
       struct DefSlot {
         const syntax::SyntaxObj *def_node = nullptr;
         const syntax::SyntaxObj *lam_node = nullptr;
@@ -2775,10 +2773,15 @@ void compute_purity(FA *fa) {
         if (pn->rvals.n < 2 || !pn->rvals[1]) continue;
         const auto &mine = reach_of(f);
         object_avars(f, pn->rvals[1], [&](CreationSet *cs) {
-          bool own = !cs->defs.n ? false : true;
+          bool own = false;
           for (AVar *d : cs->defs) {
-            auto *es = d ? static_cast<EntrySet *>(d->contour) : nullptr;
-            if (!es || !es->fun || !mine.count(es->fun)) own = false;
+            if (!d) continue;
+            own = true;
+            EntrySet *es = d->contour_is_entry_set ? static_cast<EntrySet *>(d->contour) : nullptr;
+            if (!es || !es->fun || !mine.count(es->fun)) {
+              own = false;
+              break;
+            }
           }
           if (!own) {
             stored_from_outside.insert(cs);
@@ -3037,22 +3040,6 @@ static bool is_record_cs(CreationSet *cs) { return cs && cs->sym && cs->sym->typ
 // (`analysis_group_reaches`).
 std::unordered_map<int, std::set<int>> g_group_holds;
 
-bool group_reaches_in(int from, int to) {
-  std::vector<int> todo{from};
-  std::set<int> seen{from};
-  while (!todo.empty()) {
-    int g = todo.back();
-    todo.pop_back();
-    auto it = g_group_holds.find(g);
-    if (it == g_group_holds.end()) continue;
-    for (int x : it->second) {
-      if (x == to) return true;
-      if (seen.insert(x).second) todo.push_back(x);
-    }
-  }
-  return false;
-}
-
 void compute_unwritten(FA *fa) {
   g_cs_write.clear();
   g_cs_written_deep.clear();
@@ -3290,7 +3277,6 @@ int64_t const_id(Sym *s) {
 }
 }  // namespace
 
-bool group_reaches(int from, int to) { return group_reaches_in(from, to); }
 // Step 17 M5: `transfer_result_lends(k, mutable)`: the call's result is
 // argument `k`, lent.
 void note_result_lends(PNode *pn, int k, int how) {
@@ -3503,7 +3489,15 @@ bool RangeWorld::merge(IntRange &cur, IntRange r, int &visits) {
   if (widen) {
     r = cur.join(r);
     if (r == cur) return false;
-    if (++visits > 3 && !cur.empty()) r = toward(cur, r);
+    if (++visits > 3 && !cur.empty()) {
+      if (visits > 16) {
+        if (r.lo < cur.lo) r.lo = INT64_MIN;
+        if (r.hi > cur.hi) r.hi = INT64_MAX;
+        r = r.norm();
+      } else {
+        r = toward(cur, r);
+      }
+    }
   } else {
     r = r.meet(cur);
     if (r == cur) return false;
@@ -3597,7 +3591,15 @@ struct RangePass {
     if (w->widen) {
       r = cur.join(r);
       if (r == cur) return;
-      if (merge && ++visits[v] > 3 && !cur.empty()) r = w->toward(cur, r);
+      if (merge && ++visits[v] > 3 && !cur.empty()) {
+        if (visits[v] > 16) {
+          if (r.lo < cur.lo) r.lo = INT64_MIN;
+          if (r.hi > cur.hi) r.hi = INT64_MAX;
+          r = r.norm();
+        } else {
+          r = w->toward(cur, r);
+        }
+      }
     } else {
       r = r.meet(cur);
       if (r == cur) return;
@@ -3901,10 +3903,13 @@ struct RangePass {
 };
 
 bool new_made(CreationSet *cs) {
-  if (!cs->defs.n) return false;
-  for (AVar *d : cs->defs)
-    if (!d || !d->var || !d->var->def || !d->var->def->prim || d->var->def->prim->index != P_prim_new) return false;
-  return true;
+  bool any = false;
+  for (AVar *d : cs->defs) {
+    if (!d) continue;
+    any = true;
+    if (!d->var || !d->var->def || !d->var->def->prim || d->var->def->prim->index != P_prim_new) return false;
+  }
+  return any;
 }
 
 struct RangeAnalysis {
@@ -4254,7 +4259,8 @@ void compute_param_modes_in(FA *fa, bool live_only) {
   // it out by `r.f` is a copy, not a move (FV-91). (By `match`, it moves.)
   std::function<bool(AType *, std::set<CreationSet *> &)> owns_none = [&](AType *t, std::set<CreationSet *> &seen) {
     for (CreationSet *cs : *t) {
-      if (!cs || !cs->sym) return false;
+      if (!cs) continue;
+      if (!cs->sym) return false;
       if (cs->sym->type_kind == Type_RECORD) return false;
       if (cs->sym != sym_closure || !seen.insert(cs).second) continue;
       for (int i = 1; i < cs->vars.n; ++i)
@@ -4448,7 +4454,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
         if (pn->prim) {
           const int idx = pn->prim->index;
           if (idx == P_prim_new || idx == P_prim_make) {
-            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true});
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true, 0, 0, {}});
             continue;
           }
           if (idx == P_prim_period || idx == P_prim_index_object) {
@@ -4561,7 +4567,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
           }
           // A copy (`transfer_result_copy`) is a new value.
           if (result_is_copy(pn)) {
-            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true});
+            if (pn->lvals.n && pn->lvals[0]) add(pn->lvals[0], Deriv{0, 0, true, 0, 0, {}});
             continue;
           }
           // Any other primitive (`own_ref`, `own_mut`, arithmetic, ...): its
@@ -4575,7 +4581,7 @@ void compute_param_modes_in(FA *fa, bool live_only) {
         }
         // A call of a function: each callee contour's modes, by position.
         Var *res = pn->lvals.n ? pn->lvals[0] : nullptr;
-        if (res) add(res, Deriv{0, 0, true});  // a result is the caller's to own
+        if (res) add(res, Deriv{0, 0, true, 0, 0, {}});  // a result is the caller's to own
         // FO-40: a closure made here holds its captures, as a new object
         // holds its fields: returning or storing it keeps them. Only the
         // lowering of a capturing lambda marks a send Partial_OK (the
@@ -4834,22 +4840,56 @@ void add_function_param_modes(NodeAttr &attr, const syntax::SyntaxObj *fn_at) {
   }
 }
 
-NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields = nullptr) {
+struct SymOccurrence {
+  Var *var;
+  PNode *pn;
+  Fun *fun;
+  bool is_def;
+};
+using SymIndex = std::unordered_map<Sym *, std::vector<SymOccurrence>>;
+
+SymIndex build_sym_index(FA *fa) {
+  SymIndex idx;
+  if (!fa) return idx;
+  for (Fun *f : fa->funs) {
+    if (!f) continue;
+    for (PNode *pn : f->fa_all_PNodes) {
+      if (!pn) continue;
+      for (int i = 0; i < pn->lvals.n; ++i) {
+        if (pn->lvals[i] && pn->lvals[i]->sym) {
+          idx[pn->lvals[i]->sym].push_back({pn->lvals[i], pn, f, true});
+        }
+      }
+      for (int i = 0; i < pn->rvals.n; ++i) {
+        if (pn->rvals[i] && pn->rvals[i]->sym) {
+          idx[pn->rvals[i]->sym].push_back({pn->rvals[i], pn, f, false});
+        }
+      }
+    }
+  }
+  return idx;
+}
+
+NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields = nullptr,
+                          const SymIndex *sym_idx = nullptr) {
   NodeAttr attr;
   if (!s) return attr;
   attr.analyzed = true;
 
   if (s->is_constant && s->imm.const_kind == IF1_NUM_KIND_INT) {
+    bool is_bool = (s->type == sym_bool);
+    int64_t val = is_bool ? (s->imm.v_bool ? 1 : 0) : s->imm.v_int64;
+    std::string tname = is_bool ? "bool" : "int64";
     attr.is_monomorphic = true;
     attr.has_const_i64 = true;
-    attr.const_i64 = s->imm.v_int64;
-    attr.type_names.push_back("int64");
+    attr.const_i64 = val;
+    attr.type_names.push_back(tname);
     attr.contour_count = 1;
     ContourAttr ca;
     ca.is_monomorphic = true;
     ca.has_const_i64 = true;
-    ca.const_i64 = s->imm.v_int64;
-    ca.type_names.push_back("int64");
+    ca.const_i64 = val;
+    ca.type_names.push_back(std::move(tname));
     attr.contours.push_back(std::move(ca));
     return attr;
   }
@@ -5087,7 +5127,13 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
         note_f(fstate, common_f, fc, f);
       }
       int64_t c = 0;
-      if (try_get_const_i64(av, &c)) {
+      bool bval = false;
+      bool has_int_or_bool = try_get_const_i64(av, &c);
+      if (!has_int_or_bool && try_get_const_bool(av, &bval)) {
+        c = bval ? 1 : 0;
+        has_int_or_bool = true;
+      }
+      if (has_int_or_bool) {
         if (!ca.has_const) {
           ca.const_val = c;
           ca.has_const = true;
@@ -5164,18 +5210,27 @@ NodeAttr extract_sym_attr(Sym *s, Fun *top, const RecordFieldMap *record_fields 
 
   // Search across all Funs (so attributes inside closures are also captured).
   std::vector<std::pair<PNode *, Fun *>> def_pnodes;  // Step 18 W1
-  for (Fun *f : pdb->fa->funs) {
-    if (!f) continue;
-    for (PNode *pn : f->fa_all_PNodes) {
-      if (!pn) continue;
-      for (int i = 0; i < pn->lvals.n; ++i) {
-        if (pn->lvals[i] && pn->lvals[i]->sym == s) {
-          inspect_var(pn->lvals[i], f);
-          def_pnodes.push_back({pn, f});
-        }
+  if (sym_idx) {
+    if (auto it = sym_idx->find(s); it != sym_idx->end()) {
+      for (const SymOccurrence &occ : it->second) {
+        inspect_var(occ.var, occ.fun);
+        if (occ.is_def) def_pnodes.push_back({occ.pn, occ.fun});
       }
-      for (int i = 0; i < pn->rvals.n; ++i) {
-        if (pn->rvals[i] && pn->rvals[i]->sym == s) inspect_var(pn->rvals[i], f);
+    }
+  } else {
+    for (Fun *f : pdb->fa->funs) {
+      if (!f) continue;
+      for (PNode *pn : f->fa_all_PNodes) {
+        if (!pn) continue;
+        for (int i = 0; i < pn->lvals.n; ++i) {
+          if (pn->lvals[i] && pn->lvals[i]->sym == s) {
+            inspect_var(pn->lvals[i], f);
+            def_pnodes.push_back({pn, f});
+          }
+        }
+        for (int i = 0; i < pn->rvals.n; ++i) {
+          if (pn->rvals[i] && pn->rvals[i]->sym == s) inspect_var(pn->rvals[i], f);
+        }
       }
     }
   }
@@ -5541,14 +5596,18 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                   if (pn->rvals.n >= 4 && pn->rvals[2] && pn->rvals[3]) {
                     AVar *av = make_AVar(pn->rvals[2], es);
                     int64_t id = const_id(pn->rvals[3]->sym);
-                    bool any = false, all = true;
+                    bool any = false, all = true, seen_any = false;
                     if (av && av->out && av->out->n) {
                       for (CreationSet *cs : *av->out) {
+                        if (!cs) continue;
+                        seen_any = true;
                         if (closure_test_holds(id, cs)) any = true;
                         else all = false;
                       }
-                      if (all) t = pdb->fa->type_world.true_type;
-                      else if (!any) t = pdb->fa->type_world.false_type;
+                      if (seen_any) {
+                        if (all) t = pdb->fa->type_world.true_type;
+                        else if (!any) t = pdb->fa->type_world.false_type;
+                      }
                     } else if (av) {
                       // (Not known yet: this runs again once it is. "Either"
                       // would reach a branch where `v` turns out to be none.)
@@ -5758,6 +5817,8 @@ void emit_raw(const std::string &str) {
 // Printer functions already emitted into the current module, by record type.
 llvm::Module *g_printer_module = nullptr;
 std::unordered_map<Sym *, llvm::Function *> g_record_printers;
+IF1 *g_wb_list_type_if1 = nullptr;
+Sym *g_wb_list_type_sym = nullptr;
 }  // namespace
 
 // `void _wb_print_<id>(ptr)` for record type `ty`, emitted once per module. It
@@ -6026,10 +6087,43 @@ IFAAST *WbAST::copy_node(ASTCopyContext * /*context*/) {
 }
 
 std::string display_names_in(std::string text) {
-  static const std::regex named("__wb_(?:deffn|recfn)_([A-Za-z0-9_]*?)_[0-9]+");
-  static const std::regex fn("__wb_fn_[0-9]+");
-  text = std::regex_replace(text, named, "$1");
-  return std::regex_replace(text, fn, "function");
+  if (text.find("__wb_") == std::string::npos) return text;
+  auto is_ident = [](unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+  };
+  auto is_digit = [](unsigned char c) { return c >= '0' && c <= '9'; };
+  std::string out;
+  out.reserve(text.size());
+  size_t i = 0;
+  const size_t n = text.size();
+  while (i < n) {
+    if (text.compare(i, 11, "__wb_deffn_") == 0 || text.compare(i, 11, "__wb_recfn_") == 0) {
+      size_t start = i + 11;
+      size_t j = start;
+      bool matched = false;
+      while (j < n && is_ident(static_cast<unsigned char>(text[j]))) {
+        if (text[j] == '_' && j + 1 < n && is_digit(static_cast<unsigned char>(text[j + 1]))) {
+          size_t k = j + 1;
+          while (k < n && is_digit(static_cast<unsigned char>(text[k]))) ++k;
+          out.append(text, start, j - start);
+          i = k;
+          matched = true;
+          break;
+        }
+        ++j;
+      }
+      if (matched) continue;
+    } else if (text.compare(i, 8, "__wb_fn_") == 0 && i + 8 < n &&
+               is_digit(static_cast<unsigned char>(text[i + 8]))) {
+      size_t k = i + 8;
+      while (k < n && is_digit(static_cast<unsigned char>(text[k]))) ++k;
+      out.append("function");
+      i = k;
+      continue;
+    }
+    out.push_back(text[i++]);
+  }
+  return out;
 }
 
 std::string display_type_name(const std::string &name) {
@@ -6724,6 +6818,29 @@ void end_ifa_run() {
     if (g_run_observer) g_run_observer->analysis_run(std::move(run));
   }
   ifa_explorer_enable(false);
+  // Clear all per-run global tables holding IFA / LLVM pointers before
+  // `ifa_reset()` frees them, preventing UAF/ABA on subsequent runs.
+  g_impure_funs.clear();
+  g_es_prims_own.clear();
+  g_es_prims.clear();
+  g_cs_write.clear();
+  g_cs_written_deep.clear();
+  g_es_writes.clear();
+  g_es_direct.clear();
+  g_es_total.clear();
+  g_group_holds.clear();
+  g_param_modes.clear();
+  g_probe_ranges.clear();
+  g_record_printers.clear();
+  g_printer_module = nullptr;
+  g_wb_list_type_sym = nullptr;
+  g_wb_list_type_if1 = nullptr;
+  g_site_types.clear();
+  g_nullary_globals.clear();
+  g_nullary_init = nullptr;
+  g_range_operators.clear();
+  g_ended_lets.clear();
+  clear_result_copies();
   ifa_reset();
 }
 
@@ -6817,6 +6934,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   compute_purity(pdb->fa);
   compute_param_modes(pdb->fa);
   compute_unwritten(pdb->fa);
+  out_attrs->set_group_holds(g_group_holds);
   debug_ranges(pdb->fa);
 
   for (const auto &[binder_node, depth] : resolved.binder_depth) {
@@ -6828,8 +6946,9 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   }
 
   Fun *top = if1->top ? if1->top->fun : nullptr;
+  SymIndex sym_idx = top ? build_sym_index(pdb->fa) : SymIndex{};
   for (const auto &[node_id, sym] : node_syms) {
-    out_attrs->set(node_id, extract_sym_attr(sym, top, &record_fields));
+    out_attrs->set(node_id, extract_sym_attr(sym, top, &record_fields, &sym_idx));
   }
   set_int_attrs(pdb->fa, node_syms, call_syms, out_attrs);
   // Step 17: a function's lambda node (a `fn` definition's, whose value no
@@ -6904,6 +7023,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
           AVar *cv = cs->vars[k];
           if (!cv || !cv->out) continue;
           for (int j = 0; j < cv->out->n; ++j) {
+            if (!cv->out->v[j]) continue;
             std::string n = value_type_name(cv->out->v[j]);
             if (!n.empty()) row[static_cast<size_t>(k - 1)].insert(n);
           }
@@ -6939,6 +7059,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
         if (!fv && static_cast<int>(k) < cs->vars.n) fv = cs->vars[static_cast<int>(k)];
         if (!fv || !fv->out) continue;
         for (int j = 0; j < fv->out->n; ++j) {
+          if (!fv->out->v[j]) continue;
           std::string n = value_type_name(fv->out->v[j]);
           if (!n.empty()) row[k].insert(n);
           if (g_cs_written_deep.count(fv->out->v[j])) out_attrs->add_record_field_written(t->name, k);
@@ -7191,19 +7312,17 @@ bool compile_and_jit_i64(const syntax::SyntaxObj *root, int64_t *out_result, Pri
 }
 
 Sym *wb_list_type_sym() {
-  static IF1 *cached_if1 = nullptr;
-  static Sym *cached_sym = nullptr;
-  if (if1 != cached_if1 || !cached_sym) {
-    cached_if1 = if1;
-    cached_sym = new_Sym("wb_list");
-    cached_sym->num_kind = IF1_NUM_KIND_INT;
-    cached_sym->num_index = IF1_INT_TYPE_64;
-    cached_sym->type_kind = Type_PRIMITIVE;
-    cached_sym->implements.add(sym_object);
-    cached_sym->specializes.add(sym_object);
-    cached_sym->type = cached_sym;
+  if (if1 != g_wb_list_type_if1 || !g_wb_list_type_sym) {
+    g_wb_list_type_if1 = if1;
+    g_wb_list_type_sym = new_Sym("wb_list");
+    g_wb_list_type_sym->num_kind = IF1_NUM_KIND_INT;
+    g_wb_list_type_sym->num_index = IF1_INT_TYPE_64;
+    g_wb_list_type_sym->type_kind = Type_PRIMITIVE;
+    g_wb_list_type_sym->implements.add(sym_object);
+    g_wb_list_type_sym->specializes.add(sym_object);
+    g_wb_list_type_sym->type = g_wb_list_type_sym;
   }
-  return cached_sym;
+  return g_wb_list_type_sym;
 }
 
 bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
@@ -7512,16 +7631,8 @@ void hash_view(const ModuleView *v, KeyHash &h) {
   for (const std::string &i : items) h.add(i);
 }
 
-// langwb itself: its executable's size and modification time.
-const std::string &build_identity() {
-  static const std::string id = [] {
-    struct stat st{};
-    if (stat("/proc/self/exe", &st) != 0) return std::string();
-    return std::to_string(st.st_size) + ":" + std::to_string(st.st_mtim.tv_sec) + "." +
-           std::to_string(st.st_mtim.tv_nsec) + ":" + std::to_string(st.st_ino);
-  }();
-  return id;
-}
+// langwb itself: its executable's size, modification time, and inode.
+const std::string &build_identity() { return disk_cache::binary_identity(); }
 
 const std::string &meta_cache_dir() {
   static const std::string dir = [] {

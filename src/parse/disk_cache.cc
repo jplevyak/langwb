@@ -7,8 +7,33 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <system_error>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 namespace langwb::disk_cache {
+
+const std::string &binary_identity() {
+  static const std::string id = [] {
+#ifdef __APPLE__
+    char exe[4096];
+    uint32_t exe_size = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &exe_size) != 0) return std::string();
+#else
+    const char *exe = "/proc/self/exe";
+#endif
+    struct stat st{};
+    if (::stat(exe, &st) != 0) return std::string();
+#ifdef __APPLE__
+    const struct timespec &mtime = st.st_mtimespec;
+#else
+    const struct timespec &mtime = st.st_mtim;
+#endif
+    return std::to_string(st.st_size) + ":" + std::to_string(mtime.tv_sec) + "." +
+           std::to_string(mtime.tv_nsec) + ":" + std::to_string(st.st_ino);
+  }();
+  return id;
+}
 
 void touch(const std::string &path) {
   // UTIME_NOW for the modification time, the access time left alone.

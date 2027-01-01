@@ -81,7 +81,6 @@ class ScopeSet {
  public:
   ScopeSet();
   void add(ScopeId s);
-  void remove(ScopeId s);
   void flip(ScopeId s);
   bool contains(ScopeId s) const;
   bool is_subset_of(const ScopeSet &other) const;
@@ -188,7 +187,7 @@ struct SyntaxObj : public gc {
   // nodes lacking an origin get this one (with `call`'s own provenance as the
   // enclosing steps), nodes without a `file` get `call`'s, and template nodes
   // (`synthetic`, or without a position) get `call`'s range.
-  SyntaxObj *with_origin(std::string macro_name, const SyntaxObj *call) const;
+  SyntaxObj *with_origin(Str macro_name, const SyntaxObj *call) const;
   // Marks this subtree as template-introduced (in place).
   void mark_synthetic();
   // Sets `file` on this subtree (in place).
@@ -231,6 +230,9 @@ class BindingEnv {
     T value;
   };
 
+  BindingEnv() = default;
+  explicit BindingEnv(const BindingEnv *parent) : parent_(parent) {}
+
   void bind(std::string name, ScopeSet scopes, T value) {
     auto &entries = table_[std::move(name)];
     for (auto &e : entries) {
@@ -245,36 +247,46 @@ class BindingEnv {
   // Calls `f(name)` for each name with a binding visible from `use_scopes`.
   template <class F>
   void for_each_visible(const ScopeSet &use_scopes, F &&f) const {
-    for (const auto &[name, entries] : table_) {
-      for (const auto &e : entries) {
-        if (e.scopes.is_subset_of(use_scopes)) {
-          f(name);
-          break;
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      for (const auto &[name, entries] : cur->table_) {
+        for (const auto &e : entries) {
+          if (e.scopes.is_subset_of(use_scopes)) {
+            f(name);
+            break;
+          }
         }
       }
     }
   }
 
   std::optional<T> resolve(const std::string &name, const ScopeSet &use_scopes) const {
-    auto it = table_.find(name);
-    if (it == table_.end()) return std::nullopt;
-
     const Entry *best = nullptr;
-    bool ambiguous = false;
-    for (const auto &entry : it->second) {
-      if (!entry.scopes.is_subset_of(use_scopes)) continue;
-      if (!best || entry.scopes.size() > best->scopes.size()) {
-        best = &entry;
-        ambiguous = false;
-      } else if (entry.scopes.size() == best->scopes.size() && !(entry.scopes == best->scopes)) {
-        ambiguous = true;
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      auto it = cur->table_.find(name);
+      if (it == cur->table_.end()) continue;
+      for (const auto &entry : it->second) {
+        if (!entry.scopes.is_subset_of(use_scopes)) continue;
+        if (!best || entry.scopes.size() > best->scopes.size()) {
+          best = &entry;
+        }
       }
     }
-    if (!best || ambiguous) return std::nullopt;
+    if (!best) return std::nullopt;
+    // Flatt's sets-of-scopes rule: the winning binding's scope set must be a
+    // superset of every other matching candidate's scope set.
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      auto it = cur->table_.find(name);
+      if (it == cur->table_.end()) continue;
+      for (const auto &entry : it->second) {
+        if (!entry.scopes.is_subset_of(use_scopes)) continue;
+        if (!entry.scopes.is_subset_of(best->scopes)) return std::nullopt;
+      }
+    }
     return best->value;
   }
 
  private:
+  const BindingEnv *parent_ = nullptr;
   std::unordered_map<std::string, std::vector<Entry>> table_;
 };
 

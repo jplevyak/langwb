@@ -23,8 +23,6 @@
 #include "workbench/sqlite_recorder.h"
 #include "workbench/workbench.h"
 
-extern "C" int _CG_wb_consume_stdout_dirty(void);
-
 namespace {
 
 struct SmokeCase {
@@ -657,18 +655,23 @@ int main(int argc, char **argv) {
 
   // LANGWB_RECORD_TRACE=<file>: record the evaluation's stages as a text
   // trace (Step 13 R2; tests/golden.sh checks that recording changes nothing).
-  FILE *trace_fp = nullptr;
+  struct FileCloser {
+    FILE *fp = nullptr;
+    ~FileCloser() {
+      if (fp) std::fclose(fp);
+    }
+  } trace_closer;
   std::optional<langwb::TraceRecorder> trace;
   if (const char *t = std::getenv("LANGWB_RECORD_TRACE"); t && *t && !opts.recorder) {
-    trace_fp = std::fopen(t, "w");
-    if (!trace_fp) {
+    trace_closer.fp = std::fopen(t, "w");
+    if (!trace_closer.fp) {
       std::fprintf(stderr, "langwb: cannot write '%s'\n", t);
       return 1;
     }
     // Line-buffered: the evaluation forks, and a child must not flush a copy
     // of buffered trace lines.
-    std::setvbuf(trace_fp, nullptr, _IOLBF, 0);
-    trace.emplace(trace_fp);
+    std::setvbuf(trace_closer.fp, nullptr, _IOLBF, 0);
+    trace.emplace(trace_closer.fp);
     opts.recorder = &*trace;
   }
 

@@ -63,10 +63,18 @@ const char *kLangwbIndexes = R"SQL(
 CREATE INDEX node_syntax ON node (syntax_id);
 CREATE INDEX node_parent ON node (parent_occ);
 CREATE INDEX node_stage ON node (stage, step_id);
+CREATE INDEX node_stage_module ON node (stage, module_id);
 CREATE INDEX node_scope_occ ON node_scope (occ_id);
 CREATE INDEX node_scope_scope ON node_scope (scope_id);
 CREATE INDEX attr_syntax ON attr (syntax_id, run_id);
 CREATE INDEX pass_run ON analysis_pass (run_id, pass);
+CREATE INDEX form_module ON form (module_id);
+CREATE INDEX parse_choice_module ON parse_choice (module_id);
+CREATE INDEX grammar_rule_module ON grammar_rule (module_id);
+CREATE INDEX param_mode_syntax ON param_mode (syntax_id);
+CREATE INDEX effect_syntax ON effect (syntax_id);
+CREATE INDEX expansion_step_parent ON expansion_step (parent_step);
+CREATE INDEX interface_name_iface ON interface_name (interface_id);
 )SQL";
 
 const char *form_kind(CompiledForm::Kind k) {

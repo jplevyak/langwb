@@ -7,18 +7,23 @@ const DATA = {};
 const waiting = {};
 function lwData(name, value) {
   DATA[name] = value;
-  (waiting[name] || []).forEach(cb => cb(value));
+  (waiting[name] || []).forEach(([res]) => res(value));
   delete waiting[name];
 }
 function load(name) {
   if (DATA[name]) return Promise.resolve(DATA[name]);
   return new Promise((resolve, reject) => {
     const first = !waiting[name];
-    (waiting[name] = waiting[name] || []).push(resolve);
+    (waiting[name] = waiting[name] || []).push([resolve, reject]);
     if (!first) return;
     const s = document.createElement('script');
     s.src = 'data/' + name + '.js';
-    s.onerror = () => reject(new Error('cannot load data/' + name + '.js'));
+    s.onerror = () => {
+      const cbs = waiting[name] || [];
+      delete waiting[name];
+      const err = new Error('cannot load data/' + name + '.js');
+      cbs.forEach(([, rej]) => rej(err));
+    };
     document.head.appendChild(s);
   });
 }
@@ -234,7 +239,7 @@ async function source(moduleId) {
         ${r.name !== (r.visible || r.name) ? ' <span class="mono">' + esc(r.name) + '</span>' : ''}${r.canonical ? ' → <span class="mono">' + esc(r.canonical) + '</span>' : ''}</td>
         <td>from ${originHtml(r.origin)}</td></tr>`).join('')}</table>
       <p class="muted">${attrs.length ? 'No program binding of its own.' : 'Unless the program binds this name itself (no analysis attributes were recorded for it).'}
-        <a href="#interface/${ifaceId}">The whole interface</a></p>` : '';
+        ${iface ? `<a href="#interface/${iface.id}">The whole interface</a>` : ''}</p>` : '';
     right.innerHTML = `
       <h3><span class="mono">${esc(n.y)}</span> ${n.k && n.k !== 'none' ? '<span class="badge">' + esc(n.k) + '</span>' : ''}
         ${n.t != null ? '<span class="mono">' + esc(n.t) + '</span>' : ''}</h3>
@@ -249,7 +254,7 @@ async function source(moduleId) {
       ${attrs.length ? `<table><tr><th>run</th><th>types</th><th>constant</th><th>fields</th><th>contours</th><th>binder</th><th>used</th><th>calls</th></tr>${attrs.map(a =>
         `<tr><td>${runLink(a.run_id)} ${esc((m.runs.find(r => r.id === a.run_id) || {}).purpose || '')}</td>
           <td class="mono">${esc((JSON.parse(a.types || '[]')).join(' | '))}${a.monomorphic ? '' : (JSON.parse(a.types || '[]').length ? ' <span class="muted">(not monomorphic)</span>' : '')}</td>
-          <td class="mono">${a.constant == null ? '' : (Number.isInteger(a.constant) && JSON.parse(a.types || '[]').includes('float64') ? a.constant.toFixed(1) : a.constant)}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
+          <td class="mono">${a.constant == null ? '' : esc(Number.isInteger(a.constant) && JSON.parse(a.types || '[]').includes('float64') ? a.constant.toFixed(1) : a.constant)}</td><td class="mono">${esc(JSON.parse(a.fields || '[]').join(', '))}</td>
           <td class="num">${a.contours}</td><td>${binderOf(a.binder)}</td>
           <td>${a.live == null ? '' : a.live ? 'yes' : '<b>no</b>'}</td><td class="mono">${esc(JSON.parse(a.targets || '[]').join(' | '))}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}
@@ -393,7 +398,7 @@ async function parse(moduleId, formIndex) {
       return `Dropped a parse with ${esc(c.dropped)} on top for one with ${esc(c.kept)}: operator priority ${c.dropped_priority} is below ${c.kept_priority}.`;
     }
     const reason = { 'deep-priority': 'its rules have higher priorities', greediness: 'it is greedier (longer earlier matches)',
-      height: 'its tree is shallower' }[c.kind] || c.kind;
+      height: 'its tree is shallower' }[c.kind] || esc(c.kind);
     return `For ${span}, kept ${rule(c.kept, c.kept_rule)} over ${rule(c.dropped, c.dropped_rule)}: ${reason}.`;
   };
   const choicesHtml = choices.length
@@ -451,10 +456,14 @@ function markWorkbenchNames(text, names) {
   while (i < text.length) {
     const c = text[i];
     if (quote) {
-      const j = text.indexOf(quote, i);
-      const end = j < 0 ? text.length : j + 1;
-      out += esc(text.slice(i, end));
-      i = end;
+      let j = i;
+      while (j < text.length) {
+        if (text[j] === '\\' && j + 1 < text.length) { j += 2; continue; }
+        if (text[j] === quote) { j++; break; }
+        j++;
+      }
+      out += esc(text.slice(i, j));
+      i = j;
       quote = '';
     } else if (c === '#') {
       out += esc(text.slice(i));
