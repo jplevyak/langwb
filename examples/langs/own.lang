@@ -5844,18 +5844,39 @@ for_syntax own_clo_reach_caps => fn(t, k, acc) =>
 # The glue's text, `__v__` the closure: whichever of `ts` it is, one count less, and
 # at the last, one less of each it counted, and its memory.
 for_syntax own_clo_arms => fn(ts, all, done) =>
-  if string_length(ts) == 0 then "0"
+  let is = own_clo_tests(ts, "") in
+  if string_length(is) == 0 then "0"
+  else cat3(cat3("if ", is, " { if own_rt_release(__v__) != 0 { "), own_clo_holds(ts, ""), "own_rt_free(__v__); 0 } else { 0 } } else { 0 }");
+for_syntax own_clo_mine => fn(t, done) =>
+  let id = analysis_closure_function_id(t) in
+  if own_has_word(done, int64_to_string(id), " ") then false
+  else if analysis_closure_capture_count(t) <= 0 then false
+  else compile_time_get(own_clo_fkey("own_clo_plain:", id)) == 1;
+# (Whether it is one of them.)
+for_syntax own_clo_tests => fn(ts, done) =>
+  if string_length(ts) == 0 then ""
   else
     let t = own_first(ts, " ") in
-    let id = analysis_closure_function_id(t) in
-    let w = int64_to_string(id) in
-    if (if own_has_word(done, w, " ") then true else if analysis_closure_capture_count(t) <= 0 then true
-        else compile_time_get(own_clo_fkey("own_clo_plain:", id)) != 1) then own_clo_arms(own_rest(ts, " "), all, done)
+    if own_clo_mine(t, done) == false then own_clo_tests(own_rest(ts, " "), done)
     else
+      let w = int64_to_string(analysis_closure_function_id(t)) in
+      let is = cat3("closure_is(__v__, ", w, ")") in
+      let more = own_clo_tests(own_rest(ts, " "), own_add_word(done, w, " ")) in
+      if string_length(more) == 0 then is else cat3(cat3("(if ", is, " { true } else { "), more, " })");
+# (What the ones that hold others let go of.)
+for_syntax own_clo_holds => fn(ts, done) =>
+  if string_length(ts) == 0 then ""
+  else
+    let t = own_first(ts, " ") in
+    if own_clo_mine(t, done) == false then own_clo_holds(own_rest(ts, " "), done)
+    else
+      let id = analysis_closure_function_id(t) in
+      let w = int64_to_string(id) in
       let r = own_clo_releases(t) in
-      cat3(cat3("if closure_is(__v__, ", w, ") { if own_rt_release(__v__) != 0 { "),
-           cat3(own_clo_gives(all, id, 0, analysis_closure_capture_count(t)), if string_length(r) == 0 then "" else cat3(r, "; ", ""), "own_rt_free(__v__); 0 } else { 0 } } else { "),
-           cat3(own_clo_arms(own_rest(ts, " "), all, own_add_word(done, w, " ")), " }", ""));
+      let g = cat3(own_clo_gives(ts, id, 0, analysis_closure_capture_count(t)), if string_length(r) == 0 then "" else cat3(r, "; ", ""), "") in
+      let more = own_clo_holds(own_rest(ts, " "), own_add_word(done, w, " ")) in
+      if string_length(g) == 0 then more
+      else cat3(cat3("if closure_is(__v__, ", w, ") { "), g, cat3("0 } else { 0 }; ", more, ""));
 for_syntax own_clo_gives => fn(all, id, k, n) =>
   if k >= n then ""
   else cat3(if own_clo_cap(id, k) == 1 then cat3("__own_clo_go__(closure_capture(__v__, ", int64_to_string(k), ")); ")
@@ -7743,6 +7764,8 @@ for_syntax own_has_lock => fn(n, i) =>
   else own_has_lock(n, i + 1);
 check program => {
   own_lock_order(syntax_form(), false);
+  # What frees a value is written at each place it is let go of, and made once (C8).
+  analysis_share_functions("__own_");
   # A type's `drop` may lock, and is called where Own writes the drops,
   # after the checks: with both, the final program is checked too (M4).
   if (if compile_time_get("own_musts") != 0 then true

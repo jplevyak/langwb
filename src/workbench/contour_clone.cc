@@ -1,5 +1,6 @@
 #include "workbench/workbench.h"
 
+#include <map>
 #include <algorithm>
 #include <cstdio>
 #include <fcntl.h>
@@ -1969,6 +1970,186 @@ void make_node_ids_unique(syntax::SyntaxObj *root, Renamed &&renamed) {
   walk(walk, root);
 }
 
+namespace {
+
+// Writes once, at the program's top, each local function whose name starts with
+// `prefix`, that uses no variable of the program around it, and that is written
+// more than once (Step 24 C8): a language's hooks write what they need at each
+// place (Own's drops), and every copy is analyzed and compiled. `root` is in the
+// tree the rest of the pipeline owns, and is changed in place.
+class FunctionSharer {
+ public:
+  FunctionSharer(syntax::SyntaxObj *root, std::string prefix, syntax::ScopeAllocator &scopes)
+      : root_(root), prefix_(std::move(prefix)), scopes_(scopes) {}
+  int run() {
+    if (!root_ || !(list_ = top_list(root_))) return 0;
+    collect(root_);
+    // The same ones, the shortest first: what one holds is written before it.
+    std::map<std::pair<size_t, std::string>, std::vector<size_t>> same;
+    for (size_t i = 0; i < defs_.size(); ++i) {
+      std::string sig;
+      if (sig_of(defs_[i].fn, sig)) same[{sig.size(), sig}].push_back(i);
+    }
+    std::vector<syntax::SyntaxObj *> made;
+    for (const auto &[sig, at] : same) {
+      if (at.size() < 2) continue;
+      CloneTarget to;
+      to.name = defs_[at[0]].name + "_" + std::to_string(++n_);
+      to.scopes.add(scopes_.fresh(syntax::ScopeKind::Clone));
+      for (size_t k = 0; k < at.size(); ++k) {
+        const Def &d = defs_[at[k]];
+        rename(d.fn, d.name, d.scopes, to);
+        syntax::SyntaxObj *body = child(d.fn, d.fn->core.body);
+        if (k == 0) made.push_back(define_of(d.fn));
+        // (What is left of it is what it was for.)
+        d.fn->core = {};
+        d.fn->core.kind = parse::CoreFormKind::PassThrough;
+        d.fn->children.assign(1, body);
+      }
+    }
+    if (made.empty()) return 0;
+    list_->children.insert(list_->children.begin(), made.begin(), made.end());
+    return static_cast<int>(made.size());
+  }
+
+ private:
+  struct Def {
+    syntax::SyntaxObj *fn;  // the `letrec` (a block's function, when expanded)
+    std::string name;
+    syntax::ScopeSet scopes;
+  };
+  static syntax::SyntaxObj *child(const syntax::SyntaxObj *n, int i) {
+    return i >= 0 && static_cast<size_t>(i) < n->children.size() ? n->children[static_cast<size_t>(i)] : nullptr;
+  }
+  static const syntax::SyntaxObj *leaf(const syntax::SyntaxObj *n) {
+    while (n && !n->is_terminal && n->children.size() == 1) n = n->children[0];
+    return n && n->is_terminal ? n : nullptr;
+  }
+  // (Not the brackets and commas of a parameter list.)
+  static bool is_name(const syntax::SyntaxObj *n) {
+    char c = n->is_terminal ? n->text.c_str()[0] : 0;
+    return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  }
+  static bool binds(const syntax::SyntaxObj *n) {
+    using K = parse::CoreFormKind;
+    K k = n->core.kind;
+    return k == K::Let || k == K::LetRec || k == K::Define || k == K::Lambda;
+  }
+  // The node whose children are the program's statements.
+  static syntax::SyntaxObj *top_list(syntax::SyntaxObj *n) {
+    while (n->core.kind == parse::CoreFormKind::PassThrough && n->children.size() == 1) n = n->children[0];
+    if (n->core.kind != parse::CoreFormKind::Seq) return nullptr;
+    if (n->core.inner < 0) return n;
+    syntax::SyntaxObj *in = child(n, n->core.inner);
+    return in && !in->is_terminal && in->core.kind == parse::CoreFormKind::None ? in : nullptr;
+  }
+  static syntax::SyntaxObj *define_of(const syntax::SyntaxObj *fn) {
+    syntax::SyntaxObj *out = fn->clone_shallow();
+    out->node_id = syntax::SyntaxObj::next_node_id();
+    out->core = {};
+    out->core.kind = parse::CoreFormKind::Define;
+    out->core.bind = 0;
+    out->core.rhs = 1;
+    out->children.clear();
+    out->children.push_back(child(fn, fn->core.bind));
+    out->children.push_back(child(fn, fn->core.rhs));
+    return out;
+  }
+  void bind_names(const syntax::SyntaxObj *n) {
+    if (!n) return;
+    if (is_name(n)) {
+      names_.bind(n->text.c_str(), n->scopes, n->scopes);
+      bound_.insert(n->text.c_str());
+    }
+    for (const syntax::SyntaxObj *c : n->children) bind_names(c);
+  }
+  void collect(syntax::SyntaxObj *n) {
+    if (!n || n->is_terminal) return;
+    if (binds(n)) bind_names(child(n, n->core.bind));
+    if (n->core.kind == parse::CoreFormKind::LetRec && child(n, n->core.body) &&
+        unwrap_lambda_stx(child(n, n->core.rhs))) {
+      const syntax::SyntaxObj *b = leaf(child(n, n->core.bind));
+      if (b && std::string_view(b->text.c_str()).starts_with(prefix_)) defs_.push_back({n, b->text.c_str(), b->scopes});
+    }
+    for (syntax::SyntaxObj *c : n->children) collect(c);
+  }
+  // The function `fn` binds as text, the same for the same function: a variable is the number
+  // of its binder. False if it uses a variable bound outside it.
+  bool sig_of(const syntax::SyntaxObj *fn, std::string &out) const {
+    const syntax::SyntaxObj *id = child(fn, fn->core.bind), *lam = child(fn, fn->core.rhs);
+    std::vector<std::pair<std::string, syntax::ScopeSet>> own;
+    auto find = [&](const std::string &name, const syntax::ScopeSet &s) {
+      for (size_t i = 0; i < own.size(); ++i)
+        if (own[i].first == name && own[i].second == s) return static_cast<int>(i);
+      return -1;
+    };
+    auto bind = [&](auto &self, const syntax::SyntaxObj *n) -> void {
+      if (!n) return;
+      if (is_name(n) && find(n->text.c_str(), n->scopes) < 0) own.emplace_back(n->text.c_str(), n->scopes);
+      for (const syntax::SyntaxObj *c : n->children) self(self, c);
+    };
+    auto binders = [&](auto &self, const syntax::SyntaxObj *n) -> void {
+      if (!n || n->is_terminal) return;
+      if (binds(n)) bind(bind, child(n, n->core.bind));
+      for (const syntax::SyntaxObj *c : n->children) self(self, c);
+    };
+    bind(bind, id);
+    binders(binders, lam);
+    auto write = [&](auto &self, const syntax::SyntaxObj *n) -> bool {
+      if (!n) { out += "null;"; return true; }
+      out += n->symbol.c_str();
+      out += ':' + std::to_string(static_cast<int>(n->core.kind));
+      for (const auto &[k, v] : n->props) { out += '@'; out += k.c_str(); out += '=' + std::to_string(v); }
+      if (!n->is_terminal) {
+        out += '(';
+        for (const syntax::SyntaxObj *c : n->children)
+          if (!self(self, c)) return false;
+        out += ')';
+        return true;
+      }
+      if (is_name(n) && bound_.count(n->text.c_str())) {
+        // (One the program binds elsewhere, or ambiguous, is taken for its.)
+        auto to = names_.resolve(n->text.c_str(), n->scopes);
+        int k = to ? find(n->text.c_str(), *to) : -1;
+        if (k < 0) return false;
+        out += '#' + std::to_string(k) + ';';
+        return true;
+      }
+      out += '{';
+      if (n->scopes.contains(syntax::kWorkbenchInternalScope)) out += "internal ";
+      out += std::to_string(std::string_view(n->text.c_str()).size()) + ' ';
+      out += n->text.c_str();
+      out += '}';
+      return true;
+    };
+    return write(write, id) && write(write, lam);
+  }
+  void rename(syntax::SyntaxObj *n, const std::string &name, const syntax::ScopeSet &scopes, const CloneTarget &to) {
+    if (!n) return;
+    if (n->is_terminal && name == n->text.c_str()) {
+      auto r = names_.resolve(name, n->scopes);
+      if (r && *r == scopes) { n->text = to.name; n->scopes = to.scopes; }
+      return;
+    }
+    for (syntax::SyntaxObj *c : n->children) {
+      bool was = c && !c->is_terminal && leaf(c) && name == leaf(c)->text.c_str();
+      rename(c, name, scopes, to);
+      if (was && leaf(c)->text == to.name.c_str())  // (what wraps the name has its text)
+        for (syntax::SyntaxObj *w = c; !w->is_terminal; w = w->children[0]) { w->text = to.name; w->scopes = to.scopes; }
+    }
+  }
+
+  syntax::SyntaxObj *root_, *list_ = nullptr;
+  std::string prefix_;
+  syntax::ScopeAllocator &scopes_;
+  syntax::BindingEnv<syntax::ScopeSet> names_;
+  std::unordered_set<std::string> bound_;  // the names in `names_`
+  std::vector<Def> defs_;
+  int n_ = 0;
+};
+
+}  // namespace
+
 // Is `name`, as provenance gives it, one of the language's macros (a `#lang`
 // module's, or the workbench's own)?
 bool Workbench::is_language_macro_name(const std::string &name) const {
@@ -2321,6 +2502,11 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
     // What analysis macros wrote is checked too, once they have all decided
     // (the analysis hooks' analysis, when there are hooks, serves both).
     if (final_stx) unique_ids(final_stx);
+    // (Before the hooks, whose analysis is the longest, and after what they write.)
+    auto share = [&] {
+      if (final_stx && !r1.share_prefix.empty()) FunctionSharer(final_stx, r1.share_prefix, scopes).run();
+    };
+    share();
     bool checks_after = final_stx && !static_checks_.empty() && !checked_ids.empty() &&
                         has_new_check_target(final_stx, checked_ids);
     if (checks_after && !analysis_stage_.has_node_hooks()) {
@@ -2360,6 +2546,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       if (!ifa_bridge::analyze_syntax(final_stx, &prims_, &attrs)) return false;
       if (!run_program_checks(final_stx, gram, scopes, attrs, CheckKind::Output)) return false;
     }
+    share();
   }
 
   if (opts.dump_expanded) {

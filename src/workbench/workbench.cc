@@ -2613,6 +2613,7 @@ constexpr Rename kRenames[] = {
     {"attr_effects_meet", "analysis_effects_meet", RenameKind::Predicate},
     {"attr_effect_is_tagged", "analysis_effect_is_tagged", RenameKind::Predicate},
     {"attr_check_output", "analysis_check_output", RenameKind::Meta},
+    {"attr_share_functions", "analysis_share_functions", RenameKind::Meta},
     {"attr_value_group_count", "analysis_value_group_count", RenameKind::Meta},
     {"attr_value_group", "analysis_value_group", RenameKind::Meta},
     {"attr_value_group_type", "analysis_value_group_type", RenameKind::Meta},

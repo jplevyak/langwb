@@ -854,6 +854,14 @@ extern "C" int64_t _CG_attr_check_output() {
   langwb::macro::analysis_round().check_output = true;
   return 1;
 }
+// `analysis_share_functions(prefix)`: asks that the local functions whose names
+// start with `prefix`, use nothing around them and are the same be written once.
+extern "C" int64_t _CG_attr_share_functions(const char *prefix) {
+  if (syntax_stage_reads_analysis("analysis_share_functions")) return 0;
+  if (!prefix || !*prefix) return 0;
+  langwb::macro::analysis_round().share_prefix = prefix;
+  return 1;
+}
 // Step 20: whether some contour of the function `a` and `b` are both in has
 // `a`'s effect `i` and `b`'s effect `j`: joined over its calls, a function
 // has pairs of effects that no one call has.
@@ -2161,6 +2169,7 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("attr_effects_meet", true);
   reg_i64("attr_effect_is_tagged", true);
   reg_i64("attr_check_output", false);
+  reg_i64("attr_share_functions", false);
   reg_i64("attr_value_group_count", true);
   reg_i64("attr_value_group", true);
   reg_i64("attr_group_reaches", true);

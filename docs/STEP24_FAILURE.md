@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C7 done)
+## 15. Plan: Count Closures (C0 to C8 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1215,13 +1215,30 @@ better, none worse. A loop of three million `nth(&l, i)` takes 0.26 s, and took 
 
 **Compiling costs more where more is freed.** Of ten of these programs, five compile in about the same time, four take
 5 to 25% longer, and one half as long again (1.4 s to 2.2 s): its written-out code is 2.5 times as long, as each
-drop of a list has the code that frees each kind of closure in it, one of which holds another. Sharing that code
-between drops would help every program with such closures; it isn't done.
+drop of a list has the code that frees each kind of closure in it, one of which holds another. C8 gets part of
+that back.
 
 **What still leaks.** Of the 32, 18 leak with every closure called: about 9 give a closure with `nth` out of a list whose
 closures come from two functions, about 5 pass one read from a cell to a call (`ap(get(c), 3)`), and 2 are blocks. Also
 functions that call each other (`list_e3`), one that gives what it was given last (`list_e1`), and the mixed functions,
 variables and local closures of C6.
+
+### C8: the code that frees closures, written once
+
+Of the program that took half as long again to compile (C7), the drops were nearly all: 38 copies of one function that
+frees closures, and 38 of two that drop a list.
+
+- **`analysis_share_functions("__own_")`** (the workbench, for any language): local functions of that name that are the
+  same, whatever their variables are called, and use none of the program's, are written once at its top. A drop that
+  calls the program's `drop` isn't shared, as it uses that. Done before the analysis for the hooks, and after them.
+- **What frees a closure says "one less, and free it" once** and not for each kind (`own_clo_arms`), so it is shorter.
+
+That program is a quarter of the size when written out, and **compiles in 1.7 s: 2.2 before, 1.4 before C7.** Six others
+take the same or up to 15% less. Smaller than hoped: most of the time goes into writing and expanding the copies, which
+comes before they are shared, and not into compiling them. What leaks is the same in all of 138 programs.
+
+Tried and left out: one such function for a whole drop, and not one a field (slower: finding which are needed cost more
+than it saved); and one copy of a macro's result less in the expander (no difference).
 
 ### Risks
 

@@ -673,6 +673,7 @@ being expanded), unless it says otherwise.
 | `analysis_effects_meet(a, i, b, j)` | whether some contour of the function that nodes `a` and `b` are both in has `a`'s effect `i` and `b`'s effect `j`. Effects are joined over a function's calls, so without this `both(a, b); both(b, c)` looks as if one call had `b` twice (Step 20) |
 | `analysis_effect_is_tagged(n, i)` | whether effect `i` is of reads marked by the language: a field read whose field name has the property `effect_tag` (`syntax_annotate`) is an effect apart from the group's other reads and writes. Own marks a lock's read of its mutex |
 | `analysis_check_output()` | asks for `check output` to run on the final program |
+| `analysis_share_functions(prefix)` | asks that local functions whose names start with `prefix` be written once, at the program's top, where they are the same and use no variable around them: for what a language's hooks write at many places (Own's drops), each copy of which is analyzed and compiled. Done before the analysis hooks and after them; a program that is one expression has no top to put them at (Step 24, C8) |
 | `analysis_is_final_round()` | this is the analysis stage's last round |
 
 ### 7.3 Transfer (`prim … transfer` bodies)

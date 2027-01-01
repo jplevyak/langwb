@@ -6269,6 +6269,27 @@ done
 # `check output`: the final program, only when a check asks for it.
 expect_error "s20_check_output" 'check program => analysis_check_output(); check output => syntax_error(syntax_form(), "seen at the end"); 1' "seen at the end"
 expect_eval "s20_check_output_unasked" 'check output => syntax_error(syntax_form(), "seen at the end"); 1' "1"
+# Step 24 C8: `analysis_share_functions(prefix)`: local functions that are the same and
+# use nothing around them are written once: name|value|the ones made|program.
+_s24_share() {
+  local name="$1" want="$2" made="$3" pre="$4" prog="$5" got tree
+  got="$("$LANGWB" -e "$pre$prog" 2>&1 | tail -n 1)" || true
+  tree="$("$LANGWB" --dump-expanded -e "$pre$prog" 2>&1 | grep -o '"__h_[a-z]*_[0-9]*"' | sort -u | tr -d '"' | tr '\n' ' ')" || true
+  if [[ "$got" == "$want" && "${tree% }" == "$made" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_share_$name]: got '$got', made '$tree'" >&2; FAIL=$((FAIL + 1)); fi
+}
+while IFS='|' read -r name want made prog; do
+  run_test_async _s24_share "$name" "$want" "$made" 'check program => analysis_share_functions("__h_"); def z = fn(q) => q; ' "$prog"
+done <<'SHARE'
+same|1015|__h_f_1|let a = (rec __h_f = fn(x) => if x < 1 then 0 else x + __h_f(x - 1) in __h_f(4)) in let b = (rec __h_f = fn(x) => if x < 1 then 0 else x + __h_f(x - 1) in __h_f(5)) in a * 100 + b
+captures|1112||let k = 7 in let a = (rec __h_f = fn(x) => x + k in __h_f(4)) in let b = (rec __h_f = fn(x) => x + k in __h_f(5)) in a * 100 + b
+differ|507||let a = (rec __h_f = fn(x) => x + 1 in __h_f(4)) in let b = (rec __h_f = fn(x) => x + 2 in __h_f(5)) in a * 100 + b
+nested|91118|__h_f_1 __h_g_2|let a = (rec __h_g = fn(x) => (rec __h_f = fn(y) => y * 2 in __h_f(x) + 1) in __h_g(4)) in let b = (rec __h_g = fn(x) => (rec __h_f = fn(y) => y * 2 in __h_f(x) + 1) in __h_g(5)) in let c = (rec __h_f = fn(z) => z * 2 in __h_f(9)) in a * 10000 + b * 100 + c
+types|6|__h_f_1|let a = (rec __h_f = fn(x) => x in __h_f(4)) in let b = (rec __h_f = fn(x) => x in __h_f("ab")) in a + string_length(b)
+shadow|808|__h_f_1 __h_f_2|let a = (rec __h_f = fn(x) => x + 1 in (rec __h_f = fn(x) => x + 2 in __h_f(4)) + __h_f(1)) in let b = (rec __h_f = fn(x) => x + 1 in (rec __h_f = fn(x) => x + 2 in __h_f(4)) + __h_f(1)) in a * 100 + b
+value|203|__h_f_1|let a = (rec __h_f = fn(x) => x + 1 in __h_f) in let b = (rec __h_f = fn(x) => x + 1 in __h_f) in a(1) * 100 + b(2)
+SHARE
+run_test_async _s24_share unasked 1015 "" 'def z = fn(q) => q; ' "let a = (rec __h_f = fn(x) => if x < 1 then 0 else x + __h_f(x - 1) in __h_f(4)) in let b = (rec __h_f = fn(x) => if x < 1 then 0 else x + __h_f(x - 1) in __h_f(5)) in a * 100 + b"
 # `check program`: once, on the whole program, if the other checks pass.
 got="$("$LANGWB" -e 'check program => syntax_warning(syntax_form(), "whole program"); def f = fn(a) => a + 1; f(f(2))' 2>&1)" || true
 if [[ "$(grep -c 'whole program' <<<"$got")" == 1 && "$got" == *4 ]]; then PASS=$((PASS + 1)); else

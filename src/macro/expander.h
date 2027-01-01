@@ -36,6 +36,9 @@ class MacroExpander;
 // decide now.
 struct AnalysisRound {
   bool check_output = false;  // a check asked for `check output` (Step 20 M4)
+  // Local functions the language named with this prefix are written once for the
+  // program, where they are the same (`analysis_share_functions`, Step 24 C8).
+  std::string share_prefix;
   bool active = false;
   bool final = false;
   int deferred = 0;
