@@ -3262,9 +3262,11 @@ int64_t fun_origin_id(Fun *g) {
   const syntax::SyntaxObj *at = g && g->sym ? ast_node(g->sym->ast) : nullptr;
   return at ? static_cast<int64_t>(at->node_id) : 0;
 }
-// Whether value `cs` is a function, or a closure of one, written at `id`.
+// Whether value `cs` is a function, or a closure of one, written at `id`. (0: any
+// closure, and no plain function.)
 bool closure_test_holds(int64_t id, CreationSet *cs) {
   if (!cs || !cs->sym) return false;
+  if (!id) return cs->sym == sym_closure;
   if (cs->sym->fun) return fun_origin_id(cs->sym->fun) == id;
   if (cs->sym == sym_closure && cs->vars.n > 0 && cs->vars[0] && cs->vars[0]->out) {
     for (CreationSet *f : *cs->vars[0]->out)
@@ -5582,7 +5584,7 @@ void ensure_wb_result_registered(PrimRegistry *reg) {
                   for (Sym *m : members) {
                     Fun *g = member_fun(m);
                     if (!g) { all = false; continue; }
-                    bool hit = fun_origin_id(g) == id;
+                    bool hit = id ? fun_origin_id(g) == id : !m->fun;
                     if (m->fun) plains.push_back({g, hit});
                     else closures.push_back({m, hit});
                     if (hit) any = true;

@@ -1278,10 +1278,34 @@ was taken after that, when it was free already. **In the pushed code since C4,**
 - No tester wrote such a read. `own_stored_random.py --made` does: on the code before, 37 of 70 programs crash,
   free twice or print a wrong line (seed 81), and none do now.
 
-**FV-93 (open): a field that holds a closure in one value and a record in another.** `P(|k| k, 2).a` and
-`P(R(mk(4), 3), 1).a.f` in one program: the closure is freed twice, or the program doesn't build ("unresolved member 'f' of
-class 'closure'"). It builds without the frees. Older than this step. All cells are one type, so
-`shared(f)` and `shared(R(f, 8))` in one program can do it too (tester `--made`, seed 82, program 73). Two types for the two values avoid it.
+### FV-93 (fixed): a field that holds a closure in one value and a record in another
+
+`P(|k| k, 2).a` and `P(R(mk(4), 3), 1).a.f` in one program, or `shared(f)` and `shared(R(f, 8))`, as all cells are one type: a closure or
+a record was freed twice, or the program didn't build. Not one fault but several:
+
+- **A call through such a field passed none of the closure's captures** ("Incorrect number of arguments passed"), with the
+  frees or without. In ifa's LLVM backend: a value that may be a closure or a record was not taken for a closure
+  (`closure_member_types`, `cg_emit_llvm.cc`).
+- **Read out of a value made there, it was dropped with that value** and then used: it moves out now, as a record does
+  (`own_rec_or_clo`). So does a closure that owns what it keeps, `mo(n).f`, which crashed.
+- **`copy` gave the closure no count,** nor did a second holder (rule 8) beside a record that has one.
+- **The checks and the text written later may see different types** for a read: merged, or known better by then. What the checks
+  decided goes (`own_rd_counts`, `own_mix`, `own_retain` 3).
+- **A count was taken by asking which closure it is,** by numbers that are out of date once the function that makes it is copied
+  for its types (`__c_mk_0`), or that don't name a closure nothing calls. The drop, written later, had the new ones. Taking one asks
+  only whether it is a closure: `closure_is(v, 0)`, new (REFERENCE_MANUAL). A count too many leaks; one too few is a use after free.
+- **A closure nothing calls has no type,** so the drop of a `P` called that of `R` on it, which the analysis refused
+  ("unresolved member 'f' of class 'closure'"). In a program with one, the drop asks (`own_dguard`).
+
+Copying a closure nothing calls now keeps it, and leaks it: in two of the 227 older cases, 56 and 128 bytes more over three calls,
+where the optimizer used to throw it away.
+
+**FV-94 (open):** with `OWN_FREE=0` only, `copy` of a pair whose field may be a record and is a closure nothing calls crashes: that
+closure is never built, and the type test reads the tag of a null (`P_prim_isinstance`, `cg_emit_llvm.cc`). Freeing, the count keeps it.
+
+`own_stored_random.py --made` writes such fields now. **Left:** leaks, 16 to 56 bytes: a mixed value read out of a mixed value and
+called at once (`copy(&e).f.f(1)`), and closures nothing calls. Also "the closure does not decide which of its two versions this calls",
+as before.
 
 ### Risks
 

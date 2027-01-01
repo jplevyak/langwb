@@ -844,7 +844,9 @@ for_syntax own_add_word_all => fn(seen, set) =>
 # (A string is one more holder's, FV-11.)
 for_syntax own_copy_held => fn(set, v) =>
   if own_clo_part(set) then cat3(cat3("{ let __rt__ = ", v, "; "), own_up_take(set, "__rt__"), "; __rt__ }") else
-  if own_counted(set) == false then v
+  # (It may be a closure nothing calls, which has no type yet, FV-93.)
+  if own_counted(set) == false then (if (if own_frees(0) then (if string_length(set) == 0 then true else compile_time_get("own_uncalled") != 0) else false)
+                                     then cat3(cat3("{ let __rt__ = ", v, "; "), "if closure_is(__rt__, 0) { own_rt_retain(__rt__); 0 } else { 0 }", "; __rt__ }") else v)
   else cat3(cat3("{ let __rt__ = ", v, "; "), own_retain_text(set, "__rt__"), "; __rt__ }");
 for_syntax own_copy_args => fn(t, k, n) =>
   if k >= n then ""
@@ -871,9 +873,16 @@ for_syntax own_gen => fn(set, outer) =>
   let inner = own_add_word(outer, own_key(set), " ") in
   cat3(cat3("fn ", own_key(set), "(__v__) { "),
        own_gen_children(own_set_children(set, ""), inner),
-       cat3(if own_all_records(set) then own_dispatch(set)
-            else own_copy_mixed(own_records_of(set), if (if own_has_word(set, "string", " ") then own_frees(0) else false)
-                                                     then "{ if value_is_string(__v__) { own_rt_retain(__v__) } else { 0 }; __v__ }" else "__v__"), " }", ""));
+       # (A closure nothing calls isn't in the set, FV-93.)
+       cat3(if (if own_all_records(set) then compile_time_get("own_uncalled") == 0 else false) then own_dispatch(set)
+            else own_copy_mixed(own_records_of(set), own_copy_other(set)), " }", ""));
+# What isn't a record is shared: a string, or a closure that owns nothing, has one more holder.
+for_syntax own_copy_other => fn(set) =>
+  if own_frees(0) == false then "__v__"
+  else
+    let clo = if (if own_mixed(set) then true else compile_time_get("own_uncalled") != 0) then own_up_any(set, "__v__") else "0" in
+    if own_has_word(set, "string", " ") then cat3("{ if value_is_string(__v__) { own_rt_retain(__v__); 0 } else { ", clo, " }; __v__ }")
+    else if string_equal(clo, "0") then "__v__" else cat3("{ ", clo, "; __v__ }");
 for_syntax own_copy_mixed => fn(set, other) =>
   if string_length(set) == 0 then other
   else
@@ -1231,6 +1240,8 @@ for_syntax own_all_shared => fn(ts, any) =>
   else
     let t = own_first(ts, " ") in
     if compile_time_get(cat3("own_shared:", t, "")) != 0 then own_all_shared(own_rest(ts, " "), true)
+    # (A closure that owns nothing is counted too, beside a record that is, FV-93.)
+    else if own_is_closure_type(t) then (if (if own_set_needs_drop(t, "") then true else own_set_needs_free(t)) then false else own_all_shared(own_rest(ts, " "), any))
     else if own_is_handle_type(t) then false
     else if string_equal(t, "string") then false
     else if analysis_record_field_count(t) == 0 then own_all_shared(own_rest(ts, " "), any)
@@ -1272,7 +1283,9 @@ for_syntax own_is_place => fn(e) =>
 for_syntax own_retain_mark => fn(u) =>
   if (if own_counted_node(u) then true else own_shares(u)) then {
     # (2: what may be a record or a string, for `own_stay_moves`.)
-    let how = if own_owns_text(own_node_set(u, 0, "")) then 2 else 1 in {
+    # (3: a record or a closure, FV-93.)
+    let how = if own_owns_text(own_node_set(u, 0, "")) then 2 else if own_mixed(own_node_set(u, 0, "")) then 3 else 1 in {
+      if own_mixed(own_node_set(u, 0, "")) then compile_time_set("own_clo_counts_any", 1) else 0;
       syntax_annotate(u, "own_retain", how);
       if syntax_is_identifier(u) then syntax_annotate(own_leaf(u), "own_retain", how) else 0
     }
@@ -1297,6 +1310,8 @@ for_syntax own_mparam_ids => fn(n, names, fid) =>
 for_syntax own_retain_wrap => fn(orig, x) =>
   if (if syntax_property(orig, "own_up") != 0 then true else syntax_property(orig, "own_upl") != 0) then own_up_wrap(orig, x)
   else if syntax_property(orig, "own_retain") == 0 then x
+  # (Known to be a closure by now: the checks gave it a count all the same.)
+  else if (if syntax_property(orig, "own_retain") == 3 then own_clo_part(own_node_set(orig, 0, "")) else false) then own_take_wrap(orig, x)
   else if own_counted_node(orig) == false then x
   else syntax_replace(syntax_parse("expr", cat3("{ let __rt__ = __X__; ", own_retain_text(own_node_set(orig, 0, ""), "__rt__"), "; __rt__ }")),
                       "__X__", x);
@@ -1439,10 +1454,19 @@ for_syntax own_dfields => fn(t, k, n) =>
     let a = if compile_time_get("own_af_on") == 0 then 0 else own_af_moved(t, k, f) in
     if a == 0 - 1 then rest
     else if (if own_drop_set_ok(f) then own_set_needs_glue(f, "") else false) then
-      cat3(if a == 0 then own_dcall(f, own_part_read(t, k))
+      cat3(if a == 0 then own_dguard(f, own_part_read(t, k), own_dcall(f, own_part_read(t, k)))
            else cat3(cat3("if __F", int64_to_string(a), "__ == 0 { "), own_dcall(f, own_part_read(t, k)), "; 0 } else { 0 }"), "; ", rest)
     else if own_clo_field(t, f) then cat3(own_clo_let_go(f, own_part_read(t, k)), "; ", rest)
     else rest;
+# FV-93: a closure nothing calls has no type, so a part said to be a record may be one
+# (`P(R(1, 2), 1)` and `P(|k| k, 1)`). In a function with such a closure, that is asked.
+for_syntax own_dguard => fn(f, read, call) =>
+  if compile_time_get("own_uncalled") == 0 then call
+  else if own_all_records(f) then own_dguard_each(f, read, call) else call;
+for_syntax own_dguard_each => fn(f, read, call) =>
+  if string_length(f) == 0 then "0"
+  else cat3(cat3("if variant_matches(", read, cat3(", ", quote(own_ctor_of(own_first(f, " "))), ") { ")), call,
+            cat3("; 0 } else { ", own_dguard_each(own_rest(f, " "), read, call), " }"));
 for_syntax own_clo_field => fn(t, f) => if own_is_closure_type(t) then false else own_clo_part(f);
 # The glue's call for a value of `set` (the text `arg`): a record of one
 # type with no `drop` whose fields need nothing is only freed, with no
@@ -1471,7 +1495,7 @@ for_syntax own_dctor => fn(t) =>
   # (A closure that owns nothing, where another may be that does: it may have other holders.)
   if (if own_is_closure_type(t) == false then false else if compile_time_get("own_clo_counts_any") == 0 then false
       else if analysis_closure_capture_count(t) <= 0 then false
-      else compile_time_get(own_clo_fkey("own_clo_plain:", analysis_closure_function_id(t))) == 1)
+      else own_clo_plain(t))
   then cat3("{ ", own_clo_let_go(t, "__v__"), "; 0 }")
   else if own_type_counted(t)
   then cat3("{ if own_rt_release(__v__) != 0 ", own_dctor_body(t), " else { 0 } }")
@@ -3772,22 +3796,38 @@ for_syntax own_tail_counted => fn(e) =>
   else if syntax_property(own_leaf(u), "own_up") != 0 then true else syntax_property(own_leaf(u), "own_upl") != 0;
 # `x`, with a count taken if it is a closure that owns nothing (its hook).
 for_syntax own_up_wrap => fn(orig, x) =>
-  if (if syntax_property(orig, "own_up") == 0 then syntax_property(orig, "own_upl") == 0 else false) then x
-  else
+  if (if syntax_property(orig, "own_up") == 0 then syntax_property(orig, "own_upl") == 0 else false) then x else own_take_wrap(orig, x);
+for_syntax own_take_wrap => fn(orig, x) =>
     let t = own_up_take(own_node_set(orig, 0, ""), "__rt__") in
     if string_equal(t, "0") then x
     else syntax_replace(syntax_parse("expr", cat3("{ let __rt__ = __X__; ", t, "; __rt__ }")), "__X__", x);
 # Text, for each of `ts` that owns nothing: a count taken, or let go; `rest` for others.
 # (A count taken, asking which closure it is only if some of them take none: the one that
 # lets go may not ask either, and a copy of the function that made it has another number.)
-for_syntax own_up_take => fn(ts, v) => if own_up_all(ts) then cat3("own_rt_retain(", v, "); 0") else own_up_arms(ts, v, "0", true);
+for_syntax own_up_take => fn(ts, v) => if own_up_all(ts) then cat3("own_rt_retain(", v, "); 0") else own_up_any(ts, v);
+# It doesn't ask which, where none of `ts` is known to own what it keeps: a drop written later
+# lets go of closures that this text can't name, those of a copy of a function made since,
+# and one nothing calls (FV-93). A count too many leaks; one too few is a use after free.
+for_syntax own_up_any => fn(ts, v) =>
+  if own_up_owner(ts) then own_up_arms(ts, v, "0", true)
+  else cat3(cat3("if closure_is(", v, ", 0) { own_rt_retain("), v, "); 0 } else { 0 }");
+for_syntax own_up_owner => fn(ts) =>
+  if string_length(ts) == 0 then false
+  else
+    let t = own_first(ts, " ") in
+    if (if own_is_closure_type(t) == false then true else if analysis_closure_capture_count(t) <= 0 then true else own_clo_plain(t)) then own_up_owner(own_rest(ts, " ")) else true;
+# Whether closure type `t` owns nothing. (0: nothing calls it, so no check saw it. Its type
+# says then: a drop lets go of a count of it, so a copy must take one, FV-93.)
+for_syntax own_clo_plain => fn(t) =>
+  let p = compile_time_get(own_clo_fkey("own_clo_plain:", analysis_closure_function_id(t))) in
+  if p != 0 then p == 1 else if own_set_needs_drop(t, "") then false else own_set_needs_free(t) == false;
 for_syntax own_up_all => fn(ts) =>
   if string_length(ts) == 0 then true
   else
     let t = own_first(ts, " ") in
     if own_is_closure_type(t) == false then false
     else if analysis_closure_capture_count(t) <= 0 then false
-    else if compile_time_get(own_clo_fkey("own_clo_plain:", analysis_closure_function_id(t))) != 1 then false
+    else if own_clo_plain(t) == false then false
     else own_up_all(own_rest(ts, " "));
 for_syntax own_up_arms => fn(ts, v, rest, take) =>
   if string_length(ts) == 0 then rest
@@ -3797,7 +3837,7 @@ for_syntax own_up_arms => fn(ts, v, rest, take) =>
     if own_is_closure_type(t) == false then more
     else
       let id = analysis_closure_function_id(t) in
-      if (if id == 0 then true else if analysis_closure_capture_count(t) <= 0 then true else compile_time_get(own_clo_fkey("own_clo_plain:", id)) != 1) then more
+      if (if id == 0 then true else if analysis_closure_capture_count(t) <= 0 then true else own_clo_plain(t) == false) then more
       else cat3(cat3("if closure_is(", v, cat3(", ", int64_to_string(id), ") { ")),
                 if take then cat3("own_rt_retain(", v, "); 0") else own_clo_let_go(t, v), cat3(" } else { ", more, " }"));
 for_syntax own_uses_up => fn(call, i) =>
@@ -5457,8 +5497,14 @@ for_syntax own_clo_read => fn(e) =>
 # (Marked by the checks: the hooks see what the drops written read, too, which takes none.)
 for_syntax own_clo_read_mark => fn(u) =>
   if own_clo_read(u) then { compile_time_set("own_clo_counts_any", 1); syntax_annotate(u, "own_rd", 1); 0 } else own_unmark(u, "own_rd");
+# (The checks' word goes: the types may be merged by now, and the closure be one that may
+# be a record too, FV-93.)
+for_syntax own_rd_counts => fn(orig) =>
+  if syntax_property(orig, "own_rd") == 0 then false
+  else if own_clo_read(orig) then true
+  else if own_frees(0) then own_rec_or_clo(own_node_set(orig, 0, "")) else false;
 for_syntax own_clo_read_wrap => fn(orig, x) =>
-  if (if syntax_property(orig, "own_rd") == 0 then true else own_clo_read(orig) == false) then x
+  if own_rd_counts(orig) == false then x
   # (Taken already, before the record made for the read was dropped.)
   else if syntax_property(x, "own_took") != 0 then x
   else
@@ -5472,7 +5518,7 @@ for_syntax own_clo_read_wrap => fn(orig, x) =>
 # Marks the reads in function body `n`, but for those only called or lent (`own_callee`).
 for_syntax own_clo_reads => fn(n) =>
   if syntax_is_identifier(n) then 0
-  else if syntax_core_form_is(n, "lambda") then 0
+  else if syntax_core_form_is(n, "lambda") then (if (if analysis_function_reached(n) != 0 then true else compile_time_get("own_in_reached") == 0) then 0 else { compile_time_set("own_uncalled", 1); 0 })
   else {
     if syntax_core_form_is(n, "app") then {
       own_clo_callee(n);
@@ -5480,7 +5526,10 @@ for_syntax own_clo_reads => fn(n) =>
       else if own_is_lend(n) then (if syntax_property(n, "own_copied") == 0 then own_clo_lent(n, 1) else 0)
       else if own_call_of(n, "variant_field") then { own_unmark(n, "own_steady"); own_unmark(n, "own_callee"); own_clo_read_mark(n) } else 0
     }
-    else if syntax_core_form_is(n, "field") then { own_unmark(n, "own_steady"); own_clo_read_mark(n) } else 0;
+    else if syntax_core_form_is(n, "field") then {
+      (if own_rec_or_clo(own_node_set(n, 0, "")) then { syntax_annotate(n, "own_mix", 1); 0 } else own_unmark(n, "own_mix"));
+      own_unmark(n, "own_steady"); own_clo_read_mark(n)
+    } else 0;
     own_clo_reads_from(n, 0)
   };
 for_syntax own_clo_reads_from => fn(n, i) =>
@@ -5903,7 +5952,7 @@ for_syntax own_clo_mine => fn(t, done) =>
   let id = analysis_closure_function_id(t) in
   if own_has_word(done, int64_to_string(id), " ") then false
   else if analysis_closure_capture_count(t) <= 0 then false
-  else compile_time_get(own_clo_fkey("own_clo_plain:", id)) == 1;
+  else own_clo_plain(t);
 # (Whether it is one of them.)
 for_syntax own_clo_tests => fn(ts, done) =>
   if string_length(ts) == 0 then ""
@@ -7925,6 +7974,7 @@ check core lambda =>
       syntax_warning(lam, "Own can't fully check this: nothing calls it, so the analysis never reached it");
       own_quiet_lambdas(body, 0)
     } else 0;
+    compile_time_set("own_in_reached", if analysis_function_reached(lam) != 0 then 1 else 0);
     if own_frees(0) then { own_clo_reads(body); own_clo_steady(body, own_read_only(lam, ps, analysis_function_param_count(lam) - 1)) } else 0;
     if syntax_property(lam, "own_seen") == 0 then { syntax_annotate(lam, "own_seen", 1); 0 } else { own_unflag(body); own_unflag_params(body, ps) };
     own_tmp_scan(body);
@@ -8524,6 +8574,8 @@ for_syntax own_tmp_field => fn(n) =>
     let k = own_born_id(0) in
     let m = own_made_leaves(o, k, 0) in
     own_tmp_field_of(n, own_flag_leaves(n, o, k, 0, m), true);
+for_syntax own_rec_or_clo => fn(fs) =>
+  if own_all_closures(fs) then false else if own_drop_set_ok(fs) then own_set_needs_glue(fs, "") else false;
 # (`n0`: `n` before its leaves were given the flag.)
 for_syntax own_tmp_field_of => fn(n0, n, flag) =>
   let o = syntax_core_child(n0, "obj") in
@@ -8531,7 +8583,12 @@ for_syntax own_tmp_field_of => fn(n0, n, flag) =>
     let text = own_drop_text(src, "__t__", "thrown", 0) in
     let fs = own_node_set(n0, 0, "") in
     if string_length(text) == 0 then n0
-    else if (if own_all_records(fs) then own_counted(fs) == false else false) then
+    # (So is one that may be a record or a closure, FV-93: what it is moves out.)
+    else if (if (if own_all_records(fs) then true else if own_rd_counts(n0) then false else if own_rec_or_clo(fs) then true
+                  # (Or was one to the checks, and is known to be a closure by now.)
+                  else if (if syntax_property(n0, "own_mix") == 0 then false else own_clo_part(fs)) then true
+                  # (A closure that owns what it keeps has no count: it moves out too.)
+                  else if own_all_closures(fs) then (if own_drop_set_ok(fs) then own_set_needs_glue(fs, "") else false) else false) then own_counted(fs) == false else false) then
       (if flag then n0 else own_take_part(n, o, own_node_set(src, 0, ""), syntax_text(syntax_core_child(n, "field"))))
     else
       # The read is a copy of the node (so of its analysis) reading `__t__`,
@@ -8541,7 +8598,7 @@ for_syntax own_tmp_field_of => fn(n0, n, flag) =>
       let read = syntax_replace_marked(n, "own_tobj", k, syntax_identifier_like(n, "__t__")) in
       let mr = syntax_annotate(read, "own_born_src", k) in
       # (A closure's count is taken before the record lets go of its own.)
-      let took = if syntax_property(n0, "own_rd") == 0 then false else own_clo_read(n0) in
+      let took = own_rd_counts(n0) in
       # (One `__t__`, as the copied read names it.)
       let w = own_bind_drops(
         syntax_replace(syntax_replace(syntax_replace(
@@ -8609,7 +8666,9 @@ for_syntax own_takes_from => fn(set) =>
   if string_length(set) == 0 then false
   else
     let t = own_first(set, " ") in
-    if analysis_record_field_count(t) < 0 then false
+    # (A closure beside it has no field to read: it is not this one, FV-93.)
+    if own_is_closure_type(t) then own_takes_from(own_rest(set, " "))
+    else if analysis_record_field_count(t) < 0 then false
     else if own_has_user_drop(t) then false
     else if own_must_n(t) != 0 then false
     else if own_type_counted(t) then false
@@ -8627,7 +8686,7 @@ for_syntax own_rest_text => fn(set, f) =>
   else
     let t = own_first(set, " ") in
     let n = analysis_record_field_count(t) in
-    if n == 0 then own_rest_text(own_rest(set, " "), f)
+    if n <= 0 then own_rest_text(own_rest(set, " "), f)
     else cat3(cat3("if variant_matches(__v__, ", quote(own_ctor_of(t)), ") { "), own_rest_drops(t, f, 0, n),
               cat3("own_rt_free(__v__); 0 } else { ", own_rest_text(own_rest(set, " "), f), " }"));
 for_syntax own_rest_drops => fn(t, f, k, n) =>

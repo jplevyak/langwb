@@ -4736,10 +4736,17 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
   }
   // Closures of several types are told apart below, even if all call one function.
   Vec<Sym *> v0_closures;
-  if (pn->rvals.n && pn->rvals[0] && !pn->rvals[0]->sym->is_symbol && closure_member_types(pn->rvals[0]->type, v0_closures) &&
-      v0_closures.n > 1)
-    single_target = nullptr;
-  if (!single_target && (callees->n > 1 || v0_closures.n > 1)) {
+  // So is one that may be a record instead: the direct call below would not
+  // see a closure, and pass none of its captures.
+  bool by_closure = false;
+  if (pn->rvals.n && pn->rvals[0] && !pn->rvals[0]->sym->is_symbol && closure_member_types(pn->rvals[0]->type, v0_closures)) {
+    by_closure = v0_closures.n > 1;
+    if (!by_closure && pn->rvals[0]->type->type_kind == Type_SUM)
+      for (Sym *m : pn->rvals[0]->type->has)
+        if (m && m != sym_nil_type && m->type_kind == Type_RECORD) by_closure = true;
+  }
+  if (by_closure) single_target = nullptr;
+  if (!single_target && (callees->n > 1 || by_closure)) {
     // ifa/issues/030 classtag dispatch (mirrors cg.cc's
     // emit_send_call polymorphic branch). Group candidates by
     // receiver class; branch on the instance's classtag (slot 0);

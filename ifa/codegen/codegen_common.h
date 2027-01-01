@@ -50,7 +50,7 @@ int is_closure_var(Var *v);
 // same way as a plain closure. See issues/002 Case B.
 Sym *closure_fun_type(Var *v);
 // The closure types a value of type `t` may have (`t`, or a SUM's members).
-// False if it may be something else too, but for None and plain functions.
+// False if it may be something else too, but for None, plain functions and records.
 bool closure_member_types(Sym *t, Vec<Sym *> &out);
 // Does a call of a closure of type `ct` reach `f`, by the analysis's edges?
 bool closure_type_calls(Sym *ct, Fun *f);

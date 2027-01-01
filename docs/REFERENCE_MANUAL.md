@@ -716,7 +716,7 @@ all of them).
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |
 | `variant_matches(v, "C", arity, shown)`, `variant_field(v, "C", i)`, `match_failure()` | for a language's pattern matching (§5.9). `variant_matches(v, "C")`, with no arity, asks it of a value of any type: a number is no `C`, and not an error (Step 22) |
 | `variable_box(x)` | the heap box that holds local variable `x`, when a closure assigns it or it is assigned after a closure captured it (code generation makes the box, a record of one field); `0` for any other variable. For a language that frees memory itself: Own frees it at the variable's end when no closure that has it outlives it (Step 24) |
-| `closure_is(v, id)` | whether `v` is a function, or a closure of one, written at node `id` (`analysis_function_id`); the analysis narrows `v` on it, so a branch can read that closure's captures (`closure_capture(v, k)`). Known at compile time when every value `v` may be agrees |
+| `closure_is(v, id)` | whether `v` is a function, or a closure of one, written at node `id` (`analysis_function_id`); the analysis narrows `v` on it, so a branch can read that closure's captures (`closure_capture(v, k)`). With `id` 0, whether `v` is a closure that captures anything, of whatever function: a copy of a function has closures with ids of its own, which code written before it was made can't name. Known at compile time when every value `v` may be agrees |
 | `value_is_string(v)` | whether `v` is a string. Known at compile time in each copy of a function, since one copy never has a value that is a string or something else; code written once for all the copies (Own's drops) asks it |
 
 The runtime library also has an **object side table** for a language's

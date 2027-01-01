@@ -1439,6 +1439,10 @@ bool closure_member_types(Sym *t, Vec<Sym *> &out) {
   for (Sym *m : t->has) {
     if (m && m->type_kind == Type_FUN && !m->fun && m->has.n) out.add(m);
     else if (m && m->fun) continue;  // a plain function (its symbol, or its type)
+    // A record beside it: a field that holds a closure in one object and a
+    // record in another, of classes merged into one. A call reaches the
+    // closure only (one a record answers is dispatched by its class).
+    else if (m && m->type_kind == Type_RECORD) continue;
     else if (m != sym_nil_type) { out.clear(); return false; }
   }
   return out.n > 0;

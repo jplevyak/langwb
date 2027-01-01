@@ -12,7 +12,8 @@ freed twice is an error; a leak is only reported (`--no-leaks`: an error too).
 `--call-all`: every closure
 left at the end is called, since one nothing calls has no type, and leaks.
 `--made`: some closures are read out of a record, a pair or a copy of a cell's record
-made where it is read (`mr(mk(1), 2).f`), which is dropped at once.
+made where it is read (`mr(mk(1), 2).f`), which is dropped at once. A pair's field then holds
+a record in some values and a closure in others.
 With `--tasks`, some of it runs in tasks, and is run with threads as well.
 """
 import argparse
@@ -28,7 +29,6 @@ HEAD = '''#lang own
 type List = Nil | Cons(head, tail);
 type R = R(f, n);
 type P = P(a, b);
-type W = W(r, m);
 fn mk(n) { |k| k + n }
 fn mt(n, c) { let g = if c > 0 { |k| k + n } else { |k| k - n }; g }
 fn on(f) { |k| f(k) + 1 }
@@ -87,7 +87,7 @@ class Gen:
             u, g = self.c(0)
             s = r.randint(0, 1)
             return r.choice([(f'R({t}, {a}).f', f), (f'mr({t}, {a}).f', f), (f'P({t}, {u}).a', f), (f'P({u}, {t}).b', f),
-                             (f'get(shared(R({t}, {a}))).f', f), (f'W(mr({t}, {a}), 1).r.f', f),
+                             (f'get(shared(R({t}, {a}))).f', f), (f'P(mr({t}, {a}), 1).a.f', f), (f'copy(&P(R({t}, {a}), {u})).a.f', f),
                              (f'(if n > {s} {{ R({t}, {a}) }} else {{ mr({u}, {a}) }}).f', g if s else f)])
         if k == 'mk':
             return f'mk(n + {a})', lambda x: x + 1 + a
