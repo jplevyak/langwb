@@ -893,7 +893,7 @@ four it wrote went wrong.
 
 `tests/own_undo_random.py` now makes `?` in expressions, `if`, `match` and loops.
 
-## 15. Plan: Count Closures (C0 to C8 done)
+## 15. Plan: Count Closures (C0 to C9 done)
 
 **What leaked at C0** (A and B no longer do: C1 and C2, below). 16 bytes and up each, and never a memory error. A second name,
 a field, a list, a cell, or a function that picks one of two closures were all
@@ -1219,8 +1219,8 @@ drop of a list has the code that frees each kind of closure in it, one of which 
 that back.
 
 **What still leaks.** Of the 32, 18 leak with every closure called: about 9 give a closure with `nth` out of a list whose
-closures come from two functions, about 5 pass one read from a cell to a call (`ap(get(c), 3)`), and 2 are blocks. Also
-functions that call each other (`list_e3`), one that gives what it was given last (`list_e1`), and the mixed functions,
+closures come from two functions (fixed: C9), about 5 pass one read from a cell to a call (`ap(get(c), 3)`), and 2 are blocks. Also
+functions that call each other (`list_e3`, fixed: C9), one that gives what it was given last (`list_e1`), and the mixed functions,
 variables and local closures of C6.
 
 ### C8: the code that frees closures, written once
@@ -1239,6 +1239,23 @@ comes before they are shared, and not into compiling them. What leaks is the sam
 
 Tried and left out: one such function for a whole drop, and not one a field (slower: finding which are needed cost more
 than it saved); and one copy of a macro's result less in the expander (no difference).
+
+### C9: copies of a function that call each other
+
+`nth` on a list whose closures have two types is copied for each, and the copies call each other. C7 waited for one
+function; here each waits for the next. Three changes:
+
+- **What a function gives is settled for all that hang on each other** (`own_fresh_note`, `own_fresh_settle`): each keeps
+  the functions it calls at its ends that aren't known. One that hangs on one that isn't new isn't either; those that
+  hang on none still to be checked are new, all at once. So are `ev` and `od` that a program writes itself.
+- **An end that nothing gets to says nothing.** A copy given only an empty list reads `h` in an arm it never runs; and a
+  call in such an arm has no type and calls no function (`analysis_call_target_count`: a type alone may be lost).
+- **A closure read out of what is borrowed has a count of its own,** so a local that has it is let go of (`own_local_gives`).
+
+**Of the same 138 programs 22 leak and 32 did:** 544 bytes a call and 1,152. 14 are better, none worse.
+
+**What still leaks:** one that gives what it was given last (`ring_j4`, `list_e1`) or its parameter by another function
+(`ring_i2`); a closure read from a cell and given to a call; the blocks, mixed functions and local closures of C6.
 
 ### Risks
 

@@ -3124,7 +3124,8 @@ for_syntax own_let => fn(n, moved0, consume, into, k) =>
     else 0;
     let dc = if own_is_borrow_local(m1, id) then false else if own_only_borrows(m1, id) then false else own_dcl(n, id, rhs, body, m2) in
     let da = if dc then true else own_dassigned(body, id) in
-    let lg = if own_is_borrow_local(m1, id) then 0 else own_local_gives(id, rhs, body, given) in
+    # (A closure read out of what is borrowed has a count of its own.)
+    let lg = if (if own_clo_read(rhs) then false else own_is_borrow_local(m1, id)) then 0 else own_local_gives(id, rhs, body, given) in
     if (if da then false else own_drops_at_end(id, rhs, body, m1, m2)) then syntax_annotate(n, "own_drop", 1)
     # A match whose arm moved the value's owned fields out frees its shell
     # (M2; E0509 rules out a `drop` on it).
@@ -5571,39 +5572,75 @@ for_syntax own_clo_made => fn(u, i) =>
 # C1: whether every closure function `f` may give is one written at its end, or made by
 # such a function: new at each call, whatever it is given.
 for_syntax own_fn_fresh => fn(f) => let fid = analysis_function_id(f) in if fid == 0 then false else compile_time_get(own_clo_fkey("own_clo_fresh:", fid)) == 1;
-# What function `fid` gives is new (1), or not known to be (2). Where that hangs on one
-# function not checked yet, as `nth` calling a copy of itself, made for other types and
-# checked after it, it is 3, which is not new to a caller, until that one is known.
+# What function `fid` gives is new (1), or not known to be (2). Where that hangs on
+# functions not checked yet, as `nth` calling a copy of itself, made for other types and
+# checked after it, it is 3, which is not new to a caller, until they are known.
+#   own_fresh_on:<fid>:<i>   the functions it hangs on, `own_fresh_ons:<fid>` of them
+#   own_fresh_open:<i>       the functions that are 3, `own_fresh_opens` of them
+for_syntax own_fresh_of => fn(fid) => compile_time_get(own_clo_fkey("own_clo_fresh:", fid));
+for_syntax own_fresh_on => fn(fid, i) => compile_time_get(own_clo_fkey(own_clo_fkey("own_fresh_on:", fid), i));
 for_syntax own_fresh_note => fn(fid, body) => {
-  compile_time_set("own_fresh_for", fid); compile_time_set("own_fresh_on", 0);
-  let ok = own_fresh_tails(body) in
-  let on = compile_time_get("own_fresh_on") in {
+  compile_time_set(own_clo_fkey("own_fresh_ons:", fid), 0);
+  compile_time_set("own_fresh_for", fid);
+  let ok = own_fresh_tails(body) in {
     compile_time_set("own_fresh_for", 0);
-    if ok == false then own_fresh_set(fid, 2)
-    else if on == 0 then own_fresh_set(fid, 1)
-    # (One waits for each.)
-    else if compile_time_get(own_clo_fkey("own_fresh_wait:", on)) != 0 then own_fresh_set(fid, 2)
-    else { compile_time_set(own_clo_fkey("own_fresh_wait:", on), fid); compile_time_set(own_clo_fkey("own_clo_fresh:", fid), 3); 0 }
+    compile_time_set(own_clo_fkey("own_clo_fresh:", fid), if ok == false then 2 else if compile_time_get(own_clo_fkey("own_fresh_ons:", fid)) == 0 then 1 else 3);
+    let n = compile_time_get("own_fresh_opens") in
+    if own_fresh_of(fid) != 3 then 0
+    else { compile_time_set(own_clo_fkey("own_fresh_open:", n), fid); compile_time_set("own_fresh_opens", n + 1); 0 };
+    if compile_time_get("own_fresh_opens") == 0 then 0 else own_fresh_settle(0)
   }
 };
-for_syntax own_fresh_set => fn(fid, v) => {
-  compile_time_set(own_clo_fkey("own_clo_fresh:", fid), v);
-  let key = own_clo_fkey("own_fresh_wait:", fid) in
-  let w = compile_time_get(key) in
-  if w == 0 then 0
-  else {
-    compile_time_set(key, 0);
-    if compile_time_get(own_clo_fkey("own_clo_fresh:", w)) == 3 then own_fresh_set(w, v) else 0
-  }
-};
+# One that hangs on one that isn't new isn't. Of the rest, those that hang on no function
+# still to be checked, themselves or by others, give what is new: copies that call each other.
+for_syntax own_fresh_settle => fn(u) =>
+  let n = compile_time_get("own_fresh_opens") in {
+    own_fresh_spread(n, 2);
+    let round = compile_time_get("own_fresh_round") + 1 in {
+      compile_time_set("own_fresh_round", round);
+      own_fresh_spread(n, 0 - round);
+      own_fresh_close(0, n, round, 0)
+    }
+  };
+# (`v` 2: those not new; or those of round `0 - v` that wait. Until no more are.)
+for_syntax own_fresh_spread => fn(n, v) => if own_fresh_spread_from(0, n, v, false) then own_fresh_spread(n, v) else 0;
+for_syntax own_fresh_spread_from => fn(i, n, v, any) =>
+  if i >= n then any
+  else
+    let f = compile_time_get(own_clo_fkey("own_fresh_open:", i)) in
+    let hit = if own_fresh_of(f) != 3 then false else if (if v == 2 then false else own_fresh_waits(f, 0 - v)) then false
+              else own_fresh_hangs(f, 0, compile_time_get(own_clo_fkey("own_fresh_ons:", f)), v) in {
+      (if hit == false then 0 else if v == 2 then compile_time_set(own_clo_fkey("own_clo_fresh:", f), 2)
+       else compile_time_set(own_clo_fkey("own_fresh_waits:", f), 0 - v));
+      own_fresh_spread_from(i + 1, n, v, if hit then true else any)
+    };
+for_syntax own_fresh_waits => fn(f, round) => compile_time_get(own_clo_fkey("own_fresh_waits:", f)) == round;
+for_syntax own_fresh_hangs => fn(f, i, n, v) =>
+  if i >= n then false
+  else
+    let g = own_fresh_on(f, i) in
+    if (if v == 2 then own_fresh_of(g) == 2 else if own_fresh_of(g) == 0 then true else if own_fresh_of(g) == 3 then own_fresh_waits(g, 0 - v) else false) then true
+    else own_fresh_hangs(f, i + 1, n, v);
+# (The ones that wait are kept, `k` of them so far.)
+for_syntax own_fresh_close => fn(i, n, round, k) =>
+  if i >= n then { compile_time_set("own_fresh_opens", k); 0 }
+  else
+    let f = compile_time_get(own_clo_fkey("own_fresh_open:", i)) in
+    if own_fresh_of(f) != 3 then own_fresh_close(i + 1, n, round, k)
+    else if own_fresh_waits(f, round) then { compile_time_set(own_clo_fkey("own_fresh_open:", k), f); own_fresh_close(i + 1, n, round, k + 1) }
+    else { compile_time_set(own_clo_fkey("own_clo_fresh:", f), 1); own_fresh_close(i + 1, n, round, k) };
 for_syntax own_fresh_call => fn(f) =>
   if own_fn_fresh(f) then true
   else
     let fid = analysis_function_id(f) in
-    let on = compile_time_get("own_fresh_on") in
-    if (if compile_time_get("own_fresh_for") == 0 then true else if fid == 0 then true else compile_time_get(own_clo_fkey("own_clo_fresh:", fid)) != 0) then false
-    else if (if on == 0 then true else on == fid) then { compile_time_set("own_fresh_on", fid); true }
-    else false;
+    let of = compile_time_get("own_fresh_for") in
+    if (if of == 0 then true else if fid == 0 then true else own_fresh_of(fid) == 2) then false
+    else
+      let n = compile_time_get(own_clo_fkey("own_fresh_ons:", of)) in {
+        compile_time_set(own_clo_fkey(own_clo_fkey("own_fresh_on:", of), n), fid);
+        compile_time_set(own_clo_fkey("own_fresh_ons:", of), n + 1);
+        true
+      };
 for_syntax own_fresh_tails => fn(e) => own_fresh_tails_in(e, []);
 for_syntax own_fresh_tails_in => fn(e, env) =>
   let u = own_unwrap(e) in
@@ -5612,7 +5649,11 @@ for_syntax own_fresh_tails_in => fn(e, env) =>
   else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then false else own_fresh_tails_in(syntax_child(u, syntax_child_count(u) - 1), env))
   else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_fresh_tails_in(syntax_core_child(u, "body"), own_tail_env(u, env))
   else if own_clo_read(u) then true
-  else if syntax_core_form_is(u, "app") then (if own_is_lend(u) then false else if own_is_no_return(u) then true else own_fresh_call(syntax_core_child(u, "fn")))
+  # (A field read where nothing gets, in a copy that is given only an empty list.)
+  else if (if (if own_call_of(u, "variant_field") then true else syntax_core_form_is(u, "field")) then string_length(own_node_set(u, 0, "")) == 0 else false) then true
+  else if syntax_core_form_is(u, "app") then (if own_is_lend(u) then false else if own_is_no_return(u) then true
+    # (A call nothing gets to calls no function, and has no type: one may be lost, not both.)
+    else if (if analysis_call_target_count(u) == 0 then string_length(own_node_set(u, 0, "")) == 0 else false) then true else own_fresh_call(syntax_core_child(u, "fn")))
   else if syntax_is_identifier(u) then (let r = own_env_get(env, u) in
      # (A parameter it gives with a count, C6, or where nothing gets.)
      if r == 0 then (if own_tail_counted(u) then true else string_length(own_node_set(u, 0, "")) == 0) else own_fresh_tails_in(r, own_env_after(env, u)))
