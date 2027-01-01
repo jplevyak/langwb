@@ -21,6 +21,10 @@ import tempfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_model  # noqa: E402
+
 SHAPES = ['same', 'ok', 'opt', 'pair', 'list', 'none']
 
 
@@ -108,8 +112,9 @@ def prog(rng):
 
 def run(lw, out, seed, i):
     f = os.path.join(out, f'p{i}')
+    text = prog(random.Random(seed * 100003 + i))
     with open(f + '.own', 'w') as h:
-        h.write(prog(random.Random(seed * 100003 + i)))
+        h.write(text)
 
     def sh(cmd, **env):
         return subprocess.run(cmd, capture_output=True, text=True, errors='replace', env={**os.environ, **env}, timeout=120)
@@ -124,6 +129,9 @@ def run(lw, out, seed, i):
         return i, 'BAD: crashed'
     if r.stdout != o.stdout:
         return i, 'BAD: wrong output'
+    wrong = own_model.check(text, r.stdout)
+    if wrong:
+        return i, 'BAD: ' + wrong
     if 'freed_twice' in r.stderr:
         return i, 'BAD: freed twice'
     if any(re.match(r'alloc (record|string|partial) ', x) and 'not_freed=0' not in x for x in r.stderr.split('\n')):

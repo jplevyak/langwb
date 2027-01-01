@@ -24,9 +24,14 @@ import os
 import random
 import re
 import subprocess
+import sys
 import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_model  # noqa: E402
 
 HEAD = '''#lang own
 type File = File(k);
@@ -730,7 +735,12 @@ def one(args):
         elif made - gone:
             bad.append((i, j, f'UNDROPPED: {dict(made - gone)}'))
         else:
-            res['right'] += 1
+            # (`main`'s 0 is after the last case.)
+            wrong = own_model.check(HEAD + text[j] + f'\nfn main() {{ c{j}(1); c{j}(0); 0 }}', '\n'.join(pr[j]) + ('' if j == js[-1] else ' 0'))
+            if wrong:
+                bad.append((i, j, 'WRONG: ' + wrong))
+            else:
+                res['right'] += 1
     if len(js) > 1 and len(bad) > n0:
         # (One case's error may show in the next: each by itself.)
         again, bad = bad[n0:], bad[:n0]

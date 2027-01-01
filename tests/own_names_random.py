@@ -14,9 +14,14 @@ import os
 import random
 import re
 import subprocess
+import sys
 import tempfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_model  # noqa: E402
 
 # `#0`, `#1`, `#2` are the fields' names.
 HEAD = '''#lang own
@@ -55,8 +60,9 @@ def run(a, out, i):
     got = []
     for kind, to in (('same', names), ('own', ['fa', 'fb', 'fc'])):
         f = os.path.join(out, f'p{i}.{kind}')
+        src = re.sub(r'#(\d)', lambda m: to[int(m[1])], text)
         with open(f + '.own', 'w') as h:
-            h.write(re.sub(r'#(\d)', lambda m: to[int(m[1])], text))
+            h.write(src)
         b = subprocess.run([a.langwb, 'build', f + '.own', '-o', f + '.bin'], capture_output=True, text=True, errors='replace', timeout=120)
         if b.returncode or 'error:' in b.stderr:
             got.append('refused')
@@ -65,6 +71,9 @@ def run(a, out, i):
                            env={**os.environ, 'LANGWB_FREE_SCRIBBLE': '1', 'LANGWB_ALLOC_STATS': '1'})
         if p.returncode:
             return i, f'BAD: crashed ({kind})'
+        wrong = own_model.check(src, p.stdout)
+        if wrong:
+            return i, f'BAD: {wrong} ({kind})'
         if 'freed_twice' in p.stderr:
             return i, f'BAD: freed twice ({kind})'
         got.append((p.stdout, re.findall(r'^alloc bytes.* not_freed=(\d+)', p.stderr, re.M)))

@@ -7307,17 +7307,25 @@ type Res = Ok(v) @ Failed;
 type List = Nil @ Cons(head, tail);
 fn st(k) { str_concat("s", int_to_str(k)) }
 fn peek(x) { 0 }'
+# <file> <output>: what is wrong with it, by an interpreter of Own that shares nothing with
+# the compiler (tests/own_model.py); nothing if it is right. What a test expects is checked
+# so too: one that took down a wrong answer would pass for ever.
+_own24_wrong() { python3 -B -I tests/own_model.py "$1" "$2" 2>&1; }
+printf '#lang own\nfn main() { println(1 + 2); 0 }\n' > "$STG/own24_wrong.own"
+if [[ -z "$(_own24_wrong "$STG/own24_wrong.own" '3 0')" && -n "$(_own24_wrong "$STG/own24_wrong.own" '4 0')" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [s24_own_model]: it doesn't tell a wrong answer from a right one" >&2; FAIL=$((FAIL + 1)); fi
 # <name> <expected> <program, @ for |>: built and run, the same under the
 # oracle, with every record and string freed.
 _own24_freed() {
-  local f="$STG/own24_$1" got left oracle
+  local f="$STG/own24_$1" got left oracle wrong
   printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
   "$LANGWB" build "$f.own" -o "$f" >/dev/null 2>&1 || true
   got="$(LANGWB_FREE_SCRIBBLE=1 "$f" 2>/dev/null | tr '\0\n' '? ')" || true
   left="$(LANGWB_ALLOC_STATS=1 "$f" 2>&1 >/dev/null | grep -aE '^alloc (record|string|partial|error) ' | grep -v 'not_freed=0$' | tr '\n' ' ')" || true
   oracle="$(OWN_ORACLE=1 "$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
-  if [[ "$got" == "$2 " && "$oracle" == "$2 " && -z "$left" ]]; then PASS=$((PASS + 1)); else
-    echo "FAIL [s24_$1]: expected '$2', got '$got', oracle '$oracle', left '$left'" >&2; FAIL=$((FAIL + 1)); fi
+  wrong="$(_own24_wrong "$f.own" "$2")" || true
+  if [[ -z "$wrong" && "$got" == "$2 " && "$oracle" == "$2 " && -z "$left" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_$1]: expected '$2', got '$got', oracle '$oracle', left '$left'; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 own24_freed() { run_test_async _own24_freed "$@"; }
 while IFS='|' read -r name want prog; do own24_freed "mixed_$name" "$want" "$OWN24_TYPES"$'\n'"$prog"; done <<'OWN'
@@ -9013,11 +9021,12 @@ OWN
 # Closures something else may hold: not freed, or not all, and never too soon.
 # (`fv86_`: a field named as a captured variable is.)
 _own24_held() {
-  local bin="$AOT_TMP_DIR/s24_held_$1" got
+  local bin="$AOT_TMP_DIR/s24_held_$1" got wrong
   printf '#lang own\n%s\n%s\n' "$OWN24_LEAVE" "$3" | tr '@' '|' > "$bin.own"
   "$LANGWB" build "$bin.own" -o "$bin" >/dev/null 2>&1
   got="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 timeout 60 "$bin" 2>&1 | grep -aE '^-?[0-9]+$|freed_twice' | tr '\n' ' ')"
-  if [[ "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else echo "FAIL [s24_own_held_$1]: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  wrong="$(_own24_wrong "$bin.own" "$2")" || true
+  if [[ -z "$wrong" && "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else echo "FAIL [s24_own_held_$1]: expected '$2', got '$got'; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_held "$name" "$want" "$prog"; done <<'OWN'
 fv86_called|48 0 200 48 1 201 0|type Box = Box(v, w); type File = File(k); drop File(k) { println(200 + k) } fn go(i) { let z = Box(48, 1); let v = File(i); let g = || { println(z.v); println(v.k); drop(v); 0 }; g(); 0 } fn main() { go(0); go(1); 0 }
@@ -9056,7 +9065,7 @@ got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 60
 # leaks today, in bytes. A closure held by another; `mc`, `box`: a variable's box;
 # `cyc`: a cycle. C1 made the first six 0, C2 the boxes.
 _own24_leaks() {
-  local f="$STG/own24_leak_$1" n got=() per twice=""
+  local f="$STG/own24_leak_$1" n got=() per twice="" wrong
   for n in 10 110; do
     printf '#lang own\n%s\nfn main() { let i = 0; let s = 0; while i < %s { i = i + 1; s = go(i); } println(s); 0 }\n' "$3" "$n" > "$f$n.own"
     "$LANGWB" build "$f$n.own" -o "$f$n" >/dev/null 2>&1 || true
@@ -9064,9 +9073,11 @@ _own24_leaks() {
     grep -q freed_twice "$f$n.out" && twice=" (freed twice)" || true
     got+=("$(sed -n 's/^alloc bytes=.*not_freed=\([0-9]*\).*/\1/p' "$f$n.out")") || true
   done
+  grep -v '^alloc ' "$f"10.out > "$f"10.txt || true
+  wrong="$(_own24_wrong "$f"10.own "$(cat "$f"10.txt)")" || true
   per=$(( (${got[1]:-0} - ${got[0]:-0}) / 100 ))
-  if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" && -z "$twice" ]]; then PASS=$((PASS + 1)); else
-    echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice" >&2; FAIL=$((FAIL + 1)); fi
+  if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" && -z "$twice" && -z "$wrong" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
 cp|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
@@ -9324,11 +9335,12 @@ OWN
 # `given_*`: a function that gives one of the closures it is given (C6).
 # `part_*`: a closure read out of a record that is only lent, whose `drop` still runs (FV-91).
 _own24_unused() {
-  local f="$STG/own24_unused_$1" got
+  local f="$STG/own24_unused_$1" got wrong
   printf '#lang own\n%s\nfn main() { go(0); go(1); println(0); 0 }\n' "$3" > "$f.own"
   got="$("$LANGWB" build "$f.own" -o "$f" 2>&1 >/dev/null | grep fail || true)$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$f" 2>&1 | grep -v '^alloc [a-eg-z]' | tr '\n' ' ')" || true
-  if [[ "$got" == "$2" && "$got" != *freed_twice* ]]; then PASS=$((PASS + 1)); else
-    echo "FAIL [s24_unused_$1]: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+  wrong="$(_own24_wrong "$f.own" "$2")" || true
+  if [[ -z "$wrong" && "$got" == "$2" && "$got" != *freed_twice* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_unused_$1]: expected '$2', got '$got'; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_unused "$name" "$want" "$prog"; done <<'OWN'
 g1|0 0 |type File = File(k); type R = R(f, n); fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn wr(f, n) { R(f, n) } fn chg(r, d) { r.f = mk(d); 0 } fn go(n) { let r1 = R(if n > 0 { |k| k * 6 + n } else { on(|k| k + n) }, 2); let r2 = wr(r1.f, 9); chg(&mut r2, 8); 0 }
@@ -9428,12 +9440,13 @@ OWN
 # (`wrapped_*`, FV-95) a closure wrapped in one of the same function, over and over; and
 # (`inline_*`, FV-96) a call, inlined, of a closure in a field that holds a record elsewhere.
 _own24_nofree() {
-  local f="$STG/own24_$1" free got
+  local f="$STG/own24_$1" free got wrong
   printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
+  wrong="$(_own24_wrong "$f.own" "$2")" || true
   for free in 0 1; do
     got="$(OWN_FREE=$free timeout 60 "$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
-    if [[ "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else
-      echo "FAIL [s24_$1]: OWN_FREE=$free: expected '$2', got '$got'" >&2; FAIL=$((FAIL + 1)); fi
+    if [[ -z "$wrong" && "$got" == "$2 " ]]; then PASS=$((PASS + 1)); else
+      echo "FAIL [s24_$1]: OWN_FREE=$free: expected '$2', got '$got'; $wrong" >&2; FAIL=$((FAIL + 1)); fi
   done
 }
 while IFS='|' read -r name want prog; do run_test_async _own24_nofree "test_$name" "$want" "$prog"; done <<'OWN'
@@ -9450,13 +9463,14 @@ OWN
 # FV-78: two closures of one function, holding different functions, at one call. (What
 # they leak is FV-46's.)
 _own24_prints() {
-  local f="$STG/own24_$1" got plain
+  local f="$STG/own24_$1" got plain wrong
   printf '#lang own\n%s\n' "$3" | tr '@' '|' > "$f.own"
   "$LANGWB" build "$f.own" -o "$f" >/dev/null 2>&1 || true
   got="$(LANGWB_FREE_SCRIBBLE=1 "$f" 2>/dev/null | tr '\0\n' '? ')" || true
   plain="$("$LANGWB" "$f.own" 2>/dev/null | tr '\0\n' '? ')" || true
-  if [[ "$got" == "$2 " && "$plain" == "$2 " ]]; then PASS=$((PASS + 1)); else
-    echo "FAIL [s24_$1]: expected '$2', got '$got' built, '$plain' run" >&2; FAIL=$((FAIL + 1)); fi
+  wrong="$(_own24_wrong "$f.own" "$2")" || true
+  if [[ -z "$wrong" && "$got" == "$2 " && "$plain" == "$2 " ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_$1]: expected '$2', got '$got' built, '$plain' run; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 # C1: a closure that gives back the one it holds: that one is not the call's to free.
 while IFS='|' read -r name want prog; do run_test_async _own24_prints "held_$name" "$want" "$prog"; done <<'OWN'

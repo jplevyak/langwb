@@ -1335,6 +1335,21 @@ version it is (`emit_send_call_impl`), as they did when several types share the 
 
 `tests/own_wrap_random.py` writes such programs, and checks what they print against the same program in Python.
 
+**What a test expects is checked too.** Five tests had taken down FV-96's wrong output as what to expect. `tests/own_model.py`
+is a small interpreter of Own that shares nothing with the compiler. The closure, failure and undo tests of this step check
+with it what each program should print, and so do `own_mixed_random.py`, `own_share_random.py`, `own_names_random.py` and
+`own_wide_random.py`, which only compared one build with another. It doesn't know when a value is dropped: that each `drop`
+runs once is checked, but not its place in the output.
+
+**FV-98 (open):** a string leaks when a function that drops it on one path is given a record in another call, and both calls
+take that path: 9 bytes here (a leak, not a wrong result; older than FV-93). `own_mixed_random.py --seed 42`, program 43.
+
+```text
+fn f(x, c) { if c > 0 { peek(x); if c > 1 { Ok(x) } else { Failed } } else { Failed } }
+fn main() { let r = f(st(18), 1); match r { Ok(v) => { println(v); 0 }, Failed => 0 };
+            let q = f(B(1), 1); match q { Ok(v) => { println(v.k); 0 }, Failed => 0 }; 0 }
+```
+
 ### Risks
 
 - **A count too few is a use after free,** where today there is only a leak. Each
