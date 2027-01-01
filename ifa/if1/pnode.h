@@ -51,6 +51,11 @@ class PNode : public gc {
 
   Vec<Sym *> *creates;  // cloning
 
+  // The call this one was inlined from, and the function it was in (the
+  // analysis's edges are that call's); null if it is where it was written.
+  PNode *inlined_call = nullptr;  // inline.cc
+  Fun *inlined_from = nullptr;
+
   float execution_frequency;
   float false_branch_frequency;  // inline.cpp
 

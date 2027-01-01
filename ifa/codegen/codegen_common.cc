@@ -1448,7 +1448,19 @@ bool closure_member_types(Sym *t, Vec<Sym *> &out) {
   return out.n > 0;
 }
 
-bool closure_type_calls(Sym *ct, Fun *f) {
+bool closure_type_calls(Sym *ct, Fun *f, Fun *from, PNode *pn) {
+  // Another call may take another version for the same type: `r.f = on(r.f)`
+  // over and over calls `on`'s closure from inside it, and from outside.
+  if (pn->inlined_call) from = pn->inlined_from, pn = pn->inlined_call;
+  bool here = false;
+  for (EntrySet *es : from->ess) if (es)
+    if (Vec<AEdge *> *edges = es->out_edge_map.get(pn))
+      for (AEdge *e : *edges)
+        if (e && e->closure && e->closure->type == ct && e->to && es->out_edges.set_in(e)) {
+          if (e->to->fun == f) return true;
+          here = true;
+        }
+  if (here) return false;
   for (EntrySet *es : f->ess) if (es)
     for (AEdge *e : es->edges)
       if (e && e->closure && e->closure->type == ct && e->from && e->from->out_edges.set_in(e)) return true;

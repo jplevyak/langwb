@@ -52,8 +52,10 @@ Sym *closure_fun_type(Var *v);
 // The closure types a value of type `t` may have (`t`, or a SUM's members).
 // False if it may be something else too, but for None, plain functions and records.
 bool closure_member_types(Sym *t, Vec<Sym *> &out);
-// Does a call of a closure of type `ct` reach `f`, by the analysis's edges?
-bool closure_type_calls(Sym *ct, Fun *f);
+// Does call `pn` of function `from` reach `f` when what it calls is a closure
+// of type `ct`, by the analysis's edges? (By any call's, when this one has none
+// for that type.)
+bool closure_type_calls(Sym *ct, Fun *f, Fun *from, PNode *pn);
 // Is `ct`'s function also the function of a closure of another type? Its
 // address then doesn't say which of them a closure is.
 bool closure_function_shared(Sym *ct);

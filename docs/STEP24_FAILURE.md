@@ -1177,8 +1177,8 @@ own nothing (no record captured), as it does a string. So `r` is only lent. By `
   (rule 3), as with a string or a number in `r.f`.
 - Of the tester's programs of seeds 50 and 51 (`--call-all`), 127 build before and after: 78 leaked at each call and
   72 do, 3,704 bytes and 3,312. It refused 10 of the 140 (seeds 50, 51), and refuses none.
-- **Open:** some programs it refused now fail in code generation, as they did on main with `r.f` for `gf(&r)`: "the
-  closure does not decide which of its two versions this calls" (tester seed 70, program 65). An error, not a wrong result.
+- **Since fixed:** some programs it refused now fail in code generation, as they did on main with `r.f` for `gf(&r)`: "the
+  closure does not decide which of its two versions this calls" (tester seed 70, program 65). Fixed since (FV-95).
 
 ### C6: a function that gives one of its closures
 
@@ -1307,8 +1307,28 @@ read the tag of a null: a type test that may go either way is a use of the closu
 wrote a `copy` for records only, which called itself for ever: it always asks now (`own_gen`).
 
 `own_stored_random.py --made` writes such fields now. **Left:** leaks, 16 to 56 bytes: a mixed value read out of a mixed value and
-called at once (`copy(&e).f.f(1)`), and closures nothing calls. Also "the closure does not decide which of its two versions this calls",
-as before.
+called at once (`copy(&e).f.f(1)`), and closures nothing calls.
+
+### FV-95 (fixed): "the closure does not decide which of its two versions this calls"
+
+`fn on(f) { |k| f(k) + 1 }` and `r.f = on(r.f)` in a loop: `on`'s closure holds another function's at first and then one of its own, so it
+has two versions, and a program that calls both was refused. A call of a closure picks the version by the closure's type, and the code
+generator took those that type calls anywhere in the program (`closure_type_calls`). One type may call one version from inside the closure
+and another from outside; at each call it is one. It asks for the edges of this call now. The inliner moves calls into other functions,
+where they had no edges, or a node that had been another call's: an inlined call knows the one it was (`PNode::inlined_call`). A call
+where one type does have two versions is still refused.
+
+### FV-96 (fixed): a closure in a field that holds a record elsewhere gave a wrong answer when its call was inlined
+
+`let c = P(R(mk(3), 5), 1).a.f; let p = P(mk(6), 1); println((p.a)(2))` printed 4, not 8. The inliner knew a call of a closure only by a
+value of one closure type (`is_closure_call`, `ifa/optimize/inline.cc`). One that may be a record as well went for a call of a plain function,
+and the argument was taken for what the closure holds: 2 + 2. FV-93 fixed the same in code generation. A call of a value that may be a
+closure, among others, is not inlined now. Found by `own_stored_random.py --made`, seed 82, program 46.
+Five of FV-93's tests had this bug's answers for the right ones (`mix_hca1`, `hda7`, `hda9`, `hea2`, `hea5`): they were the program's own
+output. All 28 are checked against a model of them in Python now.
+
+**FV-97 (open):** a few programs that wrap closures and keep them in such fields are refused in code generation: "cannot resolve the
+call ...: a candidate's formals do not match the call's operands" (1 of 90 random ones). An error, not a wrong result, and as before.
 
 ### Risks
 

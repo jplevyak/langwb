@@ -149,6 +149,16 @@ static int is_closure_call(PNode *n) {
   return 1;
 }
 
+// Is what send `n` calls one of several types, a closure among them? It is no
+// call to inline: the function takes what the closure holds before the call's
+// own arguments, and these would be taken for it.
+static bool may_be_closure_call(PNode *n) {
+  Sym *t = n->rvals.n && n->rvals[0] ? n->rvals[0]->type : nullptr;
+  if (!t || t->type_kind != Type_SUM) return false;
+  for (Sym *m : t->has) if (m && m->type_kind == Type_FUN && !m->fun && m->has.n) return true;
+  return false;
+}
+
 static int is_simple_closure_create(PNode *n, bool verify_other = true);
 
 static PNode *simple_closure_call(PNode *n, bool verify_other = true) {
@@ -362,6 +372,16 @@ static Sym *inline_rval_constant(Var *v) {
   return nullptr;
 }
 
+// Node `p` of `f` is now call `s` of `fn`: it calls what that did, and is that
+// call to whoever asks for its edges.
+static void inline_take_call(Fun *f, PNode *p, Fun *fn, PNode *s) {
+  Fun *from = s->inlined_call ? s->inlined_from : fn;
+  PNode *call = s->inlined_call ? s->inlined_call : s;
+  f->calls.put(p, fn->calls.get(s));
+  p->inlined_from = from;
+  p->inlined_call = call;
+}
+
 // The call `p` now does what the callee's `s` did: it reports where `s` is
 // (a run-time error in the inlined primitive names the callee's line, not
 // the call's). The Code is copied: clones of the caller may share it.
@@ -405,7 +425,7 @@ static void inline_single_pnode(Fun *f, PNode *p, Fun *fn, PNode *s) {
   rvals.move(p->rvals);
   p->prim = s->prim;
   inline_take_loc(p, s);
-  f->calls.put(p, fn->calls.get(s));
+  inline_take_call(f, p, fn, s);
   for (Var *v : s->rvals) {
     if (Sym *c = inline_rval_constant(v)) {
       p->rvals.add(new_live_Var(c));
@@ -654,7 +674,7 @@ static void inline_prim_chain(Fun *f, PNode *p, Fun *fn, Vec<PNode *> *chain) {
   // chain[0]: reuse `p`.
   p->prim = chain->v[0]->prim;
   inline_take_loc(p, chain->v[0]);
-  f->calls.put(p, fn->calls.get(chain->v[0]));
+  inline_take_call(f, p, fn, chain->v[0]);
   p->lvals.clear();
   if (intermediates[0]) p->lvals.add(intermediates[0]);
   subst_rvals(p, chain->v[0], 0);
@@ -665,7 +685,7 @@ static void inline_prim_chain(Fun *f, PNode *p, Fun *fn, Vec<PNode *> *chain) {
     PNode *n = new PNode(new Code(Code_SEND));
     n->prim = chain->v[i]->prim;
     if (chain->v[i]->code) n->code->ast = chain->v[i]->code->ast;
-    f->calls.put(n, fn->calls.get(chain->v[i]));
+    inline_take_call(f, n, fn, chain->v[i]);
     if (intermediates[i]) n->lvals.add(intermediates[i]);
     // CFG insertion: n takes prev's successors; prev now points only at n.
     Vec<PNode *> old_succ;
@@ -869,6 +889,7 @@ static int inline_single_sends(FA *fa) {
           // Inlining would erase the site (and let the callee's folded
           // `self` stand in for the runtime value).
           if (nil_receiver_rval(p, fn) >= 0) continue;
+          if (!p->prim && may_be_closure_call(p)) continue;
           Vec<PNode *> *chain = chain_send.get(fn);
           if (chain && !prim_chain_substitution_safe(fn, p, chain)) chain = nullptr;  // ifa/issues/046
           if (chain) {
@@ -1193,6 +1214,7 @@ static void split_callees(Fun *f) {
       }
       Vec<Fun *> *fs = new Vec<Fun *>;
       fs->copy(a->funs);
+      inline_take_call(f, call, f, p);
       f->calls.put(call, fs);
       append(call);
       PNode *go = new_live_pnode(Code_GOTO, p);

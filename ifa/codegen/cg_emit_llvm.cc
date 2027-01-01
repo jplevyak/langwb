@@ -5368,7 +5368,7 @@ static void emit_send_call_impl(EmitCtx &ctx, PNode *pn) {
       for (Sym *ct : clo_types) {
         Sym *h0 = ct->has[0];
         bool of = h0 && (h0 == fv->sym || h0->fun == fv || (h0->type && h0->type->fun == fv));
-        if (closure_function_shared(ct) ? closure_type_calls(ct, fv) : of) out.push_back(ct);
+        if (closure_function_shared(ct) ? closure_type_calls(ct, fv, ctx.fn, pn) : of) out.push_back(ct);
       }
     };
     // Plain candidates first, then closures (see above).
