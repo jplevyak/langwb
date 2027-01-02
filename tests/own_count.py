@@ -4,7 +4,7 @@
     tests/own_count.py --langwb ./langwb [--jobs 8]
 
 Runs the leak table of `tests/run_tests.sh` (`_own24_leaks`) and the programs below with the
-switch on. `tests/own_model.py` says what each prints. Freed memory is overwritten
+switch on, and those of `BOTH` with it and without. `tests/own_model.py` says what each prints. Freed memory is overwritten
 (`LANGWB_FREE_SCRIBBLE=1`), nothing may be freed twice, and nothing may leak but what
 `LEAKS` names, in ten turns: cycles, and what M2 is for.
 """
@@ -20,9 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import own_model  # noqa: E402
 
-# In ten turns. `cyc`, `mix_hd*`: as without the switch. `mix_hea2`: fewer. `mix_hha1`: a field read from
+# In ten turns. `cyc`, `mix_hd*`: as without the switch. `mix_hha1`: a field read from
 # what a call gives (`mk(n).a.f`), which may be a record or a closure; none without the switch (M2).
-LEAKS = {'cyc': 400, 'mix_hda1': 560, 'mix_hda7': 400, 'mix_hda9': 160, 'mix_hea2': 240, 'mix_hha1': 240}
+LEAKS = {'cyc': 400, 'mix_hda1': 560, 'mix_hda7': 400, 'mix_hda9': 160, 'mix_hha1': 240}
 
 # `b*`: a closure that assigns a variable (bt: a closure's; bu: with a drop, a string). `mx`, `ln`: a
 # variable given closures that borrow. `fn`: local functions. `tk`: tasks. `ta`: an argument that
@@ -76,6 +76,67 @@ ta4|type R = R(f, n); fn mk(n) { |k| k + n } fn ap(f, k) { f(k) } fn st(r, n) { 
 ta5|type R = R(f, n); fn mk(n) { |k| k + n } fn ap(f, k) { f(k) } fn go(n) { let g = mk(n); println(ap(g, { drop(g); 1 })); 0 } fn main() { go(1); go(2); 0 }
 """
 
+# With the switch and without: what these got wrong in both, or without it.
+# `v7`: a string read from a cell, for a function that sets the cell (FV-107). `k`, `s_`: a closure
+# used up on one path, or that gives back one it holds (FV-108). `v9a`: a part `_` names (FV-109).
+# The others: a part lent of what ends with its branch or block, in a call, a field's read or a
+# store (FV-110), and a part of a counted part (FV-111).
+BOTH = r"""
+v7a|fn st(n) { str_concat("s", int_to_str(n)) } fn f(s, c) { set(c, st(2)); println(s); str_len(s) } fn main() { let c = shared(st(1)); println(f(get(c), c)); println(get(c)); 0 }
+v7b|fn st(n) { str_concat("s", int_to_str(n)) } fn f(s, c) { set(c, shared(st(2))); println(get(s)); str_len(get(s)) } fn main() { let c = shared(shared(st(1))); println(f(get(c), c)); println(get(get(c))); 0 }
+v7d|fn st(n) { str_concat("s", int_to_str(n)) } type R = R(s); fn f(s, c) { set(c, R(st(2))); println(s); str_len(s) } fn main() { let c = shared(R(st(1))); println(f(get(c).s, c)); println(get(c).s); 0 }
+v9a|type Tx = Tx(id); type Box = Box(v, w); fn f(t) { println(t.id); drop(t); } fn main() { let v = Tx(1); f(v); println(v.id); let w = Box(Tx(2), Tx(3)); match w { Box(a, _) => { f(a); 0 } }; 0 }
+k8|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(1)) } else { kp(st(4)) }; if c > 1 { g(5) } else { 3 } } fn main() { println(go(0)); println(go(2)); 0 }
+ka|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(st(1)) } else { kp(st(2)) }; if c > 1 { g(5) } else { 3 } } fn main() { println(go(0)); println(go(2)); println(kp(File(3))(1)); 0 }
+kd|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(1)) } else { kp(st(4)) }; if c > 1 { g(5) } else { 3 } } fn main() { let s = st(8); let h = if str_len(s) > 9 { kp(File(7)) } else { kp(s) }; println(s); println(go(0)); println(go(2)); println(h(1)); println(s); 0 }
+ke|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn kq(a, n) { let h = |k| { drop(a); k }; if n > 1 { h } else { |k| k } } fn go(c) { let g = if c > 0 { kq(File(1), c) } else { kq(st(4), c) }; if c > 1 { g(5) } else { 3 } } fn main() { println(go(0)); println(go(2)); println(go(1)); 0 }
+kf|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn kl(a) { let b = a; |k| { drop(b); k } } fn go(c) { let g = if c > 0 { kl(File(1)) } else { kl(st(4)) }; if c > 1 { g(5) } else { 3 } } fn main() { println(go(0)); println(go(2)); 0 }
+ks2|type List = Nil | Cons(head, tail); type File = File(k); drop File(k) { println(100 + k) } fn st(n) { str_concat("s", int_to_str(n)) } fn kp(a) { |k| { drop(a); k } } fn go(c) { let g = if c > 0 { kp(File(1)) } else { kp(st(4)) }; if c > 1 { g(5) } else { 3 } } fn main() { println(go(1)); println(go(0)); println(go(2)); 0 }
+s_given_back|fn pick(g) { g(0) } fn w(f) { |i| f } fn go(n) { let g = w(|k| k + n); let h = pick(g); let j = pick(g); h(3) + j(1) } fn main() { println(go(str_len("a"))); 0 }
+s_held|fn pick(g) { g(0) } fn go(n) { let f = |k| k + n; let g = |i| f; let h = pick(g); let j = pick(g); h(3) + j(1) + f(1) } fn main() { println(go(str_len("a"))); 0 }
+t0|type Pt = Pt(s, q); type Strs = End | Str(h, t); fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn main() { let x = st(2); println(slen(match &Pt("a6", Str("a9", Str(st(10), End))) { Pt(a, b) => b })); println(x); 0 }
+t4|type Pt = Pt(s, q); type Strs = End | Str(h, t); fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn main() { let x = st(2); println(slen({ let p = Pt("a6", Str(st(10), End)); &p.q })); println(x); 0 }
+t9|type Pt = Pt(s, q); type Strs = End | Str(h, t); fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn main() { let x = st(2); println(slen(if str_len(x) > 0 { match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b } } else { End })); println(x); 0 }
+u3|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b }).h); println(x); 0 }
+u4|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(match (match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b }) { End => 0, Str(h, t) => str_len(h) }); println(x); 0 }
+u7|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let z = Pt(1, match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b }); println(slen(z.q)); println(x); 0 }
+u9|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a6", Str(st(10), End)); println(slen(if str_len(x) > 1 { &p.q } else { match &Pt("a6", Str(st(11), End)) { Pt(a, b) => b } })); println(slen(p.q)); println(x); 0 }
+v1|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let r = Pt(0, End); r.q = match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b }; println(slen(r.q)); println(x); 0 }
+v2|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let i = 0; while i < 2 { println(slen({ let p = Pt("a6", Str(st(10), End)); let y = &p.q; y })); i = i + 1 }; println(x); 0 }
+v3|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(slen({ let p = Pt("a6", Str(st(10), End)); id(&p.q) })); println(x); 0 }
+v4|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let f = |w| slen(w); println(f(match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b })); println(x); 0 }
+v5|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(slen(match &Pt("a6", Str(st(10), Str(st(3), End))) { Pt(a, b) => match b { End => b, Str(h, t) => t } })); println(x); 0 }
+v6|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(slen({ let p = Pt("a6", Str(st(10), End)); match &p { Pt(a, b) => b } })); println(x); 0 }
+v7|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn g(t) { println(slen(match &Pt("a6", Str(t, End)) { Pt(a, b) => b })); str_len(t) } fn main() { println(g(st(7))); 0 }
+w0|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let r = Pt(0, End); r.q = { let p = Pt("a6", Str(st(10), End)); &p.q }; println(slen(r.q)); println(x); 0 }
+w1|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a6", Str(st(10), End)); let z = p.q; println(slen(p.q)); println(slen(z)); println(slen(match &p { Pt(a, b) => b })); println(slen(if str_len(x) > 1 { &p.q } else { &z })); println(x); 0 }
+w2|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a6", Str(st(10), End)); let r = Pt(0, End); r.q = match &p { Pt(a, b) => b }; println(slen(r.q)); println(slen(p.q)); println(x); 0 }
+w6|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a6", Str(st(10), End)); let h = (match &p { Pt(a, b) => b }).h; println(h); println((if str_len(x) > 9 { p } else { match &p { Pt(a, b) => b } }).h); println(x); 0 }
+w8|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((match &Pt("a6", Str(st(10), Str(st(4), End))) { Pt(a, b) => b }).t.h); println(x); 0 }
+w9|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(((match &Pt(st(5), Str(st(10), End)) { Pt(a, b) => b }).h == "s10")); println(x); 0 }
+x2|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(({ let p = Pt("a6", Str(st(10), End)); p.q }).h); println(x); 0 }
+x3|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((if str_len(x) > 1 { match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b } } else { Str(st(7), End) }).h); println(x); 0 }
+x4|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((if str_len(x) > 9 { match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b } } else { Str(st(7), End) }).h); println(x); 0 }
+x5|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let r = Pt(0, End); let p = Pt("a6", Str(st(10), End)); r.q = if str_len(x) > 1 { p.q } else { Str(st(7), End) }; println(slen(r.q)); println(slen(p.q)); println(x); 0 }
+x6|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((&({ let p = Pt("a6", Str(st(10), End)); &p.q })).h); println(x); 0 }
+x7|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a6", Str(st(10), End)); println(slen(match &p { Pt(a, b) => match b { End => End, Str(h, t) => b } })); println((match &p { Pt(a, b) => b }).h); println(slen(p.q)); println(x); 0 }
+x8|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let i = 0; while i < 3 { println((match &Pt("a6", Str(st(i), Str(st(4), End))) { Pt(a, b) => b }).t.h); i = i + 1 }; println(x); 0 }
+x9|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a", Str(st(10), End)); let r = Pt("b", Str(st(11), End)); println((if str_len(x) > 9 { p.q } else { r.q }).h); println(slen(p.q) + slen(r.q)); println(({ println(1); p.q }).h); println(x); 0 }
+xa|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Pt("a", Str(st(10), End)); println((if str_len(x) > 9 { p } else { match &p { Pt(a, b) => Pt(1, b) } }).q.h); println(slen(p.q)); println(x); 0 }
+xb|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println((if str_len(x) > 1 { let p = Str(st(3), End); p } else { match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b } }).h); println((if str_len(x) > 9 { let p = Str(st(3), End); p } else { match &Pt("a6", Str(st(10), End)) { Pt(a, b) => b } }).h); println(x); 0 }
+xc|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Str(st(3), End); println((if str_len(x) > 1 { p } else { End }).h); println(({ let y = p; y }).h); println(slen(p)); println(x); 0 }
+xd|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(slen(({ let p = Pt("a6", Str(st(10), Str(st(5), End))); &p.q }).t)); println(x); 0 }
+xf|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let p = Str(st(3), End); println((if str_len(x) > 1 { p } else { End }).h); println(slen(p)); println(x); 0 }
+xg|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(({ let p = Pt("a6", Str(st(10), End)); id(&p.q) }).h); let p = Str(st(4), End); println((if str_len(x) > 1 { id(&p) } else { End }).h); println(slen(p)); println(x); 0 }
+xh|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(slen((if str_len(x) > 1 { let p = Pt("a6", Str(st(10), Str(st(5), End))); &p.q } else { End }).t)); let z = (match &Pt("a6", Str(st(10), Str(st(5), End))) { Pt(a, b) => b }).t; println(slen(z)); println(x); 0 }
+y2|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); println(({ let p = Pt("a", Str(st(10), End)); p }).q.h); println(x); 0 }
+y5|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let k = Pt("b", Str(st(1), End)); let j = k.q; println(slen(k.q) + slen(j)); println((Pt("a", Str(st(10), Str(st(4), End)))).q.h); println(x); 0 }
+y6|type Pt = Pt(s, q); type Strs = End | Str(h, t); type File = File(k); drop File(k) { println(100 + k) } fn st(k) { str_concat("s", int_to_str(k)) } fn slen(q) { match q { End => 0, Str(h, t) => str_len(h) + slen(t) } } fn sf(q) { match q { End => 0, Str(h, t) => h.k + sf(t) } } fn id(q) { &q } fn main() { let x = st(2); let k = Pt("b", Str(st(1), End)); let j = k.q; println(slen(k.q) + slen(j)); println((Pt("a", Str(st(10), Str(st(4), End)))).q.t.h); println(x); 0 }
+"""
+# What they leak without the switch (`s_*`), or with and without it (`ka`: a closure called where it
+# is made).
+BOTH_LEAKS = {'s_given_back': (16, 0), 's_held': (16, 0), 'ka': (16, 16)}
+
 
 def programs():
     text = open(os.path.join(HERE, 'run_tests.sh')).read()
@@ -83,17 +144,21 @@ def programs():
         for row in block.split('\n'):
             name, _, prog = row.split('|', 2)
             yield name, (f'#lang own\n{prog}\nfn main() {{ let i = 0; let s = 0; '
-                         'while i < 10 { i = i + 1; s = go(i); } println(s); 0 }\n')
+                         'while i < 10 { i = i + 1; s = go(i); } println(s); 0 }\n'), '1', LEAKS.get(name, 0)
     for row in PROGRAMS.strip().split('\n'):
         name, prog = row.split('|', 1)
-        yield name, '#lang own\n' + prog + '\n'
+        yield name, '#lang own\n' + prog + '\n', '1', LEAKS.get(name, 0)
+    for row in BOTH.strip().split('\n'):
+        name, prog = row.split('|', 1)
+        for on in '01':
+            yield f'{name}-{on}', '#lang own\n' + prog + '\n', on, BOTH_LEAKS.get(name, (0, 0))[int(on)]
 
 
-def check(langwb, d, name, src):
+def check(langwb, d, name, src, on, leaks):
     f = os.path.join(d, name)
     with open(f + '.own', 'w') as o:
         o.write(src)
-    env = {**os.environ, 'OWN_COUNT': '1'}
+    env = {**os.environ, 'OWN_COUNT': on}
     b = subprocess.run([langwb, 'build', f + '.own', '-o', f], capture_output=True, text=True, env=env)
     if b.returncode:
         return 'not built: ' + b.stderr[-300:]
@@ -107,8 +172,8 @@ def check(langwb, d, name, src):
     if 'freed_twice' in r.stderr:
         return 'freed twice'
     left = sum(int(x) for x in re.findall(r'^alloc (?:record|string|partial|other)\s.*not_freed=(\d+)', r.stderr, re.M))
-    if left != LEAKS.get(name, 0):
-        return f'{left} bytes not freed, not {LEAKS.get(name, 0)}'
+    if left != leaks:
+        return f'{left} bytes not freed, not {leaks}'
     return ''
 
 
@@ -124,7 +189,7 @@ def main():
     for name, g in bad:
         print(f'BAD: {name}: {g}')
     print(f'right: {len(todo) - len(bad)} of {len(todo)}')
-    return 1 if bad or len(todo) < 250 else 0
+    return 1 if bad or len(todo) < 350 else 0
 
 
 if __name__ == '__main__':

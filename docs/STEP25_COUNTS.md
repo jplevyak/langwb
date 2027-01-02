@@ -121,13 +121,15 @@ Why three programs aren't built:
 - **More than planned.** Fields, local functions, `match` and tasks go through the same code, so most of M2 and part of M3 is
   in. So are closures that keep a record rule 8 may share, which is then shared. Those that keep a value with a `drop` are not:
   they are moved, as before.
-- **Rules don't change.** The checker treats such a closure as it did, so the same programs are refused with the same words.
+- **Rules don't change.** The checker treats such a closure as it did, so the same programs are refused with the same words
+  (but for the few that aren't built, below).
   Where a variable, a field or a cell may be given another closure during a call, the call holds a count of its own.
 - **New in the workbench:** `analysis_record_field_is_unwritten` also answers for a closure's captures.
 - **Checked** with the switch on: the full suite, the 20 runs of the random testers (three sets of seeds), and
-  `tests/own_count.py` (the leak table and 45 programs more), now in the suite.
+  `tests/own_count.py` (the leak table and 45 programs more), now in the suite. It also runs the programs of the bugs below, with
+  the switch and without.
 
-**Leaks.** Of the leak table's 25 programs that leak today, 20 no longer do, `mix_hea2` leaks less, and `cyc`, `mix_hda1`, `mix_hda7` and
+**Leaks.** Of the leak table's 25 programs that leak today, 20 no longer do, `mix_hea2` leaks less (nothing since FV-111), and `cyc`, `mix_hda1`, `mix_hda7` and
 `mix_hda9` leak as they did. Closures that assign a captured closure (`let c = |k| { v = |j| j + n; k }`) leak today and don't now.
 
 **Speed,** with no collector, against the switch off (best of 7):
@@ -150,28 +152,31 @@ Compiling `drop_flags.own` takes 1% longer.
 - `mix_hha1` leaks 24 bytes a turn, and didn't: `mk(n).a.f`, a field read through what a call gives, where it may be a
   record or a closure. For M2.
 - A lock's variable given another closure leaks 32 bytes, as today. For M3.
+- With the switch on, a few valid programs aren't built: "unbound identifier '__own_d_x1__'", the drop flag of a variable that a
+  closure inside a closure assigns. 3 cases of 300 in `own_wide_random.py --nested --programs 20 --cases 5` (seeds 828, 841 and 842);
+  none without the switch. Of these only 842's (program 2, case 0) also fails by itself. Shorter ones like it are built, so
+  what else it needs isn't known. For M2.
 
-**Found in Own as it is,** and still there without the switch:
+**Found in Own as it was,** with the switch off, and since fixed with it on and off:
 
-- **FV-107:** a string read from a cell and lent to a function that sets the cell is used after it is freed
-  (`f(get(c), c)`). Right with the switch.
-- **FV-108:** a closure used up on one path only, which may hold a record or a string, is freed twice, as is one used up and
-  held, or given back. (The suite's `s24_used_up_held` and `_given_back` do it, and only look at what is printed.) Those two
-  are right with the switch.
-- **FV-109:** `match w { Box(a, _) => .. }`, where the part `_` names is a record rule 8 shares, frees that part twice:
+- **FV-107:** a string read from a cell and lent to a function that sets the cell was used after it was freed
+  (`f(get(c), c)`). The call holds a count of it.
+- **FV-108:** strings and closures freed twice, by three faults:
+  - A drop function Own writes for a closure let go of a captured string, and then once more, as if the string had been made
+    for the call.
+  - `pick(g)`, where `g` holds a closure and calling it gives that one back, was taken to give a new closure. This one leaks 16
+    bytes instead now (`s24_used_up_held` and `_given_back`); with the switch it is right.
+  - A function that returns a closure keeping its parameter took no count of a string there, if that closure was only ever called
+    where the parameter is a record.
+- **FV-109:** `match w { Box(a, _) => .. }` freed the part `_` names twice, where that is a record rule 8 shares.
+- **FV-110:** a part lent out of what ends with its branch or block was used after it was freed, where rule 8 shares it:
+  `f(match &Pt(1, g()) { Pt(a, b) => b })`, `f({ let p = Pt(1, g()); &p.q })`, `(..).h` and `r.q = ..`. It printed garbage or
+  crashed (`own_wide_random.py --nested --seed 808` found it). Each branch now gives a count of its own, which the call, the read or
+  the store lets go of. Where rule 8 can't share the part, the program is refused, as before.
+- **FV-111:** `mk().q.h`, where the part `q` is counted, leaked that part.
 
-  ```text
-  type Tx = Tx(id);
-  type Box = Box(v, w);
-  fn f(t) { println(t.id); drop(t); }
-  fn main() { let v = Tx(1); f(v); println(v.id); let w = Box(Tx(2), Tx(3)); match w { Box(a, _) => { f(a); 0 } }; 0 }
-  ```
-
-  The fix is one line in `own_wild_skips`, now only with the switch.
-
-- **Not looked into:** a program that dies (a segmentation fault), with the switch or without. It uses a part of a value made
-  for the call, which seems to be freed by then, `shQ(match &Pt("a6", Str(..)) { Pt(a, b) => b })`:
-  `tests/own_wide_random.py --nested --seed 808 --programs 12 --cases 5` (program 11, case 3).
+**Still leaks,** with the switch and without: a closure called where it is made, `mk(x)(1)`, if it keeps something with a drop
+(16 bytes).
 
 **Fixed in `ifa`:** three tables by function or variable were kept from one analysis to the next in one process. They hash by
 id, and ids start again in each analysis, so after enough of them a table couldn't place one more, and grew until memory ran

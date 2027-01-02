@@ -9387,7 +9387,7 @@ mix_hda9|16|type P = P(a, b); type R = R(f, n); type S = S(g, h); fn mt(n) { |k|
 mix_hdb1|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn go(n) { let g = mt(n); let p = P(g, 1); let q = copy(&p); let r = P(R(g, 2), "x"); let s = copy(&r); println((q.a)(1)); println((s.a.f)(1)); println((p.a)(1)); println(g(3)); 0 }
 mix_hdb2|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn st(n) { str_concat("s", if n > 0 { "a" } else { "b" }) } fn go(n) { let p = P(mt(n), 1); let q = copy(&p); let r = P(R(mt(2), 2), 1); let s = copy(&r); let t = P(st(n), 1); let u = copy(&t); println(u.a); println((q.a)(1)); println((s.a.f)(1)); 0 }
 mix_hdb3|16|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn go(n) { let p = P(|k| k + n, 1); let q = copy(&p); let r = P(R(mt(2), 2), 1); let s = copy(&r); println((s.a.f)(1)); 0 }
-mix_hea2|40|type P = P(a, b); type R = R(f, n); type L = L(x, y); fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn go(n) { let p = P(mk(n), mk(n + 1)); let g = copy(&P(R(mk(n), 7), p.a)).a.f; println((p.a)(2)); 0 }
+mix_hea2|0|type P = P(a, b); type R = R(f, n); type L = L(x, y); fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn go(n) { let p = P(mk(n), mk(n + 1)); let g = copy(&P(R(mk(n), 7), p.a)).a.f; println((p.a)(2)); 0 }
 mix_hea5|16|type P = P(a, b); type R = R(f, n); type L = L(x, y); fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn go(n) { let p = P(mk(n), 1); let q = L(3, p.a); println((p.a)(2)); let z = P(R(mk(n), 7), 1); println((z.a.f)(2)); println((q.y)(2)); 0 }
 mix_hea6|0|type P = P(a, b); type R = R(f, n); type L = L(x, y); fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn go(n) { let p = P(mk(n), 1); let h = p.a; println(h(2)); let z = P(R(mk(n), 7), 1); println((z.a.f)(2)); println((p.a)(2)); 0 }
 mix_heb1|0|type R = R(f, n); type File = File(k); drop File(k) { println(200 + k) } fn mo(n) { let x = File(n); R(|k| { let r = k + x.k; drop(x); r }, 1) } fn go(n) { let g = mo(n).f; println(g(1)); 0 }
@@ -10062,6 +10062,11 @@ fi
 # that assign, hold and share them, with tasks and local functions.
 got="$(python3 -B -I tests/own_count.py --langwb "$LANGWB" --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s25_count]: $got" >&2; FAIL=$((FAIL + 1)); }
+# A part lent of what ends with its branch or block (FV-110).
+for on in 0 1; do
+  got="$(OWN_COUNT=$on python3 -B -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 808 --programs 12 --cases 5 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+    echo "FAIL [s25_lent_part $on]: $got" >&2; FAIL=$((FAIL + 1)); }
+done
 for args in "own_share_random.py --seed 511 --programs 16" "own_closure_random.py --seed 501 --programs 16"; do
   got="$(OWN_COUNT=1 python3 -B -I tests/$args --langwb "$LANGWB" --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
     echo "FAIL [s25_count_random ${args%% *}]: $got" >&2; FAIL=$((FAIL + 1)); }
