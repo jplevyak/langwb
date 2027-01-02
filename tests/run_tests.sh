@@ -9090,6 +9090,7 @@ _own24_leaks() {
 }
 # `drop*`, `call_*`: `drop` of a closure, and functions that call one and then drop or store it (FV-99).
 # (`ring_h6`: a closure nothing calls, in a list. It was 0, as LLVM removed it, until FV-101.)
+# `boxed*`: one that closures have (FV-102); the last two may be running when it is, so they leak.
 # `turn_*`: a variable given another closure (FV-100). `nth_past*`: one of a list, or one made (FV-101).
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
 drop|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let s = g(1); drop(g); s }
@@ -9119,6 +9120,17 @@ nth_past|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, 
 nth_past_call|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let g = nth(&l, 1); g(1) + nth(&l, 1)(2) }
 nth_past_given|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let g = nth(l, 1); g(1) }
 nth_past_stored|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let m = Cons(nth(&l, 1), Nil); ap(nth(&m, 0)) }
+boxed|0|fn go(n) { let g = |k| k + n; let c = |k| g(k) + 1; let s = c(1); g = |k| k * n; s + c(1) + g(1) }
+boxed_name|0|fn go(n) { let g = |k| k + n; let c = |k| g(k) + 1; let h = |k| k * n; g = h; c(1) + g(1) + h(2) }
+boxed_loop|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let c = |k| g(k) + 1; let i = 0; while i < 3 { g = mk(i); i = i + 1; } c(1) }
+boxed_taken|0|fn go(n) { let g = |k| k + n; let c = |k| g(k) + 1; let t = g; g = |k| k * n; c(1) + t(1) }
+boxed_second|0|fn go(n) { let g = |k| k + n; let c = |k| { let t = g; t(k) + t(1) }; g = |k| k * n; c(1) + c(2) }
+boxed_stored|0|type R = R(f, n); fn go(n) { let g = |k| k + n; let c = |k| { let r = R(g, k); (r.f)(k) }; let q = R(g, 1); g = |k| k * n; c(1) + (q.f)(1) }
+boxed_lent|0|fn ap(f, k) { f(k) } fn go(n) { let g = |k| k + n; let c = |k| ap(g, k) + 1; g = |k| k * n; ap(c, 1) + ap(g, 1) }
+boxed_two|0|fn go(n) { let g = |k| k + n; let c = |k| g(k) + 1; let h = |k| c(k) * 2; g = |k| k - n; h(1) }
+boxed_path|0|fn go(n) { let g = |k| k + n; let c = |k| g(k) + 1; if n > 50 { g = |k| k * n; 0 } else { 0 }; c(1) }
+boxed_inside|32|fn run(f, c) { c(1); f(2) } fn go(n) { let g = |k| k + n; let c = |k| { g = |j| j * k; 0 }; run(g, c) + g(3) }
+boxed_arg|32|fn go(n) { let g = |k| k + n; let c = |k| g(k); g({ g = |k| k - n; 2 }) + c(1) }
 cp|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
 tw|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
 twname|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
@@ -9559,6 +9571,8 @@ got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --used --seed
 # And variables given other closures, each closure called: none leaks (FV-100, FV-101).
 got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 11 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --turns]: $got" >&2; FAIL=$((FAIL + 1)); }
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 21 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_stored_random --turns 21]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

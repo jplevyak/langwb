@@ -258,7 +258,7 @@ class Gen:
         if not v:
             return
         g, f = r.choice(v)
-        k = r.choice(['name', 'new', 'if', 'loop', 'swap', 'made'])
+        k = r.choice(['name', 'new', 'if', 'loop', 'swap', 'made', 'box', 'box', 'box'])
         h = self.nm('g')
         t, e = self.expr()
         self.put(f'let {h} = {t};')
@@ -275,6 +275,28 @@ class Gen:
         elif k == 'loop':
             self.put(f'let {h}i = 0; while {h}i < 3 {{ {h} = {g}; {h}i = {h}i + 1; }}')
             e = f
+        elif k == 'box':  # A closure that has the variable, before and after (FV-102).
+            c, b, x = self.nm('g'), r.randint(1, 9), r.randint(1, 9)
+            self.put(f'let {c} = |k| {h}(k) + {b};')
+            if r.random() < .5:
+                self.put(f'println({c}({x}));')
+                self.out.append(e(x) + b)
+            j = r.choice(['name', 'made', 'if', 'loop'])
+            if j == 'name':
+                self.put(f'{h} = {g};')
+                e = f
+            elif j == 'if':
+                s = r.randint(0, 1)
+                self.put(f'if n > {s} {{ {h} = {g}; 0 }} else {{ 0 }};')
+                e = e if s else f
+            elif j == 'made':
+                u, e = self.expr()
+                self.put(f'{h} = {u};')
+            else:
+                self.put(f'let {h}i = 0; while {h}i < 3 {{ {h} = mk({h}i + n); {h}i = {h}i + 1; }}')
+                e = lambda y: y + 3
+            self.held.add(h)
+            self.clo.append((c, (lambda e: lambda y: e(y) + b)(e)))
         elif k == 'swap':
             if g in self.held:  # (Those closures would call what it is given.)
                 self.clo.append((h, e))

@@ -1376,7 +1376,22 @@ then taken back, and the callers were told that what `nth` gives is not always n
 - A count costs time: 3 million turns, each with two calls of `nth` and an `h = g`, took 0.15 s and take 0.29.
 - **Left: closures nothing calls,** in a record or list. Nothing calls them in the whole program, so their type isn't known where the
   record is freed. Six small programs (`ring_h6` is one) that leaked nothing now leak 16 bytes so: LLVM removed the closure, and the count keeps it.
-  Freeing what may be any closure would risk one still in use. Also a captured variable that is assigned, and `h = h`.
+  Freeing what may be any closure would risk one still in use. Also `h = h`.
+
+**FV-102 (fixed in part):** a variable that a closure has, given another closure, leaked both (32 bytes). Its box was freed
+at its end (FV-13), and what the box holds never was. Now the old closure is let go of when the variable is given
+another, and the last at its end, where nothing can be running it (`own_box_turns`):
+
+- the box ends with the variable: no closure that has it outlives it;
+- only the variable's own function gives it another, not a closure, which what it replaces may have called;
+- and not in a scope after a `spawn`: the task may call a closure that has the variable.
+
+`own_stored_random.py --turns` writes such variables: of 60 programs (`--call-all --seed 21`) 7 leaked, 800 bytes; now 1, 32.
+**Left:** the variables the rules above leave out, parameters that closures have, and cycles.
+
+**FV-103 (open): the checker misses a race** on a captured variable that is copied (a number, or a closure that owns nothing):
+`let g = n; scope { spawn { println(g); } g = n * 2; }` is accepted, and prints one thing with threads and another without.
+With a record it is refused (rule 4). Older than this.
 
 ### Risks
 
