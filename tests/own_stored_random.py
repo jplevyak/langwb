@@ -62,8 +62,9 @@ fn ru(f, r) { println(f(1)); r.f = f; 0 }
 
 
 class Gen:
-    def __init__(self, r, every=False, made=False, used=False):
-        self.all, self.made, self.used = every, made, used
+    def __init__(self, r, every=False, made=False, used=False, turns=False):
+        self.held = set()
+        self.all, self.made, self.used, self.turns = every, made, used or turns, turns
         self.r, self.n, self.out, self.src = r, 0, [], []
         # Each a list of (name, value): closures, records [f, n], lists, cells [f], pairs [f, g].
         self.clo, self.rec, self.lst, self.cel, self.par = [], [], [], [], []
@@ -116,6 +117,7 @@ class Gen:
             return f'{k}({t})', (lambda x: f(x) + 1) if k == 'on' else f
         if k == 'hold' and self.clo:
             v, f = r.choice(self.clo)
+            self.held.add(v)
             return f'|k| {v}(k) + {a}', lambda x: f(x) + a
         if k == 'if':
             t, f = self.c(d - 1)
@@ -208,7 +210,9 @@ class Gen:
 
     def use(self, a):
         r = self.r
-        k = r.choice(['eu', 'eu', 'du', 'hu', 'su', 'su', 'lu', 'cu', 'ru', 'drop'])
+        k = r.choice(['eu', 'eu', 'du', 'hu', 'su', 'su', 'lu', 'cu', 'ru', 'drop'] + ['turn'] * 3 * self.turns)
+        if k == 'turn':
+            return self.turn(a)
         if k == 'drop':
             if self.clo:  # (It owns nothing: it can be used after.)
                 self.put(f'drop({r.choice(self.clo)[0]});')
@@ -246,6 +250,44 @@ class Gen:
                 v = self.nm('l')
                 self.put(f'let {v} = lu({t}, Nil);')
                 self.lst.append((v, [f]))
+
+    # A variable given another closure, or a name of one (FV-100).
+    def turn(self, a):
+        r = self.r
+        v = [x for x in self.clo if r.random() < .7] or self.clo
+        if not v:
+            return
+        g, f = r.choice(v)
+        k = r.choice(['name', 'new', 'if', 'loop', 'swap', 'made'])
+        h = self.nm('g')
+        t, e = self.expr()
+        self.put(f'let {h} = {t};')
+        if k == 'name':
+            self.put(f'{h} = {g};')
+            e = f
+        elif k == 'new':
+            self.put(f'let {h}x = {g}; {h}x = {h}; println({h}x({a}));')
+            self.out.append(e(a))
+        elif k == 'if':
+            s = r.randint(0, 1)
+            self.put(f'if n > {s} {{ {h} = {g}; 0 }} else {{ 0 }};')
+            e = e if s else f
+        elif k == 'loop':
+            self.put(f'let {h}i = 0; while {h}i < 3 {{ {h} = {g}; {h}i = {h}i + 1; }}')
+            e = f
+        elif k == 'swap':
+            if g in self.held:  # (Those closures would call what it is given.)
+                self.clo.append((h, e))
+                return
+            i = self.clo.index((g, f))
+            self.put(f'{{ let t = {h}; {h} = {g}; {g} = t; }}')
+            self.clo[i] = (g, e)
+            e = f
+        else:
+            u, w = self.expr()
+            self.put(f'{h} = {u};')
+            e = w
+        self.clo.append((h, e))
 
     def stmt(self, depth=0):
         r = self.r
@@ -417,7 +459,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used).program(a.tasks)
+    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used, a.turns).program(a.tasks)
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -462,6 +504,7 @@ def main():
     ap.add_argument('--call-all', action='store_true')
     ap.add_argument('--made', action='store_true', help='read some out of records made there')
     ap.add_argument('--used', action='store_true', help='functions that call a closure, then drop or store it')
+    ap.add_argument('--turns', action='store_true', help='as --used, and variables given other closures')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()

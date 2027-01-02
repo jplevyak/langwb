@@ -9089,6 +9089,8 @@ _own24_leaks() {
     echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
 # `drop*`, `call_*`: `drop` of a closure, and functions that call one and then drop or store it (FV-99).
+# (`ring_h6`: a closure nothing calls, in a list. It was 0, as LLVM removed it, until FV-101.)
+# `turn_*`: a variable given another closure (FV-100). `nth_past*`: one of a list, or one made (FV-101).
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
 drop|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let s = g(1); drop(g); s }
 drop_made|0|fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { eat(mk(n)) + eat(|k| k * n) }
@@ -9103,6 +9105,20 @@ drop_given_next|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); g = mk(n + 1)
 call_store|0|type R = R(f, n); fn mk(n) { |k| k + n } fn st(f) { let s = f(1); R(f, s) } fn go(n) { let g = mk(n); let r = st(g); let q = st(mk(n)); (r.f)(1) + r.n + q.n + g(5) }
 call_set|0|type R = R(f, n); fn mk(n) { |k| k + n } fn st(f, r) { let s = f(1); r.f = f; s } fn go(n) { let r = R(mk(1), 1); st(mk(n), &mut r) + (r.f)(1) }
 call_cons|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn put(f, l) { let s = f(0); Cons(f, l) } fn go(n) { let l = put(mk(n), put(mk(5), Nil)); match &l { Nil => 0, Cons(h, t) => h(1) } }
+turn_name|0|fn go(n) { let h = |k| k + n; let s = h(1); let g = |k| k * n; h = g; s + h(1) + g(2) }
+turn_inner|0|fn go(n) { let h = |k| k + n; { let g = |k| k * n; h = g; g(2) }; h(1) }
+turn_let|0|fn go(n) { let g = |k| k + n; let h = g; let s = h(1); h = |k| k * n; s + h(1) + g(1) }
+turn_branch|0|fn go(n) { let g = |k| k + n; let h = |k| k * n; h = if n > 1 { g } else { |k| k - n }; h(1) + g(1) }
+turn_loop|0|fn go(n) { let g = |k| k + n; let h = |k| k; let i = 0; while i < 5 { h = g; i = i + 1; } h(1) + g(1) }
+turn_swap|0|fn go(n) { let g = |k| k + n; let h = |k| k * n; let t = h; h = g; g = t; h(1) + g(1) }
+turn_lent|0|type List = Nil | Cons(head, tail); fn len(l) { match l { Nil => 0, Cons(h, t) => 1 + len(t) } } fn go(n) { let s = Cons(n, Nil); let h = |k| len(s) * k + 3; { let g = |k| len(s) * k + 5; h = g; g(2) }; h(1) }
+turn_given|0|fn st(f) { let h = |k| k; h = f; h } fn go(n) { let g = |k| k + n; let j = st(g); j(4) + g(1) }
+turn_param|0|fn st(f, g) { f = g; f(1) } fn go(n) { let g = |k| k + n; st(|k| k * n, g) + g(1) }
+turn_drop|0|fn go(n) { let g = |k| k + n; let h = |k| k * n; h = g; drop(g); let s = h(1); drop(h); s }
+nth_past|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); ap(nth(&l, 1)) + ap(nth(&l, 0)) }
+nth_past_call|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let g = nth(&l, 1); g(1) + nth(&l, 1)(2) }
+nth_past_given|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let g = nth(l, 1); g(1) }
+nth_past_stored|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ap(f) { f(1) } fn go(n) { let l = Cons(mk(n), Nil); let m = Cons(nth(&l, 1), Nil); ap(nth(&m, 0)) }
 cp|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
 tw|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
 twname|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
@@ -9252,7 +9268,7 @@ list_e3|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn all(l, k
 ring_h1|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(mk(n + 5), Cons(|k| k * 6 + n, Nil)); println(all(&l, 1)); let g = nth(&l, 2); println(g(2)); 0 }
 ring_h3|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(mk(n + 5), Cons(|k| k * 6 + n, Nil)); println(all(&l, 1)); let g = nth(&l, 1); println(g(2)); 0 }
 ring_h5|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(mk(n + 5), Cons(|k| k * 6 + n, Nil)); let g = nth(&l, 2); println(g(2)); 0 }
-ring_h6|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(|k| k * 6 + n, Nil); let g = nth(&l, 1); println(g(2)); 0 }
+ring_h6|16|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(|k| k * 6 + n, Nil); let g = nth(&l, 1); println(g(2)); 0 }
 ring_h8|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn go(n) { let l = Cons(|k| k * 6 + n, Cons(|k| k * 2 + n, Nil)); let g = nth(&l, 1); println(g(2)); 0 }
 ring_i1|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn ev(n, c) { if c > 0 { od(n, c - 1) } else { mk(n) } } fn od(n, c) { if c > 0 { ev(n, c - 1) } else { mk(n + 1) } } fn go(n) { let g = ev(n, 3); println(g(2)); let h = od(n, 2); println(h(1)); 0 }
 ring_i3|0|type List = Nil | Cons(head, tail); type R = R(f, n); fn mk(n) { |k| k + n } fn all(l, k) { match l { Nil => k, Cons(h, t) => all(t, h(k)) } } fn nth(l, i) { match l { Nil => mk(0), Cons(h, t) => if i > 0 { nth(t, i - 1) } else { h } } } fn aa(n, c) { if c > 0 { bb(n, c - 1) } else { mk(n) } } fn bb(n, c) { if c > 0 { cc(n, c - 1) } else { mk(n) } } fn cc(n, c) { if c > 0 { aa(n, c - 1) } else { mk(n) } } fn go(n) { let g = aa(n, 5); println(g(2)); println(bb(n, 4)(1)); println(cc(n, 3)(1)); 0 }
@@ -9540,6 +9556,9 @@ got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --tasks --see
 # Functions that call a closure, and then drop it or store it (FV-99).
 got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --used --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --used]: $got" >&2; FAIL=$((FAIL + 1)); }
+# And variables given other closures, each closure called: none leaks (FV-100, FV-101).
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 11 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_stored_random --turns]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

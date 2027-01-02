@@ -1360,7 +1360,23 @@ a call uses it up (`own_not_used_up`; it was `own_not_called`).
 
 - So such a closure is freed where its variable ends, not at the `drop`. Nothing it does shows that.
 - `own_stored_random.py --used` writes such functions: on 90 programs (`--made --seed 5`) 89 leaked, 9,472 bytes; now 41,
-  2,592. **Left:** the rest is not looked into. The tester's programs leak without such functions too, as before.
+  2,592. The rest was three things: FV-100, FV-101, and closures nothing calls (below).
+
+**FV-100 (fixed):** `h = g`, where both are closures that own nothing, leaked (16 bytes): nothing took a count, so neither
+variable could let go. Now `h` takes one, as a field does (C4), and lets go of it when it is given the next and at its end.
+Only if `h` is a `let`'s that can: not a parameter, not one its block gives, nor one a closure captures (in a box).
+
+**FV-101 (fixed):** `nth(&l, 1)` of a list of one leaked where the closure `nth` makes for the end and those in the list come
+from the same function (16 bytes). The analysis copies `nth` for an empty list, and a copy has the marks of the first. One said
+that `h` is given with a count, so the read of `h` was taken for one that needs none (`own_clo_steady`); the count was
+then taken back, and the callers were told that what `nth` gives is not always new. The mark is now cleared before it is asked.
+
+- `own_stored_random.py --turns` writes such assignments. With `--call-all`, seed 11, 60 programs: 17 leaked, 928 bytes; now 1, 32.
+  `--used --call-all --seed 4`: 832 bytes before FV-99, 704 after it, 32 now. The 138 programs of C7: 416 and 144.
+- A count costs time: 3 million turns, each with two calls of `nth` and an `h = g`, took 0.15 s and take 0.29.
+- **Left: closures nothing calls,** in a record or list. Nothing calls them in the whole program, so their type isn't known where the
+  record is freed. Six small programs (`ring_h6` is one) that leaked nothing now leak 16 bytes so: LLVM removed the closure, and the count keeps it.
+  Freeing what may be any closure would risk one still in use. Also a captured variable that is assigned, and `h = h`.
 
 ### Risks
 
