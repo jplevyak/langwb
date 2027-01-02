@@ -1400,6 +1400,18 @@ and for a string, where rule 4 missed it in nested tasks.
 - Programs accepted before are refused, if they race. And some that don't: closures kept in two records of one type aren't told
   apart, so a call of one counts as a call of the other. A cell or a mutex, or two types, is the way out.
 
+**FV-104 (open): a valid program isn't built** where one variable holds a closure that captures something and then one that
+captures nothing, and a closure or a task has the variable (it is in a box):
+
+```text
+fn go(n) { let g = |k| k + n; let c = |k| g(k); g = |k| k; println(c(1)); 0 }
+fail: mismatched field sizes: class 'record { _val }' field '_val' mixes 8- and 0-byte members ('__wb_fn_4')
+```
+
+The one that captures nothing has no size, so the box's field has members of two sizes. The message names nothing in the
+program, and has no place. Probably in `ifa`'s code generation, which pyc shares. Until then: let the closure capture
+something, or don't assign one that captures nothing.
+
 ### Risks
 
 - **A count too few is a use after free,** where today there is only a leak. Each
