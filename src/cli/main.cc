@@ -385,14 +385,19 @@ int run_repl(langwb::Workbench &wb) {
                      (sv.size() == 6 || !(std::isalnum(static_cast<unsigned char>(sv[6])) ||
                                           sv[6] == '_'));
     // A declaration the language doesn't allow is evaluated as program text,
-    // which reports it (and frees its word to be an identifier).
+    // which reports it (and frees its word to be an identifier). A multi-form
+    // line (`type T = A; expr`) is likewise evaluated hermetically so a
+    // trailing error cannot leave `wb` mutated.
     if (!is_import && langwb::Workbench::starts_with_decl(sv) && wb.program_may_declare(sv)) {
-      if (wb.apply_decl(sv)) {
+      bool has_trailing = false;
+      if (wb.apply_decl(sv, &has_trailing)) {
         std::printf("ok (declaration applied)\n");
-      } else {
-        std::fprintf(stderr, "error: invalid declaration\n");
+        continue;
       }
-      continue;
+      if (!has_trailing) {
+        std::fprintf(stderr, "error: invalid declaration\n");
+        continue;
+      }
     }
 
     langwb::EvalOptions opts;

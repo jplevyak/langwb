@@ -61,12 +61,23 @@ for_syntax is_number => fn(n) =>
 # their lowering by it. An operand that is known and of kind 5 is an error
 # at once, without waiting for the other: Tier 3's batches rule out every
 # such reading in one run.
+for_syntax t_is_unit => fn(k) =>
+  if transfer_argument_has_field(k, "v") == 0 then false
+  else if transfer_argument_has_field(k, "m") == 0 then false
+  else if transfer_argument_has_field(k, "s") == 0 then false
+  else transfer_argument_has_field(k, "kg") == 1;
+for_syntax t_is_vec => fn(k) =>
+  if transfer_argument_has_field(k, "x") == 0 then false
+  else transfer_argument_has_field(k, "y") == 1;
+for_syntax t_is_mat => fn(k) =>
+  if transfer_argument_has_field(k, "r1") == 0 then false
+  else transfer_argument_has_field(k, "r2") == 1;
 for_syntax tkind => fn(k) =>
   if transfer_argument_is_known(k) == 0 then 0
   else if transfer_argument_is_number(k) == 1 then 1
-  else if transfer_argument_has_field(k, "kg") == 1 then 2
-  else if transfer_argument_has_field(k, "x") == 1 then 3
-  else if transfer_argument_has_field(k, "r1") == 1 then 4
+  else if t_is_unit(k) then 2
+  else if t_is_vec(k) then 3
+  else if t_is_mat(k) then 4
   else 5;
 
 prim qtimes pure transfer =>
@@ -155,7 +166,12 @@ for_syntax op2 => fn(name, sym, a, b) =>
   syntax_copy_location(syntax_describe(call2(name, a, b), string_concat(string_concat("operand to '", sym), "'")),
                        syntax_form());
 for_syntax same => fn(a, b) => call2("same_constant", a, b);
-for_syntax has_unit => fn(e) => analysis_has_field(e, "kg");
+for_syntax has_unit => fn(e) =>
+  if analysis_has_field(e, "v") then
+    (if analysis_has_field(e, "m") then
+      (if analysis_has_field(e, "s") then analysis_has_field(e, "kg") else false)
+     else false)
+  else false;
 for_syntax qrec => fn(v, m, s, kg) => syntax_template("expr", "{ v: $1, m: $2, s: $3, kg: $4 }", v, m, s, kg);
 for_syntax bind2 => fn(a, b, body) => syntax_template("expr", "let __qa = $1 in let __qb = $2 in $3", a, b, body);
 # Exponent arithmetic, field by field, over `__qa` and `__qb`.
@@ -169,8 +185,10 @@ for_syntax half => fn(f) => idiv(syntax_copy_location(call1("even_exp", p(f)), s
 # quantities, so the lowering calls `qtimes` and `qplus` on them: the analysis stage's
 # next round lowers those. `vrec(v3, f)` is the vector of `f("x")`,
 # `f("y")` (and `f("z")` when `v3`).
-for_syntax is_vec => fn(e) => analysis_has_field(e, "x");
-for_syntax is_mat => fn(e) => analysis_has_field(e, "r1");
+for_syntax is_vec => fn(e) =>
+  if analysis_has_field(e, "x") then analysis_has_field(e, "y") else false;
+for_syntax is_mat => fn(e) =>
+  if analysis_has_field(e, "r1") then analysis_has_field(e, "r2") else false;
 for_syntax is_3d => fn(e) => if analysis_has_field(e, "z") then true else analysis_has_field(e, "r3");
 for_syntax fld => fn(base, n) => p(string_concat(string_concat(base, "."), n));
 for_syntax vrec => fn(v3, f) =>

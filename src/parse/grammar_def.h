@@ -70,6 +70,12 @@ class GrammarDef {
   const std::vector<std::string> &reserved() const { return reserved_; }
 
   const std::vector<ProductionDef> &productions() const { return productions_; }
+  bool empty() const {
+    for (const auto &p : productions_) {
+      if (!p.rules.empty()) return false;
+    }
+    return true;
+  }
   bool has_production(std::string_view name) const {
     for (const auto &p : productions_) {
       if (p.name == name && !p.rules.empty()) return true;

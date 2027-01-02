@@ -41,6 +41,7 @@ void add_function_param_modes(NodeAttr &attr, const syntax::SyntaxObj *fn_at) {
     }
     ++ci;
   }
+  if (ci > 0) attr.fn_reached = true;
 }
 
 

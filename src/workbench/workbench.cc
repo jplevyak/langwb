@@ -873,8 +873,26 @@ std::string Workbench::strip_comments(std::string_view src) {
       }
       continue;
     }
-    if (c == '"' || c == '\'') {
+    if (c == '"') {
       quote = c;
+      out.push_back(c);
+    } else if (c == '\'') {
+      // Single-quoted terminals (e.g. `'#'` in grammar rules) never follow an
+      // identifier character or prime (like `x'`) and close on the same line.
+      bool after_ident = i > 0 && (std::isalnum(static_cast<unsigned char>(src[i - 1])) ||
+                                   src[i - 1] == '_' || src[i - 1] == '\'');
+      bool has_close = false;
+      if (!after_ident) {
+        for (size_t j = i + 1; j < src.size() && src[j] != '\n'; ++j) {
+          if (src[j] == '\\' && j + 1 < src.size() && src[j + 1] != '\n') {
+            ++j;
+          } else if (src[j] == '\'') {
+            has_close = true;
+            break;
+          }
+        }
+      }
+      if (has_close) quote = '\'';
       out.push_back(c);
     } else if (c == '#') {
       in_comment = true;
@@ -1390,7 +1408,9 @@ void advance_pos(std::string_view chunk, int &line, int &col) {
 }  // namespace
 
 bool Workbench::parse_and_apply_decl_prefix(std::string_view src, size_t *out_consumed,
-                                            int base_line, int base_col) {
+                                            int base_line, int base_col, bool require_full,
+                                            bool *out_has_trailing) {
+  if (out_has_trailing) *out_has_trailing = false;
   decl_base_line_ = base_line;
   decl_base_col_ = base_col;
   auto decl_gram = compiled_decl_grammar();
@@ -1486,13 +1506,22 @@ bool Workbench::parse_and_apply_decl_prefix(std::string_view src, size_t *out_co
                            body_col)) {
       return false;
     }
+    const size_t total_consumed = pos + semi + 1;
+    if (require_full && !trim_ws(src.substr(total_consumed)).empty()) {
+      if (out_has_trailing) *out_has_trailing = true;
+      return false;
+    }
     if (!apply_decl_cst(cst, nullptr, raw_tmpl)) return false;
-    if (out_consumed) *out_consumed = pos + semi + 1;
+    if (out_consumed) *out_consumed = total_consumed;
     return true;
   }
 
   bool needs_body = d->symbol.ends_with("_head");
   if (!needs_body) {
+    if (require_full && !trim_ws(src.substr(head_consumed)).empty()) {
+      if (out_has_trailing) *out_has_trailing = true;
+      return false;
+    }
     if (!apply_decl_cst(cst, nullptr)) return false;
     if (out_consumed) *out_consumed = head_consumed;
     return true;
@@ -1541,6 +1570,10 @@ bool Workbench::parse_and_apply_decl_prefix(std::string_view src, size_t *out_co
   // body's own line and column).
   offset_syntax_loc(body_stx, body_line - 1, body_col);
   if (cur_file_) set_missing_file(body_stx, cur_file_);
+  if (require_full && !trim_ws(src.substr(pos)).empty()) {
+    if (out_has_trailing) *out_has_trailing = true;
+    return false;
+  }
   if (!apply_decl_cst(cst, body_stx)) return false;
   if (out_consumed) *out_consumed = pos;
   return true;
@@ -2193,7 +2226,8 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
   return false;
 }
 
-bool Workbench::apply_decl(std::string_view decl_src) {
+bool Workbench::apply_decl(std::string_view decl_src, bool *out_has_trailing) {
+  if (out_has_trailing) *out_has_trailing = false;
   std::string_view sv = trim_ws(decl_src);
   if (sv.empty()) return false;
   std::string with_semi(sv);
@@ -2209,8 +2243,8 @@ bool Workbench::apply_decl(std::string_view decl_src) {
     return false;
   }
   size_t consumed = 0;
-  if (!parse_and_apply_decl_prefix(with_semi, &consumed)) return false;
-  return trim_ws(std::string_view(with_semi).substr(consumed)).empty();
+  return parse_and_apply_decl_prefix(with_semi, &consumed, 1, 0, /*require_full=*/true,
+                                     out_has_trailing);
 }
 
 void Workbench::init_default_minilang() {
@@ -4160,6 +4194,35 @@ bool Workbench::register_syntax_rule(
     std::string expanded_tmpl = raw_tmpl;
     std::unordered_map<std::string, syntax::SyntaxObj *> splices;
 
+    // Finds the next occurrence of `needle` at or after `from` that is outside
+    // double-quoted string literals and not a prefix of a longer identifier.
+    auto find_placeholder = [](std::string_view s, std::string_view needle,
+                               size_t from) -> size_t {
+      bool in_str = false;
+      for (size_t i = 0; i < s.size(); ++i) {
+        if (in_str) {
+          if (s[i] == '\\' && i + 1 < s.size()) {
+            ++i;
+          } else if (s[i] == '"') {
+            in_str = false;
+          }
+          continue;
+        }
+        if (s[i] == '"') {
+          in_str = true;
+          continue;
+        }
+        if (i >= from && s.substr(i).starts_with(needle)) {
+          size_t end = i + needle.size();
+          if (end == s.size() ||
+              !(std::isalnum(static_cast<unsigned char>(s[end])) || s[end] == '_')) {
+            return i;
+          }
+        }
+      }
+      return std::string_view::npos;
+    };
+
     // 1. Expand trailing variadic slot `$var <sep> ...` or `$var...` if present.
     if (trailing_variadic && !slots.empty()) {
       const auto &[vname, sclass] = slots.back();
@@ -4176,16 +4239,22 @@ bool Workbench::register_syntax_rule(
 
       std::string needle = "$" + vname;
       size_t pos = 0;
-      while ((pos = expanded_tmpl.find(needle, pos)) != std::string::npos) {
+      while ((pos = find_placeholder(expanded_tmpl, needle, pos)) != std::string_view::npos) {
         size_t end = pos + needle.size();
-        if (end < expanded_tmpl.size() &&
-            (std::isalnum(static_cast<unsigned char>(expanded_tmpl[end])) ||
-             expanded_tmpl[end] == '_')) {
-          pos = end;
-          continue;
+        // Look ahead for optional separator + `...` (e.g. `$xs + ...` or `$xs...`),
+        // without crossing string literals, newlines, closing delimiters, or another `$`.
+        size_t dots = std::string::npos;
+        for (size_t j = end; j + 3 <= expanded_tmpl.size(); ++j) {
+          if (expanded_tmpl[j] == '.' && expanded_tmpl[j + 1] == '.' &&
+              expanded_tmpl[j + 2] == '.') {
+            dots = j;
+            break;
+          }
+          char ch = expanded_tmpl[j];
+          if (ch == '"' || ch == '\n' || ch == ')' || ch == ']' || ch == '}' || ch == '$') {
+            break;
+          }
         }
-        // Look ahead for optional separator + `...` (e.g. `$xs + ...` or `$xs...`).
-        size_t dots = expanded_tmpl.find("...", end);
         if (dots == std::string::npos) {
           pos = end;
           continue;
@@ -4222,14 +4291,7 @@ bool Workbench::register_syntax_rule(
       splices[repl] = items[i];
       std::string needle = "$" + vname;
       size_t pos = 0;
-      while ((pos = expanded_tmpl.find(needle, pos)) != std::string::npos) {
-        size_t end = pos + needle.size();
-        if (end < expanded_tmpl.size() &&
-            (std::isalnum(static_cast<unsigned char>(expanded_tmpl[end])) ||
-             expanded_tmpl[end] == '_')) {
-          pos = end;
-          continue;
-        }
+      while ((pos = find_placeholder(expanded_tmpl, needle, pos)) != std::string_view::npos) {
         expanded_tmpl.replace(pos, needle.size(), repl);
         pos += repl.size();
       }
@@ -5655,7 +5717,7 @@ bool Workbench::import_module_file(
   std::shared_ptr<Workbench> mod_wb_owner(
       new Workbench(mod_lang ? *mod_lang : base, /*share_cache=*/true));
   Workbench &mod_wb = *mod_wb_owner;
-  if (!mod_lang && mod_wb.grammar_def_.productions().empty()) {
+  if (!mod_lang && mod_wb.grammar_def_.empty()) {
     // Under `--bare` the base language has no grammar.
     diag::emitf(diag::Severity::Error, "import",
                 diag::SourceRange{syntax::SyntaxObj::intern_file(display_module_path(found_path)), 1, 0},

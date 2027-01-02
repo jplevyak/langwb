@@ -778,12 +778,20 @@ for_syntax own_sanitize => fn(s, i, acc) =>
     let ch = string_slice(s, i, i + 1) in
     own_sanitize(s, i + 1, string_concat(acc, if string_equal(ch, ":") then "_"
                                               else if string_equal(ch, " ") then "_" else ch));
+# Injective sanitizer for copy/drop helper names so distinct type sets cannot collide.
+for_syntax own_sanitize_set => fn(s, i, acc) =>
+  if i >= string_length(s) then acc
+  else
+    let ch = string_slice(s, i, i + 1) in
+    own_sanitize_set(s, i + 1, string_concat(acc, if string_equal(ch, "_") then "_u"
+                                                  else if string_equal(ch, ":") then "_c"
+                                                  else if string_equal(ch, " ") then "_s" else ch));
 for_syntax own_after_colon => fn(s, i) =>
   if i <= 0 then s
   else if string_equal(string_slice(s, i - 1, i), ":") then string_slice(s, i, string_length(s))
   else own_after_colon(s, i - 1);
 for_syntax own_ctor_of => fn(t) => own_after_colon(t, string_length(t));
-for_syntax own_key => fn(set) => string_concat("__own_copy_", own_sanitize(set, 0, ""));
+for_syntax own_key => fn(set) => string_concat("__own_copy_", own_sanitize_set(set, 0, ""));
 
 # The set of node `e`'s values; of field `k` of type `t`.
 # A capturing closure is named by its function (`closure:<function>`), so
@@ -1064,7 +1072,7 @@ macro drop => syntax_template("expr", "own_drop($1)", syntax_argument(syntax_for
 # drops its parameter keeps it in every round); the last hook erases it.
 prim own_kept pure transfer => { transfer_keeps_as(0, "drops it"); transfer_result_argument(0) };
 
-for_syntax own_dkey => fn(set) => string_concat("__own_drop_", own_sanitize(set, 0, ""));
+for_syntax own_dkey => fn(set) => string_concat("__own_drop_", own_sanitize_set(set, 0, ""));
 for_syntax own_dhole => fn(t) => cat3("__dropfn_", own_ctor_of(t), "__");
 # A `drop` declaration registers its constructor (`compile_time_set`).
 for_syntax own_has_user_drop => fn(t) => compile_time_get(cat3("own_drop:", own_ctor_of(t), "")) != 0;
@@ -8715,14 +8723,14 @@ for_syntax own_made_leaves => fn(e, k, j) =>
      let body = syntax_core_child(u, "body") in
      own_made_leaves(if (if syntax_text_is(b, "__r__") then own_gives_name(body, b) else false) then syntax_core_child(u, "rhs") else body, k, j))
   else if syntax_core_form_is(u, "letrec") then own_made_leaves(syntax_core_child(u, "body"), k, j)
-  else if own_is_fresh(e) then { if k == 0 then 0 else syntax_annotate(e, "own_tleaf", k * 64 + j + 1); j + 1 }
+  else if own_is_fresh(e) then { if k == 0 then 0 else syntax_annotate(e, "own_tleaf", k * 65536 + j + 1); j + 1 }
   else j;
 for_syntax own_flag_leaves => fn(n, e, k, j, m) =>
   if j >= m then n
   else
-    let x = own_find_leaf(e, 0, k * 64 + j + 1) in
+    let x = own_find_leaf(e, 0, k * 65536 + j + 1) in
     own_flag_leaves(if x == 0 then n else
-                      syntax_replace_marked(n, "own_tleaf", k * 64 + j + 1,
+                      syntax_replace_marked(n, "own_tleaf", k * 65536 + j + 1,
                         syntax_template("expr", "{ let __w__ = $1; __own_tm__ = 1; __w__ }", syntax_set_property(x, "own_tleaf", 0))), e, k, j + 1, m);
 for_syntax own_find_leaf => fn(n, i, k) =>
   if syntax_property(n, "own_tleaf") == k then n
@@ -8957,8 +8965,8 @@ for_syntax own_app_drops => fn(c) =>
 for_syntax own_call_slots => fn(c, i, k) =>
   if i >= syntax_argument_count(c) then c
   else {
-    syntax_annotate(syntax_argument(c, i), "own_slot", k * 64 + i + 1);
-    own_call_slots(syntax_replace_marked(c, "own_slot", k * 64 + i + 1, syntax_identifier_like(c, own_arg_name(i))),
+    syntax_annotate(syntax_argument(c, i), "own_slot", k * 65536 + i + 1);
+    own_call_slots(syntax_replace_marked(c, "own_slot", k * 65536 + i + 1, syntax_identifier_like(c, own_arg_name(i))),
                    i + 1, k)
   };
 for_syntax own_call_names => fn(t, c, i) =>

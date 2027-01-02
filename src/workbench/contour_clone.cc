@@ -254,20 +254,30 @@ bool has_residual_ref(const syntax::SyntaxObj *node, const std::string &name,
 syntax::SyntaxObj *make_clone_let(const syntax::SyntaxObj *let_tmpl, const std::string &clone_name,
                                   const syntax::ScopeSet &clone_scopes, syntax::SyntaxObj *rhs,
                                   syntax::SyntaxObj *body) {
-  syntax::SyntaxObj *out = copy_node(let_tmpl);
+  syntax::SyntaxObj *out = let_tmpl->clone_shallow();
   out->node_id = syntax::SyntaxObj::next_node_id();
-  size_t bi = static_cast<size_t>(out->core.bind);
-  size_t ri = static_cast<size_t>(out->core.rhs);
-  size_t bodyi = static_cast<size_t>(out->core.body);
-  out->children[bi] = out->children[bi]->with_scopes(clone_scopes);
-  out->children[bi]->text = clone_name;
-  syntax::SyntaxObj *leaf = out->children[bi];
-  while (leaf && !leaf->is_terminal && leaf->children.size() == 1) {
-    leaf = leaf->children[0];
-    leaf->text = clone_name;
+  const size_t bi = static_cast<size_t>(out->core.bind);
+  const size_t ri = static_cast<size_t>(out->core.rhs);
+  const size_t bodyi = static_cast<size_t>(out->core.body);
+  out->children.reserve(let_tmpl->children.size());
+  for (size_t i = 0; i < let_tmpl->children.size(); ++i) {
+    if (i == ri) {
+      out->children.push_back(rhs);
+    } else if (i == bodyi) {
+      out->children.push_back(body);
+    } else if (i == bi) {
+      syntax::SyntaxObj *b = let_tmpl->children[bi]->with_scopes(clone_scopes);
+      b->text = clone_name;
+      syntax::SyntaxObj *leaf = b;
+      while (leaf && !leaf->is_terminal && leaf->children.size() == 1) {
+        leaf = leaf->children[0];
+        leaf->text = clone_name;
+      }
+      out->children.push_back(b);
+    } else {
+      out->children.push_back(copy_node(let_tmpl->children[i]));
+    }
   }
-  out->children[ri] = rhs;
-  out->children[bodyi] = body;
   return out;
 }
 
@@ -275,18 +285,27 @@ syntax::SyntaxObj *make_clone_define(const syntax::SyntaxObj *def_tmpl,
                                      const std::string &clone_name,
                                      const syntax::ScopeSet &clone_scopes,
                                      syntax::SyntaxObj *rhs) {
-  syntax::SyntaxObj *out = copy_node(def_tmpl);
+  syntax::SyntaxObj *out = def_tmpl->clone_shallow();
   out->node_id = syntax::SyntaxObj::next_node_id();
-  size_t bi = static_cast<size_t>(out->core.bind);
-  size_t ri = static_cast<size_t>(out->core.rhs);
-  out->children[bi] = out->children[bi]->with_scopes(clone_scopes);
-  out->children[bi]->text = clone_name;
-  syntax::SyntaxObj *leaf = out->children[bi];
-  while (leaf && !leaf->is_terminal && leaf->children.size() == 1) {
-    leaf = leaf->children[0];
-    leaf->text = clone_name;
+  const size_t bi = static_cast<size_t>(out->core.bind);
+  const size_t ri = static_cast<size_t>(out->core.rhs);
+  out->children.reserve(def_tmpl->children.size());
+  for (size_t i = 0; i < def_tmpl->children.size(); ++i) {
+    if (i == ri) {
+      out->children.push_back(rhs);
+    } else if (i == bi) {
+      syntax::SyntaxObj *b = def_tmpl->children[bi]->with_scopes(clone_scopes);
+      b->text = clone_name;
+      syntax::SyntaxObj *leaf = b;
+      while (leaf && !leaf->is_terminal && leaf->children.size() == 1) {
+        leaf = leaf->children[0];
+        leaf->text = clone_name;
+      }
+      out->children.push_back(b);
+    } else {
+      out->children.push_back(copy_node(def_tmpl->children[i]));
+    }
   }
-  out->children[ri] = rhs;
   return out;
 }
 

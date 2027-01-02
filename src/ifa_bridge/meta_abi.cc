@@ -299,11 +299,9 @@ extern "C" int64_t _CG_stx_make_call(int64_t callee_h, int64_t args_h) {
   app->text = callee->text + "(" + (args ? args->text.str() : std::string()) + ")";
   app->core.kind = langwb::parse::CoreFormKind::App;
   app->core.fn = 0;
+  app->core.args = 1;
   app->children.push_back(callee);
-  if (args) {
-    app->core.args = 1;
-    app->children.push_back(arg_list);
-  }
+  app->children.push_back(arg_list);
   return g_meta_session->intern(app);
 }
 
@@ -775,7 +773,12 @@ extern "C" int64_t _CG_stx_num_args(int64_t h) {
 }
 
 static const langwb::syntax::SyntaxObj *unwrap_id_for_abi(const langwb::syntax::SyntaxObj *n) {
-  while (n && !n->is_terminal && n->children.size() == 1) n = n->children[0];
+  while (n && !n->is_terminal && n->children.size() == 1 &&
+         (n->core.kind == langwb::parse::CoreFormKind::None ||
+          n->core.kind == langwb::parse::CoreFormKind::PassThrough ||
+          n->core.kind == langwb::parse::CoreFormKind::Ident)) {
+    n = n->children[0];
+  }
   return (n && n->is_terminal) ? n : nullptr;
 }
 
@@ -929,7 +932,8 @@ static const std::vector<std::string> *call_targets_of(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && !a->call_targets.empty()) return &a->call_targets;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return nullptr;
@@ -982,7 +986,8 @@ extern "C" int64_t _CG_attr_is_pure(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && a->pure_known) return a->pure ? 1 : 0;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return 0;
@@ -1001,7 +1006,8 @@ static const langwb::ifa_bridge::NodeAttr *call_attr(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && !a->arg_modes.empty()) return a;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return nullptr;
@@ -1059,7 +1065,8 @@ static const langwb::ifa_bridge::NodeAttr *effect_attr(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && !a->effects.empty()) return a;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return nullptr;
@@ -1307,8 +1314,9 @@ static const langwb::ifa_bridge::NodeAttr *fn_attr(int64_t h) {
   const auto *attrs = g_meta_session->macro_ctx->attrs();
   while (stx) {
     const auto *a = attrs->get(stx);
-    if (a && !a->param_modes.empty()) return a;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (a && (!a->param_modes.empty() || a->fn_reached)) return a;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return nullptr;
@@ -1342,7 +1350,8 @@ extern "C" int64_t _CG_attr_fn_reached(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && (a->fn_reached || !a->param_modes.empty())) return 1;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return 0;
@@ -1358,7 +1367,8 @@ extern "C" int64_t _CG_attr_fn_id(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && a->fn_id) return a->fn_id;
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return 0;
@@ -1382,7 +1392,8 @@ extern "C" const char *_CG_attr_closure_type_name(int64_t h) {
   while (stx) {
     const auto *a = attrs->get(stx);
     if (a && !a->closure_type.empty()) return gc_string(a->closure_type);
-    if (stx->is_terminal || stx->children.size() != 1) break;
+    if (stx->is_terminal || stx->children.size() != 1 ||
+        stx->core.kind == langwb::parse::CoreFormKind::App) break;
     stx = stx->children[0];
   }
   return gc_string("");

@@ -449,6 +449,7 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
       attr.fn_reached = true;
       attr.fn_id = fun_origin_id(g);
       add_function_param_modes(attr, fn_at);
+      if (attr.fn_captures < 0 && attr.param_modes.empty()) attr.fn_captures = 0;
       out_attrs->set(lam->node_id, std::move(attr));
     }
     std::set<std::tuple<std::string, int, int>> reached_at;

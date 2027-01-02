@@ -9982,6 +9982,93 @@ else
   echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: build failed" >&2; FAIL=$((FAIL + 1))
 fi
 
+# Small review edges regression tests
+expect_stdout edge_fn_zero_param_counts '
+  check call probe => {
+    let a = syntax_argument(syntax_form(), 0) in {
+      println(analysis_function_reached(a));
+      println(analysis_function_param_count(a));
+      println(analysis_function_capture_count(a))
+    };
+    0
+  };
+  {
+    def probe = fn(x) => 0;
+    def zero_fn = fn() => 42;
+    def unreached_fn = fn(x) => x + 1;
+    let r = zero_fn() in {
+      probe(zero_fn);
+      probe(42);
+      probe(unreached_fn);
+      r
+    }
+  }' "$(printf '1\n0\n0\n0\n-1\n-1\n0\n-1\n-1\n42')"
+
+expect_eval edge_syntax_call_zero_arg '
+  macro call0 =>
+    let callee = syntax_argument(syntax_form(), 0) in
+    let c = syntax_call(callee, 0) in
+    if syntax_is_identifier(c) then syntax_error(c, "0-arg call unwrapped to ident")
+    else if syntax_argument_count(c) != 0 then syntax_error(c, "0-arg call arg count")
+    else if bool_not(syntax_core_form_is(c, "app")) then syntax_error(c, "0-arg call not app")
+    else c;
+  {
+    def answer = fn() => 42;
+    call0(answer)
+  }' "42"
+
+expect_stdout edge_syntax_rule_string_literal_and_ellipsis '
+  syntax_rule show_val($x:expr) => { println("$x"); $x };
+  syntax_rule sum_dots($xs:expr...) => "{ println(\"sum...\"); ($xs + ...) }";
+  {
+    let a = show_val(20) in
+    let b = sum_dots(10, 12) in
+    a + b
+  }' "$(printf '$x\nsum...\n42')"
+
+expect_eval edge_strip_comments_prime_vs_hash_terminal "
+  grammar tag_expr : '#' expr | 'tag' expr;
+  grammar expr += tag_expr core(passthrough);
+  syntax_rule form tag_expr(_, \$x:expr) => (\$x * 2);
+  grammar prime_e : \"[a-zA-Z_][a-zA-Z0-9_]*'\" '=' expr 'in' expr;
+  grammar expr += prime_e core(passthrough);
+  syntax_rule form prime_e(_, _, \$v:expr, _, \$b:expr) => (\$v + \$b);
+  x' = 2 # comment after primed ident
+  in tag 20
+" "42"
+
+repl_edge="$(printf 'type T = BadCtor; undefined_var\nBadCtor\ntype U = GoodCtor; GoodCtor\nGoodCtor\n40 + 2\n:q\n' | "$LANGWB" --repl 2>&1 || true)"
+if printf '%s\n' "$repl_edge" | grep -q "unbound identifier 'undefined_var'" &&
+   printf '%s\n' "$repl_edge" | grep -q "unbound identifier 'BadCtor'" &&
+   printf '%s\n' "$repl_edge" | grep -q '=> GoodCtor' &&
+   printf '%s\n' "$repl_edge" | grep -q "unbound identifier 'GoodCtor'" &&
+   printf '%s\n' "$repl_edge" | grep -q '=> 42'; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL [edge_repl_multiform_no_mutation]: out='$repl_edge'" >&2; FAIL=$((FAIL + 1))
+fi
+
+own24_freed "edge_sanitize_injective" "101 102 103 0" '
+type File = File(k);
+drop File(k) { println(100 + k) }
+type A = B_(f);
+type C = D(f);
+type A__B = C__D(f);
+fn pick(c) { if c == 0 { B_(File(1)) } else { D(File(2)) } }
+fn main() {
+  let u1 = pick(0);
+  let u2 = pick(1);
+  let s = C__D(File(3));
+  drop(u1);
+  drop(u2);
+  drop(s);
+  0
+}
+'
+
+expect_stdout edge_calc_user_record_not_unit_or_vec "$(printf '#lang calc\nlet a = { x: 10 } in let b = { kg: 5 } in let c = { r1: 7 } in a.x + b.kg + c.r1\n')" "22"
+expect_error edge_calc_user_record_x_rejects_mul "$(printf '#lang calc\n2 * { x: 10 }\n')" "invalid operand"
+
 wait_for_tests
 
 rm -rf "$STG"

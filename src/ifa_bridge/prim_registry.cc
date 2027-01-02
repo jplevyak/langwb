@@ -214,22 +214,26 @@ AType *make_const_f64_type(double value) {
   char buf[40];
   std::snprintf(buf, sizeof(buf), "%.17g", value);
   if (!std::strpbrk(buf, ".eEn")) std::strcat(buf, ".0");
+  int prev_syms = if1->allsyms.n;
   Sym *c = if1_const(if1, sym_float64, buf);
   // A constant made during the analysis joins the type hierarchy, as IFA's
   // own folded constants do (fa.cc make_constant); otherwise a call that
   // passes it to a function finds no function to dispatch to (FC-2).
-  build_type_hierarchy();
+  // Skip rebuilding when `if1_const` returned an already-registered constant.
+  if (if1->allsyms.n != prev_syms || c->dispatch_types.n == 0) build_type_hierarchy();
   return make_abstract_type(c);
 }
 
 AType *make_const_i64_type(int64_t value) {
   char buf[32];
   std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(value));
+  int prev_syms = if1->allsyms.n;
   Sym *c = if1_const(if1, sym_int64, buf);
   // A constant made during the analysis joins the type hierarchy, as IFA's
   // own folded constants do (fa.cc make_constant); otherwise a call that
   // passes it to a function finds no function to dispatch to (FC-2).
-  build_type_hierarchy();
+  // Skip rebuilding when `if1_const` returned an already-registered constant.
+  if (if1->allsyms.n != prev_syms || c->dispatch_types.n == 0) build_type_hierarchy();
   return make_abstract_type(c);
 }
 

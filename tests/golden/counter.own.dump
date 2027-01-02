@@ -1,8 +1,8 @@
 === IFA AnalysisAttrs ===
-module "" [id=211462 type=int64]
-    [a-zA-Z_][a-zA-Z0-9_]* "classify" [id=206351 type=__wb_deffn_classify_1]
-          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=206356 type=List::Cons|List::Nil fields={_tag,head,tail}]
-              [a-zA-Z_][a-zA-Z0-9_]* "stats" [id=206360 type=OwnMutex::OwnMutex fields={val}]
+module "" [id=211611 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "classify" [id=206500 type=__wb_deffn_classify_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "xs" [id=206505 type=List::Cons|List::Nil fields={_tag,head,tail}]
+              [a-zA-Z_][a-zA-Z0-9_]* "stats" [id=206509 type=OwnMutex::OwnMutex fields={val}]
       block "{
   match xs {
     Nil => 0,
@@ -13,7 +13,7 @@ module "" [id=211462 type=int64]
       classify(rest, stats)
     }
   }
-}" [id=206362 type=int64 const=0]
+}" [id=206511 type=int64 const=0]
         bitems "match xs {
     Nil => 0,
     Cons(x, rest) => {
@@ -22,7 +22,7 @@ module "" [id=211462 type=int64]
       }
       classify(rest, stats)
     }
-  }" [id=206364 type=int64 const=0]
+  }" [id=206513 type=int64 const=0]
           expr "match xs {
     Nil => 0,
     Cons(x, rest) => {
@@ -31,119 +31,119 @@ module "" [id=211462 type=int64]
       }
       classify(rest, stats)
     }
-  }" [id=206365 type=int64 const=0]
-            expr "{ let __m__ = __wb_t1__; __wb_t2__ }" [id=208927 type=int64 const=0]
-              block "{ let __m__ = __wb_t1__; __wb_t2__ }" [id=208928 type=int64 const=0]
-                bitems "let __m__ = __wb_t1__; __wb_t2__" [id=208930 type=int64 const=0]
-                  let_items "let __m__ = __wb_t1__; __wb_t2__" [id=208931 type=int64 const=0]
-                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=208933 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                    expr "xs" [id=206368 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                    bitems "__wb_t2__" [id=208938 type=int64 const=0]
-                      expr "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209062 type=int64 const=0]
-                        if_e "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209063 type=int64 const=0]
-                          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=209082 type=bool]
-                              expr "__m__" [id=209080 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                          block "{ __wb_t2__ }" [id=209067 type=int64 const=0]
-                            bitems "__wb_t2__" [id=209069 type=int64 const=0]
-                              expr "0" [id=206377 type=int64 const=0]
-                          block "{ __wb_t3__ }" [id=209074 type=int64 const=0]
-                            bitems "__wb_t3__" [id=209076 type=int64 const=0]
-                              expr "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=208947 type=int64 const=0]
-                                if_e "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=208948 type=int64 const=0]
-                                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=208967 type=bool const=1]
-                                      expr "__m__" [id=208965 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                  block "{ __wb_t2__ }" [id=208952 type=int64 const=0]
-                                    bitems "__wb_t2__" [id=208954 type=int64 const=0]
-                                      expr "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209028 type=int64 const=0]
-                                        block "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209029 type=int64 const=0]
-                                          bitems "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209031 type=int64 const=0]
-                                            let_items "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209032 type=int64 const=0]
-                                              [a-z_][a-zA-Z0-9_]* "rest" [id=206395 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=209036 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                                  expr "__m__" [id=209041 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                              bitems "__wb_t4__" [id=209054 type=int64 const=0]
-                                                expr "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=208994 type=int64 const=0]
-                                                  block "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=208995 type=int64 const=0]
-                                                    bitems "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=208997 type=int64 const=0]
-                                                      let_items "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=208998 type=int64 const=0]
-                                                        [a-z_][a-zA-Z0-9_]* "x" [id=206389 type=int64]
-                                                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=209002 type=int64]
-                                                            expr "__m__" [id=209007 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                                        bitems "__wb_t4__" [id=209020 type=int64 const=0]
+  }" [id=206514 type=int64 const=0]
+            expr "{ let __m__ = __wb_t1__; __wb_t2__ }" [id=209076 type=int64 const=0]
+              block "{ let __m__ = __wb_t1__; __wb_t2__ }" [id=209077 type=int64 const=0]
+                bitems "let __m__ = __wb_t1__; __wb_t2__" [id=209079 type=int64 const=0]
+                  let_items "let __m__ = __wb_t1__; __wb_t2__" [id=209080 type=int64 const=0]
+                    [a-zA-Z_][a-zA-Z0-9_]* "__m__" [id=209082 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                    expr "xs" [id=206517 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                    bitems "__wb_t2__" [id=209087 type=int64 const=0]
+                      expr "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209211 type=int64 const=0]
+                        if_e "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209212 type=int64 const=0]
+                          expr "variant_matches(__wb_t1__, __wb_t2__, 0)" [id=209231 type=bool]
+                              expr "__m__" [id=209229 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                          block "{ __wb_t2__ }" [id=209216 type=int64 const=0]
+                            bitems "__wb_t2__" [id=209218 type=int64 const=0]
+                              expr "0" [id=206526 type=int64 const=0]
+                          block "{ __wb_t3__ }" [id=209223 type=int64 const=0]
+                            bitems "__wb_t3__" [id=209225 type=int64 const=0]
+                              expr "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209096 type=int64 const=0]
+                                if_e "if __wb_t1__ { __wb_t2__ } else { __wb_t3__ }" [id=209097 type=int64 const=0]
+                                  expr "variant_matches(__wb_t1__, __wb_t2__, __wb_t3__, __wb_t4__)" [id=209116 type=bool const=1]
+                                      expr "__m__" [id=209114 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                  block "{ __wb_t2__ }" [id=209101 type=int64 const=0]
+                                    bitems "__wb_t2__" [id=209103 type=int64 const=0]
+                                      expr "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209177 type=int64 const=0]
+                                        block "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209178 type=int64 const=0]
+                                          bitems "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209180 type=int64 const=0]
+                                            let_items "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209181 type=int64 const=0]
+                                              [a-z_][a-zA-Z0-9_]* "rest" [id=206544 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                              expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=209185 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                                  expr "__m__" [id=209190 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                              bitems "__wb_t4__" [id=209203 type=int64 const=0]
+                                                expr "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209143 type=int64 const=0]
+                                                  block "{ let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__ }" [id=209144 type=int64 const=0]
+                                                    bitems "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209146 type=int64 const=0]
+                                                      let_items "let __wb_t1__ = variant_field(__m__, __wb_t2__, __wb_t3__); __wb_t4__" [id=209147 type=int64 const=0]
+                                                        [a-z_][a-zA-Z0-9_]* "x" [id=206538 type=int64]
+                                                        expr "variant_field(__m__, __wb_t2__, __wb_t3__)" [id=209151 type=int64]
+                                                            expr "__m__" [id=209156 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                                        bitems "__wb_t4__" [id=209169 type=int64 const=0]
                                                           expr "{
       lock stats as s {
         if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
       }
       classify(rest, stats)
-    }" [id=206398 type=int64 const=0]
+    }" [id=206547 type=int64 const=0]
                                                             block "{
       lock stats as s {
         if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
       }
       classify(rest, stats)
-    }" [id=206399 type=int64 const=0]
+    }" [id=206548 type=int64 const=0]
                                                               bitems "lock stats as s {
         if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
       }
-      classify(rest, stats)" [id=206401 type=int64 const=0]
-                                                                block "{ let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__ }" [id=209177 type=int64 const=0]
-                                                                  bitems "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209179 type=int64 const=0]
-                                                                    let_items "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209180 type=int64 const=0]
-                                                                      [a-zA-Z_][a-zA-Z0-9_]* "__lk__" [id=209182 type=OwnMutex::OwnMutex fields={val}]
-                                                                      expr "stats" [id=206406 type=OwnMutex::OwnMutex fields={val}]
-                                                                      bitems "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209187 type=int64 const=0]
-                                                                        let_items "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209188 type=int64 const=0]
-                                                                          [a-zA-Z_][a-zA-Z0-9_]* "s" [id=206409 type=Stats::Stats fields={hits,misses}]
-                                                                          expr "&mut __lk__.val" [id=209192 type=Stats::Stats fields={hits,misses}]
-                                                                            expr "own_mut(__wb_t1__)" [id=209223 type=Stats::Stats fields={hits,misses}]
-                                                                                expr "__lk__.val" [id=209196 type=Stats::Stats fields={hits,misses}]
-                                                                                  expr "__lk__" [id=209197 type=OwnMutex::OwnMutex fields={val}]
-                                                                          bitems "__wb_t3__" [id=209202 type=int64 const=0]
+      classify(rest, stats)" [id=206550 type=int64 const=0]
+                                                                block "{ let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__ }" [id=209326 type=int64 const=0]
+                                                                  bitems "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209328 type=int64 const=0]
+                                                                    let_items "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209329 type=int64 const=0]
+                                                                      [a-zA-Z_][a-zA-Z0-9_]* "__lk__" [id=209331 type=OwnMutex::OwnMutex fields={val}]
+                                                                      expr "stats" [id=206555 type=OwnMutex::OwnMutex fields={val}]
+                                                                      bitems "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209336 type=int64 const=0]
+                                                                        let_items "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=209337 type=int64 const=0]
+                                                                          [a-zA-Z_][a-zA-Z0-9_]* "s" [id=206558 type=Stats::Stats fields={hits,misses}]
+                                                                          expr "&mut __lk__.val" [id=209341 type=Stats::Stats fields={hits,misses}]
+                                                                            expr "own_mut(__wb_t1__)" [id=209372 type=Stats::Stats fields={hits,misses}]
+                                                                                expr "__lk__.val" [id=209345 type=Stats::Stats fields={hits,misses}]
+                                                                                  expr "__lk__" [id=209346 type=OwnMutex::OwnMutex fields={val}]
+                                                                          bitems "__wb_t3__" [id=209351 type=int64 const=0]
                                                                             block "{
         if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }
-      }" [id=206410 type=int64 const=0]
-                                                                              bitems "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206412 type=int64 const=0]
-                                                                                expr "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206413 type=int64 const=0]
-                                                                                  if_e "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206414 type=int64 const=0]
-                                                                                    expr "x > 0" [id=206416 type=bool]
-                                                                                      expr "x" [id=206417 type=int64]
-                                                                                      expr "0" [id=206421 type=int64 const=0]
-                                                                                    block "{ s.hits = s.hits + 1; }" [id=206423 type=int64 const=0]
-                                                                                      bitems "s.hits = s.hits + 1;" [id=206425 type=int64 const=0]
-                                                                                        block "{ __wb_t1__; 0 }" [id=209247 type=int64 const=0]
-                                                                                          bitems "__wb_t1__; 0" [id=209249 type=int64 const=0]
-                                                                                            setf_e "s.hits = s.hits + 1" [id=206428 type=int64]
-                                                                                              field_lhs "s" [id=206429 type=Stats::Stats fields={hits,misses}]
-                                                                                              [a-zA-Z_][a-zA-Z0-9_]* "hits" [id=206432 type=int64]
-                                                                                              expr "s.hits + 1" [id=206434 type=int64]
-                                                                                                expr "s.hits" [id=206435 type=int64]
-                                                                                                  expr "s" [id=206436 type=Stats::Stats fields={hits,misses}]
-                                                                                                expr "1" [id=206442 type=int64 const=1]
-                                                                                            expr "0" [id=209255 type=int64 const=0]
-                                                                                    block "{ s.misses = s.misses + 1; }" [id=206447 type=int64 const=0]
-                                                                                      bitems "s.misses = s.misses + 1;" [id=206449 type=int64 const=0]
-                                                                                        block "{ __wb_t1__; 0 }" [id=209259 type=int64 const=0]
-                                                                                          bitems "__wb_t1__; 0" [id=209261 type=int64 const=0]
-                                                                                            setf_e "s.misses = s.misses + 1" [id=206452 type=int64]
-                                                                                              field_lhs "s" [id=206453 type=Stats::Stats fields={hits,misses}]
-                                                                                              [a-zA-Z_][a-zA-Z0-9_]* "misses" [id=206456 type=int64]
-                                                                                              expr "s.misses + 1" [id=206458 type=int64]
-                                                                                                expr "s.misses" [id=206459 type=int64]
-                                                                                                  expr "s" [id=206460 type=Stats::Stats fields={hits,misses}]
-                                                                                                expr "1" [id=206466 type=int64 const=1]
-                                                                                            expr "0" [id=209267 type=int64 const=0]
-                                                                expr "classify(rest, stats)" [id=206472 type=int64 const=0]
-                                                                  expr "classify" [id=206473 type=__wb_deffn_classify_1]
-                                                                    expr "rest" [id=206477 type=List::Cons|List::Nil fields={_tag,head,tail}]
-                                                                        expr "stats" [id=206482 type=OwnMutex::OwnMutex fields={val}]
-                                  block "{ __wb_t3__ }" [id=208959]
-                                    bitems "__wb_t3__" [id=208961]
-                                      expr "match_failure()" [id=208942]
-    block "{ fn main() { __wb_t1__ } main() }" [id=209587 type=int64]
-      bitems "fn main() { __wb_t1__ } main()" [id=209589 type=int64]
-        [a-zA-Z_][a-zA-Z0-9_]* "main" [id=209591 type=__wb_recfn_main_2]
-          block "{ __wb_t1__ }" [id=209596 type=int64]
-            bitems "__wb_t1__" [id=209598 type=int64]
+      }" [id=206559 type=int64 const=0]
+                                                                              bitems "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206561 type=int64 const=0]
+                                                                                expr "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206562 type=int64 const=0]
+                                                                                  if_e "if x > 0 { s.hits = s.hits + 1; } else { s.misses = s.misses + 1; }" [id=206563 type=int64 const=0]
+                                                                                    expr "x > 0" [id=206565 type=bool]
+                                                                                      expr "x" [id=206566 type=int64]
+                                                                                      expr "0" [id=206570 type=int64 const=0]
+                                                                                    block "{ s.hits = s.hits + 1; }" [id=206572 type=int64 const=0]
+                                                                                      bitems "s.hits = s.hits + 1;" [id=206574 type=int64 const=0]
+                                                                                        block "{ __wb_t1__; 0 }" [id=209396 type=int64 const=0]
+                                                                                          bitems "__wb_t1__; 0" [id=209398 type=int64 const=0]
+                                                                                            setf_e "s.hits = s.hits + 1" [id=206577 type=int64]
+                                                                                              field_lhs "s" [id=206578 type=Stats::Stats fields={hits,misses}]
+                                                                                              [a-zA-Z_][a-zA-Z0-9_]* "hits" [id=206581 type=int64]
+                                                                                              expr "s.hits + 1" [id=206583 type=int64]
+                                                                                                expr "s.hits" [id=206584 type=int64]
+                                                                                                  expr "s" [id=206585 type=Stats::Stats fields={hits,misses}]
+                                                                                                expr "1" [id=206591 type=int64 const=1]
+                                                                                            expr "0" [id=209404 type=int64 const=0]
+                                                                                    block "{ s.misses = s.misses + 1; }" [id=206596 type=int64 const=0]
+                                                                                      bitems "s.misses = s.misses + 1;" [id=206598 type=int64 const=0]
+                                                                                        block "{ __wb_t1__; 0 }" [id=209408 type=int64 const=0]
+                                                                                          bitems "__wb_t1__; 0" [id=209410 type=int64 const=0]
+                                                                                            setf_e "s.misses = s.misses + 1" [id=206601 type=int64]
+                                                                                              field_lhs "s" [id=206602 type=Stats::Stats fields={hits,misses}]
+                                                                                              [a-zA-Z_][a-zA-Z0-9_]* "misses" [id=206605 type=int64]
+                                                                                              expr "s.misses + 1" [id=206607 type=int64]
+                                                                                                expr "s.misses" [id=206608 type=int64]
+                                                                                                  expr "s" [id=206609 type=Stats::Stats fields={hits,misses}]
+                                                                                                expr "1" [id=206615 type=int64 const=1]
+                                                                                            expr "0" [id=209416 type=int64 const=0]
+                                                                expr "classify(rest, stats)" [id=206621 type=int64 const=0]
+                                                                  expr "classify" [id=206622 type=__wb_deffn_classify_1]
+                                                                    expr "rest" [id=206626 type=List::Cons|List::Nil fields={_tag,head,tail}]
+                                                                        expr "stats" [id=206631 type=OwnMutex::OwnMutex fields={val}]
+                                  block "{ __wb_t3__ }" [id=209108]
+                                    bitems "__wb_t3__" [id=209110]
+                                      expr "match_failure()" [id=209091]
+    block "{ fn main() { __wb_t1__ } main() }" [id=209736 type=int64]
+      bitems "fn main() { __wb_t1__ } main()" [id=209738 type=int64]
+        [a-zA-Z_][a-zA-Z0-9_]* "main" [id=209740 type=__wb_recfn_main_2]
+          block "{ __wb_t1__ }" [id=209745 type=int64]
+            bitems "__wb_t1__" [id=209747 type=int64]
               block "{
   let left = Cons(1, Cons(0, Nil));
   let right = Cons(3, Nil);
@@ -155,7 +155,7 @@ module "" [id=211462 type=int64]
   }
   println(get(seen));                    
   lock stats as s { println(s.hits); println(s.misses); }   
-}" [id=209276 type=int64]
+}" [id=209425 type=int64]
                 bitems "let left = Cons(1, Cons(0, Nil));
   let right = Cons(3, Nil);
   let stats = mutex(Stats(0, 0));
@@ -165,7 +165,7 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209278 type=int64]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209427 type=int64]
                   let_items "let left = Cons(1, Cons(0, Nil));
   let right = Cons(3, Nil);
   let stats = mutex(Stats(0, 0));
@@ -175,13 +175,13 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209279 type=int64]
-                    [a-zA-Z_][a-zA-Z0-9_]* "left" [id=209281 type=List::Cons fields={head,tail}]
-                    expr "Cons(1, Cons(0, Nil))" [id=209283 type=List::Cons fields={head,tail}]
-                        expr "1" [id=209288 type=int64 const=1]
-                            expr "Cons(0, Nil)" [id=209293 type=List::Cons fields={head,tail}]
-                                expr "0" [id=209298 type=int64 const=0]
-                                    expr "Nil" [id=209303 type=List::Nil fields={_tag}]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209428 type=int64]
+                    [a-zA-Z_][a-zA-Z0-9_]* "left" [id=209430 type=List::Cons fields={head,tail}]
+                    expr "Cons(1, Cons(0, Nil))" [id=209432 type=List::Cons fields={head,tail}]
+                        expr "1" [id=209437 type=int64 const=1]
+                            expr "Cons(0, Nil)" [id=209442 type=List::Cons fields={head,tail}]
+                                expr "0" [id=209447 type=int64 const=0]
+                                    expr "Nil" [id=209452 type=List::Nil fields={_tag}]
                     bitems "let right = Cons(3, Nil);
   let stats = mutex(Stats(0, 0));
   let seen = shared(0);
@@ -190,7 +190,7 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209308 type=int64]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209457 type=int64]
                       let_items "let right = Cons(3, Nil);
   let stats = mutex(Stats(0, 0));
   let seen = shared(0);
@@ -199,11 +199,11 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209309 type=int64]
-                        [a-zA-Z_][a-zA-Z0-9_]* "right" [id=209311 type=List::Cons fields={head,tail}]
-                        expr "Cons(3, Nil)" [id=209313 type=List::Cons fields={head,tail}]
-                            expr "3" [id=209318 type=int64 const=3]
-                                expr "Nil" [id=209323 type=List::Nil fields={_tag}]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209458 type=int64]
+                        [a-zA-Z_][a-zA-Z0-9_]* "right" [id=209460 type=List::Cons fields={head,tail}]
+                        expr "Cons(3, Nil)" [id=209462 type=List::Cons fields={head,tail}]
+                            expr "3" [id=209467 type=int64 const=3]
+                                expr "Nil" [id=209472 type=List::Nil fields={_tag}]
                         bitems "let stats = mutex(Stats(0, 0));
   let seen = shared(0);
   scope {
@@ -211,7 +211,7 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209327 type=int64]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209476 type=int64]
                           let_items "let stats = mutex(Stats(0, 0));
   let seen = shared(0);
   scope {
@@ -219,144 +219,144 @@ module "" [id=211462 type=int64]
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209328 type=int64]
-                            [a-zA-Z_][a-zA-Z0-9_]* "stats" [id=209330 type=OwnMutex::OwnMutex fields={val}]
-                            expr "OwnMutex(__wb_t1__)" [id=209623 type=OwnMutex::OwnMutex fields={val}]
-                                expr "Stats(0, 0)" [id=209337 type=Stats::Stats fields={hits,misses}]
-                                    expr "0" [id=209342 type=int64 const=0]
-                                        expr "0" [id=209347 type=int64 const=0]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209477 type=int64]
+                            [a-zA-Z_][a-zA-Z0-9_]* "stats" [id=209479 type=OwnMutex::OwnMutex fields={val}]
+                            expr "OwnMutex(__wb_t1__)" [id=209772 type=OwnMutex::OwnMutex fields={val}]
+                                expr "Stats(0, 0)" [id=209486 type=Stats::Stats fields={hits,misses}]
+                                    expr "0" [id=209491 type=int64 const=0]
+                                        expr "0" [id=209496 type=int64 const=0]
                             bitems "let seen = shared(0);
   scope {
     spawn { classify(&left, stats); set(seen, get(seen) + 1); }
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209353 type=int64]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209502 type=int64]
                               let_items "let seen = shared(0);
   scope {
     spawn { classify(&left, stats); set(seen, get(seen) + 1); }
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209354 type=int64]
-                                [a-zA-Z_][a-zA-Z0-9_]* "seen" [id=209356 type=OwnCell::OwnCell fields={val}]
-                                expr "OwnCell(__wb_t1__)" [id=209646 type=OwnCell::OwnCell fields={val}]
-                                    expr "0" [id=209363 type=int64 const=0]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209503 type=int64]
+                                [a-zA-Z_][a-zA-Z0-9_]* "seen" [id=209505 type=OwnCell::OwnCell fields={val}]
+                                expr "OwnCell(__wb_t1__)" [id=209795 type=OwnCell::OwnCell fields={val}]
+                                    expr "0" [id=209512 type=int64 const=0]
                                 bitems "scope {
     spawn { classify(&left, stats); set(seen, get(seen) + 1); }
     spawn { classify(&right, stats); }
   }
   println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209368 type=int64]
-                                  block "{ __wb_t1__ }" [id=209687 type=int64 const=0]
-                                    bitems "__wb_t1__" [id=209689 type=int64 const=0]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209517 type=int64]
+                                  block "{ __wb_t1__ }" [id=209836 type=int64 const=0]
+                                    bitems "__wb_t1__" [id=209838 type=int64 const=0]
                                       sitems "spawn { classify(&left, stats); set(seen, get(seen) + 1); }
-    spawn { classify(&right, stats); }" [id=209374 type=int64 const=0]
-                                        expr "{ let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest } }" [id=209796 type=int64 const=0]
-                                          block "{ let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest } }" [id=209797 type=int64 const=0]
-                                            bitems "let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209799 type=int64 const=0]
-                                              let_items "let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209800 type=int64 const=0]
-                                                [a-zA-Z_][a-zA-Z0-9_]* "__task_28_4" [id=209844 type=closure]
-                                                expr "|| __wb_t1__" [id=209837 type=closure]
-                                                  clo_body "__wb_t1__" [id=209841 type=int64 const=0]
-                                                    block "{ classify(&left, stats); set(seen, get(seen) + 1); }" [id=209377 type=int64 const=0]
-                                                      bitems "classify(&left, stats); set(seen, get(seen) + 1);" [id=209379 type=int64 const=0]
-                                                        expr "classify(&left, stats)" [id=209381 type=int64 const=0]
-                                                          expr "classify" [id=209382 type=__wb_deffn_classify_1]
-                                                            expr "&left" [id=209386 type=List::Cons fields={head,tail}]
-                                                              expr "own_ref(__wb_t1__)" [id=211104 type=List::Cons fields={head,tail}]
-                                                                  expr "left" [id=209390 type=List::Cons fields={head,tail}]
-                                                                expr "stats" [id=209395 type=OwnMutex::OwnMutex fields={val}]
-                                                        bitems "set(seen, get(seen) + 1);" [id=209399 type=int64 const=0]
-                                                          block "{ let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0 }" [id=211148 type=int64 const=0]
-                                                            bitems "let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0" [id=211150 type=int64 const=0]
-                                                              let_items "let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0" [id=211151 type=int64 const=0]
-                                                                [a-zA-Z_][a-zA-Z0-9_]* "__c__" [id=211153 type=OwnCell::OwnCell fields={val}]
-                                                                expr "seen" [id=209406 type=OwnCell::OwnCell fields={val}]
-                                                                bitems "__c__.val = __wb_t2__; 0" [id=211158 type=int64 const=0]
-                                                                  block "{ __wb_t1__; 0 }" [id=211175 type=int64 const=0]
-                                                                    bitems "__wb_t1__; 0" [id=211177 type=int64 const=0]
-                                                                      setf_e "__c__.val = __wb_t2__" [id=211161 type=int64]
-                                                                        field_lhs "__c__" [id=211162 type=OwnCell::OwnCell fields={val}]
-                                                                        [a-zA-Z_][a-zA-Z0-9_]* "val" [id=211165 type=int64]
-                                                                        expr "get(seen) + 1" [id=209411 type=int64]
-                                                                          expr "own_copy(__wb_t1__)" [id=211261 type=int64]
-                                                                              expr "&__wb_t1__.val" [id=211236 type=int64]
-                                                                                expr "own_ref(__wb_t1__)" [id=211270 type=int64]
-                                                                                    expr "__wb_t1__.val" [id=211240 type=int64]
-                                                                                      expr "seen" [id=209417 type=OwnCell::OwnCell fields={val}]
-                                                                          expr "1" [id=209423 type=int64 const=1]
-                                                                      expr "0" [id=211183 type=int64 const=0]
-                                                                  expr "0" [id=211171 type=int64 const=0]
-                                                bitems "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209807 type=int64 const=0]
-                                                  expr "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209808 type=int64 const=0]
-                                                    block "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209809 type=int64 const=0]
-                                                      bitems "let __rest = { __wb_t2__ }; __task__(); __rest" [id=209811 type=int64 const=0]
-                                                        let_items "let __rest = { __wb_t2__ }; __task__(); __rest" [id=209812 type=int64 const=0]
-                                                          [a-zA-Z_][a-zA-Z0-9_]* "__rest" [id=209814 type=int64 const=0]
-                                                          expr "{ __wb_t2__ }" [id=209816 type=int64 const=0]
-                                                            block "{ __wb_t2__ }" [id=209817 type=int64 const=0]
-                                                              bitems "__wb_t2__" [id=209819 type=int64 const=0]
-                                                                sitems "spawn { classify(&right, stats); }" [id=209428 type=int64 const=0]
-                                                                  expr "{ let __task__ = __wb_t1__; __task__() }" [id=211354 type=int64 const=0]
-                                                                    block "{ let __task__ = __wb_t1__; __task__() }" [id=211355 type=int64 const=0]
-                                                                      bitems "let __task__ = __wb_t1__; __task__()" [id=211357 type=int64 const=0]
-                                                                        let_items "let __task__ = __wb_t1__; __task__()" [id=211358 type=int64 const=0]
-                                                                          [a-zA-Z_][a-zA-Z0-9_]* "__task_29_4" [id=211379 type=closure]
-                                                                          expr "|| __wb_t1__" [id=211372 type=closure]
-                                                                            clo_body "__wb_t1__" [id=211376 type=int64 const=0]
-                                                                              block "{ classify(&right, stats); }" [id=209431 type=int64 const=0]
-                                                                                bitems "classify(&right, stats);" [id=209433 type=int64 const=0]
-                                                                                  expr "classify(&right, stats)" [id=209435 type=int64 const=0]
-                                                                                    expr "classify" [id=209436 type=__wb_deffn_classify_1]
-                                                                                      expr "&right" [id=209440 type=List::Cons fields={head,tail}]
-                                                                                        expr "own_ref(__wb_t1__)" [id=211380 type=List::Cons fields={head,tail}]
-                                                                                            expr "right" [id=209444 type=List::Cons fields={head,tail}]
-                                                                                          expr "stats" [id=209449 type=OwnMutex::OwnMutex fields={val}]
-                                                                          bitems "__task__()" [id=211365 type=int64 const=0]
-                                                                            expr "__task__()" [id=211366 type=int64 const=0]
-                                                                              [a-zA-Z_][a-zA-Z0-9_]* "__task_29_4" [id=211463 type=closure]
-                                                          bitems "__task__(); __rest" [id=209824 type=int64 const=0]
-                                                            expr "__task__()" [id=209826 type=int64 const=0]
-                                                              [a-zA-Z_][a-zA-Z0-9_]* "__task_28_4" [id=211464 type=closure]
-                                                            expr "__rest" [id=209833 type=int64 const=0]
+    spawn { classify(&right, stats); }" [id=209523 type=int64 const=0]
+                                        expr "{ let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest } }" [id=209945 type=int64 const=0]
+                                          block "{ let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest } }" [id=209946 type=int64 const=0]
+                                            bitems "let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209948 type=int64 const=0]
+                                              let_items "let __task__ = __wb_t1__; { let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209949 type=int64 const=0]
+                                                [a-zA-Z_][a-zA-Z0-9_]* "__task_28_4" [id=209993 type=closure]
+                                                expr "|| __wb_t1__" [id=209986 type=closure]
+                                                  clo_body "__wb_t1__" [id=209990 type=int64 const=0]
+                                                    block "{ classify(&left, stats); set(seen, get(seen) + 1); }" [id=209526 type=int64 const=0]
+                                                      bitems "classify(&left, stats); set(seen, get(seen) + 1);" [id=209528 type=int64 const=0]
+                                                        expr "classify(&left, stats)" [id=209530 type=int64 const=0]
+                                                          expr "classify" [id=209531 type=__wb_deffn_classify_1]
+                                                            expr "&left" [id=209535 type=List::Cons fields={head,tail}]
+                                                              expr "own_ref(__wb_t1__)" [id=211253 type=List::Cons fields={head,tail}]
+                                                                  expr "left" [id=209539 type=List::Cons fields={head,tail}]
+                                                                expr "stats" [id=209544 type=OwnMutex::OwnMutex fields={val}]
+                                                        bitems "set(seen, get(seen) + 1);" [id=209548 type=int64 const=0]
+                                                          block "{ let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0 }" [id=211297 type=int64 const=0]
+                                                            bitems "let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0" [id=211299 type=int64 const=0]
+                                                              let_items "let __c__ = __wb_t1__; __c__.val = __wb_t2__; 0" [id=211300 type=int64 const=0]
+                                                                [a-zA-Z_][a-zA-Z0-9_]* "__c__" [id=211302 type=OwnCell::OwnCell fields={val}]
+                                                                expr "seen" [id=209555 type=OwnCell::OwnCell fields={val}]
+                                                                bitems "__c__.val = __wb_t2__; 0" [id=211307 type=int64 const=0]
+                                                                  block "{ __wb_t1__; 0 }" [id=211324 type=int64 const=0]
+                                                                    bitems "__wb_t1__; 0" [id=211326 type=int64 const=0]
+                                                                      setf_e "__c__.val = __wb_t2__" [id=211310 type=int64]
+                                                                        field_lhs "__c__" [id=211311 type=OwnCell::OwnCell fields={val}]
+                                                                        [a-zA-Z_][a-zA-Z0-9_]* "val" [id=211314 type=int64]
+                                                                        expr "get(seen) + 1" [id=209560 type=int64]
+                                                                          expr "own_copy(__wb_t1__)" [id=211410 type=int64]
+                                                                              expr "&__wb_t1__.val" [id=211385 type=int64]
+                                                                                expr "own_ref(__wb_t1__)" [id=211419 type=int64]
+                                                                                    expr "__wb_t1__.val" [id=211389 type=int64]
+                                                                                      expr "seen" [id=209566 type=OwnCell::OwnCell fields={val}]
+                                                                          expr "1" [id=209572 type=int64 const=1]
+                                                                      expr "0" [id=211332 type=int64 const=0]
+                                                                  expr "0" [id=211320 type=int64 const=0]
+                                                bitems "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209956 type=int64 const=0]
+                                                  expr "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209957 type=int64 const=0]
+                                                    block "{ let __rest = { __wb_t2__ }; __task__(); __rest }" [id=209958 type=int64 const=0]
+                                                      bitems "let __rest = { __wb_t2__ }; __task__(); __rest" [id=209960 type=int64 const=0]
+                                                        let_items "let __rest = { __wb_t2__ }; __task__(); __rest" [id=209961 type=int64 const=0]
+                                                          [a-zA-Z_][a-zA-Z0-9_]* "__rest" [id=209963 type=int64 const=0]
+                                                          expr "{ __wb_t2__ }" [id=209965 type=int64 const=0]
+                                                            block "{ __wb_t2__ }" [id=209966 type=int64 const=0]
+                                                              bitems "__wb_t2__" [id=209968 type=int64 const=0]
+                                                                sitems "spawn { classify(&right, stats); }" [id=209577 type=int64 const=0]
+                                                                  expr "{ let __task__ = __wb_t1__; __task__() }" [id=211503 type=int64 const=0]
+                                                                    block "{ let __task__ = __wb_t1__; __task__() }" [id=211504 type=int64 const=0]
+                                                                      bitems "let __task__ = __wb_t1__; __task__()" [id=211506 type=int64 const=0]
+                                                                        let_items "let __task__ = __wb_t1__; __task__()" [id=211507 type=int64 const=0]
+                                                                          [a-zA-Z_][a-zA-Z0-9_]* "__task_29_4" [id=211528 type=closure]
+                                                                          expr "|| __wb_t1__" [id=211521 type=closure]
+                                                                            clo_body "__wb_t1__" [id=211525 type=int64 const=0]
+                                                                              block "{ classify(&right, stats); }" [id=209580 type=int64 const=0]
+                                                                                bitems "classify(&right, stats);" [id=209582 type=int64 const=0]
+                                                                                  expr "classify(&right, stats)" [id=209584 type=int64 const=0]
+                                                                                    expr "classify" [id=209585 type=__wb_deffn_classify_1]
+                                                                                      expr "&right" [id=209589 type=List::Cons fields={head,tail}]
+                                                                                        expr "own_ref(__wb_t1__)" [id=211529 type=List::Cons fields={head,tail}]
+                                                                                            expr "right" [id=209593 type=List::Cons fields={head,tail}]
+                                                                                          expr "stats" [id=209598 type=OwnMutex::OwnMutex fields={val}]
+                                                                          bitems "__task__()" [id=211514 type=int64 const=0]
+                                                                            expr "__task__()" [id=211515 type=int64 const=0]
+                                                                              [a-zA-Z_][a-zA-Z0-9_]* "__task_29_4" [id=211612 type=closure]
+                                                          bitems "__task__(); __rest" [id=209973 type=int64 const=0]
+                                                            expr "__task__()" [id=209975 type=int64 const=0]
+                                                              [a-zA-Z_][a-zA-Z0-9_]* "__task_28_4" [id=211613 type=closure]
+                                                            expr "__rest" [id=209982 type=int64 const=0]
                                   bitems "println(get(seen));                    
-  lock stats as s { println(s.hits); println(s.misses); }" [id=209455 type=int64]
-                                    expr "println(get(seen))" [id=209457 type=int64]
-                                        expr "own_copy(__wb_t1__)" [id=211435 type=int64]
-                                            expr "&__wb_t1__.val" [id=211424 type=int64]
-                                              expr "own_ref(__wb_t1__)" [id=211444 type=int64]
-                                                  expr "__wb_t1__.val" [id=211428 type=int64]
-                                                    expr "seen" [id=209467 type=OwnCell::OwnCell fields={val}]
-                                    block "{ let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__ }" [id=211390 type=int64]
-                                      bitems "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211392 type=int64]
-                                        let_items "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211393 type=int64]
-                                          [a-zA-Z_][a-zA-Z0-9_]* "__lk__" [id=211395 type=OwnMutex::OwnMutex fields={val}]
-                                          expr "stats" [id=209478 type=OwnMutex::OwnMutex fields={val}]
-                                          bitems "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211400 type=int64]
-                                            let_items "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211401 type=int64]
-                                              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=209481 type=Stats::Stats fields={hits,misses}]
-                                              expr "&mut __lk__.val" [id=211405 type=Stats::Stats fields={hits,misses}]
-                                                expr "own_mut(__wb_t1__)" [id=211453 type=Stats::Stats fields={hits,misses}]
-                                                    expr "__lk__.val" [id=211409 type=Stats::Stats fields={hits,misses}]
-                                                      expr "__lk__" [id=211410 type=OwnMutex::OwnMutex fields={val}]
-                                              bitems "__wb_t3__" [id=211415 type=int64]
-                                                block "{ println(s.hits); println(s.misses); }" [id=209482 type=int64]
-                                                  bitems "println(s.hits); println(s.misses);" [id=209484 type=int64]
-                                                    expr "println(s.hits)" [id=209486 type=int64]
-                                                        expr "s.hits" [id=209491 type=int64]
-                                                          expr "s" [id=209492 type=Stats::Stats fields={hits,misses}]
-                                                    bitems "println(s.misses);" [id=209499 type=int64]
-                                                      expr "println(s.misses)" [id=209501 type=int64]
-                                                          expr "s.misses" [id=209506 type=int64]
-                                                            expr "s" [id=209507 type=Stats::Stats fields={hits,misses}]
-        bitems "main()" [id=209602 type=int64]
-          expr "main()" [id=209603 type=int64]
-            expr "main" [id=209604 type=__wb_recfn_main_2]
+  lock stats as s { println(s.hits); println(s.misses); }" [id=209604 type=int64]
+                                    expr "println(get(seen))" [id=209606 type=int64]
+                                        expr "own_copy(__wb_t1__)" [id=211584 type=int64]
+                                            expr "&__wb_t1__.val" [id=211573 type=int64]
+                                              expr "own_ref(__wb_t1__)" [id=211593 type=int64]
+                                                  expr "__wb_t1__.val" [id=211577 type=int64]
+                                                    expr "seen" [id=209616 type=OwnCell::OwnCell fields={val}]
+                                    block "{ let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__ }" [id=211539 type=int64]
+                                      bitems "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211541 type=int64]
+                                        let_items "let __lk__ = __wb_t1__; let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211542 type=int64]
+                                          [a-zA-Z_][a-zA-Z0-9_]* "__lk__" [id=211544 type=OwnMutex::OwnMutex fields={val}]
+                                          expr "stats" [id=209627 type=OwnMutex::OwnMutex fields={val}]
+                                          bitems "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211549 type=int64]
+                                            let_items "let __wb_t2__ = &mut __lk__.val; __wb_t3__" [id=211550 type=int64]
+                                              [a-zA-Z_][a-zA-Z0-9_]* "s" [id=209630 type=Stats::Stats fields={hits,misses}]
+                                              expr "&mut __lk__.val" [id=211554 type=Stats::Stats fields={hits,misses}]
+                                                expr "own_mut(__wb_t1__)" [id=211602 type=Stats::Stats fields={hits,misses}]
+                                                    expr "__lk__.val" [id=211558 type=Stats::Stats fields={hits,misses}]
+                                                      expr "__lk__" [id=211559 type=OwnMutex::OwnMutex fields={val}]
+                                              bitems "__wb_t3__" [id=211564 type=int64]
+                                                block "{ println(s.hits); println(s.misses); }" [id=209631 type=int64]
+                                                  bitems "println(s.hits); println(s.misses);" [id=209633 type=int64]
+                                                    expr "println(s.hits)" [id=209635 type=int64]
+                                                        expr "s.hits" [id=209640 type=int64]
+                                                          expr "s" [id=209641 type=Stats::Stats fields={hits,misses}]
+                                                    bitems "println(s.misses);" [id=209648 type=int64]
+                                                      expr "println(s.misses)" [id=209650 type=int64]
+                                                          expr "s.misses" [id=209655 type=int64]
+                                                            expr "s" [id=209656 type=Stats::Stats fields={hits,misses}]
+        bitems "main()" [id=209751 type=int64]
+          expr "main()" [id=209752 type=int64]
+            expr "main" [id=209753 type=__wb_recfn_main_2]
 === Expanded SyntaxObj ===
 module "" {}
-  bitems "fn __own_drop_OwnCell__OwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell__OwnCell(__arg__); 0" {2,205}
-    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell__OwnCell_1" {345}
+  bitems "fn __own_drop_OwnCell_c_cOwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,205}
+    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell_c_cOwnCell_1" {345}
     fn_rhs "(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } }" {2,205}
       ( "(" {2,205}
       params "__v__" {2,205}
@@ -408,17 +408,17 @@ module "" {}
               } "}" {2,205}
           } "}" {2,205}
         } "}" {2,205}
-  bitems "fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
-    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_List__Nil_2" {346}
-    fn_rhs "(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } }" {2,308}
+  bitems "fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
+    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_sList_c_cNil_2" {346}
+    fn_rhs "(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } }" {2,308}
       ( "(" {2,308}
       params "__v__" {2,308}
         [a-zA-Z_][a-zA-Z0-9_]* "__v__" {2,308}
         params__16 "" {2,308}
       ) ")" {2,308}
-      block "{ if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } }" {2,308}
+      block "{ if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } }" {2,308}
         { "{" {2,308}
-        if_e "if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } }" {2,308}
+        if_e "if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } }" {2,308}
           if "if" {2,308}
           expr "variant_matches(__v__, "Cons")" {2,308}
             expr "variant_matches" {2,308}
@@ -432,13 +432,13 @@ module "" {}
                 expr ""Cons"" {2,308}
                   \"([^\"\\\\]|\\\\[^])*\" ""Cons"" {2,308}
             ) ")" {2,308}
-          block "{ __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
+          block "{ __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
             { "{" {2,308}
-            bitems "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
-              bseq "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
-                expr "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1))" {2,308}
-                  expr "__own_drop_List__Cons_List__Nil_2" {346}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_List__Nil_2" {346}
+            bitems "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
+              bseq "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
+                expr "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1))" {2,308}
+                  expr "__own_drop_List_c_cCons_sList_c_cNil_2" {346}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_sList_c_cNil_2" {346}
                   ( "(" {2,308}
                   args "variant_field(__v__, "Cons", 1)" {2,308}
                     expr "variant_field(__v__, "Cons", 1)" {2,308}
@@ -486,8 +486,8 @@ module "" {}
               } "}" {2,308}
             } "}" {2,308}
         } "}" {2,308}
-  bitems "fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,117}
-    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex__OwnMutex_3" {347}
+  bitems "fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,117}
+    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
     fn_rhs "(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } }" {2,117}
       ( "(" {2,117}
       params "__v__" {2,117}
@@ -566,24 +566,24 @@ module "" {}
               } "}" {2,117}
           } "}" {2,117}
         } "}" {2,117}
-  bitems "fn __own_drop_List__Cons(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List__Cons(__arg__); 0" {2,308}
-    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_4" {348}
-    fn_rhs "(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } }" {2,308}
+  bitems "fn __own_drop_List_c_cCons(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List_c_cCons(__arg__); 0" {2,308}
+    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_4" {348}
+    fn_rhs "(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } }" {2,308}
       ( "(" {2,308}
       params "__v__" {2,308}
         [a-zA-Z_][a-zA-Z0-9_]* "__v__" {2,308}
         params__16 "" {2,308}
       ) ")" {2,308}
-      block "{ fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } }" {2,308}
+      block "{ fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } }" {2,308}
         { "{" {2,308}
-        bitems "fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
-          block "{ __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
+        bitems "fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
+          block "{ __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 }" {2,308}
             { "{" {2,308}
-            bitems "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
-              bseq "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
-                expr "__own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1))" {2,308}
-                  expr "__own_drop_List__Cons_List__Nil_2" {346}
-                    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_List__Nil_2" {346}
+            bitems "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
+              bseq "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0" {2,308}
+                expr "__own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1))" {2,308}
+                  expr "__own_drop_List_c_cCons_sList_c_cNil_2" {346}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_sList_c_cNil_2" {346}
                   ( "(" {2,308}
                   args "variant_field(__v__, "Cons", 1)" {2,308}
                     expr "variant_field(__v__, "Cons", 1)" {2,308}
@@ -908,14 +908,14 @@ module "" {}
                                         ; ";" {2,93}
                                         bitems "__wb_t4__; __r__" {2,93}
                                           bseq "__wb_t4__; __r__" {2,93}
-                                            block "{ fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0 }" {2,117}
+                                            block "{ fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0 }" {2,117}
                                               { "{" {2,117}
-                                              bitems "fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,117}
-                                                bitems "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,117}
-                                                  bseq "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,117}
-                                                    expr "__own_drop_OwnMutex__OwnMutex(__arg__)" {2,117}
-                                                      expr "__own_drop_OwnMutex__OwnMutex_3" {347}
-                                                        [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex__OwnMutex_3" {347}
+                                              bitems "fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,117}
+                                                bitems "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,117}
+                                                  bseq "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,117}
+                                                    expr "__own_drop_OwnMutex_c_cOwnMutex(__arg__)" {2,117}
+                                                      expr "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
+                                                        [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
                                                       ( "(" {2,117}
                                                       args "__arg__" {2,117}
                                                         [a-zA-Z_][a-zA-Z0-9_]* "__lk__" {2,11,12}
@@ -1203,14 +1203,14 @@ module "" {}
                                                                       ; ";" {2,189}
                                                                       bitems "__wb_t4__; __r__" {2,189}
                                                                         bseq "__wb_t4__; __r__" {2,189}
-                                                                          block "{ fn __own_drop_OwnCell__OwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell__OwnCell(__arg__); 0 }" {2,205}
+                                                                          block "{ fn __own_drop_OwnCell_c_cOwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell_c_cOwnCell(__arg__); 0 }" {2,205}
                                                                             { "{" {2,205}
-                                                                            bitems "fn __own_drop_OwnCell__OwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell__OwnCell(__arg__); 0" {2,205}
-                                                                              bitems "__own_drop_OwnCell__OwnCell(__arg__); 0" {2,205}
-                                                                                bseq "__own_drop_OwnCell__OwnCell(__arg__); 0" {2,205}
-                                                                                  expr "__own_drop_OwnCell__OwnCell(__arg__)" {2,205}
-                                                                                    expr "__own_drop_OwnCell__OwnCell_1" {345}
-                                                                                      [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell__OwnCell_1" {345}
+                                                                            bitems "fn __own_drop_OwnCell_c_cOwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,205}
+                                                                              bitems "__own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,205}
+                                                                                bseq "__own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,205}
+                                                                                  expr "__own_drop_OwnCell_c_cOwnCell(__arg__)" {2,205}
+                                                                                    expr "__own_drop_OwnCell_c_cOwnCell_1" {345}
+                                                                                      [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell_c_cOwnCell_1" {345}
                                                                                     ( "(" {2,205}
                                                                                     args "__arg__" {2,205}
                                                                                       [a-zA-Z_][a-zA-Z0-9_]* "__c__" {2,44,45}
@@ -1424,14 +1424,14 @@ module "" {}
                                                         ; ";" {2,248}
                                                         bitems "__wb_t4__; __r__" {2,248}
                                                           bseq "__wb_t4__; __r__" {2,248}
-                                                            block "{ fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0 }" {2,264}
+                                                            block "{ fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0 }" {2,264}
                                                               { "{" {2,264}
-                                                              bitems "fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,264}
-                                                                bitems "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,264}
-                                                                  bseq "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,264}
-                                                                    expr "__own_drop_OwnMutex__OwnMutex(__arg__)" {2,264}
-                                                                      expr "__own_drop_OwnMutex__OwnMutex_3" {347}
-                                                                        [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex__OwnMutex_3" {347}
+                                                              bitems "fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,264}
+                                                                bitems "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,264}
+                                                                  bseq "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,264}
+                                                                    expr "__own_drop_OwnMutex_c_cOwnMutex(__arg__)" {2,264}
+                                                                      expr "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
+                                                                        [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
                                                                       ( "(" {2,264}
                                                                       args "__arg__" {2,264}
                                                                         [a-zA-Z_][a-zA-Z0-9_]* "__lk__" {2,64,68}
@@ -1450,14 +1450,14 @@ module "" {}
                                           ; ";" {2,165}
                                           bitems "__wb_t4__; __r__" {2,165}
                                             bseq "__wb_t4__; __r__" {2,165}
-                                              block "{ fn __own_drop_OwnCell__OwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell__OwnCell(__arg__); 0 }" {2,279}
+                                              block "{ fn __own_drop_OwnCell_c_cOwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell_c_cOwnCell(__arg__); 0 }" {2,279}
                                                 { "{" {2,279}
-                                                bitems "fn __own_drop_OwnCell__OwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell__OwnCell(__arg__); 0" {2,279}
-                                                  bitems "__own_drop_OwnCell__OwnCell(__arg__); 0" {2,279}
-                                                    bseq "__own_drop_OwnCell__OwnCell(__arg__); 0" {2,279}
-                                                      expr "__own_drop_OwnCell__OwnCell(__arg__)" {2,279}
-                                                        expr "__own_drop_OwnCell__OwnCell_1" {345}
-                                                          [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell__OwnCell_1" {345}
+                                                bitems "fn __own_drop_OwnCell_c_cOwnCell(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,279}
+                                                  bitems "__own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,279}
+                                                    bseq "__own_drop_OwnCell_c_cOwnCell(__arg__); 0" {2,279}
+                                                      expr "__own_drop_OwnCell_c_cOwnCell(__arg__)" {2,279}
+                                                        expr "__own_drop_OwnCell_c_cOwnCell_1" {345}
+                                                          [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnCell_c_cOwnCell_1" {345}
                                                         ( "(" {2,279}
                                                         args "__arg__" {2,279}
                                                           [a-zA-Z_][a-zA-Z0-9_]* "seen" {1,26,29,30,31,33,35}
@@ -1475,14 +1475,14 @@ module "" {}
                                   ; ";" {2,156}
                                   bitems "__wb_t4__; __r__" {2,156}
                                     bseq "__wb_t4__; __r__" {2,156}
-                                      block "{ fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0 }" {2,293}
+                                      block "{ fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0 }" {2,293}
                                         { "{" {2,293}
-                                        bitems "fn __own_drop_OwnMutex__OwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,293}
-                                          bitems "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,293}
-                                            bseq "__own_drop_OwnMutex__OwnMutex(__arg__); 0" {2,293}
-                                              expr "__own_drop_OwnMutex__OwnMutex(__arg__)" {2,293}
-                                                expr "__own_drop_OwnMutex__OwnMutex_3" {347}
-                                                  [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex__OwnMutex_3" {347}
+                                        bitems "fn __own_drop_OwnMutex_c_cOwnMutex(__v__) { { if own_rt_release(__v__) != 0 { own_rt_free(variant_field(__v__, "OwnMutex", 0)); own_rt_free(__v__); 0 } else { 0 } } } __own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,293}
+                                          bitems "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,293}
+                                            bseq "__own_drop_OwnMutex_c_cOwnMutex(__arg__); 0" {2,293}
+                                              expr "__own_drop_OwnMutex_c_cOwnMutex(__arg__)" {2,293}
+                                                expr "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
+                                                  [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_OwnMutex_c_cOwnMutex_3" {347}
                                                 ( "(" {2,293}
                                                 args "__arg__" {2,293}
                                                   [a-zA-Z_][a-zA-Z0-9_]* "stats" {1,26,29,30,31,33}
@@ -1500,14 +1500,14 @@ module "" {}
                           ; ";" {2,147}
                           bitems "__wb_t4__; __r__" {2,147}
                             bseq "__wb_t4__; __r__" {2,147}
-                              block "{ fn __own_drop_List__Cons(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List__Cons(__arg__); 0 }" {2,308}
+                              block "{ fn __own_drop_List_c_cCons(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List_c_cCons(__arg__); 0 }" {2,308}
                                 { "{" {2,308}
-                                bitems "fn __own_drop_List__Cons(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List__Cons(__arg__); 0" {2,308}
-                                  bitems "__own_drop_List__Cons(__arg__); 0" {2,308}
-                                    bseq "__own_drop_List__Cons(__arg__); 0" {2,308}
-                                      expr "__own_drop_List__Cons(__arg__)" {2,308}
-                                        expr "__own_drop_List__Cons_4" {348}
-                                          [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_4" {348}
+                                bitems "fn __own_drop_List_c_cCons(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List_c_cCons(__arg__); 0" {2,308}
+                                  bitems "__own_drop_List_c_cCons(__arg__); 0" {2,308}
+                                    bseq "__own_drop_List_c_cCons(__arg__); 0" {2,308}
+                                      expr "__own_drop_List_c_cCons(__arg__)" {2,308}
+                                        expr "__own_drop_List_c_cCons_4" {348}
+                                          [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_4" {348}
                                         ( "(" {2,308}
                                         args "__arg__" {2,308}
                                           [a-zA-Z_][a-zA-Z0-9_]* "right" {1,26,29,30,31}
@@ -1525,14 +1525,14 @@ module "" {}
                   ; ";" {2,138}
                   bitems "__wb_t4__; __r__" {2,138}
                     bseq "__wb_t4__; __r__" {2,138}
-                      block "{ fn __own_drop_List__Cons(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List__Cons(__arg__); 0 }" {2,327}
+                      block "{ fn __own_drop_List_c_cCons(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List_c_cCons(__arg__); 0 }" {2,327}
                         { "{" {2,327}
-                        bitems "fn __own_drop_List__Cons(__v__) { fn __own_drop_List__Cons_List__Nil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List__Cons_List__Nil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List__Cons(__arg__); 0" {2,327}
-                          bitems "__own_drop_List__Cons(__arg__); 0" {2,327}
-                            bseq "__own_drop_List__Cons(__arg__); 0" {2,327}
-                              expr "__own_drop_List__Cons(__arg__)" {2,327}
-                                expr "__own_drop_List__Cons_4" {348}
-                                  [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List__Cons_4" {348}
+                        bitems "fn __own_drop_List_c_cCons(__v__) { fn __own_drop_List_c_cCons_sList_c_cNil(__v__) { if variant_matches(__v__, "Cons") { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } else { { 0 } } } { __own_drop_List_c_cCons_sList_c_cNil(variant_field(__v__, "Cons", 1)); own_rt_free(__v__); 0 } } __own_drop_List_c_cCons(__arg__); 0" {2,327}
+                          bitems "__own_drop_List_c_cCons(__arg__); 0" {2,327}
+                            bseq "__own_drop_List_c_cCons(__arg__); 0" {2,327}
+                              expr "__own_drop_List_c_cCons(__arg__)" {2,327}
+                                expr "__own_drop_List_c_cCons_4" {348}
+                                  [a-zA-Z_][a-zA-Z0-9_]* "__own_drop_List_c_cCons_4" {348}
                                 ( "(" {2,327}
                                 args "__arg__" {2,327}
                                   [a-zA-Z_][a-zA-Z0-9_]* "left" {1,26,29,30}
