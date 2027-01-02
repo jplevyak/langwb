@@ -9974,6 +9974,48 @@ expect_stdout phase4_drop_fn_slot_jit \
      }
    }' "$(printf '8\n9\n0\n107\n1\n207\n1\n0')"
 
+# A closure or record the collector takes back leaves no drop function for the next
+# object at its address (Step 25 M0: 44 of 1,000 closures with none ran another's).
+# And two functions given to closures of one kind are each their own closure's.
+p4_gc="$AOT_TMP_DIR/p4_drop_gc"
+mkdir -p "$p4_gc"
+cat > "$p4_gc/closures.ml" <<'PROG'
+{
+  def bad = fn(c) => { println(777); 0 };
+  def lose = fn(n) => let f = object_set_drop_fn(fn(k) => k + n, bad) in f(1);
+  def plain = fn(n) => let g = fn(k) => k * n in let s = g(2) in { object_drop(g); s };
+  let i = 0 in let s = 0 in {
+    while i < 3000000 do { s = s + lose(i); i = i + 1 };
+    i = 0;
+    while i < 1000 do { s = s + plain(i); i = i + 1 };
+    println(s)
+  }
+}
+PROG
+cat > "$p4_gc/records.ml" <<'PROG'
+type Box = Box(v);
+{
+  def bad = fn(c) => { println(777); 0 };
+  def good = fn(c) => { println(5); 0 };
+  def lose = fn(n) => let f = object_set_drop_fn(Box(n), bad) in f.v;
+  def plain = fn(n) => let g = Box(n) in let s = g.v in { object_drop(g); s };
+  def two = fn(n) => object_drop(object_set_drop_fn(fn(k) => k + n, if runtime_val(n) > 1 then bad else good));
+  let i = 0 in let s = 0 in {
+    while i < 300000 do { s = s + lose(i); i = i + 1 };
+    i = 0;
+    while i < 1000 do { s = s + plain(i); i = i + 1 };
+    println(s); two(0); two(2); two(1);
+    object_drop(object_set_drop_fn(Box(1), good))
+  }
+}
+PROG
+for p4_case in "closures|4500002499000 0 " "records|45000349500 5 777 5 5 1 "; do
+  p4_name="${p4_case%%|*}"
+  p4_out="$("$LANGWB" build "$p4_gc/$p4_name.ml" -o "$p4_gc/$p4_name" 2>&1 && "$p4_gc/$p4_name" 2>&1 | tr '\n' ' ' || true)"
+  if [[ "$p4_out" == "${p4_case#*|}" ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [step25_drop_fn_collected_$p4_name]: got '$(printf '%s' "$p4_out" | head -c 200)'" >&2; FAIL=$((FAIL + 1)); fi
+done
+
 p4_nc="$AOT_TMP_DIR/p4_drop_nc"
 mkdir -p "$p4_nc"
 printf 'no collector;\n' > "$p4_nc/p4nc.lang"

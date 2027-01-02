@@ -1,6 +1,6 @@
 # Step 25 (plan): One Rule for Counting Closures in Own
 
-Status: a plan and a prototype (`tests/own_count_proto.py`), 2027-01-01. Nothing in `own.lang` has changed.
+Status: a plan and a prototype (`tests/own_count_proto.py`), 2027-01-01. M0 is done. Nothing in `own.lang` has changed.
 
 ## Why
 
@@ -67,15 +67,11 @@ So the elisions are needed, and two simple ones are nearly enough. (In the last,
 
 ## What stands in the way
 
-- **`object_set_drop_fn` is unsafe with the collector (a bug on main).** The function is kept in a table by the closure's
-  address, which the collector doesn't know of. A closure it takes back leaves its entry, and the next object there
-  has its drop function: 44 of 1,000 closures that had none ran another's in a test that loses 3,000,000. Own runs with the
-  collector by default, and a cycle is never let go of, so this happens there. Nothing uses the primitive yet.
-  Better than a table by address: **by the closure's first word**, which says which function, with which captures, it is of
-  (FV-78's tokens). Then it is set once for each kind, costs no memory for each closure, and can't be stale.
-- **Three programs in 500 aren't built** (two without `--lend`): "illegal call argument" where a drop function calls one that
-  is for every type, and "does not decide which of its two versions" (FV-95's kind). In Own each drop function would be
-  written for its lambda's own captures, which may avoid the first. To be seen in M0.
+- **`object_set_drop_fn` was unsafe with the collector (fixed, M0).** The function was kept in a table by the object's
+  address, which the collector doesn't know of. A closure it took back left its entry, and the next object there
+  had its drop function: 44 of 1,000 closures that had none ran another's in a test that loses 3,000,000. Own runs with the
+  collector by default, and a cycle is never let go of, so Own would have met this.
+- **Three programs in 500 aren't built** (two without `--lend`). Neither cause is the drop function itself (M0, below).
 - **Boxes.** The prototype makes them itself. In Own, code generation does, and `variable_box` reaches one.
 - **Cycles** leak, as today. With the collector they are taken back.
 - **A closure nothing calls** has no types for its captures. Its drop function makes the analysis see them; not tried
@@ -86,14 +82,35 @@ So the elisions are needed, and two simple ones are nearly enough. (In the last,
 Each ends with the full suite, the random testers, the leak table, the table above and the compile time of
 `drop_flags.own` (no more than 5% slower). `OWN_COUNT=1` turns the rule on until M4, so main stays as it is.
 
-- **M0: the drop function, by kind.** Replace the table by address; the test above becomes a test that must print no 777. Find
-  why the three programs aren't built. If that needs much in `ifa`, stop and decide again.
+- **M0 (done): the drop function, by kind.** See below.
 - **M1: the rule** for variables, branches, calls, results and captures (boxes too), with the first elision. Closures in
   fields are left to the code of today, which already takes a count for a field.
 - **M2: fields, lists, cells and `match`,** with the second elision, from what the checker knows.
 - **M3: tasks, locks, `try`, `replace`, local functions.** What the prototype doesn't cover: the riskiest part.
 - **M4: on by default,** if it leaks no more than today in any test, and is at most 10% slower on `examples/own/bench` and
   1.2 on the table above. Then the old code goes, which is the gain. If it can't go, the step has failed, and the switch goes.
+
+### M0, as built
+
+- A closure's drop function is kept once for its **kind**: by its first word, which says which function, with which captures,
+  it is a closure of (FV-78). That takes no memory for each closure, and nothing can be stale. Two functions given to one kind
+  (`if c then f else g`) are kept for each closure, as before.
+- So are those of records, and of closures under the JIT, where one process runs several programs' code. With the collector, a
+  finalizer now takes such an entry away with its object.
+- Code generation picks the lookup by the object's type: a record's first word may be any number, so it is never looked up.
+- Tests: `step25_drop_fn_collected_closures` and `_records`. The table was also run under ThreadSanitizer (8 threads, 500 kinds): no
+  race, and each of 320,000 closures ran its own function once.
+- Speed of the table above: as it was (1.19 rather than 1.15 for the third line, which is about what two runs differ by).
+
+Why three programs aren't built:
+
+- "Illegal call argument" (two): a variable that is always the same function, which captures nothing, isn't stored in a closure
+  that uses it. The captures after it move up by one, so `closure_capture(c, k)` with `k` counted in the program's text asks for
+  one past the end. It can only be refused, not read the wrong one and go on, as the last is always past the end. **For M1:** count
+  captures as the analysis does (`analysis_closure_capture_count`), as Own does today. Nothing to change in `ifa`.
+- "Does not decide which of its two versions" (one, with `--lend` only): it is refused with every drop function taken out
+  too, so it is an older limit of `ifa` (issues/270) that the prototype's code meets. Own builds the same program. Why `ifa` makes
+  the two versions wasn't looked into. **For M1:** the random testers must show no more refusals than today.
 
 ## To decide
 

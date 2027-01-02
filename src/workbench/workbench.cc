@@ -2839,6 +2839,15 @@ constexpr Rename kRenames[] = {
     {"__wb_variable_box", "variable_box", RenameKind::Internal},
 };
 
+// Whether `v` may hold a closure: its type is one's, or has one among others.
+bool may_be_closure(Var *v) {
+  if (is_closure_var(v)) return true;
+  if (!v || !v->type || v->type->type_kind != Type_SUM) return false;
+  for (Sym *m : v->type->has)
+    if (m && m->type_kind == Type_FUN && !m->fun) return true;
+  return false;
+}
+
 // A predicate's bool-returning primitive: calls its C entry point
 // (`_CG_<old>`, returning int64) and tests it against 0.
 ifa_bridge::PrimitiveHandler bool_predicate(const ifa_bridge::PrimitiveHandler &old,
@@ -3415,7 +3424,8 @@ void Workbench::init_builtin_prims() {
                 if (fn->getType()->isIntegerTy()) fn = Builder->CreateIntToPtr(fn, ptr_ty);
                 llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty, ptr_ty}, false);
                 llvm::FunctionCallee callee =
-                    TheModule->getOrInsertFunction("_CG_wb_set_drop_fn", ft);
+                    TheModule->getOrInsertFunction(
+                        is_closure_var(pn->rvals[2]) ? "_CG_wb_set_closure_drop_fn" : "_CG_wb_set_drop_fn", ft);
                 llvm::Value *res = Builder->CreateCall(ft, callee.getCallee(), {obj, fn}, "setdrop");
                 if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
               },
@@ -3458,7 +3468,8 @@ void Workbench::init_builtin_prims() {
                 if (obj->getType()->isIntegerTy()) obj = Builder->CreateIntToPtr(obj, ptr_ty);
                 llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty}, false);
                 llvm::FunctionCallee callee =
-                    TheModule->getOrInsertFunction("_CG_wb_drop_with_fn", ft);
+                    TheModule->getOrInsertFunction(
+                        may_be_closure(pn->rvals[2]) ? "_CG_wb_drop_closure" : "_CG_wb_drop_with_fn", ft);
                 llvm::Value *res = Builder->CreateCall(ft, callee.getCallee(), {obj}, "objdrop");
                 if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
               },

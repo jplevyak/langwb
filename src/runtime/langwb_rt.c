@@ -146,7 +146,7 @@ typedef struct {
   uint32_t size;
   uint32_t kind;
   uint64_t extra;      // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
-  wb_drop_fn drop_fn;  // optional per-object destructor (Phase 4)
+  wb_drop_fn drop_fn;  // its drop function, if it isn't its kind's
 } wb_block;
 // The table is in parts, each with its own lock, by the block's address: tasks
 // on threads rarely wait for each other's (with one lock, four that only made
@@ -799,36 +799,123 @@ int64_t _CG_wb_free(void *o);
 // Releases a value that holds nothing (a string), freeing it if last.
 int64_t _CG_wb_unref(void *p) { return _CG_wb_release(p) ? _CG_wb_free(p) : 0; }
 
-// Phase 4: uniform runtime drop-function slot on tracked heap objects (works in
-// both `no collector;` and GC modes). Always returns 0 so `object_set_drop_fn`
-// can use an opaque runtime branch to drive IFA analysis of `fn(o)`.
+// Drop functions (`object_set_drop_fn`). A closure's is its kind's (Step 25): its
+// first word says which function, with which captures, it is a closure of (code
+// generation, FV-78), so it is kept once, by that word. That costs no memory for
+// each closure, and can't be left behind by one the collector takes back. Entries
+// are only added, and a bigger table replaces a full one, which others may still
+// be reading: so old ones are kept.
+typedef struct {
+  void *kind;
+  wb_drop_fn fn;
+} wb_kind_drop;
+typedef struct {
+  size_t cap;
+  wb_kind_drop slots[];
+} wb_kind_table;
+static wb_kind_table *wb_kind_drops;
+static size_t wb_kind_used;
+static pthread_mutex_t wb_kind_lock = PTHREAD_MUTEX_INITIALIZER;
+static size_t wb_kind_slot(wb_kind_table *t, void *kind) {
+  size_t i = (size_t)(wb_block_hash(kind) >> 32) & (t->cap - 1);
+  void *k;
+  while ((k = __atomic_load_n(&t->slots[i].kind, __ATOMIC_ACQUIRE)) && k != kind) i = (i + 1) & (t->cap - 1);
+  return i;
+}
+static wb_drop_fn wb_kind_drop_of(void *kind) {
+  wb_kind_table *t = __atomic_load_n(&wb_kind_drops, __ATOMIC_ACQUIRE);
+  if (!t || !kind) return NULL;
+  size_t i = wb_kind_slot(t, kind);
+  return t->slots[i].kind == kind ? t->slots[i].fn : NULL;
+}
+// The function of closures of `kind`: `fn`, unless it has one.
+static wb_drop_fn wb_kind_drop_add(void *kind, wb_drop_fn fn) {
+  pthread_mutex_lock(&wb_kind_lock);
+  wb_kind_table *t = wb_kind_drops;
+  if (!t || (wb_kind_used + 1) * 2 > t->cap) {
+    size_t cap = t ? t->cap * 2 : 64;
+    wb_kind_table *n = (wb_kind_table *)calloc(1, sizeof(wb_kind_table) + cap * sizeof(wb_kind_drop));
+    if (!n) {
+      fprintf(stderr, "out of memory (drop functions)\n");
+      abort();
+    }
+    n->cap = cap;
+    for (size_t i = 0; t && i < t->cap; ++i)
+      if (t->slots[i].kind) n->slots[wb_kind_slot(n, t->slots[i].kind)] = t->slots[i];
+    __atomic_store_n(&wb_kind_drops, n, __ATOMIC_RELEASE);
+    t = n;
+  }
+  size_t i = wb_kind_slot(t, kind);
+  if (!t->slots[i].kind) {
+    t->slots[i].fn = fn;
+    __atomic_store_n(&t->slots[i].kind, kind, __ATOMIC_RELEASE);
+    ++wb_kind_used;
+  }
+  fn = t->slots[i].fn;
+  pthread_mutex_unlock(&wb_kind_lock);
+  return fn;
+}
+
+// Any other object's is its own, kept by its address. The collector doesn't know of
+// that entry, so a finalizer removes it with the object: else the next object there
+// would have it.
+#ifndef WB_NO_COLLECTOR
+static int wb_any_finalizer;
+static void wb_drop_forget(void *o, void *unused) {
+  (void)unused;
+  wb_part *t = wb_part_of(o);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, o);
+  if (b) {
+    b->drop_fn = NULL;
+    b->extra = 0;
+    if (!wb_counting) b->p = WB_REMOVED;
+  }
+  wb_part_give(t);
+}
+#endif
+// (Both return 0 always: `object_set_drop_fn` branches on it, so that the analysis
+// sees `fn(o)`, which isn't called there.)
 int64_t _CG_wb_set_drop_fn(void *o, void *fn) {
   if (!o) return 0;
   wb_part *t = wb_part_of(o);
   wb_part_take(t);
   wb_block *b = wb_block_in(t, o);
 #ifndef WB_NO_COLLECTOR
+  int forget = !WB_NC && !(b && b->drop_fn) && wb_is_heap(o);
   if (!b && wb_is_heap(o)) b = wb_blocks_add_held(t, o, GC_size(o), 0);
 #endif
   if (b && b->kind != WB_KIND_GLOBAL) b->drop_fn = (wb_drop_fn)fn;
   wb_part_give(t);
+#ifndef WB_NO_COLLECTOR
+  if (forget) {
+    __atomic_store_n(&wb_any_finalizer, 1, __ATOMIC_RELAXED);
+    GC_register_finalizer_no_order(o, wb_drop_forget, NULL, NULL, NULL);
+  }
+#endif
   return 0;
 }
+int64_t _CG_wb_set_closure_drop_fn(void *o, void *fn) {
+  if (!o) return 0;
+  void *kind = *(void **)o;
+  // (Under the JIT, one process runs several programs' code, and a later one's may be
+  // where an earlier one's was: each closure's own, there.)
+  if (!kind || _CG_wb_hosted) return _CG_wb_set_drop_fn(o, fn);
+  wb_drop_fn has = wb_kind_drop_of(kind);
+  if (!has) has = wb_kind_drop_add(kind, (wb_drop_fn)fn);
+  // (Two for one kind, as `if c then a else b` may give: this closure's own, then.)
+  return has == (wb_drop_fn)fn ? 0 : _CG_wb_set_drop_fn(o, fn);
+}
 
-// Releases one holder of `o`; when it was the last holder, invokes its attached
-// drop function (if any) once outside the shard lock and frees `o`.
-int64_t _CG_wb_drop_with_fn(void *o) {
+// Releases one holder of `o`. The last one's calls its drop function, if it has
+// one, with no lock held, and frees `o`. 1 if it was the last.
+static int64_t wb_drop_with(void *o, int closure) {
   if (!o) return 0;
   wb_part *t = wb_part_of(o);
   wb_part_take(t);
   wb_block *b = wb_block_in(t, o);
-  int global = b && b->kind == WB_KIND_GLOBAL;
-  if (global) {
-    wb_part_give(t);
-    return 0;
-  }
-  if (b && b->extra > 0) {
-    --b->extra;
+  if (b && (b->kind == WB_KIND_GLOBAL || b->extra > 0)) {
+    if (b->kind != WB_KIND_GLOBAL) --b->extra;
     wb_part_give(t);
     return 0;
   }
@@ -836,10 +923,16 @@ int64_t _CG_wb_drop_with_fn(void *o) {
   if (b) b->drop_fn = NULL;
   int should_free = (b != NULL) || wb_is_heap(o);
   wb_part_give(t);
+  if (!should_free) return 0;
+  if (!fn && closure) fn = wb_kind_drop_of(*(void **)o);
   if (fn) fn(o);
-  if (should_free) _CG_wb_free(o);
-  return should_free ? 1 : 0;
+  _CG_wb_free(o);
+  return 1;
 }
+int64_t _CG_wb_drop_with_fn(void *o) { return wb_drop_with(o, 0); }
+// (Of a type with closures in it. Others aren't looked up: a record's first word may be
+// any number.)
+int64_t _CG_wb_drop_closure(void *o) { return wb_drop_with(o, 1); }
 
 static int wb_acc_has(void *o);
 static void wb_mutex_forget(void *o);
@@ -890,6 +983,9 @@ int64_t _CG_wb_free(void *o) {
     __atomic_fetch_add(&wb_kind_freed[kind], size, __ATOMIC_RELAXED);
     __atomic_fetch_add(&wb_kind_freed_n[kind], 1, __ATOMIC_RELAXED);
   }
+#ifndef WB_NO_COLLECTOR
+  if (__atomic_load_n(&wb_any_finalizer, __ATOMIC_RELAXED)) GC_register_finalizer_no_order(o, NULL, NULL, NULL, NULL);
+#endif
   if (scribble) memset(o, 0xdb, size);
   // (A block a language's oracle keeps a state or race-oracle access history
   // for stays allocated, in quarantine: its address is never reused, so the
