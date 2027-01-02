@@ -50,10 +50,20 @@ fn mr(f, n) { R(f, n) }
 fn aq(f, k) { if k > 90 { aq(f, k - 1) } else { let z = Cons(k, Cons(k, Nil)); f(k) + len(&z) } }
 '''
 
+# (`--used`: functions that call a closure and then drop it or store it, FV-99.)
+USED = '''fn eu(f, k) { println(f(k)); drop(f); 0 }
+fn du(f, c) { if c > 0 { drop(f); 0 } else { f(1) } }
+fn hu(f, k) { let h = f; println(h(k)); drop(h); k }
+fn su(f, n) { println(f(n)); R(f, n) }
+fn lu(f, l) { println(f(1)); Cons(f, l) }
+fn cu(f, c) { println(f(1)); set(c, f); 0 }
+fn ru(f, r) { println(f(1)); r.f = f; 0 }
+'''
+
 
 class Gen:
-    def __init__(self, r, every=False, made=False):
-        self.all, self.made = every, made
+    def __init__(self, r, every=False, made=False, used=False):
+        self.all, self.made, self.used = every, made, used
         self.r, self.n, self.out, self.src = r, 0, [], []
         # Each a list of (name, value): closures, records [f, n], lists, cells [f], pairs [f, g].
         self.clo, self.rec, self.lst, self.cel, self.par = [], [], [], [], []
@@ -196,12 +206,55 @@ class Gen:
         if k == 'let':
             self.out.append(f(b))
 
+    def use(self, a):
+        r = self.r
+        k = r.choice(['eu', 'eu', 'du', 'hu', 'su', 'su', 'lu', 'cu', 'ru', 'drop'])
+        if k == 'drop':
+            if self.clo:  # (It owns nothing: it can be used after.)
+                self.put(f'drop({r.choice(self.clo)[0]});')
+            return
+        t, f = self.expr()
+        if k in ('eu', 'hu'):
+            self.put(f'{k}({t}, {a});')
+            self.out.append(f(a))
+        elif k == 'du':
+            s = r.randint(0, 1)
+            self.put(f'println(du({t}, {s}));')
+            self.out.append(0 if s else f(1))
+        elif k == 'su':
+            v = self.nm('r')
+            self.put(f'let {v} = su({t}, {a});')
+            self.out.append(f(a))
+            self.rec.append((v, [f, a]))
+        else:
+            self.out.append(f(1))
+            if k == 'cu' and self.cel:
+                v, x = r.choice(self.cel)
+                self.put(f'cu({t}, {v});')
+                x[0] = f
+            elif k == 'ru' and self.rec:
+                v, x = r.choice(self.rec)
+                self.put(f'ru({t}, &mut {v});')
+                x[0] = f
+            elif self.lst:
+                i = r.randrange(len(self.lst))
+                v, x = self.lst[i]
+                w = self.nm('l')
+                self.put(f'let {w} = lu({t}, {v});')
+                self.lst[i] = (w, [f] + x)
+            else:
+                v = self.nm('l')
+                self.put(f'let {v} = lu({t}, Nil);')
+                self.lst.append((v, [f]))
+
     def stmt(self, depth=0):
         r = self.r
         a = r.randint(1, 9)
         k = r.choice(['clo', 'clo', 'rec', 'rec', 'lst', 'lst', 'cel', 'par', 'set', 'set', 'pset', 'cset', 'call', 'call', 'lcall', 'cons', 'rev', 'map', 'rep',
                       'copy', 'eat', 'drop', 'match', 'mlist', 'chg', 'loop', 'wr', 'alias', 'if', 'lend', 'lend'])
-        if k == 'lend':
+        if self.used and r.random() < .4:
+            self.use(a)
+        elif k == 'lend':
             self.lend()
         elif k == 'clo':
             t, f = self.expr()
@@ -359,12 +412,12 @@ class Gen:
             self.out.append(y)
         body = '\n  '.join(self.src)
         main = 'go(1); go(1);' if not tasks else 'scope { spawn { go(1); } spawn { go(1); } spawn { go(1); } };'
-        return HEAD + f'fn go(n) {{\n  {body}\n  0 }}\nfn main() {{ {main} println(0); 0 }}\n', self.out * (3 if tasks else 2) + [0, 0]
+        return HEAD + (USED if self.used else '') + f'fn go(n) {{\n  {body}\n  0 }}\nfn main() {{ {main} println(0); 0 }}\n', self.out * (3 if tasks else 2) + [0, 0]
 
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made).program(a.tasks)
+    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used).program(a.tasks)
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -408,6 +461,7 @@ def main():
     ap.add_argument('--no-leaks', action='store_true', help='a leak is an error')
     ap.add_argument('--call-all', action='store_true')
     ap.add_argument('--made', action='store_true', help='read some out of records made there')
+    ap.add_argument('--used', action='store_true', help='functions that call a closure, then drop or store it')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()

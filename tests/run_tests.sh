@@ -9088,7 +9088,21 @@ _own24_leaks() {
   if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" && -z "$twice" && -z "$wrong" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
+# `drop*`, `call_*`: `drop` of a closure, and functions that call one and then drop or store it (FV-99).
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
+drop|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let s = g(1); drop(g); s }
+drop_made|0|fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { eat(mk(n)) + eat(|k| k * n) }
+drop_used_after|0|fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { let g = mk(n); eat(g) + eat(g) + g(2) }
+drop_one_path|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let s = g(1); if n > 50 { drop(g); s } else { s + 1 } }
+drop_through|0|fn mk(n) { |k| k + n } fn eat(f) { let h = f; let s = h(1); drop(h); s } fn via(f) { eat(f) } fn go(n) { via(mk(n)) }
+drop_twice|0|fn mk(n) { |k| k + n } fn eat(f, g) { drop(f); g(2) } fn go(n) { let g = mk(n); eat(g, g) }
+drop_holding|0|fn mk(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { eat(on(mk(n))) }
+drop_field|0|type R = R(f, n); fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { let r = R(mk(n), 1); eat(r.f) + (r.f)(2) }
+drop_got|0|fn mk(n) { |k| k + n } fn go(n) { let c = shared(mk(n)); let g = get(c); let s = g(1); drop(g); s + get(c)(2) }
+drop_given_next|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); g = mk(n + 1); let s = g(1); drop(g); g = mk(7); s + g(1) }
+call_store|0|type R = R(f, n); fn mk(n) { |k| k + n } fn st(f) { let s = f(1); R(f, s) } fn go(n) { let g = mk(n); let r = st(g); let q = st(mk(n)); (r.f)(1) + r.n + q.n + g(5) }
+call_set|0|type R = R(f, n); fn mk(n) { |k| k + n } fn st(f, r) { let s = f(1); r.f = f; s } fn go(n) { let r = R(mk(1), 1); st(mk(n), &mut r) + (r.f)(1) }
+call_cons|0|type List = Nil | Cons(head, tail); fn mk(n) { |k| k + n } fn put(f, l) { let s = f(0); Cons(f, l) } fn go(n) { let l = put(mk(n), put(mk(5), Nil)); match &l { Nil => 0, Cons(h, t) => h(1) } }
 cp|0|fn cp(f, g) { |k| f(g(k)) } fn go(n) { let h = cp(|k| k + n, |k| k * n); h(3) }
 tw|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let h = tw(|k| k + n); h(3) }
 twname|0|fn tw(f) { |k| f(f(k)) } fn go(n) { let g = |k| k + n; let h = tw(g); h(3) + g(1) }
@@ -9523,6 +9537,9 @@ got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --made --seed
   echo "FAIL [own_stored_random --made]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --tasks --seed 5 --programs 12 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_tasks]: $got" >&2; FAIL=$((FAIL + 1)); }
+# Functions that call a closure, and then drop it or store it (FV-99).
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --used --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_stored_random --used]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

@@ -1352,6 +1352,16 @@ fn main() { f(st(18), 1); f(B(1), 1); 0 }
 `f` took a count of the string, as a function that moves what may be a string or a record does (FV-4), and nothing let go of
 it: a parameter kept in no call is its caller's, and has no drop flag (FV-8). Now such a function takes no count either.
 
+**FV-99 (fixed):** a closure that owns nothing leaked (16 bytes) when it was given to `drop`, or to a function that calls it
+and then drops or stores it. `drop(g)` counted as a move, so nothing freed `g` at its end, and `drop` itself does nothing for a
+closure with no `drop` to run. Now such a `drop` only looks at the closure, and whoever holds it frees it, as without the `drop`.
+And C4's rule, that a parameter which is only stored is its caller's to free, now holds too where the function calls it, unless
+a call uses it up (`own_not_used_up`; it was `own_not_called`).
+
+- So such a closure is freed where its variable ends, not at the `drop`. Nothing it does shows that.
+- `own_stored_random.py --used` writes such functions: on 90 programs (`--made --seed 5`) 89 leaked, 9,472 bytes; now 41,
+  2,592. **Left:** the rest is not looked into. The tester's programs leak without such functions too, as before.
+
 ### Risks
 
 - **A count too few is a use after free,** where today there is only a leak. Each
