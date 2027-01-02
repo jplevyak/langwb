@@ -337,7 +337,7 @@ struct MatchPattern {
       return true;
     }
     // `C(p, …)` or `C()`
-    if (!is_ctor(tok) && is_bool(tok)) return fail(first, "'" + tok + "' is no constructor");
+    if (!is_ctor(tok)) return fail(first, "'" + tok + "' is no constructor");
     auto sub = kids.size() == 4 ? parts(kids[2], "match_pat") : std::vector<syntax::SyntaxObj *>{};
     std::string test = "__wb_is_variant(" + path + ", \"" + tok + "\", " + std::to_string(sub.size());
     if (!sub.empty()) test += ", " + quoted(shown(pat));
@@ -450,21 +450,22 @@ Workbench::Workbench(const Workbench &parent, bool /*share_cache*/)
       for_syntax_defs_(parent.for_syntax_defs_),
       syntax_exts_(parent.syntax_exts_),
       static_checks_(parent.static_checks_),
+      lang_macro_names_(parent.lang_macro_names_),
+      builtin_macro_names_(parent.builtin_macro_names_),
+      lang_prim_names_(parent.lang_prim_names_),
       decl_scope_(parent.decl_scope_),
       lang_scope_(parent.lang_scope_),
       cur_file_(parent.cur_file_),
       lang_base_(parent.lang_base_ ? parent.lang_base_ : &parent),
       own_lang_base_(parent.own_lang_base_),
       lang_macro_regs_(parent.lang_macro_regs_),
-      lang_macro_names_(parent.lang_macro_names_),
-      lang_prim_names_(parent.lang_prim_names_),
-      builtin_macro_names_(parent.builtin_macro_names_),
       lang_hook_regs_(parent.lang_hook_regs_),
       iface_(parent.iface_),
       program_decl_grammar_(parent.program_decl_grammar_),
       restrict_program_decls_(parent.restrict_program_decls_),
       language_syntax_exts_(parent.language_syntax_exts_),
       loaded_langs_(parent.loaded_langs_),
+      imported_syntax_files_(parent.imported_syntax_files_),
       loaded_lang_order_(parent.loaded_lang_order_),
       program_names_(parent.program_names_),
       name_origin_(parent.name_origin_),
@@ -636,6 +637,7 @@ void Workbench::init_using_syntax_hook() {
         if (!enclosing_scopes.empty()) {
           stx = stx->with_scopes(enclosing_scopes);
         }
+        ScopedEvalSession active_child(&child);
         return child.syntax_stage_.expand_node(stx, *ext_gram, scopes, attrs, depth, max_depth,
                                          &child.grammar_def_, lexical_env);
       });
@@ -661,6 +663,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
       {"decl_check_head", {"check"}},
       {"decl_macro_head", {"macro", "form_macro", "analysis_macro", "analysis_form_macro"}},
       {"decl_import", {"import"}},
+      {"decl_import_syntax", {"import_syntax"}},
       {"decl_export", {"export"}},
       {"decl_type", {"type"}},
       {"decl_use_primitive", {}},
@@ -704,6 +707,7 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl", "decl_check_head");
   add("decl", "decl_macro_head");
   add("decl", "decl_import");
+  add("decl", "decl_import_syntax");
   add("decl", "decl_export");
   add("decl", "decl_type");
   add("decl", "decl_use_primitive");
@@ -796,8 +800,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   // Step 19 (.lang only): `no collector;`
   add("decl_no_collector", "'no' 'collector' ';'");
   for (const char *kw : {"grammar", "macro", "form_macro", "analysis_macro", "analysis_form_macro",
-                         "type", "import", "export", "prim", "hook", "check", "for_syntax",
-                         "syntax_ext", "syntax_rule"}) {
+                         "type", "import", "import_syntax", "export", "prim", "hook", "check",
+                         "for_syntax", "syntax_ext", "syntax_rule"}) {
     add("allow_item", std::string("'") + kw + "'");
   }
   add("provide_item", "ident 'as' ident");
@@ -806,6 +810,8 @@ void Workbench::build_decl_grammar(parse::GrammarDef &g, const std::set<std::str
   add("decl_use_primitive", "'use' 'primitive' ident 'as' ident ';'");
   add("decl_import", "'import' str ';'");
   add("decl_import", "'import' ident ';'");
+  add("decl_import_syntax", "'import_syntax' str ';'");
+  add("decl_import_syntax", "'import_syntax' ident ';'");
   add("decl_export", "'export' export_list ';'");
   add("export_list", "export_item (',' export_item)*");
   add("export_item", "'grammar'");
@@ -887,7 +893,8 @@ bool Workbench::starts_with_decl(std::string_view src) {
          match_keyword(src, "hook") || match_keyword(src, "syntax_rule") ||
          match_keyword(src, "syntax_ext") || match_keyword(src, "check") ||
          match_keyword(src, "for_syntax") || match_keyword(src, "import") ||
-         match_keyword(src, "export") || match_keyword(src, "type");
+         match_keyword(src, "import_syntax") || match_keyword(src, "export") ||
+         match_keyword(src, "type");
 }
 
 bool Workbench::extract_lang_header(std::string_view &src, std::string *out_lang) {
@@ -1193,6 +1200,109 @@ bool Workbench::load_lang(std::string_view lang_name, int depth) {
   // its registry, under its language's view. A module's is installed when
   // its language is rescoped for it.
   if (depth == 0 && decl_scope_ == 0) install_module_view();
+  return true;
+}
+
+bool Workbench::load_syntax_module(std::string_view spec, int depth) {
+  if (depth > 16) {
+    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                "import_syntax cycle or depth exceeded\n");
+    return false;
+  }
+  // Resolve relative to the current `.lang` or source file first, then search paths.
+  std::string found_path;
+  auto try_path = [&](const std::filesystem::path &p) -> bool {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(p, ec)) {
+      found_path = p.string();
+      return true;
+    }
+    if (p.extension().empty()) {
+      std::filesystem::path with_ext = p;
+      with_ext += ".lang";
+      if (std::filesystem::is_regular_file(with_ext, ec)) {
+        found_path = with_ext.string();
+        return true;
+      }
+    }
+    return false;
+  };
+  std::filesystem::path sp(spec);
+  if (sp.is_absolute()) {
+    try_path(sp);
+  } else {
+    if (defining_module_ && !defining_module_->empty()) {
+      try_path(std::filesystem::path(*defining_module_).parent_path() / sp);
+    }
+    if (found_path.empty()) try_path(sp);
+    if (found_path.empty()) found_path = find_lang_file(spec, lang_search_paths_);
+  }
+  if (found_path.empty()) {
+    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                "cannot find syntax module '%.*s'\n", static_cast<int>(spec.size()), spec.data());
+    return false;
+  }
+  std::error_code ec;
+  std::string canon = std::filesystem::weakly_canonical(found_path, ec).string();
+  std::string mod_path = (ec || canon.empty()) ? found_path : canon;
+  if (!imported_syntax_files_.insert(mod_path).second) return true;  // diamond-safe
+
+  std::ifstream ifs(found_path);
+  if (!ifs) {
+    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                "cannot open syntax module '%s'\n", found_path.c_str());
+    return false;
+  }
+  std::ostringstream oss;
+  oss << ifs.rdbuf();
+  std::string raw = oss.str();
+
+  int cur_line = 1, cur_col = 0;
+  std::string cleaned = strip_comments(raw);
+  std::string_view rest = skip_ws_tracking(cleaned, cur_line, cur_col);
+  while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.back()))) {
+    rest.remove_suffix(1);
+  }
+
+  std::vector<std::string> saved_paths = lang_search_paths_;
+  lang_search_paths_ =
+      with_source_dir(lang_search_paths_, std::filesystem::path(found_path).parent_path().string());
+  const char *saved_file = cur_file_;
+  cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
+  diag::ScopedDefaultFile in_syntax_file(cur_file_);
+  std::optional<std::string> saved_defining = defining_module_;
+  defining_module_ = mod_path;
+  struct RestoreGuard {
+    std::vector<std::string> &paths;
+    std::vector<std::string> saved_paths;
+    const char *&file;
+    const char *saved_file;
+    std::optional<std::string> &defining;
+    std::optional<std::string> saved_defining;
+    ~RestoreGuard() {
+      paths = std::move(saved_paths);
+      file = saved_file;
+      defining = std::move(saved_defining);
+    }
+  } guard{lang_search_paths_, std::move(saved_paths), cur_file_, saved_file, defining_module_,
+          saved_defining};
+
+  while (!rest.empty()) {
+    size_t consumed = 0;
+    const size_t errors_before = diag::error_count();
+    if (!parse_and_apply_decl_prefix(rest, &consumed, cur_line, cur_col) || consumed == 0) {
+      if (diag::error_count() > errors_before) return false;
+      std::string near(rest.substr(0, std::min<size_t>(rest.size(), 60)));
+      for (char &c : near)
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+      diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{cur_file_, cur_line, cur_col},
+                  "invalid declaration in syntax module '%s' near '%s'\n", found_path.c_str(),
+                  near.c_str());
+      return false;
+    }
+    advance_line_col(rest.substr(0, consumed), cur_line, cur_col);
+    rest = skip_ws_tracking(rest.substr(consumed), cur_line, cur_col);
+  }
   return true;
 }
 
@@ -1700,6 +1810,26 @@ bool Workbench::apply_decl_cst(const parse::CstNode *decl_cst, syntax::SyntaxObj
     const parse::CstNode *id = find_cst_sym(d, "ident");
     if (!id || !body_stx) return false;
     for_syntax_defs_.emplace_back(id->text, body_stx);
+    ++stats_->decls_applied;
+    return true;
+  }
+
+  // 4b. import_syntax "path"; | import_syntax name;
+  if (d->symbol == "decl_import_syntax") {
+    if (in_syntax_ext_) {
+      diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{},
+                  "'import_syntax' is not supported inside syntax_ext\n");
+      return false;
+    }
+    std::string spec;
+    if (const parse::CstNode *s = find_cst_sym(d, "str")) {
+      if (!unquote_cst_str(s->text, spec)) return false;
+    } else if (const parse::CstNode *id = find_cst_sym(d, "ident")) {
+      spec = id->text.str();
+    } else {
+      return false;
+    }
+    if (!load_syntax_module(spec)) return false;
     ++stats_->decls_applied;
     return true;
   }
@@ -2568,6 +2698,26 @@ constexpr Rename kRenames[] = {
     {"ct_set_syntax", "compile_time_set_syntax", RenameKind::Meta},
     {"ct_get_syntax", "compile_time_get_syntax", RenameKind::Meta},
     {"ct_getenv", "compile_time_environment", RenameKind::Meta},
+    {"ct_set_str", "compile_time_set_string", RenameKind::Meta},
+    {"ct_get_str", "compile_time_get_string", RenameKind::Meta},
+    {"ct_has_str", "compile_time_has_string", RenameKind::Predicate},
+    {"ct_map_new", "compile_time_map_new", RenameKind::Meta},
+    {"ct_map_set", "compile_time_map_set", RenameKind::Meta},
+    {"ct_map_get", "compile_time_map_get", RenameKind::Meta},
+    {"ct_map_has", "compile_time_map_has", RenameKind::Predicate},
+    {"ct_map_remove", "compile_time_map_remove", RenameKind::Predicate},
+    {"ct_map_size", "compile_time_map_size", RenameKind::Meta},
+    {"ct_map_set_str", "compile_time_map_set_string", RenameKind::Meta},
+    {"ct_map_get_str", "compile_time_map_get_string", RenameKind::Meta},
+    {"ct_map_keys", "compile_time_map_keys", RenameKind::Meta},
+    {"ct_set_new", "compile_time_set_new", RenameKind::Meta},
+    {"ct_set_add", "compile_time_set_add", RenameKind::Predicate},
+    {"ct_set_has", "compile_time_set_has", RenameKind::Predicate},
+    {"ct_set_remove", "compile_time_set_remove", RenameKind::Predicate},
+    {"ct_set_size", "compile_time_set_size", RenameKind::Meta},
+    {"ct_set_elements", "compile_time_set_elements", RenameKind::Meta},
+    {"attr_emit_def", "analysis_emit_definition", RenameKind::Meta},
+    {"attr_has_def", "analysis_has_definition", RenameKind::Predicate},
     {"stx_get_prop", "syntax_property", RenameKind::Meta},
     {"stx_has_prop", "syntax_has_property", RenameKind::Predicate},
     {"stx_local_expand", "syntax_expand", RenameKind::Meta},
@@ -2811,16 +2961,6 @@ void Workbench::init_builtin_prims() {
                   prim_emit_result(pn, es, make_abstract_type(sym_int64));
                 }
               },
-          .emit_c =
-              [](FILE *fp, PNode *pn, Fun * /*f*/) {
-                if (pn->lvals.n > 0 && pn->lvals[0]->live) {
-                  std::fprintf(fp, "%s = (%s < %s ? %s : (%s > %s ? %s : %s));\n",
-                               pn->lvals[0]->cg_string, pn->rvals[2]->cg_string,
-                               pn->rvals[3]->cg_string, pn->rvals[3]->cg_string,
-                               pn->rvals[2]->cg_string, pn->rvals[4]->cg_string,
-                               pn->rvals[4]->cg_string, pn->rvals[2]->cg_string);
-                }
-              },
           .emit_llvm =
               [](PNode *pn, Fun * /*f*/) {
                 llvm::Value *x = llvm_emit_get_var(pn->rvals[2]);
@@ -2924,6 +3064,22 @@ void Workbench::init_builtin_prims() {
           .transfer =
               [](PNode *pn, EntrySet *es) {
                 prim_emit_result(pn, es, make_abstract_type(wb_list_type_sym()));
+              },
+          .check =
+              [](PNode *pn, EntrySet *es) {
+                if (AVar *av = prim_arg_avar(pn, es, 0); av && av->out) {
+                  for (CreationSet *cs : *av->out) {
+                    if (!cs || !cs->sym) continue;
+                    Sym *t = cs->sym->type ? cs->sym->type : cs->sym;
+                    if (t == sym_float64 || t == sym_float32 ||
+                        t->num_kind == IF1_NUM_KIND_FLOAT) {
+                      if (AVar *res = prim_result_avar(pn, es)) {
+                        type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out, res);
+                      }
+                      return;
+                    }
+                  }
+                }
               },
           .emit_llvm =
               [](PNode *pn, Fun * /*f*/) {
@@ -3138,6 +3294,207 @@ void Workbench::init_builtin_prims() {
   reg_str_prim("string_slice", "_CG_wb_str_slice", StrRet::String, "sii");
   reg_str_prim("int64_to_string", "_CG_wb_int_to_str", StrRet::String, "i");
   reg_str_prim("string_to_int64", "_CG_wb_str_to_int", StrRet::Int64, "s");
+  reg_str_prim("string_index", "_CG_wb_str_index", StrRet::Int64, "ssi");
+
+  // `string_split(s, sep)` -> list of strings (Phase 4).
+  prims_.register_prim(
+      "string_split",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                prim_emit_result(pn, es, make_abstract_type(ifa_bridge::wb_list_type_sym()));
+              },
+          .check =
+              [](PNode *pn, EntrySet *es) {
+                for (int i = 2; i < 4 && i < pn->rvals.n; ++i) {
+                  AVar *av = make_AVar(pn->rvals[i], es);
+                  if (!av || !av->out) continue;
+                  for (CreationSet *cs : *av->out) {
+                    if (!cs || !cs->sym) continue;
+                    Sym *s = cs->sym->type ? cs->sym->type : cs->sym;
+                    if (cs->sym != sym_string && s != sym_string) {
+                      type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out,
+                                     make_AVar(pn->lvals[0], es));
+                      break;
+                    }
+                  }
+                }
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+                llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+                llvm::Value *s = llvm_emit_get_var(pn->rvals[2]);
+                llvm::Value *sep = llvm_emit_get_var(pn->rvals[3]);
+                if (!s || !sep) return;
+                llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty, ptr_ty}, false);
+                llvm::FunctionCallee fn = TheModule->getOrInsertFunction("_CG_wb_str_split", ft);
+                llvm::Value *res = Builder->CreateCall(ft, fn.getCallee(), {s, sep}, "strsplit");
+                if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
+              },
+          .is_functional = true,
+          .is_visible = true,
+          .arity = 2,
+      });
+
+  // `bool_not(b)` -> `!b` (Phase 4: pure boolean negation for Phase-1 & runtime).
+  prims_.register_prim(
+      "bool_not",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                if (pn->rvals.n < 3) return;
+                AVar *av = make_AVar(pn->rvals[2], es);
+                if (av && av->out && av->out->n == 1) {
+                  CreationSet *cs = av->out->v[0];
+                  if (cs && cs->sym == sym_true) {
+                    prim_emit_result(pn, es, pdb->fa->type_world.false_type);
+                    return;
+                  }
+                  if (cs && cs->sym == sym_false) {
+                    prim_emit_result(pn, es, pdb->fa->type_world.true_type);
+                    return;
+                  }
+                }
+                prim_emit_result(pn, es, make_abstract_type(sym_bool));
+              },
+          .check =
+              [](PNode *pn, EntrySet *es) {
+                if (pn->rvals.n < 3) return;
+                AVar *av = make_AVar(pn->rvals[2], es);
+                if (!av || !av->out) return;
+                for (CreationSet *cs : *av->out) {
+                  if (!cs || !cs->sym) continue;
+                  Sym *s = cs->sym->type ? cs->sym->type : cs->sym;
+                  if (cs->sym != sym_bool && cs->sym != sym_true && cs->sym != sym_false &&
+                      s != sym_bool) {
+                    type_violation(ATypeViolation_kind::PRIMITIVE_ARGUMENT, av, av->out,
+                                   make_AVar(pn->lvals[0], es));
+                    break;
+                  }
+                }
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                llvm::Value *v = llvm_emit_get_var(pn->rvals[2]);
+                if (!v) return;
+                llvm::Value *b = v->getType()->isIntegerTy(1)
+                                     ? v
+                                     : Builder->CreateICmpNE(
+                                           v, llvm::ConstantInt::get(v->getType(), 0), "not.b");
+                llvm::Value *inv = Builder->CreateNot(b, "bnot");
+                llvm::Type *dst_ty = llvm_emit_type(sym_bool);
+                if (dst_ty && dst_ty != inv->getType()) {
+                  inv = Builder->CreateZExt(inv, dst_ty, "bnot.zext");
+                }
+                if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], inv);
+              },
+          .is_functional = true,
+          .is_visible = true,
+          .arity = 1,
+      });
+
+  // Phase 4: uniform runtime drop-function slot primitives (`object_set_drop_fn`,
+  // `object_drop`, `object_retain`, internal `__wb_set_drop_fn`).
+  prims_.register_prim(
+      "__wb_set_drop_fn",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                ifa_bridge::prim_uses_closures(pn, es);
+                prim_emit_result(pn, es, make_abstract_type(sym_int64));
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+                llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+                llvm::Value *obj = llvm_emit_get_var(pn->rvals[2]);
+                llvm::Value *fn = llvm_emit_get_var(pn->rvals[3]);
+                if (!obj || !fn) return;
+                if (obj->getType()->isIntegerTy()) obj = Builder->CreateIntToPtr(obj, ptr_ty);
+                if (fn->getType()->isIntegerTy()) fn = Builder->CreateIntToPtr(fn, ptr_ty);
+                llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty, ptr_ty}, false);
+                llvm::FunctionCallee callee =
+                    TheModule->getOrInsertFunction("_CG_wb_set_drop_fn", ft);
+                llvm::Value *res = Builder->CreateCall(ft, callee.getCallee(), {obj, fn}, "setdrop");
+                if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
+              },
+          .is_functional = false,
+          .is_visible = true,
+          .may_have_effects = true,
+          .calls_functions = true,
+          .arity = 2,
+      });
+  prims_.register_prim(
+      "object_set_drop_fn",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                ifa_bridge::prim_uses_closures(pn, es);
+                if (pn->rvals.n >= 3 && pn->lvals.n >= 1) {
+                  flow_vars(make_AVar(pn->rvals[2], es), make_AVar(pn->lvals[0], es));
+                }
+              },
+          .is_functional = false,
+          .is_visible = true,
+          .may_have_effects = true,
+          .calls_functions = true,
+          .arity = 2,
+      });
+  prims_.register_prim(
+      "object_drop",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                ifa_bridge::prim_uses_closures(pn, es);
+                prim_emit_result(pn, es, make_abstract_type(sym_int64));
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+                llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+                llvm::Value *obj = llvm_emit_get_var(pn->rvals[2]);
+                if (!obj) return;
+                if (obj->getType()->isIntegerTy()) obj = Builder->CreateIntToPtr(obj, ptr_ty);
+                llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty}, false);
+                llvm::FunctionCallee callee =
+                    TheModule->getOrInsertFunction("_CG_wb_drop_with_fn", ft);
+                llvm::Value *res = Builder->CreateCall(ft, callee.getCallee(), {obj}, "objdrop");
+                if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], res);
+              },
+          .is_functional = false,
+          .is_visible = true,
+          .may_have_effects = true,
+          .arity = 1,
+      });
+  prims_.register_prim(
+      "object_retain",
+      PrimitiveHandler{
+          .transfer =
+              [](PNode *pn, EntrySet *es) {
+                ifa_bridge::prim_uses_closures(pn, es);
+                if (pn->rvals.n >= 3 && pn->lvals.n >= 1) {
+                  flow_vars(make_AVar(pn->rvals[2], es), make_AVar(pn->lvals[0], es));
+                }
+              },
+          .emit_llvm =
+              [](PNode *pn, Fun * /*f*/) {
+                llvm::Type *i64_ty = llvm::Type::getInt64Ty(*TheContext);
+                llvm::Type *ptr_ty = llvm::PointerType::getUnqual(*TheContext);
+                llvm::Value *obj = llvm_emit_get_var(pn->rvals[2]);
+                if (!obj) return;
+                llvm::Value *arg =
+                    obj->getType()->isIntegerTy() ? Builder->CreateIntToPtr(obj, ptr_ty) : obj;
+                llvm::FunctionType *ft = llvm::FunctionType::get(i64_ty, {ptr_ty}, false);
+                llvm::FunctionCallee callee = TheModule->getOrInsertFunction("_CG_wb_retain", ft);
+                Builder->CreateCall(ft, callee.getCallee(), {arg});
+                if (pn->lvals.n > 0) llvm_emit_put_result(pn->lvals[0], obj);
+              },
+          .is_functional = false,
+          .is_visible = true,
+          .may_have_effects = true,
+          .arity = 1,
+      });
 
   // `same_constant(a, b)` is `a`, and a type violation in any contour where
   // `a` and `b` are not one and the same int64 constant (Step 16, W10). The
@@ -3501,17 +3858,21 @@ void Workbench::init_builtin_prims() {
     auto args = MacroExpander::collect_call_args(call->children[2]);
     if (args.size() != 1) return nullptr;
 
+    Workbench *wb = active_session();
     ScopeAllocator ct_scopes;
-    SyntaxObj *ct_expanded = syntax_stage_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
+    SyntaxObj *ct_expanded = wb->syntax_stage_.expand(args[0]->clone(), ctx.grammar(), ct_scopes);
     if (!ct_expanded) return nullptr;
 
     int64_t val = 0;
     ifa_bridge::ScopedAnalysisPurpose run_purpose("comptime");
-    if (!compile_and_jit_i64(ct_expanded, &val, &prims_)) {
+    if (!compile_and_jit_i64(ct_expanded, &val, &wb->prims_)) {
       diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "comptime evaluation failed\n");
       return nullptr;
     }
-    ++stats_->comptime_evals;
+    ++wb->stats_->comptime_evals;
+    if (val == INT64_MIN) {
+      return ctx.parse_template("expr", "((0 - 9223372036854775807) - 1)");
+    }
     if (val < 0) {
       return ctx.parse_template("expr", "(0 - " + std::to_string(-val) + ")");
     }
@@ -3528,7 +3889,7 @@ void Workbench::init_builtin_prims() {
 
     int64_t exp_val = 0;
     if (ctx.attrs()->is_const_i64(args[1], &exp_val) && exp_val >= 0 && exp_val <= 16) {
-      ++stats_->analysis_unrolls;
+      ++active_session()->stats_->analysis_unrolls;
       if (exp_val == 0) return ctx.parse_template("expr", "1");
       std::string body = "b";
       for (int64_t i = 1; i < exp_val; ++i) body += " * b";
@@ -3562,7 +3923,7 @@ void Workbench::init_builtin_prims() {
           return nullptr;
         }
 
-        ++stats_->analysis_reflections;
+        ++active_session()->stats_->analysis_reflections;
         std::string sum;
         for (size_t i = 0; i < attr->field_names.size(); ++i) {
           if (i > 0) sum += " + ";
@@ -3908,6 +4269,7 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
              defining = defining_module_](
                 syntax::SyntaxObj *call, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -3921,10 +4283,11 @@ bool Workbench::register_guest_macro_stx(macro::MacroExpander &target, bool is_f
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(call, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
@@ -3988,7 +4351,8 @@ void Workbench::install_module_view() {
   // module (`--repl`, an embedder's `apply_decl`).
   view->language_names = defined_names();
   for (const std::string &n : program_names_) view->language_names.erase(n);
-  for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field", "__wb_closure_capture", "__wb_variable_box"}) {
+  for (const char *n : {"true", "false", "__wb_is_variant", "__wb_variant_field",
+                        "__wb_closure_capture", "__wb_variable_box", "__wb_set_drop_fn"}) {
     view->language_names.insert(n);
   }
   language_syntax_exts_.clear();
@@ -4187,8 +4551,9 @@ bool Workbench::apply_allow(const parse::CstNode *d) {
     frame_has_allow_ = true;
   }
   static const std::set<std::string> kKinds = {
-      "import", "export", "type", "syntax_rule", "macro", "form_macro", "analysis_macro",
-      "analysis_form_macro", "for_syntax", "check", "grammar", "syntax_ext", "hook", "prim"};
+      "import", "import_syntax", "export", "type", "syntax_rule", "macro", "form_macro",
+      "analysis_macro", "analysis_form_macro", "for_syntax", "check", "grammar", "syntax_ext",
+      "hook", "prim"};
   std::vector<const parse::CstNode *> items;
   collect_cst_sym(d, "allow_item", items);
   for (const parse::CstNode *item : items) {
@@ -4401,6 +4766,7 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
                       purpose = "check-jit " + target_name, defining = defining_module_](
                          syntax::SyntaxObj *node, macro::MacroContext &ctx) -> bool {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -4413,10 +4779,11 @@ bool Workbench::register_static_check_stx(std::string target_name, syntax::Synta
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return false;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t unused = 0;
     if (!ifa_bridge::run_persistent_i64(*cached_mod, &unused)) return false;
@@ -4466,6 +4833,7 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
              purpose = "hook-jit " + std::string(hook_kind), is_analysis_stage, defining = defining_module_](
                 syntax::SyntaxObj *node, macro::MacroContext &ctx) -> syntax::SyntaxObj * {
     if (!*cached_mod) {
+      ScopedEvalSession compiling_def(this);
       syntax::SyntaxObj *wrapped_stx = wrap_for_syntax_stx(body_stx, helpers_declared);
       if (!wrapped_stx) return {};
       syntax::ScopeAllocator m_scopes;
@@ -4479,10 +4847,11 @@ bool Workbench::register_guest_hook_stx(std::string_view hook_kind, syntax::Synt
       *cached_mod = ifa_bridge::compile_persistent_i64(mstx, &prims_);
       if (!*cached_mod) return nullptr;
     }
+    Workbench *act = active_session();
     parse::GrammarDef *active_gdef =
-        ctx.active_grammar_def() ? ctx.active_grammar_def() : &grammar_def_;
+        ctx.active_grammar_def() ? ctx.active_grammar_def() : &act->grammar_def_;
     ifa_bridge::MetaSession session(node, &ctx, active_gdef);
-    session.identifier_kind = identifier_kind_fn();
+    session.identifier_kind = act->identifier_kind_fn();
     session.syntax_stage = !is_analysis_stage;
     ifa_bridge::ScopedMetaSession guard(&session);
     int64_t handle = 0;
@@ -4943,19 +5312,28 @@ bool Workbench::build_aot(std::string_view src, const std::string &output_path,
   for (auto &a : args) argv.push_back(a.data());
   argv.push_back(nullptr);
 
+  GC_atfork_prepare();
   pid_t pid = ::fork();
   if (pid < 0) {
+    GC_atfork_parent();
     diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "fork() failed invoking clang\n");
     std::filesystem::remove(ll_path);
     return false;
   }
   if (pid == 0) {
+    GC_atfork_child();
     ::execvp(clang.c_str(), argv.data());
-    diag::emitf(diag::Severity::Error, "workbench", diag::SourceRange{}, "failed to exec %s\n", clang.c_str());
+    const char msg[] = "langwb: failed to exec clang\n";
+    (void)::write(STDERR_FILENO, msg, sizeof(msg) - 1);
     _exit(127);
   }
+  GC_atfork_parent();
   int status = 0;
-  bool ok = (::waitpid(pid, &status, 0) == pid) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
+  pid_t waited = -1;
+  do {
+    waited = ::waitpid(pid, &status, 0);
+  } while (waited < 0 && errno == EINTR);
+  bool ok = (waited == pid) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
   std::filesystem::remove(ll_path);
   return ok;
 }
@@ -5321,6 +5699,7 @@ bool Workbench::import_module_file(
   mod_wb.defining_module_ = found_path;
   mod_wb.cur_file_ = syntax::SyntaxObj::intern_file(display_module_path(found_path));
   diag::ScopedDefaultFile in_module_file(mod_wb.cur_file_);
+  ScopedEvalSession active_mod(&mod_wb);
   // As if the language had been loaded into this module (see LangMacroReg).
   mod_wb.rescope_lang_macros(scopes);
   if (comp && comp->recorder) {
@@ -5714,6 +6093,7 @@ bool Workbench::eval_program(std::string_view src, int64_t *out_i64,
       if (comp.recorder) comp.recorder->form(comp, 0, f);
     }
     Workbench session(session_lang ? *session_lang : *this, /*share_cache=*/true);
+    ScopedEvalSession active_prog(&session);
     session.lang_search_paths_ = std::move(session_paths);
     session.compilation_ = &comp;
     session.defining_module_ = opts.source_path;
@@ -6000,6 +6380,7 @@ bool Workbench::eval_single_expr(std::string_view rest, int64_t *out_i64,
   }
   if (file_scope != 0) stx = stx->add_scope(file_scope);
   syntax::SyntaxObj *parsed = stx;
+  ScopedEvalSession active_single(this);
   syntax::SyntaxObj *stx0 = syntax_stage_.expand(stx, *gram, scopes, nullptr, 64, /*run_hooks=*/true,
                                            /*run_module_begin=*/true, &grammar_def_);
   if (!stx0) return false;

@@ -1,4 +1,5 @@
 #include "workbench/workbench.h"
+#include "ifa_bridge/meta_abi.h"
 
 #include <map>
 #include <algorithm>
@@ -198,11 +199,40 @@ syntax::SyntaxObj *rewrite_redirected_calls(
       return out;
     }
   }
-  syntax::SyntaxObj *out = copy_node(node);
-  for (size_t i = 0; i < out->children.size(); ++i) {
-    out->children[i] = rewrite_redirected_calls(out->children[i], redirects);
+  syntax::SyntaxObj *out = nullptr;
+  for (size_t i = 0; i < node->children.size(); ++i) {
+    syntax::SyntaxObj *c = rewrite_redirected_calls(node->children[i], redirects);
+    if (c != node->children[i]) {
+      if (!out) out = copy_node(node);
+      out->children[i] = c;
+    }
   }
-  return out;
+  return out ? out : node;
+}
+
+// Checks whether a record-literal initializer is guaranteed side-effect-free
+// (so dropping an unused default binding after hoisting its lambdas cannot
+// discard side effects in sibling fields).
+bool is_pure_record_init(const syntax::SyntaxObj *node) {
+  if (!node) return true;
+  using parse::CoreFormKind;
+  switch (node->core.kind) {
+    case CoreFormKind::Lambda:
+    case CoreFormKind::Datum:
+    case CoreFormKind::String:
+    case CoreFormKind::Ident:
+      return true;
+    case CoreFormKind::PassThrough:
+    case CoreFormKind::Paren:
+    case CoreFormKind::Record:
+    case CoreFormKind::None:
+      for (const syntax::SyntaxObj *c : node->children) {
+        if (!is_pure_record_init(c)) return false;
+      }
+      return true;
+    default:
+      return false;
+  }
 }
 
 // Checks whether `node` still contains any identifier referencing `name` whose
@@ -224,7 +254,7 @@ bool has_residual_ref(const syntax::SyntaxObj *node, const std::string &name,
 syntax::SyntaxObj *make_clone_let(const syntax::SyntaxObj *let_tmpl, const std::string &clone_name,
                                   const syntax::ScopeSet &clone_scopes, syntax::SyntaxObj *rhs,
                                   syntax::SyntaxObj *body) {
-  syntax::SyntaxObj *out = let_tmpl->clone();
+  syntax::SyntaxObj *out = copy_node(let_tmpl);
   out->node_id = syntax::SyntaxObj::next_node_id();
   size_t bi = static_cast<size_t>(out->core.bind);
   size_t ri = static_cast<size_t>(out->core.rhs);
@@ -245,7 +275,7 @@ syntax::SyntaxObj *make_clone_define(const syntax::SyntaxObj *def_tmpl,
                                      const std::string &clone_name,
                                      const syntax::ScopeSet &clone_scopes,
                                      syntax::SyntaxObj *rhs) {
-  syntax::SyntaxObj *out = def_tmpl->clone();
+  syntax::SyntaxObj *out = copy_node(def_tmpl);
   out->node_id = syntax::SyntaxObj::next_node_id();
   size_t bi = static_cast<size_t>(out->core.bind);
   size_t ri = static_cast<size_t>(out->core.rhs);
@@ -322,6 +352,93 @@ std::vector<std::string> clone_names_of(const std::vector<CloneTarget> &clones) 
   return out;
 }
 
+struct ValueSplitPlan {
+  std::vector<std::string> tuple_keys;
+  std::vector<CloneTarget> clones;
+  std::unordered_map<uint64_t, CloneTarget> redirects;
+  bool should_split = false;
+};
+
+// Groups a function's monomorphic call sites by constant/record-type argument
+// tuples for demand-driven value splitting.
+ValueSplitPlan plan_value_splits(const ifa_bridge::FnContourInfo &finfo,
+                                 const ifa_bridge::AnalysisAttrs &attrs,
+                                 const std::string &base_name, syntax::ScopeAllocator &scopes,
+                                 bool split_only_constants, bool compact_keys) {
+  constexpr size_t kMaxValueSplits = 8;
+  ValueSplitPlan plan;
+  for (const auto &cs : finfo.call_sites) {
+    if (attrs.call_target_count(cs.call_node_id) != 1) continue;
+    std::string key;
+    bool any_key = false;
+    const size_t nparams =
+        compact_keys ? finfo.param_node_ids.size()
+                     : std::min(finfo.param_node_ids.size(), cs.arg_node_ids.size());
+    for (size_t pi = 0; pi < nparams; ++pi) {
+      if (compact_keys && pi > 0) key.push_back(',');
+      const auto *aa =
+          (pi < cs.arg_node_ids.size()) ? attrs.get_raw(cs.arg_node_ids[pi]) : nullptr;
+      if (aa && aa->has_const_i64) {
+        any_key = true;
+        key += (compact_keys ? "c:" : "C:") + std::to_string(aa->const_i64) +
+               (compact_keys ? "" : ";");
+      } else if (aa && aa->has_const_f64) {
+        any_key = true;
+        key += (compact_keys ? "c:" : "C:") + ifa_bridge::f64_text(aa->const_f64) +
+               (compact_keys ? "" : ";");
+      } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
+                 !aa->field_names.empty() && !split_only_constants) {
+        any_key = true;
+        key += (compact_keys ? "t:" : "T:") + aa->type_names[0] + (compact_keys ? "" : ";");
+      } else {
+        key += compact_keys ? "*" : "D;";
+      }
+    }
+    if (!any_key) continue;
+    size_t gid = plan.tuple_keys.size();
+    for (size_t g = 0; g < plan.tuple_keys.size(); ++g) {
+      if (plan.tuple_keys[g] == key) {
+        gid = g;
+        break;
+      }
+    }
+    if (gid == plan.tuple_keys.size()) {
+      if (plan.tuple_keys.size() >= kMaxValueSplits) continue;
+      plan.tuple_keys.push_back(std::move(key));
+      syntax::ScopeSet cscope;
+      cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
+      plan.clones.push_back(
+          CloneTarget{.name = "__c_" + base_name + "_" + std::to_string(gid), .scopes = cscope});
+    }
+    plan.redirects[cs.call_node_id] = plan.clones[gid];
+  }
+  plan.should_split = plan.clones.size() >= 2 ||
+                      (!plan.clones.empty() && plan.redirects.size() < finfo.call_sites.size());
+  return plan;
+}
+
+// Hoists any module-level helper definitions emitted during the analysis stage
+// (`analysis_emit_definition`) into an enclosing mutually-recursive `Seq` node.
+syntax::SyntaxObj *prepend_emitted_definitions(syntax::SyntaxObj *root, bool *out_emitted = nullptr) {
+  auto defs = ifa_bridge::take_pending_emitted_definitions();
+  if (defs.empty()) return root;
+  if (out_emitted) *out_emitted = true;
+  auto *seq = new syntax::SyntaxObj();
+  seq->node_id = syntax::SyntaxObj::next_node_id();
+  seq->symbol = "analysis_emitted_seq";
+  seq->core = parse::CoreRuleMeta{.kind = parse::CoreFormKind::Seq};
+  seq->children.reserve(defs.size() + 1);
+  for (syntax::SyntaxObj *d : defs) {
+    while (d && !d->is_terminal && d->core.kind == parse::CoreFormKind::None &&
+           d->children.size() == 1) {
+      d = d->children[0];
+    }
+    if (d) seq->children.push_back(d);
+  }
+  seq->children.push_back(root);
+  return seq;
+}
+
 }  // namespace
 
 syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::SyntaxObj *node,
@@ -332,10 +449,9 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
                                                           bool *out_did_reanalyze_split) {
   if (!node) return nullptr;
   using parse::CoreFormKind;
-  static constexpr size_t kMaxValueSplits = 8;
   // A check's split (Step 14 C3) groups calls by constants only.
   auto no_key_reason = [this]() -> const char * {
-    return split_only_lambdas_ ? "no call site passes a constant (a check's split)"
+    return eval_ctx_.split_only_lambdas ? "no call site passes a constant (a check's split)"
                                : "no call site passes a constant or a known record type";
   };
 
@@ -353,90 +469,49 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           bodyi < node->children.size()) {
         syntax::SyntaxObj *lam = unwrap_lambda_stx(node->children[ri]);
         const ifa_bridge::FnContourInfo *finfo = lam ? attrs.get_fn_info(lam->node_id) : nullptr;
-        if (lam && split_only_lambdas_ && !split_only_lambdas_->count(lam->node_id)) finfo = nullptr;
+        if (lam && eval_ctx_.split_only_lambdas && !eval_ctx_.split_only_lambdas->count(lam->node_id)) finfo = nullptr;
         if (lam && finfo && finfo->call_sites.size() >= 2 && !finfo->param_node_ids.empty()) {
           std::string orig_name = node->children[bi]->text;
           const syntax::ScopeSet orig_binder_scopes = node->children[bi]->scopes;
 
           // Group exclusive call sites by their tuple of compile-time constant arguments.
-          std::vector<std::string> tuple_keys;
-          std::vector<CloneTarget> clones;
-          std::unordered_map<uint64_t, CloneTarget> redirects;
-
-          for (const auto &cs : finfo->call_sites) {
-            if (attrs.call_target_count(cs.call_node_id) != 1) continue;
-            std::string key;
-            bool any_const = false;
-            for (size_t pi = 0; pi < finfo->param_node_ids.size() && pi < cs.arg_node_ids.size();
-                 ++pi) {
-              const auto *aa = attrs.get_raw(cs.arg_node_ids[pi]);
-              if (aa && aa->has_const_i64) {
-                any_const = true;
-                key += "C:" + std::to_string(aa->const_i64) + ";";
-              } else if (aa && aa->has_const_f64) {
-                any_const = true;
-                key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
-              } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                         !aa->field_names.empty() && !split_only_lambdas_) {
-                any_const = true;
-                key += "T:" + aa->type_names[0] + ";";
-              } else {
-                key += "D;";
-              }
-            }
-            if (!any_const) continue;
-
-            size_t gid = tuple_keys.size();
-            for (size_t g = 0; g < tuple_keys.size(); ++g) {
-              if (tuple_keys[g] == key) {
-                gid = g;
-                break;
-              }
-            }
-            if (gid == tuple_keys.size()) {
-              if (tuple_keys.size() >= kMaxValueSplits) continue;
-              tuple_keys.push_back(std::move(key));
-              syntax::ScopeSet cscope;
-              cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
-              clones.push_back(CloneTarget{
-                  .name = "__c_" + orig_name + "_" + std::to_string(gid), .scopes = cscope});
-            }
-            redirects[cs.call_node_id] = clones[gid];
-          }
-
-          bool split = clones.size() >= 2 ||
-                       (!clones.empty() && redirects.size() < finfo->call_sites.size());
+          ValueSplitPlan plan = plan_value_splits(*finfo, attrs, orig_name, scopes,
+                                                  eval_ctx_.split_only_lambdas != nullptr,
+                                                  /*compact_keys=*/false);
           if (recording_clones()) {
             note_clone_decision(CloneDecision{
                 .strategy = "value-split-let", .function = orig_name,
                 .call_sites = static_cast<int>(finfo->call_sites.size()),
-                .groups = static_cast<int>(clones.size()),
-                .redirected = static_cast<int>(redirects.size()), .cloned = split,
-                .reason = split ? "" : clones.empty() ? no_key_reason()
+                .groups = static_cast<int>(plan.clones.size()),
+                .redirected = static_cast<int>(plan.redirects.size()), .cloned = plan.should_split,
+                .reason = plan.should_split ? "" : plan.clones.empty() ? no_key_reason()
                                                       : "one tuple covers every call site",
-                .keys = tuple_keys, .clone_names = clone_names_of(clones)});
+                .keys = plan.tuple_keys, .clone_names = clone_names_of(plan.clones)});
           }
-          if (split) {
-            if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node->children[bodyi], redirects);
+          if (plan.should_split) {
             syntax::SyntaxObj *body_rewritten =
-                rewrite_redirected_calls(node->children[bodyi], redirects);
-            bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
-            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                body_rewritten, gram, scopes, attrs, true, out_did_reanalyze_split);
-            if (!exp_body) return nullptr;
+                rewrite_redirected_calls(node->children[bodyi], plan.redirects);
+            if (body_rewritten != node->children[bodyi]) {
+              if (eval_ctx_.split_only_lambdas)
+                note_clone_calls(eval_ctx_.clone_call_sites, node->children[bodyi], plan.redirects);
+              bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
+              syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                  body_rewritten, gram, scopes, attrs, true, out_did_reanalyze_split);
+              if (!exp_body) return nullptr;
 
-            syntax::SyntaxObj *cur =
-                need_default
-                    ? make_clone_let(node, orig_name, orig_binder_scopes,
-                                     node->children[ri]->clone(), exp_body)
-                    : exp_body;
-            for (size_t g = clones.size(); g-- > 0;) {
-              cur = make_clone_let(node, clones[g].name, clones[g].scopes,
-                                   clone_fresh_ids(node->children[ri]), cur);
+              syntax::SyntaxObj *cur =
+                  need_default
+                      ? make_clone_let(node, orig_name, orig_binder_scopes,
+                                       node->children[ri]->clone(), exp_body)
+                      : exp_body;
+              for (size_t g = plan.clones.size(); g-- > 0;) {
+                cur = make_clone_let(node, plan.clones[g].name, plan.clones[g].scopes,
+                                     clone_fresh_ids(node->children[ri]), cur);
+              }
+              stats_->contour_clones += static_cast<int>(plan.clones.size());
+              if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
+              return cur;
             }
-            stats_->contour_clones += static_cast<int>(clones.size());
-            if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
-            return cur;
           }
         } else if (!lam) {
           // Record-stored functions in demand-reanalyze mode (`let ops = { total: fn(...) => ... }`).
@@ -446,92 +521,54 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           std::unordered_map<uint64_t, CloneTarget> redirects;
 
           for (const auto &[fname, rlam] : rec_lams) {
-            if (split_only_lambdas_ && !split_only_lambdas_->count(rlam->node_id)) continue;
+            if (eval_ctx_.split_only_lambdas && !eval_ctx_.split_only_lambdas->count(rlam->node_id)) continue;
             const ifa_bridge::FnContourInfo *rfinfo = attrs.get_fn_info(rlam->node_id);
             if (!rfinfo || rfinfo->call_sites.size() < 2 || rfinfo->param_node_ids.empty()) {
               continue;
             }
-            std::vector<std::string> tuple_keys;
-            std::vector<CloneTarget> clones;
-            std::unordered_map<uint64_t, CloneTarget> f_redirects;
-            for (const auto &cs : rfinfo->call_sites) {
-              if (attrs.call_target_count(cs.call_node_id) != 1) continue;
-              std::string key;
-              bool any_key = false;
-              for (size_t pi = 0; pi < rfinfo->param_node_ids.size() && pi < cs.arg_node_ids.size();
-                   ++pi) {
-                const auto *aa = attrs.get_raw(cs.arg_node_ids[pi]);
-                if (aa && aa->has_const_i64) {
-                  any_key = true;
-                  key += "C:" + std::to_string(aa->const_i64) + ";";
-                } else if (aa && aa->has_const_f64) {
-                  any_key = true;
-                  key += "C:" + ifa_bridge::f64_text(aa->const_f64) + ";";
-                } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                           !aa->field_names.empty() && !split_only_lambdas_) {
-                  any_key = true;
-                  key += "T:" + aa->type_names[0] + ";";
-                } else {
-                  key += "D;";
-                }
-              }
-              if (!any_key) continue;
-              size_t gid = tuple_keys.size();
-              for (size_t g = 0; g < tuple_keys.size(); ++g) {
-                if (tuple_keys[g] == key) {
-                  gid = g;
-                  break;
-                }
-              }
-              if (gid == tuple_keys.size()) {
-                if (tuple_keys.size() >= kMaxValueSplits) continue;
-                tuple_keys.push_back(std::move(key));
-                syntax::ScopeSet cscope;
-                cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
-                clones.push_back(CloneTarget{
-                    .name = "__c_" + fname + "_" + std::to_string(gid), .scopes = cscope});
-              }
-              f_redirects[cs.call_node_id] = clones[gid];
-            }
-            bool split = clones.size() >= 2 ||
-                         (!clones.empty() && f_redirects.size() < rfinfo->call_sites.size());
+            ValueSplitPlan plan = plan_value_splits(*rfinfo, attrs, fname, scopes,
+                                                    eval_ctx_.split_only_lambdas != nullptr,
+                                                    /*compact_keys=*/false);
             if (recording_clones()) {
               note_clone_decision(CloneDecision{
                   .strategy = "value-split-record", .function = fname,
                   .call_sites = static_cast<int>(rfinfo->call_sites.size()),
-                  .groups = static_cast<int>(clones.size()),
-                  .redirected = static_cast<int>(f_redirects.size()), .cloned = split,
-                  .reason = split ? "" : clones.empty() ? no_key_reason()
+                  .groups = static_cast<int>(plan.clones.size()),
+                  .redirected = static_cast<int>(plan.redirects.size()), .cloned = plan.should_split,
+                  .reason = plan.should_split ? "" : plan.clones.empty() ? no_key_reason()
                                                         : "one tuple covers every call site",
-                  .keys = tuple_keys, .clone_names = clone_names_of(clones)});
+                  .keys = plan.tuple_keys, .clone_names = clone_names_of(plan.clones)});
             }
-            if (split) {
-              for (const auto &cl : clones) {
+            if (plan.should_split) {
+              for (const auto &cl : plan.clones) {
                 hoisted.emplace_back(cl, clone_fresh_ids(rlam));
               }
-              for (const auto &[cid, tgt] : f_redirects) redirects[cid] = tgt;
+              for (const auto &[cid, tgt] : plan.redirects) redirects[cid] = tgt;
             }
           }
 
           if (!redirects.empty()) {
             syntax::SyntaxObj *body_rw = rewrite_redirected_calls(node->children[bodyi], redirects);
-            bool need_default =
-                has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
-            syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                body_rw, gram, scopes, attrs, true, out_did_reanalyze_split);
-            if (!exp_body) return nullptr;
-            syntax::SyntaxObj *cur =
-                need_default ? make_clone_let(node, node->children[bi]->text,
-                                              node->children[bi]->scopes,
-                                              node->children[ri]->clone(), exp_body)
-                             : exp_body;
-            for (size_t i = hoisted.size(); i-- > 0;) {
-              cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
-                                   hoisted[i].second, cur);
+            if (body_rw != node->children[bodyi]) {
+              bool need_default =
+                  has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes) ||
+                  !is_pure_record_init(node->children[ri]);
+              syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                  body_rw, gram, scopes, attrs, true, out_did_reanalyze_split);
+              if (!exp_body) return nullptr;
+              syntax::SyntaxObj *cur =
+                  need_default ? make_clone_let(node, node->children[bi]->text,
+                                                node->children[bi]->scopes,
+                                                node->children[ri]->clone(), exp_body)
+                               : exp_body;
+              for (size_t i = hoisted.size(); i-- > 0;) {
+                cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
+                                     hoisted[i].second, cur);
+              }
+              stats_->contour_clones += static_cast<int>(hoisted.size());
+              if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
+              return cur;
             }
-            stats_->contour_clones += static_cast<int>(hoisted.size());
-            if (out_did_reanalyze_split) *out_did_reanalyze_split = true;
-            return cur;
           }
         }
       }
@@ -557,71 +594,29 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
           size_t ri = static_cast<size_t>(u->core.rhs);
           syntax::SyntaxObj *lam = unwrap_lambda_stx(u->children[ri]);
           const ifa_bridge::FnContourInfo *finfo = lam ? attrs.get_fn_info(lam->node_id) : nullptr;
-          if (lam && split_only_lambdas_ && !split_only_lambdas_->count(lam->node_id)) finfo = nullptr;
+          if (lam && eval_ctx_.split_only_lambdas && !eval_ctx_.split_only_lambdas->count(lam->node_id)) finfo = nullptr;
           if (lam && finfo && finfo->call_sites.size() >= 2 && !finfo->param_node_ids.empty()) {
             std::string orig_name = u->children[bi]->text;
-            std::vector<std::string> tuple_keys;
-            std::vector<CloneTarget> clones;
-            std::unordered_map<uint64_t, CloneTarget> redirects;
-            for (const auto &cs : finfo->call_sites) {
-              if (attrs.call_target_count(cs.call_node_id) != 1) continue;
-              std::string key;
-              bool has_any_const = false;
-              for (size_t pi = 0; pi < finfo->param_node_ids.size(); ++pi) {
-                if (pi > 0) key.push_back(',');
-                const ifa_bridge::NodeAttr *aa =
-                    (pi < cs.arg_node_ids.size()) ? attrs.get_raw(cs.arg_node_ids[pi]) : nullptr;
-                if (aa && aa->has_const_i64) {
-                  key += "c:" + std::to_string(aa->const_i64);
-                  has_any_const = true;
-                } else if (aa && aa->has_const_f64) {
-                  key += "c:" + ifa_bridge::f64_text(aa->const_f64);
-                  has_any_const = true;
-                } else if (aa && aa->is_monomorphic && aa->type_names.size() == 1 &&
-                           !aa->field_names.empty() && !split_only_lambdas_) {
-                  key += "t:" + aa->type_names[0];
-                  has_any_const = true;
-                } else {
-                  key.push_back('*');
-                }
-              }
-              if (!has_any_const) continue;
-              size_t gid = tuple_keys.size();
-              for (size_t g = 0; g < tuple_keys.size(); ++g) {
-                if (tuple_keys[g] == key) {
-                  gid = g;
-                  break;
-                }
-              }
-              if (gid == tuple_keys.size()) {
-                if (tuple_keys.size() >= kMaxValueSplits) continue;
-                tuple_keys.push_back(std::move(key));
-                syntax::ScopeSet cscope;
-                cscope.add(scopes.fresh(syntax::ScopeKind::Clone));
-                clones.push_back(CloneTarget{
-                    .name = "__c_" + orig_name + "_" + std::to_string(gid), .scopes = cscope});
-              }
-              redirects[cs.call_node_id] = clones[gid];
-            }
-            bool split = clones.size() >= 2 ||
-                         (!clones.empty() && redirects.size() < finfo->call_sites.size());
+            ValueSplitPlan plan = plan_value_splits(*finfo, attrs, orig_name, scopes,
+                                                    eval_ctx_.split_only_lambdas != nullptr,
+                                                    /*compact_keys=*/true);
             if (recording_clones()) {
               note_clone_decision(CloneDecision{
                   .strategy = "value-split-def", .function = orig_name,
                   .call_sites = static_cast<int>(finfo->call_sites.size()),
-                  .groups = static_cast<int>(clones.size()),
-                  .redirected = static_cast<int>(redirects.size()), .cloned = split,
-                  .reason = split ? "" : clones.empty() ? no_key_reason()
+                  .groups = static_cast<int>(plan.clones.size()),
+                  .redirected = static_cast<int>(plan.redirects.size()), .cloned = plan.should_split,
+                  .reason = plan.should_split ? "" : plan.clones.empty() ? no_key_reason()
                                                         : "one tuple covers every call site",
-                  .keys = tuple_keys, .clone_names = clone_names_of(clones)});
+                  .keys = plan.tuple_keys, .clone_names = clone_names_of(plan.clones)});
             }
-            if (split) {
-              for (const auto &cl : clones) {
+            if (plan.should_split) {
+              for (const auto &cl : plan.clones) {
                 new_stmts.push_back(
                     make_clone_define(u, cl.name, cl.scopes, clone_fresh_ids(u->children[ri])));
               }
-              for (const auto &[cid, tgt] : redirects) all_redirects[cid] = tgt;
-              stats_->contour_clones += static_cast<int>(clones.size());
+              for (const auto &[cid, tgt] : plan.redirects) all_redirects[cid] = tgt;
+              stats_->contour_clones += static_cast<int>(plan.clones.size());
               seq_split = true;
             }
           }
@@ -630,7 +625,7 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
       }
 
       if (seq_split) {
-        if (split_only_lambdas_) note_clone_calls(clone_call_sites_, node, all_redirects);
+        if (eval_ctx_.split_only_lambdas) note_clone_calls(eval_ctx_.clone_call_sites, node, all_redirects);
         auto *flat = new syntax::SyntaxObj();
         flat->node_id = syntax::SyntaxObj::next_node_id();
         flat->symbol = node->symbol;
@@ -762,26 +757,28 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
             if (!redirects.empty()) {
               syntax::SyntaxObj *body_rewritten =
                   rewrite_redirected_calls(node->children[bodyi], redirects);
-              bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
-              syntax::SyntaxObj *default_lam = nullptr;
-              if (need_default) {
-                default_lam =
-                    expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
-              }
-              if (!need_default || default_lam) {
-                syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
-                    body_rewritten, gram, scopes, attrs, false, nullptr);
-                if (!exp_body) return nullptr;
-
-                syntax::SyntaxObj *cur =
-                    need_default
-                        ? make_clone_let(node, orig_name, orig_binder_scopes, default_lam, exp_body)
-                        : exp_body;
-                for (size_t g = group_lams.size(); g-- > 0;) {
-                  cur = make_clone_let(node, clones[g].name, clones[g].scopes, group_lams[g], cur);
+              if (body_rewritten != node->children[bodyi]) {
+                bool need_default = has_residual_ref(body_rewritten, orig_name, orig_binder_scopes);
+                syntax::SyntaxObj *default_lam = nullptr;
+                if (need_default) {
+                  default_lam =
+                      expand_analysis_stage_contour_aware(lam->clone(), gram, scopes, attrs, false, nullptr);
                 }
-                stats_->contour_clones += static_cast<int>(group_lams.size());
-                return cur;
+                if (!need_default || default_lam) {
+                  syntax::SyntaxObj *exp_body = expand_analysis_stage_contour_aware(
+                      body_rewritten, gram, scopes, attrs, false, nullptr);
+                  if (!exp_body) return nullptr;
+
+                  syntax::SyntaxObj *cur =
+                      need_default
+                          ? make_clone_let(node, orig_name, orig_binder_scopes, default_lam, exp_body)
+                          : exp_body;
+                  for (size_t g = group_lams.size(); g-- > 0;) {
+                    cur = make_clone_let(node, clones[g].name, clones[g].scopes, group_lams[g], cur);
+                  }
+                  stats_->contour_clones += static_cast<int>(group_lams.size());
+                  return cur;
+                }
               }
             }
           }
@@ -869,28 +866,31 @@ syntax::SyntaxObj *Workbench::expand_analysis_stage_contour_aware(syntax::Syntax
 
         if (!redirects.empty()) {
           syntax::SyntaxObj *body_rw = rewrite_redirected_calls(node->children[bodyi], redirects);
-          bool need_default =
-              has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes);
-          syntax::SyntaxObj *exp_rhs = nullptr;
-          if (need_default) {
-            exp_rhs = expand_analysis_stage_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
-                                                  false, nullptr);
-            if (!exp_rhs) return nullptr;
-          }
-          syntax::SyntaxObj *exp_body =
-              expand_analysis_stage_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
-          if (!exp_body) return nullptr;
+          if (body_rw != node->children[bodyi]) {
+            bool need_default =
+                has_residual_ref(body_rw, node->children[bi]->text, node->children[bi]->scopes) ||
+                !is_pure_record_init(node->children[ri]);
+            syntax::SyntaxObj *exp_rhs = nullptr;
+            if (need_default) {
+              exp_rhs = expand_analysis_stage_contour_aware(node->children[ri]->clone(), gram, scopes, attrs,
+                                                    false, nullptr);
+              if (!exp_rhs) return nullptr;
+            }
+            syntax::SyntaxObj *exp_body =
+                expand_analysis_stage_contour_aware(body_rw, gram, scopes, attrs, false, nullptr);
+            if (!exp_body) return nullptr;
 
-          syntax::SyntaxObj *cur =
-              need_default ? make_clone_let(node, node->children[bi]->text,
-                                            node->children[bi]->scopes, exp_rhs, exp_body)
-                           : exp_body;
-          for (size_t i = hoisted.size(); i-- > 0;) {
-            cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
-                                 hoisted[i].second, cur);
+            syntax::SyntaxObj *cur =
+                need_default ? make_clone_let(node, node->children[bi]->text,
+                                              node->children[bi]->scopes, exp_rhs, exp_body)
+                             : exp_body;
+            for (size_t i = hoisted.size(); i-- > 0;) {
+              cur = make_clone_let(node, hoisted[i].first.name, hoisted[i].first.scopes,
+                                   hoisted[i].second, cur);
+            }
+            stats_->contour_clones += static_cast<int>(hoisted.size());
+            return cur;
           }
-          stats_->contour_clones += static_cast<int>(hoisted.size());
-          return cur;
         }
       }
     }
@@ -1080,7 +1080,7 @@ namespace {
 struct QuietStderr {
   int saved_fd = -1;
   diag::CollectingSink collected;  // kept for the record (a probe's reason)
-  diag::ScopedSink scoped{collected};
+  diag::ScopedSink scoped{collected, /*isolate_error_count=*/true};
   QuietStderr() {
     std::fflush(stderr);
     int devnull = ::open("/dev/null", O_WRONLY);
@@ -1743,16 +1743,14 @@ namespace {
 std::unordered_set<uint64_t> functions_to_split(const syntax::SyntaxObj *root,
                                                 const ifa_bridge::AnalysisAttrs &attrs,
                                                 const std::unordered_set<uint64_t> &demands) {
-  // The innermost lambda around each node, and every lambda.
+  // The innermost lambda around each node.
   std::unordered_map<uint64_t, uint64_t> enclosing;
-  std::vector<uint64_t> lambdas;
   auto walk = [&](auto &self, const syntax::SyntaxObj *n, uint64_t lam) -> void {
     if (!n) return;
     if (lam) enclosing[n->node_id] = lam;
     uint64_t inner = lam;
     if (n->core.kind == parse::CoreFormKind::Lambda) {
       inner = n->node_id;
-      lambdas.push_back(inner);
     }
     for (const syntax::SyntaxObj *c : n->children) self(self, c, inner);
   };
@@ -1808,8 +1806,8 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
       if (entry.kind == CheckKind::Program || entry.kind == CheckKind::Output) continue;
       // Checking what analysis macros wrote: only new nodes a macro made,
       // and not a language's check on its own macros' output.
-      if (checked_nodes_) {
-        if (node->origin_macro.empty() || checked_nodes_->seen(node)) continue;
+      if (eval_ctx_.checked_nodes) {
+        if (node->origin_macro.empty() || eval_ctx_.checked_nodes->seen(node)) continue;
         if (entry.from_lang && made_by_language_only(node)) continue;
       }
       if (!entry.fn(node, ctx)) {
@@ -1817,13 +1815,13 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
         // Through the copies a wrapper's calls are in (`g(0)` -> `h(x)`),
         // to the user's calls.
         std::vector<const std::vector<CloneCall> *> todo;
-        if (checking_clone_calls_) todo.push_back(checking_clone_calls_);
+        if (eval_ctx_.checking_clone_calls) todo.push_back(eval_ctx_.checking_clone_calls);
         for (size_t depth = 0; !todo.empty() && depth < 8; ++depth) {
           std::vector<const std::vector<CloneCall> *> next;
           for (const auto *calls : todo) {
             for (const CloneCall &call : *calls) {
               diag::emitf(diag::Severity::Note, "check", call.at, "in the copy for this call\n");
-              if (auto it = clone_call_sites_.find(call.in_copy); it != clone_call_sites_.end()) {
+              if (auto it = eval_ctx_.clone_call_sites.find(call.in_copy); it != eval_ctx_.clone_call_sites.end()) {
                 next.push_back(&it->second);
               }
             }
@@ -1838,23 +1836,23 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
 
   // Entering a copy a check's split made (`let __c_h_0 = fn … in …`): its
   // right-hand side is checked as that copy.
-  const std::vector<CloneCall> *outer_clone = checking_clone_calls_;
+  const std::vector<CloneCall> *outer_clone = eval_ctx_.checking_clone_calls;
   struct Restore {
     const std::vector<CloneCall> *&slot;
     const std::vector<CloneCall> *saved;
     ~Restore() { slot = saved; }
-  } restore{checking_clone_calls_, outer_clone};
+  } restore{eval_ctx_.checking_clone_calls, outer_clone};
   const syntax::SyntaxObj *clone_rhs = nullptr;
   const std::vector<CloneCall> *clone_calls = nullptr;
   if ((node->core.kind == parse::CoreFormKind::Let || node->core.kind == parse::CoreFormKind::LetRec ||
        node->core.kind == parse::CoreFormKind::Define) &&
       node->core.bind >= 0 && node->core.rhs >= 0 &&
       static_cast<size_t>(node->core.bind) < node->children.size() &&
-      static_cast<size_t>(node->core.rhs) < node->children.size() && !clone_call_sites_.empty()) {
+      static_cast<size_t>(node->core.rhs) < node->children.size() && !eval_ctx_.clone_call_sites.empty()) {
     const syntax::SyntaxObj *b = node->children[static_cast<size_t>(node->core.bind)];
     while (b && !b->is_terminal && b->children.size() == 1) b = b->children[0];
     if (b) {
-      if (auto it = clone_call_sites_.find(b->text); it != clone_call_sites_.end()) {
+      if (auto it = eval_ctx_.clone_call_sites.find(b->text); it != eval_ctx_.clone_call_sites.end()) {
         clone_rhs = node->children[static_cast<size_t>(node->core.rhs)];
         clone_calls = &it->second;
       }
@@ -1893,7 +1891,7 @@ bool Workbench::run_static_checks(syntax::SyntaxObj *node, const parse::DynamicG
   }
   for (syntax::SyntaxObj *c : node->children) {
     if (c && !c->is_terminal) {
-      checking_clone_calls_ = c == clone_rhs ? clone_calls : outer_clone;
+      eval_ctx_.checking_clone_calls = c == clone_rhs ? clone_calls : outer_clone;
       if (!run_static_checks(c, gram, scopes, attrs, param_binders)) ok = false;
     }
   }
@@ -2220,15 +2218,15 @@ bool Workbench::check_analysis_stage_output(syntax::SyntaxObj *final_stx, const 
   struct Restore {
     const CheckedNodes *&slot;
     ~Restore() { slot = nullptr; }
-  } restore{checked_nodes_};
-  checked_nodes_ = &seen;
+  } restore{eval_ctx_.checked_nodes};
+  eval_ctx_.checked_nodes = &seen;
   return run_static_checks(final_stx, gram, scopes, *attrs);
 }
 
 bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::DynamicGrammar &gram,
                                       syntax::ScopeAllocator &scopes, const EvalOptions &opts,
                                       syntax::SyntaxObj **out_final) {
-  pre_hook_param_modes_.clear();
+  eval_ctx_.pre_hook_param_modes.clear();
   if (find_first_amb(stx0)) {
     stx0 = resolve_ambs_tier3(stx0, &prims_, compilation_, &scopes);
     if (!stx0) return false;
@@ -2309,7 +2307,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       ~RoundGuard() { r = macro::AnalysisRound{}; }
     } round_guard{r1};
     syntax::SyntaxObj *cur = stx0;
-    clone_call_sites_.clear();
+    eval_ctx_.clone_call_sites.clear();
     bool recheck = false;
     CheckedNodes checked_ids;  // the nodes checks saw
     // Before each analysis. A copy of a node the checks saw counts as seen.
@@ -2410,10 +2408,10 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           std::unordered_set<uint64_t> only = functions_to_split(cur, attrs, check_demands);
           if (!only.empty()) {
             bool did_split = false;
-            split_only_lambdas_ = &only;
+            eval_ctx_.split_only_lambdas = &only;
             syntax::SyntaxObj *split_tree = expand_analysis_stage_contour_aware(
                 cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/true, &did_split);
-            split_only_lambdas_ = nullptr;
+            eval_ctx_.split_only_lambdas = nullptr;
             if (!split_tree) return false;
             if (did_split) {
               ++check_split_rounds;
@@ -2435,6 +2433,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
       auto demands = attrs.end_demand_recording();
       if (!expanded) return false;
+      expanded = prepend_emitted_definitions(expanded);
 
       // An analysis macro demanded a compile-time constant that was not yet
       // known. Clone functions called with distinct constant argument tuples
@@ -2481,6 +2480,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         r1.deferred = r1.rewrites = 0;
         expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
         if (!expanded) return false;
+        expanded = prepend_emitted_definitions(expanded);
       }
       if (!r1.final && round + 1 < kMaxFixpointRounds) {
         if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
@@ -2493,6 +2493,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           r1.deferred = r1.rewrites = 0;
           expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
           if (!expanded) return false;
+          expanded = prepend_emitted_definitions(expanded);
         }
       }
       final_stx = expanded;
@@ -2529,14 +2530,15 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         }
         if (!analyzed) return false;
         if (checks_after && !check_analysis_stage_output(final_stx, gram, scopes, checked_ids, &attrs)) return false;
-        pre_hook_param_modes_.clear();
+        eval_ctx_.pre_hook_param_modes.clear();
         for (const auto &[id, a] : attrs.all()) {
-          if (!a.param_modes.empty()) pre_hook_param_modes_[id] = a.param_modes;
+          if (!a.param_modes.empty()) eval_ctx_.pre_hook_param_modes[id] = a.param_modes;
         }
       }
       r1.final = true;
       final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
       if (!final_stx) return false;
+      final_stx = prepend_emitted_definitions(final_stx);
       unique_ids(final_stx);
     }
     if (final_stx && r1.check_output && static_checks_.count("output")) {
@@ -2562,6 +2564,12 @@ bool Workbench::run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::Dynamic
                                    ifa_bridge::EvalValue *out_value, const EvalOptions &opts,
                                    ifa_bridge::CompileInfo *out_info,
                                    const std::string *aot_ll_path, InspectResult *out_inspect) {
+  ScopedEvalSession active_staged(this);
+  struct EvalContextReset {
+    EvalContext &ctx;
+    EvalContextReset(EvalContext &c) : ctx(c) { ctx.clear(); }
+    ~EvalContextReset() { ctx.clear(); }
+  } ctx_guard(eval_ctx_);
   syntax::SyntaxObj *final_stx = nullptr;
   if (!prepare_staged_syntax(stx0, gram, scopes, opts, &final_stx)) {
     return false;
@@ -2576,7 +2584,7 @@ bool Workbench::run_staged_and_jit(syntax::SyntaxObj *stx0, const parse::Dynamic
     }
     ifa_bridge::ScopedAnalysisPurpose purpose("inspect");
     bool analyzed = ifa_bridge::analyze_syntax(final_stx, &prims_, &out_inspect->attrs);
-    for (auto &[id, modes] : pre_hook_param_modes_) out_inspect->attrs.set_param_modes(id, modes);
+    for (auto &[id, modes] : eval_ctx_.pre_hook_param_modes) out_inspect->attrs.set_param_modes(id, modes);
     if (compilation_ && compilation_->recorder) {
       compilation_->recorder->analysis_attrs(*compilation_, compilation_->last_run(), out_inspect->attrs);
     }

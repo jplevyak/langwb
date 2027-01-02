@@ -1,5 +1,7 @@
 #include "workbench/explore_site.h"
 
+#include <algorithm>
+#include <charconv>
 #include <map>
 #include <unordered_map>
 
@@ -33,9 +35,14 @@ std::optional<int64_t> numbered(const std::string &path, const std::string &pref
       path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) {
     return std::nullopt;
   }
-  std::string mid = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
-  if (mid.empty() || mid.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
-  return std::stoll(mid);
+  std::string_view mid(path.data() + prefix.size(), path.size() - prefix.size() - suffix.size());
+  if (mid.empty() || mid.find_first_not_of("0123456789") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  int64_t val = 0;
+  auto [ptr, ec] = std::from_chars(mid.data(), mid.data() + mid.size(), val);
+  if (ec != std::errc() || ptr != mid.data() + mid.size()) return std::nullopt;
+  return val;
 }
 
 std::string data_script(const std::string &name, const std::string &json) {
@@ -63,15 +70,14 @@ std::string lines_json(const std::vector<std::string> &lines) {
   return out;
 }
 
-// Inserts `text` right after the first `needle` that follows `after` in `doc`.
-bool insert_after(std::string &doc, const std::string &after, const std::string &needle,
-                  const std::string &text) {
+// Finds the insertion offset right after the first `needle` that follows `after`.
+std::optional<size_t> find_insert_pos(const std::string &doc, const std::string &after,
+                                      const std::string &needle) {
   size_t a = doc.find(after);
-  if (a == std::string::npos) return false;
+  if (a == std::string::npos) return std::nullopt;
   size_t n = doc.find(needle, a);
-  if (n == std::string::npos) return false;
-  doc.insert(n + needle.size(), text);
-  return true;
+  if (n == std::string::npos) return std::nullopt;
+  return n + needle.size();
 }
 
 }  // namespace
@@ -82,7 +88,6 @@ std::string ExploreSite::tree_json(int64_t root_occ) {
     std::vector<int64_t> kids;
   };
   std::map<int64_t, Node> nodes;
-  std::unordered_map<int64_t, int64_t> parent;
   db_.each_row(
       "WITH RECURSIVE t(o) AS (SELECT ? UNION ALL SELECT n.occ_id FROM node n JOIN t ON n.parent_occ = t.o) "
       "SELECT n.occ_id, n.parent_occ, n.syntax_id, n.kind, n.symbol, n.text, n.file, n.line, n.col, "
@@ -98,7 +103,6 @@ std::string ExploreSite::tree_json(int64_t root_occ) {
                  ",\"d\":" + r.json(11) + ",\"m\":" + r.json(12) + ",\"sc\":[" +
                  (r.is_null(13) ? "" : r.text(13)) + "]";
         if (occ != root_occ && !r.is_null(1)) {
-          parent[occ] = r.integer(1);
           nodes[r.integer(1)].kids.push_back(occ);
         }
       });
@@ -302,9 +306,23 @@ std::optional<std::string> ExploreSite::run_page(int64_t id) {
                  files += (files.empty() ? "\n      " : ",\n      ") +
                           std::string("{\"path\": ") + quoted(r.text(1)) + ", \"lines\": [" + lines_json(lines) + "]}";
                });
-  insert_after(doc, "\"phase3_ifa\"", "\"passes\": [\n", passes);
-  insert_after(doc, "\"phase1_source\"", "\"files\": [", files);
-  insert_after(doc, "\"phase1_source\"", "\"lines\": [", entry_lines);
+  // Locate all insertion points in the skeleton `doc` before mutating it, then
+  // splice from highest offset to lowest so source text containing `"lines": [`
+  // or `"files": [` can never shift or hijack a subsequent insertion.
+  struct Splice {
+    size_t pos;
+    const std::string *text;
+  };
+  std::vector<Splice> splices;
+  if (auto p = find_insert_pos(doc, "\"phase3_ifa\"", "\"passes\": [\n"))
+    splices.push_back({*p, &passes});
+  if (auto p = find_insert_pos(doc, "\"phase1_source\"", "\"files\": ["))
+    splices.push_back({*p, &files});
+  if (auto p = find_insert_pos(doc, "\"phase1_source\"", "\"lines\": ["))
+    splices.push_back({*p, &entry_lines});
+  std::sort(splices.begin(), splices.end(),
+            [](const Splice &a, const Splice &b) { return a.pos > b.pos; });
+  for (const Splice &sp : splices) doc.insert(sp.pos, *sp.text);
   std::string title = "run " + std::to_string(id) + ": " + purpose;
   IfaExplorerPage look;
   look.brand = "langwb explore";

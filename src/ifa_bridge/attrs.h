@@ -241,6 +241,24 @@ class AnalysisAttrs {
     auto it = closure_captures_.find(type);
     return it != closure_captures_.end() ? &it->second : nullptr;
   }
+  void set_group_holds(std::unordered_map<int, std::set<int>> holds) {
+    group_holds_ = std::move(holds);
+  }
+  bool group_reaches(int from, int to) const {
+    std::vector<int> todo{from};
+    std::set<int> seen{from};
+    while (!todo.empty()) {
+      int g = todo.back();
+      todo.pop_back();
+      auto it = group_holds_.find(g);
+      if (it == group_holds_.end()) continue;
+      for (int x : it->second) {
+        if (x == to) return true;
+        if (seen.insert(x).second) todo.push_back(x);
+      }
+    }
+    return false;
+  }
   void set_call_target_count(uint64_t call_node_id, int count) {
     call_target_counts_[call_node_id] = count;
   }
@@ -270,9 +288,12 @@ class AnalysisAttrs {
     const NodeAttr *raw = get_raw(node_id);
     if (!raw) return nullptr;
     if (const ContourAttr *only = active_made_ ? active_contour_of(*raw) : nullptr) {
+      if (auto cit = contour_views_.find(node_id); cit != contour_views_.end()) {
+        return &cit->second;
+      }
       const ContourAttr &c = *only;
-      auto &cached = contour_views_[node_id];
-      cached.analyzed = raw->analyzed;
+      NodeAttr &cached = contour_views_[node_id];
+      cached = *raw;
       cached.is_monomorphic = c.is_monomorphic;
       cached.has_const_i64 = c.has_const_i64;
       cached.const_i64 = c.const_i64;
@@ -288,26 +309,13 @@ class AnalysisAttrs {
         cached.type_field_counts.push_back(n);
       }
       cached.field_names = c.field_names;
-      cached.live_known = raw->live_known;
       cached.live = c.live;
       cached.call_targets = c.call_targets;
-      cached.pure_known = raw->pure_known;
       cached.pure = raw->pure_known && !c.impure_call;
-      cached.int_known = raw->int_known;
-      cached.int_lo = raw->int_lo;
-      cached.int_hi = raw->int_hi;
-      cached.int_zero = raw->int_zero;
-      cached.int_zero_call = raw->int_zero_call;
       cached.arg_modes = c.arg_modes;
       cached.arg_mode_reasons = c.arg_mode_reasons;
       cached.arg_mode_sites = c.arg_mode_sites;
       cached.arg_result_borrows = c.arg_result_borrows;
-      cached.fn_name = raw->fn_name;
-      cached.fn_captures = raw->fn_captures;
-      cached.fn_reached = raw->fn_reached;
-      cached.fn_id = raw->fn_id;
-      cached.closure_type = raw->closure_type;
-      cached.param_modes = raw->param_modes;
       cached.contour_count = 1;
       cached.contours.clear();
       return &cached;
@@ -338,7 +346,8 @@ class AnalysisAttrs {
 
   bool is_const_i64(const syntax::SyntaxObj *stx, int64_t *out = nullptr) const {
     const NodeAttr *a = get(stx);
-    if (!a || !a->has_const_i64) {
+    if (!a || !a->has_const_i64 ||
+        (a->type_names.size() == 1 && a->type_names[0] == "bool")) {
       if (stx && record_const_demands_) {
         const_demands_.insert(stx->node_id);
       }
@@ -370,13 +379,6 @@ class AnalysisAttrs {
     if (out) *out = a->const_f64;
     return true;
   }
-
-  bool is_monomorphic(const syntax::SyntaxObj *stx) const {
-    const NodeAttr *a = get(stx);
-    return a && a->is_monomorphic;
-  }
-
-  size_t size() const { return attrs_.size(); }
 
   // RAII guard activating a specific contour index and/or formal-parameter
   // constant overrides for per-contour analysis-stage specialization.
@@ -418,7 +420,6 @@ class AnalysisAttrs {
     if (auto it = attrs_.find(node_id); it != attrs_.end()) it->second.param_modes = std::move(modes);
   }
   const std::unordered_map<uint64_t, uint64_t> &all_ref_binders() const { return ref_to_binder_; }
-  int fn_info_count() const { return static_cast<int>(fn_infos_.size()); }
 
   std::unordered_set<uint64_t> end_demand_recording() const {
     record_const_demands_ = false;
@@ -437,6 +438,7 @@ class AnalysisAttrs {
   std::set<std::pair<std::string, size_t>> record_fields_written_;
   std::unordered_map<std::string, ClosureCaptures> closure_captures_;
   std::unordered_map<std::string, std::vector<std::string>> record_field_names_;
+  std::unordered_map<int, std::set<int>> group_holds_;
   // The one contour in view that has this node; null if several do (what they
   // have in common is the merged attribute) or none.
   const ContourAttr *active_contour_of(const NodeAttr &raw) const {

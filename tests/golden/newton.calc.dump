@@ -1,0 +1,493 @@
+=== IFA AnalysisAttrs ===
+module "" [id=10710 type=float64]
+    [a-zA-Z_][a-zA-Z0-9_]* "newton" [id=9659 type=__wb_deffn_newton_1]
+          [a-zA-Z_][a-zA-Z0-9_]* "f" [id=9664 type=__wb_deffn_sq2_2]
+              [a-zA-Z_][a-zA-Z0-9_]* "df" [id=9668 type=__wb_deffn_dsq2_3]
+              [a-zA-Z_][a-zA-Z0-9_]* "x" [id=9671 type=float64]
+              [a-zA-Z_][a-zA-Z0-9_]* "n" [id=9674 type=int64]
+      expr "if n == 0 then x else newton(f, df, x - f x / df x, n - 1)" [id=9677 type=float64]
+        expr "n == 0" [id=9679 type=bool]
+          cmp "n == 0" [id=9680 type=bool]
+            sum "n" [id=9681 type=int64]
+              prod "n" [id=9682 type=int64]
+                neg "n" [id=9683 type=int64]
+                  jux "n" [id=9684 type=int64]
+                    pow "n" [id=9685 type=int64]
+                      atom "n" [id=9686 type=int64]
+            sum "0" [id=9690 type=int64 const=0]
+              prod "0" [id=9691 type=int64 const=0]
+                neg "0" [id=9692 type=int64 const=0]
+                  jux "0" [id=9693 type=int64 const=0]
+                    pow "0" [id=9694 type=int64 const=0]
+                      atom "0" [id=9695 type=int64 const=0]
+        expr "x" [id=9698 type=float64]
+          cmp "x" [id=9699 type=float64]
+            sum "x" [id=9700 type=float64]
+              prod "x" [id=9701 type=float64]
+                neg "x" [id=9702 type=float64]
+                  jux "x" [id=9703 type=float64]
+                    pow "x" [id=9704 type=float64]
+                      atom "x" [id=9705 type=float64]
+        expr "newton(f, df, x - f x / df x, n - 1)" [id=9708 type=float64]
+          cmp "newton(f, df, x - f x / df x, n - 1)" [id=9709 type=float64]
+            sum "newton(f, df, x - f x / df x, n - 1)" [id=9710 type=float64]
+              prod "newton(f, df, x - f x / df x, n - 1)" [id=9711 type=float64]
+                neg "newton(f, df, x - f x / df x, n - 1)" [id=9712 type=float64]
+                  jux "newton(f, df, x - f x / df x, n - 1)" [id=9714 type=float64]
+                    expr "newton((f, df, x - f x / df x, n - 1))" [id=9942 type=float64]
+                      jux "newton" [id=9716 type=__wb_deffn_newton_1]
+                        pow "newton" [id=9717 type=__wb_deffn_newton_1]
+                          atom "newton" [id=9718 type=__wb_deffn_newton_1]
+                        expr "f" [id=9724 type=__wb_deffn_sq2_2]
+                          cmp "f" [id=9725 type=__wb_deffn_sq2_2]
+                            sum "f" [id=9726 type=__wb_deffn_sq2_2]
+                              prod "f" [id=9727 type=__wb_deffn_sq2_2]
+                                neg "f" [id=9728 type=__wb_deffn_sq2_2]
+                                  jux "f" [id=9729 type=__wb_deffn_sq2_2]
+                                    pow "f" [id=9730 type=__wb_deffn_sq2_2]
+                                      atom "f" [id=9731 type=__wb_deffn_sq2_2]
+                        expr "df" [id=9736 type=__wb_deffn_dsq2_3]
+                          cmp "df" [id=9737 type=__wb_deffn_dsq2_3]
+                            sum "df" [id=9738 type=__wb_deffn_dsq2_3]
+                              prod "df" [id=9739 type=__wb_deffn_dsq2_3]
+                                neg "df" [id=9740 type=__wb_deffn_dsq2_3]
+                                  jux "df" [id=9741 type=__wb_deffn_dsq2_3]
+                                    pow "df" [id=9742 type=__wb_deffn_dsq2_3]
+                                      atom "df" [id=9743 type=__wb_deffn_dsq2_3]
+                        expr "x - f x / df x" [id=9747 type=float64]
+                          cmp "x - f x / df x" [id=9748 type=float64]
+                            sum "x - f x / df x" [id=9749 type=float64]
+                              expr "qminus((__wb_t1__, __wb_t2__))" [id=10015 type=float64]
+                                  expr "__wb_t1__" [id=9990 type=float64]
+                                    cmp "__wb_t1__" [id=9991 type=float64]
+                                      sum "__wb_t1__" [id=9992 type=float64]
+                                        prod "__wb_t1__" [id=9993 type=float64]
+                                          neg "__wb_t1__" [id=9994 type=float64]
+                                            jux "__wb_t1__" [id=9995 type=float64]
+                                              pow "__wb_t1__" [id=9996 type=float64]
+                                                sum "x" [id=9751 type=float64]
+                                                  prod "x" [id=9752 type=float64]
+                                                    neg "x" [id=9753 type=float64]
+                                                      jux "x" [id=9754 type=float64]
+                                                        pow "x" [id=9755 type=float64]
+                                                          atom "x" [id=9756 type=float64]
+                                  expr "__wb_t2__" [id=10002 type=float64]
+                                    cmp "__wb_t2__" [id=10003 type=float64]
+                                      sum "__wb_t2__" [id=10004 type=float64]
+                                        prod "__wb_t2__" [id=10005 type=float64]
+                                          neg "__wb_t2__" [id=10006 type=float64]
+                                            jux "__wb_t2__" [id=10007 type=float64]
+                                              pow "__wb_t2__" [id=10008 type=float64]
+                                                prod "f x / df x" [id=9759 type=float64]
+                                                  expr "qdiv((__wb_t1__, __wb_t2__))" [id=10088 type=float64]
+                                                      expr "__wb_t1__" [id=10063 type=float64]
+                                                        cmp "__wb_t1__" [id=10064 type=float64]
+                                                          sum "__wb_t1__" [id=10065 type=float64]
+                                                            prod "__wb_t1__" [id=10066 type=float64]
+                                                              neg "__wb_t1__" [id=10067 type=float64]
+                                                                jux "__wb_t1__" [id=10068 type=float64]
+                                                                  pow "__wb_t1__" [id=10069 type=float64]
+                                                                    prod "f x" [id=9761 type=float64]
+                                                                      neg "f x" [id=9762 type=float64]
+                                                                        jux "f x" [id=9764 type=float64]
+                                                                          expr "f(x)" [id=10092 type=float64]
+                                                                            jux "f" [id=9766 type=__wb_deffn_sq2_2]
+                                                                              pow "f" [id=9767 type=__wb_deffn_sq2_2]
+                                                                                atom "f" [id=9768 type=__wb_deffn_sq2_2]
+                                                                              pow "x" [id=9770 type=float64]
+                                                                                atom "x" [id=9771 type=float64]
+                                                      expr "__wb_t2__" [id=10075 type=float64]
+                                                        cmp "__wb_t2__" [id=10076 type=float64]
+                                                          sum "__wb_t2__" [id=10077 type=float64]
+                                                            prod "__wb_t2__" [id=10078 type=float64]
+                                                              neg "__wb_t2__" [id=10079 type=float64]
+                                                                jux "__wb_t2__" [id=10080 type=float64]
+                                                                  pow "__wb_t2__" [id=10081 type=float64]
+                                                                    neg "df x" [id=9783 type=float64]
+                                                                      jux "df x" [id=9785 type=float64]
+                                                                        expr "df(x)" [id=10173 type=float64]
+                                                                          jux "df" [id=9787 type=__wb_deffn_dsq2_3]
+                                                                            pow "df" [id=9788 type=__wb_deffn_dsq2_3]
+                                                                              atom "df" [id=9789 type=__wb_deffn_dsq2_3]
+                                                                            pow "x" [id=9791 type=float64]
+                                                                              atom "x" [id=9792 type=float64]
+                        expr "n - 1" [id=9805 type=int64]
+                          cmp "n - 1" [id=9806 type=int64]
+                            sum "n - 1" [id=9807 type=int64]
+                              expr "qminus((__wb_t1__, __wb_t2__))" [id=10263 type=int64]
+                                  expr "__wb_t1__" [id=10238 type=int64]
+                                    cmp "__wb_t1__" [id=10239 type=int64]
+                                      sum "__wb_t1__" [id=10240 type=int64]
+                                        prod "__wb_t1__" [id=10241 type=int64]
+                                          neg "__wb_t1__" [id=10242 type=int64]
+                                            jux "__wb_t1__" [id=10243 type=int64]
+                                              pow "__wb_t1__" [id=10244 type=int64]
+                                                sum "n" [id=9809 type=int64]
+                                                  prod "n" [id=9810 type=int64]
+                                                    neg "n" [id=9811 type=int64]
+                                                      jux "n" [id=9812 type=int64]
+                                                        pow "n" [id=9813 type=int64]
+                                                          atom "n" [id=9814 type=int64]
+                                  expr "__wb_t2__" [id=10250 type=int64 const=1]
+                                    cmp "__wb_t2__" [id=10251 type=int64 const=1]
+                                      sum "__wb_t2__" [id=10252 type=int64 const=1]
+                                        prod "__wb_t2__" [id=10253 type=int64 const=1]
+                                          neg "__wb_t2__" [id=10254 type=int64 const=1]
+                                            jux "__wb_t2__" [id=10255 type=int64 const=1]
+                                              pow "__wb_t2__" [id=10256 type=int64 const=1]
+                                                prod "1" [id=9817 type=int64 const=1]
+                                                  neg "1" [id=9818 type=int64 const=1]
+                                                    jux "1" [id=9819 type=int64 const=1]
+                                                      pow "1" [id=9820 type=int64 const=1]
+                                                        atom "1" [id=9821 type=int64 const=1]
+    [a-zA-Z_][a-zA-Z0-9_]* "sq2" [id=10265 type=__wb_deffn_sq2_2]
+          [a-zA-Z_][a-zA-Z0-9_]* "x" [id=10270 type=float64]
+      expr "x^2 - 2" [id=10274 type=float64]
+        cmp "x^2 - 2" [id=10275 type=float64]
+          sum "x^2 - 2" [id=10276 type=float64]
+            expr "qminus((__wb_t1__, __wb_t2__))" [id=10341 type=float64]
+                expr "__wb_t1__" [id=10316 type=float64]
+                  cmp "__wb_t1__" [id=10317 type=float64]
+                    sum "__wb_t1__" [id=10318 type=float64]
+                      prod "__wb_t1__" [id=10319 type=float64]
+                        neg "__wb_t1__" [id=10320 type=float64]
+                          jux "__wb_t1__" [id=10321 type=float64]
+                            pow "__wb_t1__" [id=10322 type=float64]
+                              sum "x^2" [id=10278 type=float64]
+                                prod "x^2" [id=10279 type=float64]
+                                  neg "x^2" [id=10280 type=float64]
+                                    jux "x^2" [id=10281 type=float64]
+                                      pow "x^2" [id=10282 type=float64]
+                                        expr "fast_pow((__a__, __b__))" [id=10386 type=float64]
+                                            expr "__a__" [id=10361 type=float64]
+                                              cmp "__a__" [id=10362 type=float64]
+                                                sum "__a__" [id=10363 type=float64]
+                                                  prod "__a__" [id=10364 type=float64]
+                                                    neg "__a__" [id=10365 type=float64]
+                                                      jux "__a__" [id=10366 type=float64]
+                                                        pow "__a__" [id=10367 type=float64]
+                                                          atom "x" [id=10284 type=float64]
+                                            expr "__b__" [id=10373 type=int64 const=2]
+                                              cmp "__b__" [id=10374 type=int64 const=2]
+                                                sum "__b__" [id=10375 type=int64 const=2]
+                                                  prod "__b__" [id=10376 type=int64 const=2]
+                                                    neg "__b__" [id=10377 type=int64 const=2]
+                                                      jux "__b__" [id=10378 type=int64 const=2]
+                                                        pow "__b__" [id=10379 type=int64 const=2]
+                                                          pow "2" [id=10287 type=int64 const=2]
+                                                            atom "2" [id=10288 type=int64 const=2]
+                expr "__wb_t2__" [id=10328 type=int64 const=2]
+                  cmp "__wb_t2__" [id=10329 type=int64 const=2]
+                    sum "__wb_t2__" [id=10330 type=int64 const=2]
+                      prod "__wb_t2__" [id=10331 type=int64 const=2]
+                        neg "__wb_t2__" [id=10332 type=int64 const=2]
+                          jux "__wb_t2__" [id=10333 type=int64 const=2]
+                            pow "__wb_t2__" [id=10334 type=int64 const=2]
+                              prod "2" [id=10291 type=int64 const=2]
+                                neg "2" [id=10292 type=int64 const=2]
+                                  jux "2" [id=10293 type=int64 const=2]
+                                    pow "2" [id=10294 type=int64 const=2]
+                                      atom "2" [id=10295 type=int64 const=2]
+    [a-zA-Z_][a-zA-Z0-9_]* "dsq2" [id=10388 type=__wb_deffn_dsq2_3]
+          [a-zA-Z_][a-zA-Z0-9_]* "x" [id=10393 type=float64]
+      expr "2x" [id=10397 type=float64]
+        cmp "2x" [id=10398 type=float64]
+          sum "2x" [id=10399 type=float64]
+            prod "2x" [id=10400 type=float64]
+              neg "2x" [id=10401 type=float64]
+                jux "2x" [id=10412 type=float64]
+                  expr "qtimes((__wb_t1__, __wb_t2__))" [id=10465 type=float64]
+                      expr "__wb_t1__" [id=10440 type=int64 const=2]
+                        cmp "__wb_t1__" [id=10441 type=int64 const=2]
+                          sum "__wb_t1__" [id=10442 type=int64 const=2]
+                            prod "__wb_t1__" [id=10443 type=int64 const=2]
+                              neg "__wb_t1__" [id=10444 type=int64 const=2]
+                                jux "__wb_t1__" [id=10445 type=int64 const=2]
+                                  pow "__wb_t1__" [id=10446 type=int64 const=2]
+                                    jux "2" [id=10414 type=int64 const=2]
+                                      pow "2" [id=10415 type=int64 const=2]
+                                        atom "2" [id=10416 type=int64 const=2]
+                      expr "__wb_t2__" [id=10452 type=float64]
+                        cmp "__wb_t2__" [id=10453 type=float64]
+                          sum "__wb_t2__" [id=10454 type=float64]
+                            prod "__wb_t2__" [id=10455 type=float64]
+                              neg "__wb_t2__" [id=10456 type=float64]
+                                jux "__wb_t2__" [id=10457 type=float64]
+                                  pow "__wb_t2__" [id=10458 type=float64]
+                                    pow "x" [id=10418 type=float64]
+                                      atom "x" [id=10419 type=float64]
+    [a-zA-Z_][a-zA-Z0-9_]* "r" [id=10467 type=float64]
+    expr "newton(sq2, dsq2, 1.0, 6)" [id=10469 type=float64]
+      cmp "newton(sq2, dsq2, 1.0, 6)" [id=10470 type=float64]
+        sum "newton(sq2, dsq2, 1.0, 6)" [id=10471 type=float64]
+          prod "newton(sq2, dsq2, 1.0, 6)" [id=10472 type=float64]
+            neg "newton(sq2, dsq2, 1.0, 6)" [id=10473 type=float64]
+              jux "newton(sq2, dsq2, 1.0, 6)" [id=10475 type=float64]
+                expr "newton((sq2, dsq2, 1.0, 6))" [id=10586 type=float64]
+                  jux "newton" [id=10477 type=__wb_deffn_newton_1]
+                    pow "newton" [id=10478 type=__wb_deffn_newton_1]
+                      atom "newton" [id=10479 type=__wb_deffn_newton_1]
+                    expr "sq2" [id=10485 type=__wb_deffn_sq2_2]
+                      cmp "sq2" [id=10486 type=__wb_deffn_sq2_2]
+                        sum "sq2" [id=10487 type=__wb_deffn_sq2_2]
+                          prod "sq2" [id=10488 type=__wb_deffn_sq2_2]
+                            neg "sq2" [id=10489 type=__wb_deffn_sq2_2]
+                              jux "sq2" [id=10490 type=__wb_deffn_sq2_2]
+                                pow "sq2" [id=10491 type=__wb_deffn_sq2_2]
+                                  atom "sq2" [id=10492 type=__wb_deffn_sq2_2]
+                    expr "dsq2" [id=10497 type=__wb_deffn_dsq2_3]
+                      cmp "dsq2" [id=10498 type=__wb_deffn_dsq2_3]
+                        sum "dsq2" [id=10499 type=__wb_deffn_dsq2_3]
+                          prod "dsq2" [id=10500 type=__wb_deffn_dsq2_3]
+                            neg "dsq2" [id=10501 type=__wb_deffn_dsq2_3]
+                              jux "dsq2" [id=10502 type=__wb_deffn_dsq2_3]
+                                pow "dsq2" [id=10503 type=__wb_deffn_dsq2_3]
+                                  atom "dsq2" [id=10504 type=__wb_deffn_dsq2_3]
+                    expr "1.0" [id=10508 type=float64 const=1.0]
+                      cmp "1.0" [id=10509 type=float64 const=1.0]
+                        sum "1.0" [id=10510 type=float64 const=1.0]
+                          prod "1.0" [id=10511 type=float64 const=1.0]
+                            neg "1.0" [id=10512 type=float64 const=1.0]
+                              jux "1.0" [id=10513 type=float64 const=1.0]
+                                pow "1.0" [id=10514 type=float64 const=1.0]
+                                  atom "1.0" [id=10515 type=float64 const=1.0]
+                    expr "6" [id=10519 type=int64 const=6]
+                      cmp "6" [id=10520 type=int64 const=6]
+                        sum "6" [id=10521 type=int64 const=6]
+                          prod "6" [id=10522 type=int64 const=6]
+                            neg "6" [id=10523 type=int64 const=6]
+                              jux "6" [id=10524 type=int64 const=6]
+                                pow "6" [id=10525 type=int64 const=6]
+                                  atom "6" [id=10526 type=int64 const=6]
+                expr "println((r))" [id=10635 type=int64]
+                    pow "(r)" [id=10619 type=float64]
+                      atom "(r)" [id=10620 type=float64]
+                        expr "r" [id=10622 type=float64]
+                          cmp "r" [id=10623 type=float64]
+                            sum "r" [id=10624 type=float64]
+                              prod "r" [id=10625 type=float64]
+                                neg "r" [id=10626 type=float64]
+                                  jux "r" [id=10627 type=float64]
+                                    pow "r" [id=10628 type=float64]
+                                      atom "r" [id=10629 type=float64]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10705 type=float64]
+                    expr "__wb_t1__" [id=10680 type=float64]
+                      cmp "__wb_t1__" [id=10681 type=float64]
+                        sum "__wb_t1__" [id=10682 type=float64]
+                          prod "__wb_t1__" [id=10683 type=float64]
+                            neg "__wb_t1__" [id=10684 type=float64]
+                              jux "__wb_t1__" [id=10685 type=float64]
+                                pow "__wb_t1__" [id=10686 type=float64]
+                                  jux "r" [id=10645 type=float64]
+                                    pow "r" [id=10646 type=float64]
+                                      atom "r" [id=10647 type=float64]
+                    expr "__wb_t2__" [id=10692 type=float64]
+                      cmp "__wb_t2__" [id=10693 type=float64]
+                        sum "__wb_t2__" [id=10694 type=float64]
+                          prod "__wb_t2__" [id=10695 type=float64]
+                            neg "__wb_t2__" [id=10696 type=float64]
+                              jux "__wb_t2__" [id=10697 type=float64]
+                                pow "__wb_t2__" [id=10698 type=float64]
+                                  pow "r" [id=10649 type=float64]
+                                    atom "r" [id=10650 type=float64]
+=== Expanded SyntaxObj ===
+module "" {}
+  stmt "newton(f, df, x, n) = if n == 0 then x else newton(f, df, x - f x / df x, n - 1)" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "newton" {1}
+    fun_rhs "(f, df, x, n) = if n == 0 then x else newton(f, df, x - f x / df x, n - 1)" {1}
+      ( "(" {1}
+      params "f, df, x, n" {1,3}
+        [a-zA-Z_][a-zA-Z0-9_]* "f" {1,3}
+        params__16 ", df, x, n" {1,3}
+          params__15 ", df" {1,3}
+            , "," {1,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "df" {1,3}
+          params__15 ", x" {1,3}
+            , "," {1,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3}
+          params__15 ", n" {1,3}
+            , "," {1,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "n" {1,3}
+      ) ")" {1}
+      = "=" {1}
+      expr "if n == 0 then x else newton(f, df, x - f x / df x, n - 1)" {1,3}
+        if "if" {1,3}
+        cmp "n == 0" {1,3}
+          atom "n" {1,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "n" {1,3}
+          cmp_op "==" {1,3}
+            == "==" {1,3}
+          atom "0" {1,3}
+            [0-9]+ "0" {1,3}
+        then "then" {1,3}
+        atom "x" {1,3}
+          [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3}
+        else "else" {1,3}
+        expr "newton((f, df, x - f x / df x, n - 1))" {1,3}
+          atom "newton" {1,3}
+            [a-zA-Z_][a-zA-Z0-9_]* "newton" {1,3}
+          __call_args "(f, df, x - f x / df x, n - 1)" {1,3}
+            ( "(" {1,3}
+            atom "f" {1,3}
+              [a-zA-Z_][a-zA-Z0-9_]* "f" {1,3}
+            atom "df" {1,3}
+              [a-zA-Z_][a-zA-Z0-9_]* "df" {1,3}
+            fsub "(__wb_t1__) - (__wb_t2__)" {2,25}
+              atom "(__wb_t1__)" {2,25}
+                ( "(" {2,25}
+                atom "x" {1,3}
+                  [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3}
+                ) ")" {2,25}
+              - "-" {2,25}
+              atom "(__wb_t2__)" {2,25}
+                ( "(" {2,25}
+                fdiv "(__wb_t1__) / (__wb_t2__)" {2,26}
+                  atom "(__wb_t1__)" {2,26}
+                    ( "(" {2,26}
+                    fmul "(__wb_t1__) * (__wb_t2__)" {2,26}
+                      atom "(__wb_t1__)" {2,26}
+                        ( "(" {2,26}
+                        atom "1.0" {2,26}
+                          [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {2,26}
+                        ) ")" {2,26}
+                      * "*" {2,26}
+                      atom "(__wb_t2__)" {2,26}
+                        ( "(" {2,26}
+                        expr "f(x)" {1,3}
+                          atom "f" {1,3}
+                            [a-zA-Z_][a-zA-Z0-9_]* "f" {1,3}
+                          __call_args "x" {1,3}
+                            ( "(" {1,3}
+                            atom "x" {1,3}
+                              [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3}
+                            ) ")" {1,3}
+                        ) ")" {2,26}
+                    ) ")" {2,26}
+                  / "/" {2,26}
+                  atom "(__wb_t2__)" {2,26}
+                    ( "(" {2,26}
+                    expr "df(x)" {1,3}
+                      atom "df" {1,3}
+                        [a-zA-Z_][a-zA-Z0-9_]* "df" {1,3}
+                      __call_args "x" {1,3}
+                        ( "(" {1,3}
+                        atom "x" {1,3}
+                          [a-zA-Z_][a-zA-Z0-9_]* "x" {1,3}
+                        ) ")" {1,3}
+                    ) ")" {2,26}
+                ) ")" {2,25}
+            fsub "(__wb_t1__) - (__wb_t2__)" {2,27}
+              atom "(__wb_t1__)" {2,27}
+                ( "(" {2,27}
+                atom "n" {1,3}
+                  [a-zA-Z_][a-zA-Z0-9_]* "n" {1,3}
+                ) ")" {2,27}
+              - "-" {2,27}
+              atom "(__wb_t2__)" {2,27}
+                ( "(" {2,27}
+                atom "1" {1,3}
+                  [0-9]+ "1" {1,3}
+                ) ")" {2,27}
+            ) ")" {1,3}
+  stmt "sq2(x) = x^2 - 2" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "sq2" {1}
+    fun_rhs "(x) = x^2 - 2" {1}
+      ( "(" {1}
+      params "x" {1,13}
+        [a-zA-Z_][a-zA-Z0-9_]* "x" {1,13}
+        params__16 "" {1,13}
+      ) ")" {1}
+      = "=" {1}
+      fsub "(__wb_t1__) - (__wb_t2__)" {2,28}
+        atom "(__wb_t1__)" {2,28}
+          ( "(" {2,28}
+          expr "let __t = __b__ in __body__" {2,29}
+            let "let" {2,29}
+            [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,29}
+            = "=" {2,29}
+            atom "x" {1,13}
+              [a-zA-Z_][a-zA-Z0-9_]* "x" {1,13}
+            in "in" {2,29}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,33}
+              atom "(__wb_t1__)" {2,33}
+                ( "(" {2,33}
+                atom "__t" {2,29}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,29}
+                ) ")" {2,33}
+              * "*" {2,33}
+              atom "(__wb_t2__)" {2,33}
+                ( "(" {2,33}
+                atom "__t" {2,29}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,29}
+                ) ")" {2,33}
+          ) ")" {2,28}
+        - "-" {2,28}
+        atom "(__wb_t2__)" {2,28}
+          ( "(" {2,28}
+          atom "2" {1,13}
+            [0-9]+ "2" {1,13}
+          ) ")" {2,28}
+  stmt "dsq2(x) = 2x" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "dsq2" {1}
+    fun_rhs "(x) = 2x" {1}
+      ( "(" {1}
+      params "x" {1,16}
+        [a-zA-Z_][a-zA-Z0-9_]* "x" {1,16}
+        params__16 "" {1,16}
+      ) ")" {1}
+      = "=" {1}
+      fmul "(__wb_t1__) * (__wb_t2__)" {2,30}
+        atom "(__wb_t1__)" {2,30}
+          ( "(" {2,30}
+          atom "2" {1,16}
+            [0-9]+ "2" {1,16}
+          ) ")" {2,30}
+        * "*" {2,30}
+        atom "(__wb_t2__)" {2,30}
+          ( "(" {2,30}
+          atom "x" {1,16}
+            [a-zA-Z_][a-zA-Z0-9_]* "x" {1,16}
+          ) ")" {2,30}
+  stmt "r = newton(sq2, dsq2, 1.0, 6)" {1}
+    [a-zA-Z_][a-zA-Z0-9_]* "r" {1}
+    = "=" {1}
+    expr "newton((sq2, dsq2, 1.0, 6))" {1}
+      atom "newton" {1}
+        [a-zA-Z_][a-zA-Z0-9_]* "newton" {1}
+      __call_args "(sq2, dsq2, 1.0, 6)" {1}
+        ( "(" {1}
+        atom "sq2" {1}
+          [a-zA-Z_][a-zA-Z0-9_]* "sq2" {1}
+        atom "dsq2" {1}
+          [a-zA-Z_][a-zA-Z0-9_]* "dsq2" {1}
+        atom "1.0" {1}
+          [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {1}
+        atom "6" {1}
+          [0-9]+ "6" {1}
+        ) ")" {1}
+  expr "println((r))" {2,31}
+    atom "println" {2,31}
+      [a-zA-Z_][a-zA-Z0-9_]* "println" {2,31}
+    __call_args "(r)" {2,31}
+      ( "(" {2,31}
+      atom "(r)" {1}
+        ( "(" {1}
+        atom "r" {1}
+          [a-zA-Z_][a-zA-Z0-9_]* "r" {1}
+        ) ")" {1}
+      ) ")" {2,31}
+  fmul "(__wb_t1__) * (__wb_t2__)" {2,32}
+    atom "(__wb_t1__)" {2,32}
+      ( "(" {2,32}
+      atom "r" {1}
+        [a-zA-Z_][a-zA-Z0-9_]* "r" {1}
+      ) ")" {2,32}
+    * "*" {2,32}
+    atom "(__wb_t2__)" {2,32}
+      ( "(" {2,32}
+      atom "r" {1}
+        [a-zA-Z_][a-zA-Z0-9_]* "r" {1}
+      ) ")" {2,32}
+1.414213562373095
+1.9999999999999996
+exit 0

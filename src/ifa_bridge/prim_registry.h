@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -131,7 +132,7 @@ class PrimRegistry {
   bool has(std::string_view name) const;
   const PrimitiveHandler *find(std::string_view name) const;
   void set_phase(std::string_view name, PrimPhase phase) {
-    if (auto it = handlers_.find(std::string(name)); it != handlers_.end()) it->second.phase = phase;
+    if (auto it = handlers_.find(name); it != handlers_.end()) it->second.phase = phase;
   }
   // `name` (a source name, e.g. `equal`) resolves to the registered
   // primitive `target` (the lowering's internal spelling, `wb_eq`).
@@ -140,8 +141,8 @@ class PrimRegistry {
   // registered under `name` (a `.lang`'s `prim equal`) is itself, whatever
   // the workbench's alias of that spelling.
   std::string_view canonical(std::string_view name) const {
-    if (handlers_.count(std::string(name))) return name;
-    auto it = aliases_.find(std::string(name));
+    if (handlers_.contains(name)) return name;
+    auto it = aliases_.find(name);
     return it != aliases_.end() ? std::string_view(it->second) : name;
   }
   // Registers `from`'s handler as `to` instead (Step 15's renames).
@@ -158,7 +159,7 @@ class PrimRegistry {
     retired_[std::move(old)] = std::move(replacement);
   }
   const std::string *renamed_to(std::string_view name) const {
-    auto it = retired_.find(std::string(name));
+    auto it = retired_.find(name);
     return it != retired_.end() ? &it->second : nullptr;
   }
   // `name` is the lowering's internal spelling of `source_name` (`wb_eq` of
@@ -168,7 +169,7 @@ class PrimRegistry {
     internal_[std::move(name)] = std::move(source_name);
   }
   const std::string *internal_source_name(std::string_view name) const {
-    auto it = internal_.find(std::string(name));
+    auto it = internal_.find(name);
     return it != internal_.end() ? &it->second : nullptr;
   }
   // Step 15 M1 `use primitive`: names a language's own code (identifiers
@@ -233,7 +234,7 @@ class PrimRegistry {
     }
     return default_view_.get();
   }
-  const std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> &module_views() const {
+  const std::map<uint32_t, std::shared_ptr<const ModuleView>> &module_views() const {
     return module_views_;
   }
   // An imported module's views, language scopes and language aliases join
@@ -308,7 +309,7 @@ class PrimRegistry {
   // Adds `scopes` to the visibility of constructor `ctor_name` (both copies:
   // the one in its `AdtDef` and the by-name lookup).
   void add_variant_visibility(std::string_view ctor_name, const std::vector<uint32_t> &scopes) {
-    auto it = variant_map_.find(std::string(ctor_name));
+    auto it = variant_map_.find(ctor_name);
     if (it == variant_map_.end() || it->second.visible_in.empty()) return;  // public
     for (uint32_t s : scopes) it->second.add_visible_in(s);
     for (auto &adt : adts_) {
@@ -333,7 +334,7 @@ class PrimRegistry {
     }
   }
   const AdtVariant *find_variant(std::string_view ctor_name) const {
-    auto it = variant_map_.find(std::string(ctor_name));
+    auto it = variant_map_.find(ctor_name);
     return (it != variant_map_.end()) ? &it->second : nullptr;
   }
 
@@ -345,10 +346,23 @@ class PrimRegistry {
   static void set_active(PrimRegistry *reg);
 
  private:
-  std::unordered_map<std::string, PrimitiveHandler> handlers_;
-  std::unordered_map<std::string, std::string> aliases_;
-  std::unordered_map<std::string, std::string> retired_;
-  std::unordered_map<std::string, std::string> internal_;
+  struct SvHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view sv) const noexcept {
+      return std::hash<std::string_view>{}(sv);
+    }
+  };
+  struct SvEq {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
+  };
+  template <typename V>
+  using StrMap = std::unordered_map<std::string, V, SvHash, SvEq>;
+
+  StrMap<PrimitiveHandler> handlers_;
+  StrMap<std::string> aliases_;
+  StrMap<std::string> retired_;
+  StrMap<std::string> internal_;
   std::unordered_map<std::string, std::string> language_aliases_;
   std::vector<std::string> language_prefixes_;
   bool separate_written_ = false;
@@ -357,10 +371,10 @@ class PrimRegistry {
   bool no_collector_ = false;
   std::set<std::string> separate_sites_;
   std::vector<uint32_t> language_scopes_;
-  std::unordered_map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
+  std::map<uint32_t, std::shared_ptr<const ModuleView>> module_views_;
   std::shared_ptr<const ModuleView> default_view_;
   std::vector<AdtDef> adts_;
-  std::unordered_map<std::string, AdtVariant> variant_map_;
+  StrMap<AdtVariant> variant_map_;
 };
 
 // Convenience helpers for writing custom IFA transfer functions.

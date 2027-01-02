@@ -37,14 +37,6 @@ void GrammarDef::add_rule(std::string prod_name, std::string rhs, std::string mo
   p.rules.push_back(RuleDef{.rhs = std::move(rhs), .modifier = std::move(modifier), .core = core});
 }
 
-void GrammarDef::prepend_rule(std::string prod_name, std::string rhs, std::string modifier,
-                              CoreRuleMeta core) {
-  key_valid_ = false;
-  auto &p = find_or_add_production(prod_name);
-  p.rules.insert(p.rules.begin(),
-                 RuleDef{.rhs = std::move(rhs), .modifier = std::move(modifier), .core = core});
-}
-
 void GrammarDef::clear_production(std::string_view prod_name) {
   key_valid_ = false;
   for (auto &p : productions_) {
@@ -104,7 +96,8 @@ std::string GrammarDef::compute_cache_key() const {
           << static_cast<int>(c.args) << ',' << static_cast<int>(c.lhs) << ','
           << static_cast<int>(c.op) << ',' << static_cast<int>(c.inner) << ','
           << static_cast<int>(c.fields) << ',' << static_cast<int>(c.obj) << ','
-          << static_cast<int>(c.field) << (c.is_const ? ",const" : "") << ';';
+          << static_cast<int>(c.field) << (c.is_const ? ",const" : "")
+          << (c.exclusive ? ",excl" : "") << ';';
     }
   }
   if (!reserved_.empty()) {
@@ -114,11 +107,8 @@ std::string GrammarDef::compute_cache_key() const {
   return oss.str();
 }
 
-uint64_t GrammarDef::content_hash() const { return fnv1a_64(cache_key()); }
-
 void GrammarDef::set_last_rule_refs(std::string_view prod_name, std::vector<NontermRef> refs,
                                     NontermRef origin) {
-  key_valid_ = false;
   for (auto &p : productions_) {
     if (p.name == prod_name && !p.rules.empty()) {
       p.rules.back().refs = std::move(refs);

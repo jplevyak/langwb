@@ -62,25 +62,25 @@ class CollectingSink : public Sink {
   std::vector<Diagnostic> diags;
 };
 
-class DiscardingSink : public Sink {
- public:
-  void emit(Diagnostic) override {}
-};
-
 // The sink diagnostics go to: the innermost `ScopedSink`, else a process-wide
 // `StderrSink`.
 Sink &current_sink();
 
-// Installs `sink` as the current sink for its lifetime (nests).
+// Installs `sink` as the current sink for its lifetime (nests). When
+// `isolate_error_count` is true (speculative probes whose errors may be
+// discarded), restores `error_count()` on exit so discarded errors do not
+// mislead outer callers checking `error_count()`.
 class ScopedSink {
  public:
-  explicit ScopedSink(Sink &sink);
+  explicit ScopedSink(Sink &sink, bool isolate_error_count = false);
   ~ScopedSink();
   ScopedSink(const ScopedSink &) = delete;
   ScopedSink &operator=(const ScopedSink &) = delete;
 
  private:
   Sink *prev_;
+  bool isolate_errors_;
+  std::size_t saved_errors_;
 };
 
 void emit(Diagnostic d);

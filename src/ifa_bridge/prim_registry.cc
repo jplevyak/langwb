@@ -108,12 +108,10 @@ void PrimRegistry::register_prim(std::string name, PrimitiveHandler handler) {
   handlers_[std::move(name)] = std::move(handler);
 }
 
-bool PrimRegistry::has(std::string_view name) const {
-  return handlers_.find(std::string(name)) != handlers_.end();
-}
+bool PrimRegistry::has(std::string_view name) const { return handlers_.contains(name); }
 
 const PrimitiveHandler *PrimRegistry::find(std::string_view name) const {
-  auto it = handlers_.find(std::string(name));
+  auto it = handlers_.find(name);
   return it != handlers_.end() ? &it->second : nullptr;
 }
 
@@ -169,7 +167,7 @@ void prim_emit_result(PNode *pn, EntrySet *es, AType *t, int res_index) {
 bool try_get_const_i64(AVar *av, int64_t *out) {
   if (!av || !av->out || av->out->n != 1 || !out) return false;
   CreationSet *cs = av->out->v[0];
-  if (!cs || !cs->sym || !cs->sym->is_constant) return false;
+  if (!cs || !cs->sym || !cs->sym->is_constant || cs->sym->type == sym_bool) return false;
   if (cs->sym->imm.const_kind == IF1_NUM_KIND_INT) {
     *out = cs->sym->imm.v_int64;
     return true;

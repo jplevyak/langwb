@@ -31,18 +31,20 @@ static int g_wb_stdout_dirty = 0;
 
 void _CG_wb_set_emit_sink(WbEmitSinkFn fn) { g_wb_emit_sink = fn; }
 
-int _CG_wb_consume_stdout_dirty(void) {
-  int d = g_wb_stdout_dirty;
-  g_wb_stdout_dirty = 0;
-  return d;
-}
-
-// Note: _CG_wb_print_begin/_end save and restore g_wb_emit_sink via a single
-// slot, assuming value printers do not recursively invoke print().
 // Step 18 W7: one print at a time (threads print whole values); recursive,
-// so a printer that prints still works. Released by `_CG_wb_print_end`.
-static pthread_mutex_t wb_print_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+// so a printer that prints still works (each call saves the prior emit sink
+// on its caller's stack). Released by `_CG_wb_print_end`.
+static pthread_mutex_t wb_print_lock;
+static pthread_once_t wb_print_lock_once = PTHREAD_ONCE_INIT;
+static void wb_print_lock_init(void) {
+  pthread_mutexattr_t attr;
+  pthread_mutexattr_init(&attr);
+  pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&wb_print_lock, &attr);
+  pthread_mutexattr_destroy(&attr);
+}
 void *_CG_wb_print_begin(void) {
+  pthread_once(&wb_print_lock_once, wb_print_lock_init);
   pthread_mutex_lock(&wb_print_lock);
   void *saved = (void *)(uintptr_t)g_wb_emit_sink;
   g_wb_emit_sink = NULL;
@@ -138,11 +140,13 @@ static void wb_table_free(void *p) {
 // so `_CG_wb_free` frees only a block's start (not a constant, a global or
 // a stack object) and the stats know each block's kind. Kept with the
 // collector too while counting (`LANGWB_ALLOC_STATS=1`).
+typedef int64_t (*wb_drop_fn)(void *);
 typedef struct {
   void *p;  // 0 empty, 1 removed
   uint32_t size;
   uint32_t kind;
-  uint64_t extra;  // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
+  uint64_t extra;      // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
+  wb_drop_fn drop_fn;  // optional per-object destructor (Phase 4)
 } wb_block;
 // The table is in parts, each with its own lock, by the block's address: tasks
 // on threads rarely wait for each other's (with one lock, four that only made
@@ -217,6 +221,7 @@ static wb_block *wb_blocks_add_held(wb_part *t, void *p, size_t size, int kind) 
   b->size = (uint32_t)size;
   b->kind = (uint32_t)kind;
   b->extra = 0;
+  b->drop_fn = NULL;
   return b;
 }
 static void wb_blocks_add(void *p, size_t size, int kind) {
@@ -336,7 +341,7 @@ static void wb_alloc_stats(void) {
     fprintf(stderr, "alloc %-7s blocks=%llu bytes=%llu freed=%llu (%llu blocks) not_freed=%llu\n", wb_kind_names[k],
             (unsigned long long)wb_kind_n[k], (unsigned long long)wb_kind_bytes[k],
             (unsigned long long)wb_kind_freed[k], (unsigned long long)wb_kind_freed_n[k],
-            (unsigned long long)(wb_kind_bytes[k] - wb_kind_freed[k]));
+            (unsigned long long)(wb_kind_bytes[k] > wb_kind_freed[k] ? wb_kind_bytes[k] - wb_kind_freed[k] : 0));
   }
   if (wb_freed_twice) fprintf(stderr, "alloc error   freed_twice=%llu\n", (unsigned long long)wb_freed_twice);
 }
@@ -573,39 +578,6 @@ void _CG_wb_emit_list(int64_t xs) {
   wb_emit_bytes("]", 1);
 }
 
-// --- I/O primitives (always write to stdout) ---------------------------------
-
-int64_t _CG_wb_print_i64(int64_t v, int64_t nl) {
-  printf("%lld", (long long)v);
-  if (nl) putchar('\n');
-  fflush(stdout);
-  return 0;
-}
-
-int64_t _CG_wb_print_bool(int8_t v, int64_t nl) {
-  fputs(v ? "true" : "false", stdout);
-  if (nl) putchar('\n');
-  fflush(stdout);
-  return 0;
-}
-
-int64_t _CG_wb_print_str(const char *s, int64_t nl) {
-  if (s) fputs(s, stdout);
-  if (nl) putchar('\n');
-  fflush(stdout);
-  return 0;
-}
-
-int64_t _CG_wb_print_list(int64_t xs, int64_t nl) {
-  WbEmitSinkFn saved = g_wb_emit_sink;
-  g_wb_emit_sink = NULL;
-  _CG_wb_emit_list(xs);
-  g_wb_emit_sink = saved;
-  if (nl) putchar('\n');
-  fflush(stdout);
-  return 0;
-}
-
 // --- String primitives (GC-allocated) ----------------------------------------
 
 const char *_CG_wb_str_concat(const char *a, const char *b) {
@@ -655,6 +627,51 @@ int64_t _CG_wb_str_to_int(const char *s) {
   return (int64_t)strtoll(s, NULL, 10);
 }
 
+int64_t _CG_wb_str_index(const char *s, const char *needle, int64_t start) {
+  if (!s || !needle) return -1;
+  size_t slen = strlen(s);
+  if (start < 0) start = 0;
+  if ((size_t)start > slen) return -1;
+  size_t nlen = strlen(needle);
+  if (nlen == 0) return start;
+  const char *found = strstr(s + start, needle);
+  return found ? (int64_t)(found - s) : -1;
+}
+
+int64_t _CG_wb_str_split(const char *s, const char *sep) {
+  if (!s || !*s) return 0;
+  size_t slen = strlen(s);
+  size_t sep_len = sep ? strlen(sep) : 0;
+  if (sep_len == 0) {
+    char *copy = (char *)wb_alloc_atomic(slen + 1, WB_KIND_STRING);
+    memcpy(copy, s, slen + 1);
+    return _CG_wb_cons_tagged(WB_TAG_STR, (int64_t)(uintptr_t)copy, 0);
+  }
+  WbCons *head = NULL;
+  WbCons *tail = NULL;
+  const char *cur = s;
+  for (;;) {
+    const char *hit = strstr(cur, sep);
+    size_t part_len = hit ? (size_t)(hit - cur) : strlen(cur);
+    char *part = (char *)wb_alloc_atomic(part_len + 1, WB_KIND_STRING);
+    if (part_len > 0) memcpy(part, cur, part_len);
+    part[part_len] = '\0';
+    WbCons *cell = (WbCons *)wb_alloc(sizeof(WbCons), WB_KIND_CONS);
+    cell->elem_tag = WB_TAG_STR;
+    cell->head = (int64_t)(uintptr_t)part;
+    cell->tail = NULL;
+    if (!head) {
+      head = tail = cell;
+    } else {
+      tail->tail = cell;
+      tail = cell;
+    }
+    if (!hit) break;
+    cur = hit + sep_len;
+  }
+  return (int64_t)(uintptr_t)head;
+}
+
 /* A C function with `bool` in its signature, for the tests of `prim`
  * signatures with `bool` (Step 14 C2): no standard C function has one. */
 bool _CG_wb_test_bool_not(bool b) { return !b; }
@@ -673,40 +690,54 @@ typedef struct {
 } wb_obj_slot;
 static wb_obj_slot *wb_obj_slots;
 static int64_t wb_obj_cap, wb_obj_used;
+static pthread_mutex_t wb_obj_lock = PTHREAD_MUTEX_INITIALIZER;
+static inline void wb_obj_take(void) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_lock(&wb_obj_lock);
+}
+static inline void wb_obj_give(void) {
+  if (__atomic_load_n(&wb_threaded, __ATOMIC_ACQUIRE)) pthread_mutex_unlock(&wb_obj_lock);
+}
 
-static int64_t wb_obj_index(intptr_t key) {
+static int64_t wb_obj_index_in(wb_obj_slot *slots, int64_t cap, intptr_t key) {
   uint64_t h = (uint64_t)key * 0x9E3779B97F4A7C15ull;
-  int64_t i = (int64_t)(h >> 20) & (wb_obj_cap - 1);
-  while (wb_obj_slots[i].key && wb_obj_slots[i].key != key) i = (i + 1) & (wb_obj_cap - 1);
+  int64_t i = (int64_t)(h >> 20) & (cap - 1);
+  while (slots[i].key && slots[i].key != key) i = (i + 1) & (cap - 1);
   return i;
 }
 
 static void wb_obj_grow(void) {
   wb_obj_slot *old = wb_obj_slots;
   int64_t old_cap = wb_obj_cap;
-  wb_obj_cap = old_cap ? old_cap * 2 : 1024;
-  wb_obj_slots = (wb_obj_slot *)wb_table_alloc(sizeof(wb_obj_slot) * (size_t)wb_obj_cap);
+  int64_t new_cap = old_cap ? old_cap * 2 : 1024;
+  wb_obj_slot *slots = (wb_obj_slot *)wb_table_alloc(sizeof(wb_obj_slot) * (size_t)new_cap);
   for (int64_t i = 0; i < old_cap; ++i) {
-    if (old[i].key) wb_obj_slots[wb_obj_index(old[i].key)] = old[i];
+    if (old[i].key) slots[wb_obj_index_in(slots, new_cap, old[i].key)] = old[i];
   }
+  wb_obj_slots = slots;
+  __atomic_store_n(&wb_obj_cap, new_cap, __ATOMIC_RELEASE);
   wb_table_free(old);
 }
 
 int64_t _CG_wb_object_state(void *o) {
-  if (!o || !wb_obj_cap) return 0;
-  return wb_obj_slots[wb_obj_index((intptr_t)o)].val;
+  if (!o || !__atomic_load_n(&wb_obj_cap, __ATOMIC_ACQUIRE)) return 0;
+  wb_obj_take();
+  int64_t v = wb_obj_cap ? wb_obj_slots[wb_obj_index_in(wb_obj_slots, wb_obj_cap, (intptr_t)o)].val : 0;
+  wb_obj_give();
+  return v;
 }
 
 int64_t _CG_wb_set_object_state(void *o, int64_t v) {
   if (!o) return 0;
+  wb_obj_take();
   if ((wb_obj_used + 1) * 2 > wb_obj_cap) wb_obj_grow();
-  int64_t i = wb_obj_index((intptr_t)o);
+  int64_t i = wb_obj_index_in(wb_obj_slots, wb_obj_cap, (intptr_t)o);
   int64_t old = wb_obj_slots[i].val;
   if (!wb_obj_slots[i].key) {
     wb_obj_slots[i].key = (intptr_t)o;
     ++wb_obj_used;
   }
   wb_obj_slots[i].val = v;
+  wb_obj_give();
   return old;
 }
 
@@ -721,10 +752,14 @@ int64_t _CG_wb_set_object_state(void *o, int64_t v) {
 // Without the collector every heap block is in the table; with it, a
 // block gets an entry when it is first retained.
 static int wb_is_heap(void *p) {
-  if (WB_NC) return 0;  // (no collector: the table knows every block)
+  if (WB_NC) {
+    (void)p;
+    return 0;  // (no collector: the table knows every block)
+  }
 #ifndef WB_NO_COLLECTOR
   return GC_base(p) == p;
 #else
+  (void)p;
   return 0;
 #endif
 }
@@ -752,9 +787,11 @@ int64_t _CG_wb_release(void *p) {
   wb_part *t = wb_part_of(p);
   wb_part_take(t);
   wb_block *b = wb_block_in(t, p);
+  int global = b && b->kind == WB_KIND_GLOBAL;
   int found = b != NULL, held = b && b->extra;
-  if (held) --b->extra;
+  if (!global && held) --b->extra;
   wb_part_give(t);
+  if (global) return 0;
   return held ? 0 : found || wb_is_heap(p);
 }
 
@@ -762,15 +799,62 @@ int64_t _CG_wb_free(void *o);
 // Releases a value that holds nothing (a string), freeing it if last.
 int64_t _CG_wb_unref(void *p) { return _CG_wb_release(p) ? _CG_wb_free(p) : 0; }
 
+// Phase 4: uniform runtime drop-function slot on tracked heap objects (works in
+// both `no collector;` and GC modes). Always returns 0 so `object_set_drop_fn`
+// can use an opaque runtime branch to drive IFA analysis of `fn(o)`.
+int64_t _CG_wb_set_drop_fn(void *o, void *fn) {
+  if (!o) return 0;
+  wb_part *t = wb_part_of(o);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, o);
+#ifndef WB_NO_COLLECTOR
+  if (!b && wb_is_heap(o)) b = wb_blocks_add_held(t, o, GC_size(o), 0);
+#endif
+  if (b && b->kind != WB_KIND_GLOBAL) b->drop_fn = (wb_drop_fn)fn;
+  wb_part_give(t);
+  return 0;
+}
+
+// Releases one holder of `o`; when it was the last holder, invokes its attached
+// drop function (if any) once outside the shard lock and frees `o`.
+int64_t _CG_wb_drop_with_fn(void *o) {
+  if (!o) return 0;
+  wb_part *t = wb_part_of(o);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, o);
+  int global = b && b->kind == WB_KIND_GLOBAL;
+  if (global) {
+    wb_part_give(t);
+    return 0;
+  }
+  if (b && b->extra > 0) {
+    --b->extra;
+    wb_part_give(t);
+    return 0;
+  }
+  wb_drop_fn fn = b ? b->drop_fn : NULL;
+  if (b) b->drop_fn = NULL;
+  int should_free = (b != NULL) || wb_is_heap(o);
+  wb_part_give(t);
+  if (fn) fn(o);
+  if (should_free) _CG_wb_free(o);
+  return should_free ? 1 : 0;
+}
+
+static int wb_acc_has(void *o);
+static void wb_mutex_forget(void *o);
+
 #ifndef WB_NO_COLLECTOR
 static int64_t wb_tasks;  // threads made and not joined yet
 enum { WB_LEAVE_MAX = 128 };
 #endif
 int64_t _CG_wb_free(void *o) {
-  static int scribble = -1;
+  static int scribble_flag = -1;
+  int scribble = __atomic_load_n(&scribble_flag, __ATOMIC_ACQUIRE);
   if (scribble < 0) {
     const char *e = getenv("LANGWB_FREE_SCRIBBLE");
     scribble = e && e[0] == '1';
+    __atomic_store_n(&scribble_flag, scribble, __ATOMIC_RELEASE);
   }
   if (!o) return 0;
   int kind = 0;
@@ -807,10 +891,11 @@ int64_t _CG_wb_free(void *o) {
     __atomic_fetch_add(&wb_kind_freed_n[kind], 1, __ATOMIC_RELAXED);
   }
   if (scribble) memset(o, 0xdb, size);
-  // (A block a language's oracle keeps a state for stays allocated, in
-  // quarantine: its address is never reused, so the state stays its own,
-  // and a use after its drop finds it. Step 19 M5.)
-  if (_CG_wb_object_state(o) != 0) return 1;
+  // (A block a language's oracle keeps a state or race-oracle access history
+  // for stays allocated, in quarantine: its address is never reused, so the
+  // state/history stays its own, and a use after its drop finds it. Step 19 M5.)
+  if (_CG_wb_object_state(o) != 0 || wb_acc_has(o)) return 1;
+  wb_mutex_forget(o);
   if (WB_NC) {
     free(o);
   } else {
@@ -819,7 +904,7 @@ int64_t _CG_wb_free(void *o) {
     // wait for: they leave a small block for it to find. Cleared, so that
     // nothing is kept by one a stale word on a stack points at. Larger ones
     // cost more collections than the lock does.)
-    if (size <= WB_LEAVE_MAX && __atomic_load_n(&wb_tasks, __ATOMIC_RELAXED) > 1) memset(o, 0, size);
+    if (!scribble && size <= WB_LEAVE_MAX && __atomic_load_n(&wb_tasks, __ATOMIC_RELAXED) > 1) memset(o, 0, size);
     else GC_FREE(o);
 #endif
   }
@@ -895,6 +980,10 @@ static int64_t wb_acc_index(intptr_t key) {
   int64_t i = (int64_t)(h >> 20) & (wb_acc_cap - 1);
   while (wb_acc_slots[i].key && wb_acc_slots[i].key != key) i = (i + 1) & (wb_acc_cap - 1);
   return i;
+}
+static int wb_acc_has(void *o) {
+  if (!o || !wb_acc_cap) return 0;
+  return wb_acc_slots[wb_acc_index((intptr_t)o)].key == (intptr_t)o;
 }
 static void wb_acc_grow(void) {
   wb_acc_slot *old = wb_acc_slots;
@@ -1053,7 +1142,14 @@ int64_t _CG_wb_order_lock(void *o) {
   return r;
 }
 int64_t _CG_wb_order_unlock(void *o) {
-  if (o && wb_held_n > 0 && wb_held[wb_held_n - 1] == o) --wb_held_n;
+  if (!o) return 0;
+  for (int64_t h = wb_held_n - 1; h >= 0; --h) {
+    if (wb_held[h] == o) {
+      for (int64_t j = h; j + 1 < wb_held_n; ++j) wb_held[j] = wb_held[j + 1];
+      --wb_held_n;
+      break;
+    }
+  }
   return 0;
 }
 
@@ -1148,39 +1244,69 @@ int64_t _CG_wb_join(int64_t h) {
 }
 
 typedef struct {
-  intptr_t key;
+  intptr_t key;  // 0 empty, 1 removed
   pthread_mutex_t *m;
 } wb_mutex_slot;
+#define WB_MUTEX_REMOVED ((intptr_t)1)
 static wb_mutex_slot *wb_mutex_slots;
 static int64_t wb_mutex_cap, wb_mutex_used;
 static pthread_mutex_t wb_mutex_table_lock = PTHREAD_MUTEX_INITIALIZER;
-static int64_t wb_mutex_index(intptr_t key) {
+static int64_t wb_mutex_index_in(wb_mutex_slot *slots, int64_t cap, intptr_t key) {
   uint64_t h = (uint64_t)key * 0x9E3779B97F4A7C15ull;
-  int64_t i = (int64_t)(h >> 20) & (wb_mutex_cap - 1);
-  while (wb_mutex_slots[i].key && wb_mutex_slots[i].key != key) i = (i + 1) & (wb_mutex_cap - 1);
-  return i;
+  int64_t i = (int64_t)(h >> 20) & (cap - 1);
+  int64_t tomb = -1;
+  while (slots[i].key && slots[i].key != key) {
+    if (slots[i].key == WB_MUTEX_REMOVED && tomb < 0) tomb = i;
+    i = (i + 1) & (cap - 1);
+  }
+  return slots[i].key == key || tomb < 0 ? i : tomb;
 }
 static pthread_mutex_t *wb_mutex_of(void *o) {
   pthread_mutex_lock(&wb_mutex_table_lock);
   if ((wb_mutex_used + 1) * 2 > wb_mutex_cap) {
     wb_mutex_slot *old = wb_mutex_slots;
-    int64_t old_cap = wb_mutex_cap;
-    wb_mutex_cap = old_cap ? old_cap * 2 : 64;
-    wb_mutex_slots = (wb_mutex_slot *)wb_table_alloc(sizeof(wb_mutex_slot) * (size_t)wb_mutex_cap);
+    int64_t old_cap = wb_mutex_cap, live = 0, new_cap = 64;
     for (int64_t i = 0; i < old_cap; ++i)
-      if (old[i].key) wb_mutex_slots[wb_mutex_index(old[i].key)] = old[i];
+      if (old[i].key && old[i].key != WB_MUTEX_REMOVED) ++live;
+    while (new_cap < (live + 1) * 4) new_cap *= 2;
+    wb_mutex_slot *slots = (wb_mutex_slot *)wb_table_alloc(sizeof(wb_mutex_slot) * (size_t)new_cap);
+    wb_mutex_used = 0;
+    for (int64_t i = 0; i < old_cap; ++i) {
+      if (old[i].key && old[i].key != WB_MUTEX_REMOVED) {
+        slots[wb_mutex_index_in(slots, new_cap, old[i].key)] = old[i];
+        ++wb_mutex_used;
+      }
+    }
+    wb_mutex_slots = slots;
+    __atomic_store_n(&wb_mutex_cap, new_cap, __ATOMIC_RELEASE);
     wb_table_free(old);
   }
-  wb_mutex_slot *s = &wb_mutex_slots[wb_mutex_index((intptr_t)o)];
-  if (!s->key) {
+  wb_mutex_slot *s = &wb_mutex_slots[wb_mutex_index_in(wb_mutex_slots, wb_mutex_cap, (intptr_t)o)];
+  if (!s->key || s->key == WB_MUTEX_REMOVED) {
+    if (!s->key) ++wb_mutex_used;
     s->key = (intptr_t)o;
     s->m = (pthread_mutex_t *)malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(s->m, NULL);
-    ++wb_mutex_used;
   }
   pthread_mutex_t *m = s->m;
   pthread_mutex_unlock(&wb_mutex_table_lock);
   return m;
+}
+static void wb_mutex_forget(void *o) {
+  if (!o || !__atomic_load_n(&wb_mutex_cap, __ATOMIC_ACQUIRE)) return;
+  pthread_mutex_lock(&wb_mutex_table_lock);
+  int64_t i = wb_mutex_index_in(wb_mutex_slots, wb_mutex_cap, (intptr_t)o);
+  pthread_mutex_t *m = NULL;
+  if (wb_mutex_slots[i].key == (intptr_t)o) {
+    m = wb_mutex_slots[i].m;
+    wb_mutex_slots[i].key = WB_MUTEX_REMOVED;
+    wb_mutex_slots[i].m = NULL;
+  }
+  pthread_mutex_unlock(&wb_mutex_table_lock);
+  if (m) {
+    pthread_mutex_destroy(m);
+    free(m);
+  }
 }
 int64_t _CG_wb_mutex_lock(void *o) {
   if (o) pthread_mutex_lock(wb_mutex_of(o));
@@ -1192,9 +1318,12 @@ int64_t _CG_wb_mutex_unlock(void *o) {
 }
 
 int64_t _CG_wb_count_object_states(int64_t v) {
+  if (!__atomic_load_n(&wb_obj_cap, __ATOMIC_ACQUIRE)) return 0;
+  wb_obj_take();
   int64_t n = 0;
   for (int64_t i = 0; i < wb_obj_cap; ++i) {
     if (wb_obj_slots[i].key && wb_obj_slots[i].val == v) ++n;
   }
+  wb_obj_give();
   return n;
 }

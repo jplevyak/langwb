@@ -17,6 +17,7 @@ LANGWB="${1:-./langwb}"
 GOLDEN="tests/golden"
 TMP="$(mktemp -d)"
 export LANGWB_GRAMMAR_CACHE="$TMP/grammars"  # not ~/.cache (FC-38)
+export LANGWB_META_CACHE="$TMP/meta"         # isolate Phase-1 meta cache too
 trap 'rm -rf "$TMP"' EXIT
 
 produce() {  # <name> <command...>: stdout, stderr and the exit status
@@ -26,7 +27,9 @@ produce() {  # <name> <command...>: stdout, stderr and the exit status
 }
 
 mkdir -p "$TMP/recorded" "$TMP/sqlite" "$TMP/db"
-for f in examples/minilang/*.ml examples/mlite/*.mlite; do
+for f in examples/minilang/*.ml examples/mlite/*.mlite \
+         examples/calc/newton.calc examples/calc/kinematics.calc \
+         examples/own/files.own examples/own/counter.own; do
   n="$(basename "$f")"
   produce "$n.dump" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs
   LANGWB_RECORD_TRACE="$TMP/$n.trace" "$LANGWB" "$f" --dump-cst --dump-expanded --dump-attrs \
@@ -36,7 +39,8 @@ for f in examples/minilang/*.ml examples/mlite/*.mlite; do
     </dev/null >"$TMP/sqlite/$n.dump" 2>&1
   echo "exit $?" >>"$TMP/sqlite/$n.dump"
 done
-for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite; do
+for f in examples/minilang/hello.ml examples/mlite/aot_cli.mlite \
+         examples/calc/newton.calc examples/own/files.own; do
   "$LANGWB" build "$f" --emit-llvm -o "$TMP/$(basename "$f").ll" </dev/null >/dev/null 2>&1 ||
     echo "build failed" >"$TMP/$(basename "$f").ll"
   # The host's target triple and data layout are not part of what is pinned.

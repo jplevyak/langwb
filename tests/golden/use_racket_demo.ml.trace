@@ -1,6 +1,6 @@
 begin
 module 0 examples/minilang/use_racket_demo.ml lang=racket_demo scope=1 source_bytes=588
-module 1 examples/langs/racket_demo.lang lang=- scope=0 source_bytes=1568
+module 1 examples/langs/racket_demo.lang lang=- scope=0 source_bytes=1573
   form 1 decl 8:0 grammar=1 "grammar expr += when_expr;"
   form 1 decl 9:0 grammar=1 "grammar when_expr : 'when' expr 'do' exp..."
   form 1 decl 12:0 "for_syntax wrap_add1 => fn(h) => ..."

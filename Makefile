@@ -8,7 +8,7 @@ CXX      ?= clang++
 CC       ?= clang
 AR       ?= llvm-ar
 
-OS_TYPE = $(shell uname -s | awk '{ split($$1,a,"_"); printf("%s", a[1]); }')
+OS_TYPE := $(shell uname -s | awk '{ split($$1,a,"_"); printf("%s", a[1]); }')
 
 # Subtree directories ---------------------------------------------------------
 
@@ -56,10 +56,13 @@ ifneq ($(OS_TYPE),Darwin)
 endif
 
 ifeq ($(USE_LLVM),1)
-  LLVM_CONFIG      ?= $(shell command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config)
-  LLVM_INCLUDE_DIR  = $(shell $(LLVM_CONFIG) --includedir)
-  LLVM_LIBDIR       = $(shell $(LLVM_CONFIG) --libdir)
-  LLVM_LIBS         = $(shell $(LLVM_CONFIG) --libs core irreader executionengine orcjit mcjit native target CodeGen AsmPrinter AsmParser passes linker ipo)
+  ifeq ($(origin LLVM_CONFIG),undefined)
+    LLVM_CONFIG := $(shell command -v llvm-config 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/llvm-config)
+  endif
+  LLVM_INCLUDE_DIR := $(shell $(LLVM_CONFIG) --includedir)
+  LLVM_LIBDIR      := $(shell $(LLVM_CONFIG) --libdir)
+  LLVM_LIBS        := $(shell $(LLVM_CONFIG) --libs core irreader executionengine orcjit mcjit native target CodeGen AsmPrinter AsmParser passes linker ipo)
+  LLVM_BINDIR      := $(shell $(LLVM_CONFIG) --bindir)
   CXXFLAGS         += -I$(LLVM_INCLUDE_DIR) -DUSE_LLVM=1 -fno-exceptions -funwind-tables \
                       -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS \
                       -D__STDC_LIMIT_MACROS
@@ -67,7 +70,7 @@ ifeq ($(USE_LLVM),1)
   LIBS             += -L$(LLVM_LIBDIR) $(LLVM_LIBS)
   # `langwb build` compiles the .ll this LLVM prints, so it needs the clang
   # of the same LLVM: an older one (e.g. Xcode's) may not parse it.
-  CXXFLAGS         += -DLANGWB_CLANG="\"$(shell $(LLVM_CONFIG) --bindir)/clang\""
+  CXXFLAGS         += -DLANGWB_CLANG="\"$(LLVM_BINDIR)/clang\""
 endif
 
 # Sources ---------------------------------------------------------------------
@@ -80,6 +83,11 @@ SRCS = src/diag/diagnostic.cc \
        src/macro/expander.cc \
        src/ifa_bridge/prim_registry.cc \
        src/ifa_bridge/meta_abi.cc \
+       src/ifa_bridge/resolve.cc \
+       src/ifa_bridge/lower.cc \
+       src/ifa_bridge/post_analyses.cc \
+       src/ifa_bridge/attrs_extract.cc \
+       src/ifa_bridge/emit_print.cc \
        src/ifa_bridge/bridge.cc \
        src/workbench/compilation.cc \
        src/workbench/sqlite_recorder.cc \
@@ -104,6 +112,8 @@ RT_OBJ = src/runtime/langwb_rt.o
 # Step 19: the runtime for a language with no collector (no libgc).
 RT_NC_LIB = liblangwb_rt_nc.a
 RT_NC_OBJ = src/runtime/langwb_rt_nc.o
+RT_CFLAGS := -O2 -Wall -MMD -MP $(if $(filter 1,$(DEBUG)),-g) $(addprefix -I,$(EXTRA_INC_DIRS))
+DEPS += $(RT_OBJ:%.o=%.d) $(RT_NC_OBJ:%.o=%.d)
 
 # Targets ---------------------------------------------------------------------
 
@@ -144,18 +154,18 @@ $(IFA_LIB): FORCE | $(DPARSER_LIBS)
 	$(MAKE) -C $(IFA_DIR) DEBUG=$(DEBUG) OPTIMIZE=$(OPTIMIZE) libifa_gc.a
 
 $(RT_OBJ): src/runtime/langwb_rt.c
-	$(CC) -O2 -Wall $(addprefix -I,$(EXTRA_INC_DIRS)) -c $< -o $@
+	$(CC) $(RT_CFLAGS) -c $< -o $@
 
 $(RT_LIB): $(RT_OBJ)
 	$(AR) rcs $@ $<
 
 $(RT_NC_OBJ): src/runtime/langwb_rt.c
-	$(CC) -O2 -Wall -DWB_NO_COLLECTOR $(addprefix -I,$(EXTRA_INC_DIRS)) -c $< -o $@
+	$(CC) $(RT_CFLAGS) -DWB_NO_COLLECTOR -c $< -o $@
 
 $(RT_NC_LIB): $(RT_NC_OBJ)
 	$(AR) rcs $@ $<
 
-$(TARGET): $(OBJS) $(RT_OBJ) $(IFA_LIB) $(DPARSER_LIBS) $(RT_LIB)
+$(TARGET): $(OBJS) $(RT_OBJ) $(IFA_LIB) $(DPARSER_LIBS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(RT_OBJ) $(LIBS)
 
 %.o: %.cc

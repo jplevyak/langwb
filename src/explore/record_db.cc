@@ -1,6 +1,7 @@
 #include "explore/record_db.h"
 
 #include <charconv>
+#include <cmath>
 #include <sqlite3.h>
 
 #include <filesystem>
@@ -62,8 +63,17 @@ bool RecordDb::create(const std::string &path, std::string *err) {
 bool RecordDb::finish(std::string *err) { return exec("COMMIT", err); }
 
 bool RecordDb::open_read_only(const std::string &path, std::string *err) {
+  if (db_) {
+    sqlite3_close(db_);
+    db_ = nullptr;
+  }
   if (sqlite3_open_v2(path.c_str(), &db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
-    return fail(err, "cannot open record");
+    bool ok = fail(err, "cannot open record");
+    if (db_) {
+      sqlite3_close(db_);
+      db_ = nullptr;
+    }
+    return ok;
   }
   // sqlite3_open_v2 opens lazily: read the schema so a file that is not a
   // database fails here ("file is not a database"), not on the first page.
@@ -71,6 +81,26 @@ bool RecordDb::open_read_only(const std::string &path, std::string *err) {
     if (err) *err = "cannot open record '" + path + "': " + *err;
     return false;
   }
+  // Lock `PRAGMA query_only=1` via an authorizer so `--query` cannot flip
+  // `PRAGMA query_only=0` or `ATTACH` a new file to create/write databases,
+  // while still allowing read-only `ATTACH` of an existing record (e.g. to
+  // diff two compilation records) and letting `query_only=1` reject writes
+  // with SQLite's standard readonly error.
+#ifdef SQLITE_DBCONFIG_DEFENSIVE
+  sqlite3_db_config(db_, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
+#endif
+  sqlite3_set_authorizer(
+      db_,
+      [](void *, int action, const char *arg1, const char *, const char *, const char *) -> int {
+        if (action == SQLITE_PRAGMA) return SQLITE_DENY;
+        if (action == SQLITE_ATTACH) {
+          if (!arg1 || !*arg1) return SQLITE_DENY;
+          std::error_code ec;
+          return std::filesystem::is_regular_file(arg1, ec) && !ec ? SQLITE_OK : SQLITE_DENY;
+        }
+        return SQLITE_OK;
+      },
+      nullptr);
   return true;
 }
 
@@ -136,8 +166,6 @@ RecordDb::Stmt RecordDb::prepare(const char *sql) {
   }
   return s;
 }
-
-int64_t RecordDb::last_insert_id() const { return sqlite3_last_insert_rowid(db_); }
 
 void RecordDb::set_meta(std::string_view key, std::string_view value) {
   meta_.bind(1, key).bind(2, value).run();
@@ -236,8 +264,10 @@ std::string RecordDb::Row::json(int i) const {
     case SQLITE_FLOAT: {
       // The shortest text that reads back as the same double: a float64
       // constant (`attr.constant`) keeps every digit (Step 16, M0).
+      double v = real(i);
+      if (!std::isfinite(v)) return "null";
       char buf[32];
-      auto [end, ec] = std::to_chars(buf, buf + sizeof buf, real(i));
+      auto [end, ec] = std::to_chars(buf, buf + sizeof buf, v);
       return ec == std::errc() ? std::string(buf, end) : std::string("null");
     }
     default: return "\"" + json_escape(text(i)) + "\"";

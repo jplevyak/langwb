@@ -59,7 +59,6 @@ class RecordDb {
     sqlite3_stmt *st_ = nullptr;
   };
   Stmt prepare(const char *sql);
-  int64_t last_insert_id() const;
 
   // Neutral rows.
   void set_meta(std::string_view key, std::string_view value);

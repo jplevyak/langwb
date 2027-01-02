@@ -129,39 +129,21 @@ bool last_program_no_collector();
 bool compile_to_llvm_ir(const langwb::syntax::SyntaxObj *root, const std::string &out_ll_path,
                         PrimRegistry *prims = nullptr);
 
-// In-process (non-forking) LLJIT execution for Phase-1 guest macros and
-// transfer functions that call `_CG_*` host Meta-ABI primitives directly.
-bool compile_and_run_in_process_i64(const langwb::syntax::SyntaxObj *root, int64_t *out_result,
-                                    PrimRegistry *prims = nullptr,
-                                    CompileInfo *out_info = nullptr);
-
 // Called, if set, with true as a meta module is about to be compiled (not loaded from
 // the cache), and with false when it has been: the language server's time limit waits.
 extern void (*on_meta_module_compile)(bool);
 
-// Pre-compiles `root` through IFA + LLVM LLJIT into a persistent native handle
-// (calling ifa_reset() before returning) so it can be invoked repeatedly inside
-// FA::analyze without re-entering IFA.
+// In-process `compile_persistent_i64` / `run_persistent_i64` pre-compile `root`
+// through IFA + LLVM LLJIT into a persistent native handle (calling ifa_reset()
+// before returning) so it can be invoked repeatedly inside FA::analyze without
+// re-entering IFA.
 std::shared_ptr<LLVMJitModule> compile_persistent_i64(const langwb::syntax::SyntaxObj *root,
                                                       PrimRegistry *prims = nullptr);
 bool run_persistent_i64(const std::shared_ptr<LLVMJitModule> &mod, int64_t *out_result = nullptr);
 
-// Convenience overload accepting a raw CstNode* directly.
-bool compile_and_jit_i64(const langwb::parse::CstNode *root, int64_t *out_result,
-                         PrimRegistry *prims = nullptr, CompileInfo *out_info = nullptr);
-
 // Emits LLVM IR to print/format a value of IFA type `ty` through `_CG_wb_emit_*`.
 // Used by both the top-level result printer (`wb_emit_val`) and `print`/`println`.
 void emit_llvm_wb_value(Sym *ty, llvm::Value *v, bool quote_strings, int depth = 0);
-
-// Full staged analysis-driven metaprogramming pipeline:
-//   Syntax Macros -> IFA Analyze (extract AnalysisAttrs) ->
-//   Analysis (Attribute-Driven) Macros -> Final IFA + LLVM LLJIT.
-bool compile_staged_i64(langwb::syntax::SyntaxObj *root, const langwb::parse::DynamicGrammar &gram,
-                        langwb::syntax::ScopeAllocator &scopes,
-                        const langwb::macro::MacroExpander &syntax_macros,
-                        const langwb::macro::MacroExpander &analysis_macros, PrimRegistry *prims,
-                        int64_t *out_result, CompileInfo *out_info = nullptr);
 
 // ---- Analysis runs (Step 13 R5) ---------------------------------------------
 // Every ifa_analyze langwb makes is one run. Its purpose says who asked for

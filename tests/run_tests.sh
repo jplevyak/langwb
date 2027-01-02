@@ -11,9 +11,37 @@ FAIL=0
 # are tallied, and failures printed in test order, at the end. Setup steps
 # (writing test inputs) and inline checks run in order in the main shell, so
 # a check started after its inputs are written sees them.
-TEST_JOBS="${LANGWB_TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+TEST_JOBS="${LANGWB_TEST_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 TEST_RESULTS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/langwb_results.XXXXXX")
 trap 'rm -rf "$TEST_RESULTS_DIR"' EXIT
+# Portable `timeout` shim for macOS when GNU coreutils `timeout` is absent.
+if ! command -v timeout >/dev/null 2>&1; then
+  mkdir -p "$TEST_RESULTS_DIR/bin"
+  if command -v gtimeout >/dev/null 2>&1; then
+    ln -s "$(command -v gtimeout)" "$TEST_RESULTS_DIR/bin/timeout"
+  else
+    cat > "$TEST_RESULTS_DIR/bin/timeout" <<'PYSH'
+#!/usr/bin/env python3
+import os, signal, subprocess, sys
+secs = float(sys.argv[1])
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(p.wait(timeout=secs))
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=1)
+    except Exception:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except Exception:
+            pass
+    sys.exit(124)
+PYSH
+    chmod +x "$TEST_RESULTS_DIR/bin/timeout"
+  fi
+  export PATH="$TEST_RESULTS_DIR/bin:$PATH"
+fi
 # Compiled grammar tables (FC-38) go to this run's own directory, not ~/.cache.
 export LANGWB_GRAMMAR_CACHE="$TEST_RESULTS_DIR/grammars"
 # So do compiled meta modules (a language's macros and checks), unless
@@ -1139,7 +1167,9 @@ def recv(p):
     return json.loads(p.stdout.read(int(headers["content-length"])).decode("utf-8"))
 
 p = subprocess.Popen([langwb, "--lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-send(p, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+send(p, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+    "capabilities": {"general": {"positionEncodings": ["utf-8", "utf-16"]}}
+}})
 init = recv(p)
 assert init["result"]["capabilities"]["positionEncoding"] == "utf-8"
 send(p, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
@@ -5449,9 +5479,14 @@ if [[ "$got4" == "$got1" && "$n4" == "$n1" ]]; then PASS=$((PASS + 1)); else
 for which in META GRAMMAR; do
   PD="$AOT_TMP_DIR/prune_$which"
   mkdir -p "$PD"
-  touch -d '40 days ago' "$PD/old.o"
-  touch -d '2 days ago' "$PD/half.o.tmp.123"
-  touch -d '10 days ago' "$PD/recent.o"
+  python3 -c '
+import os, sys, time
+now = time.time()
+for path, days in ((sys.argv[1], 40), (sys.argv[2], 2), (sys.argv[3], 10)):
+    open(path, "a").close()
+    t = now - days * 86400
+    os.utime(path, (t, t))
+' "$PD/old.o" "$PD/half.o.tmp.123" "$PD/recent.o"
   env "LANGWB_${which}_CACHE=$PD" "$LANGWB" examples/own/tree.own >/dev/null 2>&1 || true
   left="$(ls "$PD" | grep -E '^(old|half|recent)' | tr '\n' ' ')"
   if [[ "$left" == "recent.o " ]]; then PASS=$((PASS + 1)); else
@@ -5596,12 +5631,12 @@ printf 'prim boom_abort c_call "abort" () -> void;\nprim boom_exit c_call "exit"
   > "$AOT_TMP_DIR/run_end/boom.lang"
 printf '#lang boom\nboom_abort(); 1\n' > "$AOT_TMP_DIR/run_end/abort.ml"
 printf '#lang boom\nboom_exit(70); 1\n' > "$AOT_TMP_DIR/run_end/exit.ml"
-for case in "abort|134|langwb: error: the program was killed by signal 6 (Aborted)" \
+for case in "abort|134|langwb: error: the program was killed by signal 6 (" \
             "exit|70|langwb: error: the program exited with status 70"; do
   IFS='|' read -r name want_rc want_out <<<"$case"
   rc=0
   got="$(LANGWB_LANG_PATH="$AOT_TMP_DIR/run_end" "$LANGWB" "$AOT_TMP_DIR/run_end/$name.ml" 2>&1)" || rc=$?
-  if [[ "$rc" == "$want_rc" && "$got" == "$want_out" ]]; then PASS=$((PASS + 1)); else
+  if [[ "$rc" == "$want_rc" && "$got" == "$want_out"* ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [run_end_$name]: rc $rc, got '$got'" >&2; FAIL=$((FAIL + 1)); fi
 done
 
@@ -7129,7 +7164,7 @@ outlives_beside_drop|0 100 1 1 101 0|fn mk(c) { let v = Bx(c); let f = F(c); let
 outlives_nested|0 1 5 1 0|fn mk(c) { let v = Bx(c); let g = @@ { println(v.id); drop(v); 0 }; let h = @@ { println(5); g(); 0 }; println(v.id); h } fn main() { let i = 0; while i < 2 { let h = mk(i); if i > 0 { h(); 0 } else { 0 }; i = i + 1; }; 0 }
 OWN
 expect_error s22_closure_field_moved_bad "$(printf '#lang own\ntype Bx = Bx(id);\ntype H = H(f);\nfn main() { let v = Bx(1); let g = || { drop(v); 0 }; let c = H(g); let f = c.f; f(); 0 }\n')" "'c.f' is moved out and never put back"
-got="$(python3 -I tests/own_share_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_share_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s22_share_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # A closure nothing calls, passed around (MU-37).
 expect_eval "s22_closure_uncalled" 'let ap = fn(k, c) => if c > 0 then k(0) else 0 in let f = fn(i) => let v = i + 6 in let g = fn(z) => i + 15 in let h = fn(z) => { g; v } in ap(h, i) in { f(0); f(1) }' "7"
@@ -7137,11 +7172,11 @@ expect_eval "s22_lambda_hook" 'hook analysis_lambda => syntax_template("expr", "
 let f = fn(x) => x + 1 in f(2)' "103"
 # A few random programs (with more: `tests/own_must_random.py --programs 400
 # --seed N`), and that the tester sees a rule 13 that misses values.
-got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s22_m3_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 sed 's/^for_syntax own_must_n => fn(t) => .*/for_syntax own_must_n => fn(t) => 0;/' \
   examples/langs/own.lang > "$STG/own_no_rule13.lang"
-got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 10 --jobs 4 --only forgotten --lang "$STG/own_no_rule13.lang" 2>&1)" || true
+got="$(python3 -I tests/own_must_random.py --langwb "$LANGWB" --seed 1 --programs 10 --jobs "$TEST_JOBS" --only forgotten --lang "$STG/own_no_rule13.lang" 2>&1)" || true
 if [[ "$got" == *"missed: "* && "$got" != *"broken"* ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s22_m3_random_misses]: $got" >&2; FAIL=$((FAIL + 1)); fi
 
@@ -7298,7 +7333,7 @@ ML
 expect_stdout "s23_last_pass_route" "$(cat "$STG/s23/size2.ml")" $'1\n1\n5\n0'
 # Random patterns in the three languages (with more: `tests/pattern_random.py
 # --programs 200 --seed N --leaks`).
-got="$(python3 -I tests/pattern_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs 4 --leaks 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/pattern_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs "$TEST_JOBS" --leaks 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s23_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 
 # Step 24 (docs/STEP24_FAILURE.md §9): code given a string in one call and a
@@ -7362,7 +7397,7 @@ OWN
 got="$("$LANGWB" "$STG/own24_many.own" 2>&1 | tr '\n' ' ')" || true
 if [[ "$got" == "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 0 " ]]; then PASS=$((PASS + 1)); else
   echo "FAIL [s24_many_matches]: got '${got:0:300}'" >&2; FAIL=$((FAIL + 1)); fi
-got="$(python3 -I tests/own_mixed_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_mixed_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_mixed_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 
 # M1: `fail`, `f(x)?` and `try`: right, the same under the oracle, and every
@@ -7728,7 +7763,7 @@ May fail.
 H ok : function 'ok'"
 for prog in "move_money|1 0 0 40 90 0" "parse|5 5 0" "try_nested|0 0 1 2 0"; do
   own24_freed "${prog%%|*}" "${prog#*|}" "$(sed 1d "examples/own/m0_failure/${prog%%|*}.own" | tr '|' '@')"; done
-got="$(python3 -I tests/own_undo_random.py --langwb "$LANGWB" --seed 1 --programs 8 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_undo_random.py --langwb "$LANGWB" --seed 1 --programs 8 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_undo_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # M5: `?` inside an expression. The parts run in order, each once, and one that
 # fails drops what those before it made.
@@ -7910,7 +7945,7 @@ again_stored|can't assign to 'l' here: a closure took it|fn main() { let l = Fil
 again_one_path|can't assign to 'l' here: a closure took it|fn f(c) { let l = File(9); let t = @k@ { println(l.k); drop(l); 0 }; if c == 1 { t(1); 0 } else { 0 }; l = File(5); 0 } fn main() { f(0); f(1); 0 }
 OWN
 # Random closures (with more: `tests/own_closure_random.py --programs 200 --seed N`).
-got="$(python3 -I tests/own_closure_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_closure_random.py --langwb "$LANGWB" --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # M6a: `?` and `fail` in a loop, and in its test, leave the loop and what it is in.
 while IFS='|' read -r name want prog; do own24_freed "loop_$name" "$want" "$OWN24_UNDO"$'\n'"$prog"; done <<'OWN'
@@ -8025,7 +8060,7 @@ clo9|in an earlier iteration of the loop|fn ap(f) { f(1) } fn main() { let a = F
 fld|'a.f' is moved out, and the loop's next turn assigns it|type B = B(f); fn main() { let a = B(File(9)); let k = 3; while k > 1 { a.f = File(k); eat(a.f); k = k - 1; } a.f = File(5); 0 }
 OWN
 # Random ones (with more: `tests/own_fail_random.py --programs 200 --seed N`).
-got="$(python3 -I tests/own_fail_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_fail_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_fail_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # FV-31, FV-32: a variable is a borrow all its life, or has a value of its own; what
 # a branch lends is followed only if it is a part of what the variable borrows.
@@ -8078,7 +8113,7 @@ w4|a borrow from a branch or a block, bound to a variable|fn main() { let l = Co
 w5|can't move 'l' while 'c' borrows it|fn main() { let l = Cons(File(9), Cons(File(8), Nil)); let c = &l; c = match c { Nil => Nil, Cons(h, t) => &t }; let m = l; println(len(&c)); println(len(&m)); 0 }
 w6|can't assign to 'l' while 'c' borrows it|fn main() { let l = Cons(File(9), Cons(File(8), Nil)); let c = &l; c = match c { Nil => Nil, Cons(h, t) => &t }; l = Nil; println(len(&c)); 0 }
 OWN
-got="$(python3 -I tests/own_fail_random.py --must --langwb "$LANGWB" --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_fail_random.py --must --langwb "$LANGWB" --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_fail_random_must]: $got" >&2; FAIL=$((FAIL + 1)); }
 # FV-27: what a call that uses its closure up gives another call is dropped after
 # it; so is a block's, an `if`'s or a `match`'s value (FV-34), and that of
@@ -8179,7 +8214,7 @@ r14|one branch lends a value and another makes one|fn main() { let a = Cons(File
 r6|needs an owned value, not a borrow|fn main() { let a = Cons(File(1), Nil); println(eat(if str_len("a") > 0 { &a } else { &a })); 0 }
 r7|a borrow can't be stored in a new object|fn main() { let a = Cons(File(1), Nil); let l = Cons(if str_len("a") > 0 { &a } else { &a }, Nil); println(len(&l)); 0 }
 OWN
-got="$(python3 -I tests/own_lend_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_lend_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_lend_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # FV-41: what an argument borrows is borrowed until the call runs. FV-38: a borrow
 # bound to a borrow holds no count. FV-39: a field read of what a block or an `if` makes.
@@ -9066,9 +9101,9 @@ b5|5 0|fn mk(n) { |k| k + n } fn comp(f, g) { |k| f(g(k)) } fn go(n) { let g = m
 b6|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let a = Acct(1, g); g = mk(n + 5); println((a.n)(3)); } fn main() { go(str_len("a")); }
 b7|4 0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let x = match n { 0 => mk(3), _ => g }; g = mk(n + 5); println(x(3)); } fn main() { go(str_len("a")); }
 OWN
-got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 30 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --seed 9 --programs 30 --cases 5 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_random]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 600 --programs 15 --cases 5 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_wide_random.py --langwb "$LANGWB" --nested --seed 600 --programs 15 --cases 5 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_wide_nested]: $got" >&2; FAIL=$((FAIL + 1)); }
 # The plan to count closures (docs/STEP24_FAILURE.md §15, C0): what each turn of a loop
 # leaks today, in bytes. A closure held by another; `mc`, `box`: a variable's box;
@@ -9556,22 +9591,22 @@ few|8 12 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } f
 lambda|8 17 0|fn mk(n) { @k@ k + n } fn mc(n) { let m = n; @k@ { m = m + k; m } } fn cp(f, g) { @k@ f(g(k)) } fn id(f) { f } fn ap(f, k) { f(k) } fn go(n, c) { let g1 = mk(5); let g2 = cp(g1, @k@ g1(k) + 5); let o4 = g2; g2 = @k@ o4(k) + 1; let i = 3; while i > 0 { i = i - 1; g2 = if c > 0 { cp(mk(n + 3), mk(2)) } else { o4 }; }; let o8 = g2; println(o8(2)); 0 } fn main() { go(1, 1); go(2, 0); 0 }
 OWN
 # C3: closures made, held and called by tasks, with threads and without.
-got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --tasks --kinds AB --seed 7 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --tasks --kinds AB --seed 7 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_tasks]: $got" >&2; FAIL=$((FAIL + 1)); }
 # C4: closures kept in records, lists and cells, with threads and without.
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --made --seed 81 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --made --seed 81 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --made]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --tasks --seed 5 --programs 12 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --tasks --seed 5 --programs 12 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_tasks]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Functions that call a closure, and then drop it or store it (FV-99).
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --used --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --used --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --used]: $got" >&2; FAIL=$((FAIL + 1)); }
 # And variables given other closures, each closure called: none leaks (FV-100, FV-101).
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 11 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 11 --programs 24 --no-leaks --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --turns]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 21 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 21 --programs 24 --no-leaks --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --turns 21]: $got" >&2; FAIL=$((FAIL + 1)); }
 # FV-103: a variable that is copied, which a task and what may run with it use, one assigning
 # it: refused, by whichever way they have it. And programs like those with no race.
@@ -9617,17 +9652,17 @@ ok_nested|ok|fn go(n) { let g = n; let h = n; scope { spawn { g = 2; scope { spa
 ok_halves|ok|fn sum(a, b, n) { let l = 0; let r = 0; if n > 1 { scope { spawn { l = sum(a, b, n - 1); } r = sum(a, b, n - 2); }; l + r } else { n } } fn go(n) { println(sum(1, 2, n + 3)); 0 }
 ok_fn_reads|ok|fn go(n) { let g = n; fn f(k) { g + k } scope { spawn { println(f(1)); } println(f(2)); }; g = 3; println(f(1)); 0 }
 OWN
-got="$(python3 -B -I tests/own_task_random.py --langwb "$LANGWB" --seed 2 --programs 40 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_task_random.py --langwb "$LANGWB" --seed 2 --programs 40 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_task_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
-got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Closures wrapped in closures; what they print is checked against Python (FV-95 to 97).
-got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --mixed --seed 1 --programs 16 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --mixed --seed 1 --programs 16 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_wrap_random --mixed]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --small --seed 3 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_wrap_random.py --langwb "$LANGWB" --small --seed 3 --programs 20 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_wrap_random --small]: $got" >&2; FAIL=$((FAIL + 1)); }
-got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -B -I tests/own_closure_leaks.py --langwb "$LANGWB" --once --seed 7 --programs 20 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_once]: $got" >&2; FAIL=$((FAIL + 1)); }
 OWN24_ON='type List = Nil @ Cons(head, tail); fn on(f) { @k@ f(k) } fn tw(f) { @k@ f(f(k)) } fn cp(f, g) { @k@ f(g(k)) } type R = R(f, n); fn hd(l, k) { match l { Nil => 0, Cons(h, t) => h(k) } } fn mt(n, c) { let g = if c > 0 { @k@ k + n } else { @k@ k - n }; g }'
 while IFS='|' read -r name want prog; do run_test_async _own24_prints "one_maker_$name" "$want" "$OWN24_ON"$'\n'"$prog"; done <<'OWN'
@@ -9640,11 +9675,312 @@ box|4 15 0|fn cn(f) { let c = 0; |k| { c = c + 1; f(k) } } fn go(c, n) { let g =
 same|4 8 0|fn go(n, c) { let g = if c > 0 { on(mt(n, 1)) } else { on(mt(n, 1)) }; g(3) } fn main() { println(go(1, 1)); println(go(5, 0)); 0 }
 OWN
 expect_eval s24_one_maker_ml 'let on = fn (f) => fn (k) => f(k) in let pick = fn (c, n) => if c > 0 then on(fn (k) => k + n) else on(fn (k) => k * n) in pick(1, 2)(3) * 100 + pick(0, 5)(3)' 515
-got="$(python3 -I tests/own_closure_leaks.py --langwb "$LANGWB" --kinds AB --seed 1 --programs 12 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+got="$(python3 -I tests/own_closure_leaks.py --langwb "$LANGWB" --kinds AB --seed 1 --programs 12 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [s24_closure_leaks]: $got" >&2; FAIL=$((FAIL + 1)); }
 expect_stdout s24_try_owned "$(cat examples/own/m0_failure/try_owned.own)" $'3\n102\n101\n1\n103\n0\n0\n0'
 expect_stdout s24_try_parse "$(cat examples/own/m0_failure/parse_m1.own)" $'5\n5\n-1\n0'
 expect_error s24_try_tx_bad "$(cat examples/own/m0_failure/try_tx_bad.own)" "'t' may not be finished: a Tx must go to commit (rule 13)"
+
+# Priority 1 review fixes: bool literal constant/type classification and ScopedView field_const_i64.
+expect_eval p1_bool_const_true 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(a) then (if analysis_constant_bool(a) then syntax_int64(11) else syntax_int64(22)) else syntax_int64(99); chk(true)' 11
+expect_eval p1_bool_const_false 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_bool(a) then (if analysis_constant_bool(a) then syntax_int64(11) else syntax_int64(22)) else syntax_int64(99); chk(false)' 22
+expect_eval p1_bool_not_int64_const 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_is_constant_int64(a) then syntax_int64(99) else syntax_int64(42); chk(true)' 42
+expect_eval p1_bool_has_type 'analysis_macro chk => let a = syntax_argument(syntax_form(), 0) in if analysis_has_type(a, "bool") then (if analysis_has_type(a, "int64") then syntax_int64(99) else syntax_int64(42)) else syntax_int64(88); chk(true)' 42
+expect_eval p1_transfer_bool_not_int64 'prim chk_t transfer => if transfer_argument_is_constant_int64(0) then transfer_result_constant_int64(99) else transfer_result_constant_int64(42); chk_t(true)' 42
+expect_eval p1_scoped_view_field_const 'analysis_macro pick_k => let a = syntax_argument(syntax_form(), 0) in if analysis_field_is_constant_int64(a, "k") != 0 then syntax_int64(analysis_field_constant_int64(a, "k")) else syntax_int64(0); let f = fn(r) => pick_k(r) + r.v in f({ k: 7, v: 1 }) + f({ k: 7, v: 2, w: 3 })' 17
+
+# Priority 2 review fixes: Seq depth guard, Own and/or, Calc fast_pow, float list, lowercase ctor, INT64_MIN, SQLite authorizer.
+expect_error p2_seq_depth_guard 'macro loop_m => syntax_parse("expr", "{ def x = 1; loop_m() }"); loop_m()' 'macro expansion exceeded max depth'
+expect_error p2_own_or_nonbool $'#lang own\nfn main() { if false or 5 { 1 } else { 0 } }' 'must be bool'
+expect_error p2_own_and_nonbool $'#lang own\nfn main() { if true and "hi" { 1 } else { 0 } }' 'must be bool'
+expect_eval p2_own_bool_ok $'#lang own\nfn main() { if (false or true) and (true or false) { 42 } else { 0 } }' 42
+expect_eval p2_calc_qty_pow0 $'#lang calc\nimport "examples/calc/std/units.calc";\n((3 m)^0 + (1 m) / (1 m)).v' '2.0'
+expect_error p2_calc_qty_pow_neg $'#lang calc\nimport "examples/calc/std/units.calc";\n(2 m)^(0 - 1)' "quantity's exponent"
+expect_error p2_float_in_list '[1.5]' 'invalid operand'
+expect_error p2_lower_ctor_pat 'type T = A(x); match A(1) { foo(x) => x }' "'foo' is no constructor"
+expect_eval p2_comptime_int64_min 'comptime((0 - 9223372036854775807) - 1)' '-9223372036854775808'
+p2_db="$AOT_TMP_DIR/p2_ro.db"
+"$LANGWB" explore --record "$p2_db" -e "1 + 2" >/dev/null 2>&1 || true
+p2_qout="$("$LANGWB" explore --query "PRAGMA query_only=0; ATTACH DATABASE '$AOT_TMP_DIR/p2_evil.db' AS x; CREATE TABLE x.t(a INT);" "$p2_db" 2>&1 || true)"
+if [[ "$p2_qout" == *"not authorized"* && ! -e "$AOT_TMP_DIR/p2_evil.db" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [p2_sqlite_ro_authorizer]: got '$p2_qout'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Phase 1 follow-up fixes: corrupt grammar cache recovery, >64KB JIT value output,
+# ct_* phase gating, \r string escape, Seq forward alias/boxed def, contour record side effects,
+# mlite safe_div range check, calc empty sum_loop, and >64-param mode tracking.
+p1f_gdir="$AOT_TMP_DIR/p1f_gcache"
+mkdir -p "$p1f_gdir"
+LANGWB_GRAMMAR_CACHE="$p1f_gdir" "$LANGWB" -e "1 + 2" >/dev/null 2>&1 || true
+python3 - "$p1f_gdir" <<'PY'
+import glob, os, struct, sys
+for p in glob.glob(os.path.join(sys.argv[1], "*.dpt")):
+    with open(p, "rb") as f:
+        data = f.read()
+    if len(data) >= 8:
+        klen = struct.unpack("<Q", data[:8])[0]
+        # Keep the exact key prefix so read_cached_tables matches, then corrupt the DParser payload.
+        corrupt = data[:8 + klen] + b"\xff" * 64
+        with open(p, "wb") as f:
+            f.write(corrupt)
+PY
+p1f_gout="$(LANGWB_GRAMMAR_CACHE="$p1f_gdir" "$LANGWB" -e "1 + 2" 2>&1 || true)"
+if [[ "$p1f_gout" == "3" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase1_corrupt_grammar_cache]: got '$p1f_gout'" >&2; FAIL=$((FAIL + 1)); fi
+
+p1f_big="$(timeout 15 "$LANGWB" -e 'rec dup = fn(s, n) => if n == 0 then s else dup(string_concat(s, s), n - 1) in dup("x", 17)' 2>&1 || true)"
+if [[ "${#p1f_big}" -eq 131074 ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase1_large_jit_output]: len=${#p1f_big}" >&2; FAIL=$((FAIL + 1)); fi
+
+expect_error phase1_ct_phase_gated 'compile_time_set("k", 1)' 'compile-time function'
+expect_eval phase1_string_cr_escape 'if string_length("\r") == 1 then (if string_equal("\r", "r") then 99 else 42) else 88' 42
+expect_eval phase1_seq_def_alias_cap_lambda '{ def a = 40; def g = f; def f = fn(x) => x + a; g(2) }' 42
+expect_eval phase1_seq_boxed_def_forward '{ def g = fn() => { x = x + 1; x }; def x = 41; g() }' 42
+expect_stdout phase1_contour_record_side_effect $'analysis_macro pick_tag => let a = syntax_argument(syntax_form(), 0) in if analysis_has_field(a, "a") then syntax_int64(10) else syntax_int64(20);\nlet ops = { init: println("SIDE_EFFECT"), f: fn(r) => pick_tag(r) } in ops.f({ a: 1 }) + ops.f({ b: 2 })' $'SIDE_EFFECT\n30'
+expect_error phase1_mlite_safe_div_range $'#lang mlite\nimport "examples/mlite/std/result.mlite";\nfun f(x) = let val d = x - x in safe_div(10, d) end;\nf(7)' 'safe_div: divisor is always zero'
+expect_stdout phase1_calc_sum_empty_no_eval $'#lang calc\nf(n) = sum(i, 1, n, println("CALLED") + i);\nf(println("GO"))' $'GO\n0'
+p1f_66_params="$(python3 - <<'PY'
+params = ", ".join(f"a{i}" for i in range(66))
+args = ", ".join(["0"] * 65 + ["x"])
+print("#lang own")
+print("type File = File(k);")
+print(f"fn sink({params}) {{ drop(a65); a0 }}")
+print(f"fn main() {{ let x = File(1); x.k = 2; sink({args}); x.k }}")
+PY
+)"
+expect_error phase1_param_modes_over_64 "$p1f_66_params" "was moved into 'sink'"
+
+# Phase 2: ScopedEvalSession fixes stale Workbench* captures in comptime and cached #lang snapshots.
+expect_eval phase2_comptime_program_macro 'syntax_rule twice($x) => ($x) + ($x); comptime(twice(21))' 42
+p2s_dir="$AOT_TMP_DIR/p2_session"
+mkdir -p "$p2s_dir"
+cat > "$p2s_dir/p2lang.lang" <<'LANG'
+macro kind_code =>
+  let id = syntax_argument(syntax_form(), 0) in
+  if string_equal(syntax_identifier_kind(id), "macro") then syntax_int64(10)
+  else if string_equal(syntax_identifier_kind(id), "primitive") then syntax_int64(20)
+  else syntax_int64(0);
+LANG
+printf '#lang p2lang\nsyntax_rule my_m($x) => $x;\nprim my_p pure c_call "llabs";\nkind_code(my_m) + kind_code(my_p)\n' > "$p2s_dir/prog.p2"
+p2s_out="$(LANGWB_LANG_PATH="$p2s_dir" "$LANGWB" "$p2s_dir/prog.p2" 2>&1 || true)"
+if [[ "$p2s_out" == "30" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase2_lang_macro_ident_kind]: got '$p2s_out'" >&2; FAIL=$((FAIL + 1)); fi
+
+# Phase 3: LSP UTF-16 positionEncoding negotiation & non-ASCII column conversion,
+# ExploreSite run_page safe JSON splicing, and MLite closure_random fuzzer.
+if python3 - "$LANGWB" <<'PYEOF'
+import json, subprocess, sys
+langwb = sys.argv[1]
+def send(p, obj):
+    b = json.dumps(obj).encode("utf-8")
+    p.stdin.write(f"Content-Length: {len(b)}\r\n\r\n".encode("ascii") + b)
+    p.stdin.flush()
+def recv(p):
+    headers = {}
+    while True:
+        line = p.stdout.readline().decode("ascii")
+        if line in ("\r\n", "\n"): break
+        k, v = line.split(":", 1)
+        headers[k.strip().lower()] = v.strip()
+    return json.loads(p.stdout.read(int(headers["content-length"])).decode("utf-8"))
+
+p = subprocess.Popen([langwb, "--lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+# Omitting positionEncodings must default to utf-16 per LSP 3.17.
+send(p, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+init = recv(p)
+assert init["result"]["capabilities"]["positionEncoding"] == "utf-16", init
+send(p, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+# Line 0 has BMP 2-byte UTF-8 ("é") and supplementary 4-byte UTF-8 ("😀" = 2 UTF-16 units).
+doc = 'let s = "café😀" in let v = 42 in v\n'
+utf16_v_def = len(doc[:doc.index("v = 42")].encode("utf-16-le")) // 2
+utf16_v_use = len(doc[:doc.rindex("v")].encode("utf-16-le")) // 2
+send(p, {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+    "textDocument": {"uri": "file:///utf16.ml", "languageId": "minilang", "version": 1, "text": doc}
+}})
+d = recv(p)
+assert d["params"]["diagnostics"] == [], d
+send(p, {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+    "textDocument": {"uri": "file:///utf16.ml"}, "position": {"line": 0, "character": utf16_v_use}
+}})
+hov = recv(p)
+assert hov["result"] is not None and "42" in hov["result"]["contents"]["value"], hov
+assert hov["result"]["range"]["start"]["character"] == utf16_v_use, hov
+send(p, {"jsonrpc": "2.0", "id": 3, "method": "textDocument/definition", "params": {
+    "textDocument": {"uri": "file:///utf16.ml"}, "position": {"line": 0, "character": utf16_v_use}
+}})
+defn = recv(p)
+assert defn["result"] is not None and defn["result"]["range"]["start"]["character"] == utf16_v_def, defn
+# Diagnostic column on a non-ASCII line must also be reported in UTF-16 units.
+bad = 'let s = "café😀" in nope\n'
+utf16_nope = len(bad[:bad.index("nope")].encode("utf-16-le")) // 2
+send(p, {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+    "textDocument": {"uri": "file:///utf16.ml", "version": 2},
+    "contentChanges": [{"text": bad}]
+}})
+d2 = recv(p)
+assert len(d2["params"]["diagnostics"]) >= 1, d2
+assert d2["params"]["diagnostics"][0]["range"]["start"]["character"] == utf16_nope, d2
+send(p, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": None})
+recv(p)
+send(p, {"jsonrpc": "2.0", "method": "exit", "params": None})
+p.wait(timeout=15)
+assert p.returncode == 0
+PYEOF
+then PASS=$((PASS + 1)); else
+  echo "FAIL [phase3_lsp_utf16_encoding]: LSP UTF-16 negotiation/offset test failed" >&2; FAIL=$((FAIL + 1)); fi
+
+p3_exp="$AOT_TMP_DIR/p3_explore_export"
+"$LANGWB" explore --export "$p3_exp" -e $'# "lines": [1, 2, 3]\n42' >/dev/null 2>&1 || true
+if python3 - "$p3_exp/ifa/run-0.html" <<'PYEOF'
+import json, re, sys
+html = open(sys.argv[1]).read()
+m = re.search(r'<script[^>]*id="pyc-compiler-data"[^>]*>(.*?)</script>', html, re.S)
+assert m, "pyc-compiler-data payload not found"
+data = json.loads(m.group(1))
+assert data["phase1_source"]["lines"][0] == '# "lines": [1, 2, 3]', data["phase1_source"]
+assert len(data["phase1_source"]["files"]) >= 1
+PYEOF
+then PASS=$((PASS + 1)); else
+  echo "FAIL [phase3_explore_run_page_lines_literal]: ifa/run-0.html JSON corrupted" >&2; FAIL=$((FAIL + 1)); fi
+
+got="$(python3 -I tests/closure_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [phase3_closure_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+
+# Phase 4: Phase-1 metalanguage upgrades (string_index/split, bool_not, ct_string/map/set,
+# import_syntax diamond composition, analysis_emit_definition) & uniform runtime drop-fn slot.
+expect_stdout phase4_string_index_split_bool_not \
+  'let parts = string_split("a::b::c", "::") in let empty = string_split("", ",") in { println(string_index("a::b::c", "::", 0)); println(string_index("a::b::c", "::", 2)); println(string_index("a::b::c", "z", 0)); println(parts); println(list_len(empty)); println(bool_not(true)); println(bool_not(false)); list_len(parts) }' \
+  "$(printf '1\n4\n-1\n["a", "b", "c"]\n0\nfalse\ntrue\n3')"
+
+expect_eval phase4_ct_string_map_set \
+  'macro p4_ds =>
+     let m = compile_time_map_new() in
+     let s = compile_time_set_new() in {
+       compile_time_set_string("greet", "hi");
+       compile_time_map_set(m, "b", 20);
+       compile_time_map_set(m, "a", 10);
+       compile_time_map_set_string(m, "a", "alpha");
+       compile_time_set_add(s, "z");
+       compile_time_set_add(s, "a");
+       compile_time_set_add(s, "z");
+       compile_time_set_remove(s, "z");
+       let ok = compile_time_has_string("greet") && string_equal(compile_time_get_string("greet"), "hi")
+                && compile_time_map_has(m, "a") && string_equal(compile_time_map_get_string(m, "a"), "alpha")
+                && compile_time_map_size(m) == 2 && compile_time_set_size(s) == 1
+                && compile_time_set_has(s, "a") && bool_not(compile_time_set_has(s, "z"))
+                && string_equal(head_str(compile_time_map_keys(m)), "a")
+                && string_equal(head_str(compile_time_set_elements(s)), "a") in
+       let sum = compile_time_map_get(m, "a", 0) + compile_time_map_get(m, "b", 0) + compile_time_map_get(m, "missing", 12) in
+       syntax_int64(if ok then sum else 0)
+     };
+   p4_ds()' 42
+
+expect_error phase4_ct_map_phase_gated 'compile_time_map_new()' "is a compile-time function"
+expect_error phase4_emit_def_phase_gated 'analysis_has_definition("k")' "is a compile-time function"
+
+p4_syn="$AOT_TMP_DIR/p4_import_syntax"
+mkdir -p "$p4_syn"
+cat > "$p4_syn/common.lang" <<'LANG'
+for_syntax p4_scale => fn(n) => n * 10;
+LANG
+cat > "$p4_syn/part_a.lang" <<'LANG'
+import_syntax "common.lang";
+macro ten_x => syntax_int64(p4_scale(string_to_int64(syntax_text(syntax_argument(syntax_form(), 0)))));
+LANG
+cat > "$p4_syn/part_b.lang" <<'LANG'
+import_syntax "common.lang";
+macro plus_scale => syntax_int64(p4_scale(string_to_int64(syntax_text(syntax_argument(syntax_form(), 0)))) + 2);
+LANG
+cat > "$p4_syn/composed.lang" <<'LANG'
+import_syntax "part_a.lang";
+import_syntax "part_b.lang";
+provide ten_x, plus_scale;
+LANG
+printf '#lang composed\nten_x(3) + plus_scale(1)\n' > "$p4_syn/prog.ml"
+p4_syn_out="$(LANGWB_LANG_PATH="$p4_syn" "$LANGWB" "$p4_syn/prog.ml" 2>&1 || true)"
+if [[ "$p4_syn_out" == "42" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase4_import_syntax_diamond]: got '$p4_syn_out'" >&2; FAIL=$((FAIL + 1)); fi
+
+p4_emit="$AOT_TMP_DIR/p4_emit_def"
+mkdir -p "$p4_emit"
+cat > "$p4_emit/p4emit.lang" <<'LANG'
+analysis_macro emit_twice =>
+  let e = syntax_argument(syntax_form(), 0) in {
+    if bool_not(analysis_has_definition("twice_h")) then {
+      compile_time_set("emit_count", compile_time_get("emit_count") + 1);
+      analysis_emit_definition("twice_h", syntax_parse("stmt", "def __h = fn(x) => x + x"))
+    } else 0;
+    syntax_template("expr", "__h($1)", e)
+  };
+analysis_macro emit_parity =>
+  let e = syntax_argument(syntax_form(), 0) in {
+    if bool_not(analysis_has_definition("p4_even")) then {
+      analysis_emit_definition("p4_even", syntax_parse("stmt", "def __p4_even = fn(n) => if n == 0 then 1 else __p4_odd(n - 1)"));
+      analysis_emit_definition("p4_odd", syntax_parse("stmt", "def __p4_odd = fn(n) => if n == 0 then 0 else __p4_even(n - 1)"))
+    } else 0;
+    syntax_template("expr", "__p4_even($1)", e)
+  };
+provide emit_twice, emit_parity;
+LANG
+printf '#lang p4emit\nlet __h = 999 in emit_twice(10) + emit_twice(11) + emit_parity(6) - emit_parity(5) - 1\n' > "$p4_emit/prog.ml"
+p4_emit_out="$(LANGWB_LANG_PATH="$p4_emit" "$LANGWB" "$p4_emit/prog.ml" 2>&1 || true)"
+if [[ "$p4_emit_out" == "42" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase4_analysis_emit_def_hygiene_mutual]: got '$p4_emit_out'" >&2; FAIL=$((FAIL + 1)); fi
+
+expect_stdout phase4_drop_fn_slot_jit \
+  'type Box = Box(v);
+   {
+     def drop_a = fn(c) => { println(100 + closure_capture(c, 0).v); 0 };
+     def drop_b = fn(c) => { println(200 + closure_capture(c, 0).v + closure_capture(c, 1).v); 0 };
+     let x = Box(7) in let y = Box(3) in let z = Box(4) in
+     let f1 = object_set_drop_fn(fn(k) => k + x.v, drop_a) in
+     let f2 = object_set_drop_fn(fn(k) => k + y.v + z.v, drop_b) in
+     let f1_ref = object_retain(f1) in {
+       println(f1(1)); println(f2(2));
+       println(object_drop(f1_ref)); println(object_drop(f1)); println(object_drop(f2)); 0
+     }
+   }' "$(printf '8\n9\n0\n107\n1\n207\n1\n0')"
+
+p4_nc="$AOT_TMP_DIR/p4_drop_nc"
+mkdir -p "$p4_nc"
+printf 'no collector;\n' > "$p4_nc/p4nc.lang"
+cat > "$p4_nc/prog.ml" <<'PROG'
+#lang p4nc
+type Box = Box(v);
+type Holder = Holder(f);
+{
+  def drop_a = fn(c) => let b = closure_capture(c, 0) in { println(100 + b.v); object_drop(b); 0 };
+  def drop_b = fn(c) => let b1 = closure_capture(c, 0) in let b2 = closure_capture(c, 1) in { println(200 + b1.v + b2.v); object_drop(b1); object_drop(b2); 0 };
+  def make_cb = fn(kind, n) =>
+    if kind == 0 then
+      let b = Box(n) in object_set_drop_fn(fn(k) => k + b.v, drop_a)
+    else
+      let b1 = Box(n) in let b2 = Box(n + 1) in object_set_drop_fn(fn(k) => k + b1.v + b2.v, drop_b);
+  let h1 = Holder(make_cb(0, 5)) in
+  let h2 = Holder(make_cb(1, 10)) in {
+    println((h1.f)(1));
+    println((h2.f)(2));
+    object_drop(h1.f);
+    object_drop(h2.f);
+    object_drop(h1);
+    object_drop(h2);
+    0
+  }
+}
+PROG
+if LANGWB_LANG_PATH="$p4_nc" "$LANGWB" build "$p4_nc/prog.ml" -o "$p4_nc/prog" >/dev/null 2>&1; then
+  p4_nc_out="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$p4_nc/prog" 2>&1 || true)"
+  p4_nc_nums="$(printf '%s\n' "$p4_nc_out" | grep -E '^-?[0-9]+$' | tr '\n' ' ')"
+  if [[ "$p4_nc_nums" == "6 23 105 221 0 " ]] &&
+     printf '%s\n' "$p4_nc_out" | grep -q 'alloc record .* not_freed=0' &&
+     printf '%s\n' "$p4_nc_out" | grep -q 'alloc partial .* not_freed=0' &&
+     ! printf '%s\n' "$p4_nc_out" | grep -q 'freed_twice'; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: out='$p4_nc_out'" >&2; FAIL=$((FAIL + 1))
+  fi
+else
+  echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: build failed" >&2; FAIL=$((FAIL + 1))
+fi
 
 wait_for_tests
 

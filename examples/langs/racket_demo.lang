@@ -1,5 +1,5 @@
-# racket_demo.lang — Showcases all 6 Racket-inspired zero-C++ features together:
-#   1. `#lang` module + interposition hooks (`hook field`)
+# racket_demo.lang — Showcases 5 Racket-inspired zero-C++ features together:
+#   1. `#lang` module + custom grammar rule (`when..do..otherwise`)
 #   2. `for_syntax` shared Phase-1 helper functions
 #   3. First-class `SyntaxObj`s + syntax properties (`syntax_set_property` / `syntax_has_property` / `syntax_property`)
 #   4. Declarative `syntax_rule` pattern macros with DParser syntax classes (`$x:expr`)

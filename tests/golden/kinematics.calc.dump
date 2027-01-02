@@ -1,0 +1,1621 @@
+=== IFA AnalysisAttrs ===
+program "" [id=11820 type=int64]
+    [a-zA-Z_][a-zA-Z0-9_]* "m" [id=9659 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9661 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9662 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9663 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9664 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9665 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9666 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                pow "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9667 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  atom "{ v: 1, m: 1, s: 0, kg: 0 }" [id=9668 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        expr "1" [id=9674 type=int64 const=1]
+                          cmp "1" [id=9675 type=int64 const=1]
+                            sum "1" [id=9676 type=int64 const=1]
+                              prod "1" [id=9677 type=int64 const=1]
+                                neg "1" [id=9678 type=int64 const=1]
+                                  jux "1" [id=9679 type=int64 const=1]
+                                    pow "1" [id=9680 type=int64 const=1]
+                                      atom "1" [id=9681 type=int64 const=1]
+                            expr "1" [id=9689 type=int64 const=1]
+                              cmp "1" [id=9690 type=int64 const=1]
+                                sum "1" [id=9691 type=int64 const=1]
+                                  prod "1" [id=9692 type=int64 const=1]
+                                    neg "1" [id=9693 type=int64 const=1]
+                                      jux "1" [id=9694 type=int64 const=1]
+                                        pow "1" [id=9695 type=int64 const=1]
+                                          atom "1" [id=9696 type=int64 const=1]
+                            expr "0" [id=9703 type=int64 const=0]
+                              cmp "0" [id=9704 type=int64 const=0]
+                                sum "0" [id=9705 type=int64 const=0]
+                                  prod "0" [id=9706 type=int64 const=0]
+                                    neg "0" [id=9707 type=int64 const=0]
+                                      jux "0" [id=9708 type=int64 const=0]
+                                        pow "0" [id=9709 type=int64 const=0]
+                                          atom "0" [id=9710 type=int64 const=0]
+                            expr "0" [id=9717 type=int64 const=0]
+                              cmp "0" [id=9718 type=int64 const=0]
+                                sum "0" [id=9719 type=int64 const=0]
+                                  prod "0" [id=9720 type=int64 const=0]
+                                    neg "0" [id=9721 type=int64 const=0]
+                                      jux "0" [id=9722 type=int64 const=0]
+                                        pow "0" [id=9723 type=int64 const=0]
+                                          atom "0" [id=9724 type=int64 const=0]
+    [a-zA-Z_][a-zA-Z0-9_]* "s" [id=9728 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9730 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9731 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9732 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9733 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9734 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9735 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                pow "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9736 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  atom "{ v: 1, m: 0, s: 1, kg: 0 }" [id=9737 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        expr "1" [id=9743 type=int64 const=1]
+                          cmp "1" [id=9744 type=int64 const=1]
+                            sum "1" [id=9745 type=int64 const=1]
+                              prod "1" [id=9746 type=int64 const=1]
+                                neg "1" [id=9747 type=int64 const=1]
+                                  jux "1" [id=9748 type=int64 const=1]
+                                    pow "1" [id=9749 type=int64 const=1]
+                                      atom "1" [id=9750 type=int64 const=1]
+                            expr "0" [id=9758 type=int64 const=0]
+                              cmp "0" [id=9759 type=int64 const=0]
+                                sum "0" [id=9760 type=int64 const=0]
+                                  prod "0" [id=9761 type=int64 const=0]
+                                    neg "0" [id=9762 type=int64 const=0]
+                                      jux "0" [id=9763 type=int64 const=0]
+                                        pow "0" [id=9764 type=int64 const=0]
+                                          atom "0" [id=9765 type=int64 const=0]
+                            expr "1" [id=9772 type=int64 const=1]
+                              cmp "1" [id=9773 type=int64 const=1]
+                                sum "1" [id=9774 type=int64 const=1]
+                                  prod "1" [id=9775 type=int64 const=1]
+                                    neg "1" [id=9776 type=int64 const=1]
+                                      jux "1" [id=9777 type=int64 const=1]
+                                        pow "1" [id=9778 type=int64 const=1]
+                                          atom "1" [id=9779 type=int64 const=1]
+                            expr "0" [id=9786 type=int64 const=0]
+                              cmp "0" [id=9787 type=int64 const=0]
+                                sum "0" [id=9788 type=int64 const=0]
+                                  prod "0" [id=9789 type=int64 const=0]
+                                    neg "0" [id=9790 type=int64 const=0]
+                                      jux "0" [id=9791 type=int64 const=0]
+                                        pow "0" [id=9792 type=int64 const=0]
+                                          atom "0" [id=9793 type=int64 const=0]
+    [a-zA-Z_][a-zA-Z0-9_]* "kg" [id=9797 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9799 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9800 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9801 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9802 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9803 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9804 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                pow "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9805 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  atom "{ v: 1, m: 0, s: 0, kg: 1 }" [id=9806 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        expr "1" [id=9812 type=int64 const=1]
+                          cmp "1" [id=9813 type=int64 const=1]
+                            sum "1" [id=9814 type=int64 const=1]
+                              prod "1" [id=9815 type=int64 const=1]
+                                neg "1" [id=9816 type=int64 const=1]
+                                  jux "1" [id=9817 type=int64 const=1]
+                                    pow "1" [id=9818 type=int64 const=1]
+                                      atom "1" [id=9819 type=int64 const=1]
+                            expr "0" [id=9827 type=int64 const=0]
+                              cmp "0" [id=9828 type=int64 const=0]
+                                sum "0" [id=9829 type=int64 const=0]
+                                  prod "0" [id=9830 type=int64 const=0]
+                                    neg "0" [id=9831 type=int64 const=0]
+                                      jux "0" [id=9832 type=int64 const=0]
+                                        pow "0" [id=9833 type=int64 const=0]
+                                          atom "0" [id=9834 type=int64 const=0]
+                            expr "0" [id=9841 type=int64 const=0]
+                              cmp "0" [id=9842 type=int64 const=0]
+                                sum "0" [id=9843 type=int64 const=0]
+                                  prod "0" [id=9844 type=int64 const=0]
+                                    neg "0" [id=9845 type=int64 const=0]
+                                      jux "0" [id=9846 type=int64 const=0]
+                                        pow "0" [id=9847 type=int64 const=0]
+                                          atom "0" [id=9848 type=int64 const=0]
+                            expr "1" [id=9855 type=int64 const=1]
+                              cmp "1" [id=9856 type=int64 const=1]
+                                sum "1" [id=9857 type=int64 const=1]
+                                  prod "1" [id=9858 type=int64 const=1]
+                                    neg "1" [id=9859 type=int64 const=1]
+                                      jux "1" [id=9860 type=int64 const=1]
+                                        pow "1" [id=9861 type=int64 const=1]
+                                          atom "1" [id=9862 type=int64 const=1]
+    [a-zA-Z_][a-zA-Z0-9_]* "km" [id=9866 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "1000 m" [id=9868 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "1000 m" [id=9869 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "1000 m" [id=9870 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "1000 m" [id=9871 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "1000 m" [id=9872 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "1000 m" [id=9883 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=9973 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=9948 type=int64 const=1000]
+                      cmp "__wb_t1__" [id=9949 type=int64 const=1000]
+                        sum "__wb_t1__" [id=9950 type=int64 const=1000]
+                          prod "__wb_t1__" [id=9951 type=int64 const=1000]
+                            neg "__wb_t1__" [id=9952 type=int64 const=1000]
+                              jux "__wb_t1__" [id=9953 type=int64 const=1000]
+                                pow "__wb_t1__" [id=9954 type=int64 const=1000]
+                                  jux "1000" [id=9885 type=int64 const=1000]
+                                    pow "1000" [id=9886 type=int64 const=1000]
+                                      atom "1000" [id=9887 type=int64 const=1000]
+                    expr "__wb_t2__" [id=9960 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=9961 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=9962 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=9963 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=9964 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=9965 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=9966 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "m" [id=9889 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "m" [id=9890 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "cm" [id=9975 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "0.01 m" [id=9977 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "0.01 m" [id=9978 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "0.01 m" [id=9979 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "0.01 m" [id=9980 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "0.01 m" [id=9981 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "0.01 m" [id=9992 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10045 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10020 type=float64 const=0.01]
+                      cmp "__wb_t1__" [id=10021 type=float64 const=0.01]
+                        sum "__wb_t1__" [id=10022 type=float64 const=0.01]
+                          prod "__wb_t1__" [id=10023 type=float64 const=0.01]
+                            neg "__wb_t1__" [id=10024 type=float64 const=0.01]
+                              jux "__wb_t1__" [id=10025 type=float64 const=0.01]
+                                pow "__wb_t1__" [id=10026 type=float64 const=0.01]
+                                  jux "0.01" [id=9994 type=float64 const=0.01]
+                                    pow "0.01" [id=9995 type=float64 const=0.01]
+                                      atom "0.01" [id=9996 type=float64 const=0.01]
+                    expr "__wb_t2__" [id=10032 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10033 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10034 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10035 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10036 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10037 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10038 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "m" [id=9998 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "m" [id=9999 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "mm" [id=10047 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "0.001 m" [id=10049 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "0.001 m" [id=10050 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "0.001 m" [id=10051 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "0.001 m" [id=10052 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "0.001 m" [id=10053 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "0.001 m" [id=10064 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10117 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10092 type=float64 const=0.001]
+                      cmp "__wb_t1__" [id=10093 type=float64 const=0.001]
+                        sum "__wb_t1__" [id=10094 type=float64 const=0.001]
+                          prod "__wb_t1__" [id=10095 type=float64 const=0.001]
+                            neg "__wb_t1__" [id=10096 type=float64 const=0.001]
+                              jux "__wb_t1__" [id=10097 type=float64 const=0.001]
+                                pow "__wb_t1__" [id=10098 type=float64 const=0.001]
+                                  jux "0.001" [id=10066 type=float64 const=0.001]
+                                    pow "0.001" [id=10067 type=float64 const=0.001]
+                                      atom "0.001" [id=10068 type=float64 const=0.001]
+                    expr "__wb_t2__" [id=10104 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10105 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10106 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10107 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10108 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10109 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10110 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "m" [id=10070 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "m" [id=10071 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "minute" [id=10119 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "60 s" [id=10121 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "60 s" [id=10122 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "60 s" [id=10123 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "60 s" [id=10124 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "60 s" [id=10125 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "60 s" [id=10136 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10189 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10164 type=int64 const=60]
+                      cmp "__wb_t1__" [id=10165 type=int64 const=60]
+                        sum "__wb_t1__" [id=10166 type=int64 const=60]
+                          prod "__wb_t1__" [id=10167 type=int64 const=60]
+                            neg "__wb_t1__" [id=10168 type=int64 const=60]
+                              jux "__wb_t1__" [id=10169 type=int64 const=60]
+                                pow "__wb_t1__" [id=10170 type=int64 const=60]
+                                  jux "60" [id=10138 type=int64 const=60]
+                                    pow "60" [id=10139 type=int64 const=60]
+                                      atom "60" [id=10140 type=int64 const=60]
+                    expr "__wb_t2__" [id=10176 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10177 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10178 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10179 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10180 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10181 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10182 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "s" [id=10142 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "s" [id=10143 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "hour" [id=10191 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "3600 s" [id=10193 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "3600 s" [id=10194 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "3600 s" [id=10195 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "3600 s" [id=10196 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "3600 s" [id=10197 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "3600 s" [id=10208 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10261 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10236 type=int64 const=3600]
+                      cmp "__wb_t1__" [id=10237 type=int64 const=3600]
+                        sum "__wb_t1__" [id=10238 type=int64 const=3600]
+                          prod "__wb_t1__" [id=10239 type=int64 const=3600]
+                            neg "__wb_t1__" [id=10240 type=int64 const=3600]
+                              jux "__wb_t1__" [id=10241 type=int64 const=3600]
+                                pow "__wb_t1__" [id=10242 type=int64 const=3600]
+                                  jux "3600" [id=10210 type=int64 const=3600]
+                                    pow "3600" [id=10211 type=int64 const=3600]
+                                      atom "3600" [id=10212 type=int64 const=3600]
+                    expr "__wb_t2__" [id=10248 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10249 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10250 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10251 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10252 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10253 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10254 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "s" [id=10214 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "s" [id=10215 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "g_unit" [id=10263 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "0.001 kg" [id=10265 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "0.001 kg" [id=10266 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "0.001 kg" [id=10267 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "0.001 kg" [id=10268 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "0.001 kg" [id=10269 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "0.001 kg" [id=10280 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10333 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10308 type=float64 const=0.001]
+                      cmp "__wb_t1__" [id=10309 type=float64 const=0.001]
+                        sum "__wb_t1__" [id=10310 type=float64 const=0.001]
+                          prod "__wb_t1__" [id=10311 type=float64 const=0.001]
+                            neg "__wb_t1__" [id=10312 type=float64 const=0.001]
+                              jux "__wb_t1__" [id=10313 type=float64 const=0.001]
+                                pow "__wb_t1__" [id=10314 type=float64 const=0.001]
+                                  jux "0.001" [id=10282 type=float64 const=0.001]
+                                    pow "0.001" [id=10283 type=float64 const=0.001]
+                                      atom "0.001" [id=10284 type=float64 const=0.001]
+                    expr "__wb_t2__" [id=10320 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10321 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10322 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10323 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10324 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10325 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10326 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "kg" [id=10286 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "kg" [id=10287 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "N" [id=10335 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "kg m / s^2" [id=10337 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "kg m / s^2" [id=10338 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "kg m / s^2" [id=10339 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "kg m / s^2" [id=10340 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            expr "qdiv((__wb_t1__, __wb_t2__))" [id=10446 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "__wb_t1__" [id=10421 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  cmp "__wb_t1__" [id=10422 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    sum "__wb_t1__" [id=10423 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      prod "__wb_t1__" [id=10424 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        neg "__wb_t1__" [id=10425 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          jux "__wb_t1__" [id=10426 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            pow "__wb_t1__" [id=10427 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              prod "kg m" [id=10342 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                neg "kg m" [id=10343 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "kg m" [id=10354 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    expr "qtimes((__wb_t1__, __wb_t2__))" [id=10495 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__wb_t1__" [id=10470 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          cmp "__wb_t1__" [id=10471 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            sum "__wb_t1__" [id=10472 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              prod "__wb_t1__" [id=10473 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                neg "__wb_t1__" [id=10474 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  jux "__wb_t1__" [id=10475 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    pow "__wb_t1__" [id=10476 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      jux "kg" [id=10356 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        pow "kg" [id=10357 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                          atom "kg" [id=10358 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__wb_t2__" [id=10482 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          cmp "__wb_t2__" [id=10483 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            sum "__wb_t2__" [id=10484 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              prod "__wb_t2__" [id=10485 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                neg "__wb_t2__" [id=10486 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  jux "__wb_t2__" [id=10487 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    pow "__wb_t2__" [id=10488 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      pow "m" [id=10360 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        atom "m" [id=10361 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "__wb_t2__" [id=10433 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  cmp "__wb_t2__" [id=10434 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    sum "__wb_t2__" [id=10435 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      prod "__wb_t2__" [id=10436 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        neg "__wb_t2__" [id=10437 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          jux "__wb_t2__" [id=10438 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            pow "__wb_t2__" [id=10439 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              neg "s^2" [id=10364 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                jux "s^2" [id=10365 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "s^2" [id=10366 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    expr "fast_pow((__a__, __b__))" [id=10540 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__a__" [id=10515 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          cmp "__a__" [id=10516 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            sum "__a__" [id=10517 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              prod "__a__" [id=10518 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                neg "__a__" [id=10519 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  jux "__a__" [id=10520 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    pow "__a__" [id=10521 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      atom "s" [id=10368 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__b__" [id=10527 type=int64 const=2]
+                                          cmp "__b__" [id=10528 type=int64 const=2]
+                                            sum "__b__" [id=10529 type=int64 const=2]
+                                              prod "__b__" [id=10530 type=int64 const=2]
+                                                neg "__b__" [id=10531 type=int64 const=2]
+                                                  jux "__b__" [id=10532 type=int64 const=2]
+                                                    pow "__b__" [id=10533 type=int64 const=2]
+                                                      pow "2" [id=10371 type=int64 const=2]
+                                                        atom "2" [id=10372 type=int64 const=2]
+    [a-zA-Z_][a-zA-Z0-9_]* "J" [id=10542 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "N m" [id=10544 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "N m" [id=10545 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "N m" [id=10546 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "N m" [id=10547 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            neg "N m" [id=10548 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              jux "N m" [id=10559 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "qtimes((__wb_t1__, __wb_t2__))" [id=10616 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t1__" [id=10591 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t1__" [id=10592 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t1__" [id=10593 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t1__" [id=10594 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t1__" [id=10595 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t1__" [id=10596 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t1__" [id=10597 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "N" [id=10561 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    pow "N" [id=10562 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      atom "N" [id=10563 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "__wb_t2__" [id=10603 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      cmp "__wb_t2__" [id=10604 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        sum "__wb_t2__" [id=10605 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          prod "__wb_t2__" [id=10606 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            neg "__wb_t2__" [id=10607 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              jux "__wb_t2__" [id=10608 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                pow "__wb_t2__" [id=10609 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "m" [id=10565 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "m" [id=10566 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    [a-zA-Z_][a-zA-Z0-9_]* "W" [id=10618 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    expr "J / s" [id=10620 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      cmp "J / s" [id=10621 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        sum "J / s" [id=10622 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          prod "J / s" [id=10623 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            expr "qdiv((__wb_t1__, __wb_t2__))" [id=10681 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "__wb_t1__" [id=10656 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  cmp "__wb_t1__" [id=10657 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    sum "__wb_t1__" [id=10658 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      prod "__wb_t1__" [id=10659 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        neg "__wb_t1__" [id=10660 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          jux "__wb_t1__" [id=10661 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            pow "__wb_t1__" [id=10662 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              prod "J" [id=10625 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                neg "J" [id=10626 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "J" [id=10627 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    pow "J" [id=10628 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      atom "J" [id=10629 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                expr "__wb_t2__" [id=10668 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  cmp "__wb_t2__" [id=10669 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    sum "__wb_t2__" [id=10670 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      prod "__wb_t2__" [id=10671 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        neg "__wb_t2__" [id=10672 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          jux "__wb_t2__" [id=10673 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            pow "__wb_t2__" [id=10674 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              neg "s" [id=10632 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                jux "s" [id=10633 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  pow "s" [id=10634 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    atom "s" [id=10635 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "J" [id=10682 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "J" [id=10683 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "N" [id=10685 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "N" [id=10686 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "W" [id=10688 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "W" [id=10689 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "cm" [id=10691 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "cm" [id=10692 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "g_unit" [id=10694 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "g_unit" [id=10695 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "hour" [id=10697 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "hour" [id=10698 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "kg" [id=10700 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "kg" [id=10701 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "km" [id=10703 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "km" [id=10704 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "m" [id=10706 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "m" [id=10707 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "minute" [id=10709 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "minute" [id=10710 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "mm" [id=10712 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "mm" [id=10713 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "s" [id=10715 type=record { v, m, s, kg } fields={v,m,s,kg}]
+    ident "s" [id=10716 type=record { v, m, s, kg } fields={v,m,s,kg}]
+  module "" [id=11819 type=int64]
+      [a-zA-Z_][a-zA-Z0-9_]* "g" [id=10719 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      expr "9.81 m / s^2" [id=10721 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        cmp "9.81 m / s^2" [id=10722 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          sum "9.81 m / s^2" [id=10723 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            prod "9.81 m / s^2" [id=10724 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              expr "qdiv((__wb_t1__, __wb_t2__))" [id=10802 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  expr "__wb_t1__" [id=10777 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    cmp "__wb_t1__" [id=10778 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      sum "__wb_t1__" [id=10779 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        prod "__wb_t1__" [id=10780 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          neg "__wb_t1__" [id=10781 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            jux "__wb_t1__" [id=10782 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              pow "__wb_t1__" [id=10783 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                prod "9.81 m" [id=10726 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  neg "9.81 m" [id=10727 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    jux "9.81 m" [id=10738 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      expr "qtimes((__wb_t1__, __wb_t2__))" [id=10847 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          expr "__wb_t1__" [id=10822 type=float64 const=9.81]
+                                            cmp "__wb_t1__" [id=10823 type=float64 const=9.81]
+                                              sum "__wb_t1__" [id=10824 type=float64 const=9.81]
+                                                prod "__wb_t1__" [id=10825 type=float64 const=9.81]
+                                                  neg "__wb_t1__" [id=10826 type=float64 const=9.81]
+                                                    jux "__wb_t1__" [id=10827 type=float64 const=9.81]
+                                                      pow "__wb_t1__" [id=10828 type=float64 const=9.81]
+                                                        jux "9.81" [id=10740 type=float64 const=9.81]
+                                                          pow "9.81" [id=10741 type=float64 const=9.81]
+                                                            atom "9.81" [id=10742 type=float64 const=9.81]
+                                          expr "__wb_t2__" [id=10834 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            cmp "__wb_t2__" [id=10835 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              sum "__wb_t2__" [id=10836 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                prod "__wb_t2__" [id=10837 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  neg "__wb_t2__" [id=10838 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    jux "__wb_t2__" [id=10839 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      pow "__wb_t2__" [id=10840 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        pow "m" [id=10744 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                          atom "m" [id=10745 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  expr "__wb_t2__" [id=10789 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    cmp "__wb_t2__" [id=10790 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                      sum "__wb_t2__" [id=10791 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        prod "__wb_t2__" [id=10792 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          neg "__wb_t2__" [id=10793 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            jux "__wb_t2__" [id=10794 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              pow "__wb_t2__" [id=10795 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                neg "s^2" [id=10748 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "s^2" [id=10749 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    pow "s^2" [id=10750 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      expr "fast_pow((__a__, __b__))" [id=10892 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          expr "__a__" [id=10867 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            cmp "__a__" [id=10868 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              sum "__a__" [id=10869 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                prod "__a__" [id=10870 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  neg "__a__" [id=10871 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    jux "__a__" [id=10872 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      pow "__a__" [id=10873 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        atom "s" [id=10752 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          expr "__b__" [id=10879 type=int64 const=2]
+                                            cmp "__b__" [id=10880 type=int64 const=2]
+                                              sum "__b__" [id=10881 type=int64 const=2]
+                                                prod "__b__" [id=10882 type=int64 const=2]
+                                                  neg "__b__" [id=10883 type=int64 const=2]
+                                                    jux "__b__" [id=10884 type=int64 const=2]
+                                                      pow "__b__" [id=10885 type=int64 const=2]
+                                                        pow "2" [id=10755 type=int64 const=2]
+                                                          atom "2" [id=10756 type=int64 const=2]
+      [a-zA-Z_][a-zA-Z0-9_]* "fall_time" [id=10894 type=closure]
+            [a-zA-Z_][a-zA-Z0-9_]* "h" [id=10899 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        expr "sqrt(2h / g)" [id=10903 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          cmp "sqrt(2h / g)" [id=10904 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            sum "sqrt(2h / g)" [id=10905 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              prod "sqrt(2h / g)" [id=10906 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                neg "sqrt(2h / g)" [id=10907 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  jux "sqrt(2h / g)" [id=10909 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "sqrt((2h / g))" [id=10996 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        pow "(2h / g)" [id=10915 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          atom "(2h / g)" [id=10916 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            expr "2h / g" [id=10918 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              cmp "2h / g" [id=10919 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                sum "2h / g" [id=10920 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  prod "2h / g" [id=10921 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    expr "qdiv((__wb_t1__, __wb_t2__))" [id=11041 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__wb_t1__" [id=11016 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          cmp "__wb_t1__" [id=11017 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            sum "__wb_t1__" [id=11018 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              prod "__wb_t1__" [id=11019 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                neg "__wb_t1__" [id=11020 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  jux "__wb_t1__" [id=11021 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    pow "__wb_t1__" [id=11022 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      prod "2h" [id=10923 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        neg "2h" [id=10924 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                          jux "2h" [id=10935 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                            expr "qtimes((__wb_t1__, __wb_t2__))" [id=11086 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                expr "__wb_t1__" [id=11061 type=int64 const=2]
+                                                                  cmp "__wb_t1__" [id=11062 type=int64 const=2]
+                                                                    sum "__wb_t1__" [id=11063 type=int64 const=2]
+                                                                      prod "__wb_t1__" [id=11064 type=int64 const=2]
+                                                                        neg "__wb_t1__" [id=11065 type=int64 const=2]
+                                                                          jux "__wb_t1__" [id=11066 type=int64 const=2]
+                                                                            pow "__wb_t1__" [id=11067 type=int64 const=2]
+                                                                              jux "2" [id=10937 type=int64 const=2]
+                                                                                pow "2" [id=10938 type=int64 const=2]
+                                                                                  atom "2" [id=10939 type=int64 const=2]
+                                                                expr "__wb_t2__" [id=11073 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                  cmp "__wb_t2__" [id=11074 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                    sum "__wb_t2__" [id=11075 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                      prod "__wb_t2__" [id=11076 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                        neg "__wb_t2__" [id=11077 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                          jux "__wb_t2__" [id=11078 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                            pow "__wb_t2__" [id=11079 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                              pow "h" [id=10941 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                                                atom "h" [id=10942 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        expr "__wb_t2__" [id=11028 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          cmp "__wb_t2__" [id=11029 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            sum "__wb_t2__" [id=11030 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              prod "__wb_t2__" [id=11031 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                neg "__wb_t2__" [id=11032 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  jux "__wb_t2__" [id=11033 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    pow "__wb_t2__" [id=11034 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      neg "g" [id=10945 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        jux "g" [id=10946 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                          pow "g" [id=10947 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                            atom "g" [id=10948 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      [a-zA-Z_][a-zA-Z0-9_]* "speed" [id=11088 type=closure]
+            [a-zA-Z_][a-zA-Z0-9_]* "t" [id=11093 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        expr "g t" [id=11097 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          cmp "g t" [id=11098 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            sum "g t" [id=11099 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              prod "g t" [id=11100 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                neg "g t" [id=11101 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  jux "g t" [id=11112 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    expr "qtimes((__wb_t1__, __wb_t2__))" [id=11169 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        expr "__wb_t1__" [id=11144 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          cmp "__wb_t1__" [id=11145 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            sum "__wb_t1__" [id=11146 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              prod "__wb_t1__" [id=11147 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                neg "__wb_t1__" [id=11148 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "__wb_t1__" [id=11149 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    pow "__wb_t1__" [id=11150 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      jux "g" [id=11114 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        pow "g" [id=11115 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          atom "g" [id=11116 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        expr "__wb_t2__" [id=11156 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          cmp "__wb_t2__" [id=11157 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            sum "__wb_t2__" [id=11158 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              prod "__wb_t2__" [id=11159 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                neg "__wb_t2__" [id=11160 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  jux "__wb_t2__" [id=11161 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    pow "__wb_t2__" [id=11162 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      pow "t" [id=11118 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        atom "t" [id=11119 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      [a-zA-Z_][a-zA-Z0-9_]* "t" [id=11171 type=record { v, m, s, kg } fields={v,m,s,kg}]
+      expr "fall_time(20 m)" [id=11173 type=record { v, m, s, kg } fields={v,m,s,kg}]
+        cmp "fall_time(20 m)" [id=11174 type=record { v, m, s, kg } fields={v,m,s,kg}]
+          sum "fall_time(20 m)" [id=11175 type=record { v, m, s, kg } fields={v,m,s,kg}]
+            prod "fall_time(20 m)" [id=11176 type=record { v, m, s, kg } fields={v,m,s,kg}]
+              neg "fall_time(20 m)" [id=11177 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                jux "fall_time(20 m)" [id=11179 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  expr "fall_time((20 m))" [id=11250 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    jux "fall_time" [id=11181 type=__wb_deffn_fall_time_1]
+                      pow "fall_time" [id=11182 type=__wb_deffn_fall_time_1]
+                        atom "fall_time" [id=11183 type=__wb_deffn_fall_time_1]
+                      pow "(20 m)" [id=11185 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        atom "(20 m)" [id=11186 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          expr "20 m" [id=11188 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            cmp "20 m" [id=11189 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              sum "20 m" [id=11190 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                prod "20 m" [id=11191 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  neg "20 m" [id=11192 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    jux "20 m" [id=11203 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      expr "qtimes((__wb_t1__, __wb_t2__))" [id=11295 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                          expr "__wb_t1__" [id=11270 type=int64 const=20]
+                                            cmp "__wb_t1__" [id=11271 type=int64 const=20]
+                                              sum "__wb_t1__" [id=11272 type=int64 const=20]
+                                                prod "__wb_t1__" [id=11273 type=int64 const=20]
+                                                  neg "__wb_t1__" [id=11274 type=int64 const=20]
+                                                    jux "__wb_t1__" [id=11275 type=int64 const=20]
+                                                      pow "__wb_t1__" [id=11276 type=int64 const=20]
+                                                        jux "20" [id=11205 type=int64 const=20]
+                                                          pow "20" [id=11206 type=int64 const=20]
+                                                            atom "20" [id=11207 type=int64 const=20]
+                                          expr "__wb_t2__" [id=11282 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            cmp "__wb_t2__" [id=11283 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                              sum "__wb_t2__" [id=11284 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                prod "__wb_t2__" [id=11285 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                  neg "__wb_t2__" [id=11286 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                    jux "__wb_t2__" [id=11287 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                      pow "__wb_t2__" [id=11288 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                        pow "m" [id=11209 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                                          atom "m" [id=11210 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  expr "println((t))" [id=11434 type=int64]
+                      pow "(t)" [id=11418 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        atom "(t)" [id=11419 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          expr "t" [id=11421 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            cmp "t" [id=11422 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              sum "t" [id=11423 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                prod "t" [id=11424 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  neg "t" [id=11425 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    jux "t" [id=11426 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      pow "t" [id=11427 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        atom "t" [id=11428 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                  expr "println((speed t))" [id=11513 type=int64]
+                      pow "(speed t)" [id=11482 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                        atom "(speed t)" [id=11483 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                          expr "speed t" [id=11485 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                            cmp "speed t" [id=11486 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                              sum "speed t" [id=11487 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                prod "speed t" [id=11488 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                  neg "speed t" [id=11489 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                    jux "speed t" [id=11491 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                      expr "speed(t)" [id=11517 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                        jux "speed" [id=11493 type=closure]
+                                          pow "speed" [id=11494 type=closure]
+                                            atom "speed" [id=11495 type=closure]
+                                          pow "t" [id=11497 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                                            atom "t" [id=11498 type=record { v, m, s, kg } fields={v,m,s,kg}]
+                    atom "sum(i, 1, 4, i^2)" [id=11571 type=int64]
+                      expr "let __lo = __L__ in let __f = __F__ in __call__" [id=11724 type=int64]
+                        [a-zA-Z_][a-zA-Z0-9_]* "__lo" [id=11726 type=int64 const=1]
+                        expr "__L__" [id=11728 type=int64 const=1]
+                          cmp "__L__" [id=11729 type=int64 const=1]
+                            sum "__L__" [id=11730 type=int64 const=1]
+                              prod "__L__" [id=11731 type=int64 const=1]
+                                neg "__L__" [id=11732 type=int64 const=1]
+                                  jux "__L__" [id=11733 type=int64 const=1]
+                                    pow "__L__" [id=11734 type=int64 const=1]
+                                      expr "1" [id=11577 type=int64 const=1]
+                                        cmp "1" [id=11578 type=int64 const=1]
+                                          sum "1" [id=11579 type=int64 const=1]
+                                            prod "1" [id=11580 type=int64 const=1]
+                                              neg "1" [id=11581 type=int64 const=1]
+                                                jux "1" [id=11582 type=int64 const=1]
+                                                  pow "1" [id=11583 type=int64 const=1]
+                                                    atom "1" [id=11584 type=int64 const=1]
+                        expr "let __f = __F__ in __call__" [id=11738 type=int64]
+                          [a-zA-Z_][a-zA-Z0-9_]* "__f" [id=11740 type=__wb_fn_3]
+                          expr "__F__" [id=11742 type=__wb_fn_3]
+                            cmp "__F__" [id=11743 type=__wb_fn_3]
+                              sum "__F__" [id=11744 type=__wb_fn_3]
+                                prod "__F__" [id=11745 type=__wb_fn_3]
+                                  neg "__F__" [id=11746 type=__wb_fn_3]
+                                    jux "__F__" [id=11747 type=__wb_fn_3]
+                                      pow "__F__" [id=11748 type=__wb_fn_3]
+                                        expr "fn(__i__) => __b__" [id=11612 type=__wb_fn_3]
+                                              [a-zA-Z_][a-zA-Z0-9_]* "i" [id=11575 type=int64 const=1]
+                                          expr "__b__" [id=11621 type=int64]
+                                            cmp "__b__" [id=11622 type=int64]
+                                              sum "__b__" [id=11623 type=int64]
+                                                prod "__b__" [id=11624 type=int64]
+                                                  neg "__b__" [id=11625 type=int64]
+                                                    jux "__b__" [id=11626 type=int64]
+                                                      pow "__b__" [id=11627 type=int64]
+                                                        expr "i^2" [id=11597 type=int64]
+                                                          cmp "i^2" [id=11598 type=int64]
+                                                            sum "i^2" [id=11599 type=int64]
+                                                              prod "i^2" [id=11600 type=int64]
+                                                                neg "i^2" [id=11601 type=int64]
+                                                                  jux "i^2" [id=11602 type=int64]
+                                                                    pow "i^2" [id=11603 type=int64]
+                                                                      expr "fast_pow((__a__, __b__))" [id=11818 type=int64]
+                                                                          expr "__a__" [id=11793 type=int64 const=1]
+                                                                            cmp "__a__" [id=11794 type=int64 const=1]
+                                                                              sum "__a__" [id=11795 type=int64 const=1]
+                                                                                prod "__a__" [id=11796 type=int64 const=1]
+                                                                                  neg "__a__" [id=11797 type=int64 const=1]
+                                                                                    jux "__a__" [id=11798 type=int64 const=1]
+                                                                                      pow "__a__" [id=11799 type=int64 const=1]
+                                                                                        atom "i" [id=11605 type=int64 const=1]
+                                                                          expr "__b__" [id=11805 type=int64 const=2]
+                                                                            cmp "__b__" [id=11806 type=int64 const=2]
+                                                                              sum "__b__" [id=11807 type=int64 const=2]
+                                                                                prod "__b__" [id=11808 type=int64 const=2]
+                                                                                  neg "__b__" [id=11809 type=int64 const=2]
+                                                                                    jux "__b__" [id=11810 type=int64 const=2]
+                                                                                      pow "__b__" [id=11811 type=int64 const=2]
+                                                                                        pow "2" [id=11608 type=int64 const=2]
+                                                                                          atom "2" [id=11609 type=int64 const=2]
+                          expr "__call__" [id=11752 type=int64]
+                            cmp "__call__" [id=11753 type=int64]
+                              sum "__call__" [id=11754 type=int64]
+                                prod "__call__" [id=11755 type=int64]
+                                  neg "__call__" [id=11756 type=int64]
+                                    jux "__call__" [id=11757 type=int64]
+                                      pow "__call__" [id=11758 type=int64]
+                                        expr "fast_sum((__a__, __b__, __c__, __d__))" [id=11773 type=int64]
+                                            expr "__a__" [id=11640 type=int64 const=1]
+                                              cmp "__a__" [id=11641 type=int64 const=1]
+                                                sum "__a__" [id=11642 type=int64 const=1]
+                                                  prod "__a__" [id=11643 type=int64 const=1]
+                                                    neg "__a__" [id=11644 type=int64 const=1]
+                                                      jux "__a__" [id=11645 type=int64 const=1]
+                                                        pow "__a__" [id=11646 type=int64 const=1]
+                                                          expr "__lo" [id=11684 type=int64 const=1]
+                                                            cmp "__lo" [id=11685 type=int64 const=1]
+                                                              sum "__lo" [id=11686 type=int64 const=1]
+                                                                prod "__lo" [id=11687 type=int64 const=1]
+                                                                  neg "__lo" [id=11688 type=int64 const=1]
+                                                                    jux "__lo" [id=11689 type=int64 const=1]
+                                                                      pow "__lo" [id=11690 type=int64 const=1]
+                                                                        atom "__lo" [id=11691 type=int64 const=1]
+                                            expr "__b__" [id=11652 type=int64 const=4]
+                                              cmp "__b__" [id=11653 type=int64 const=4]
+                                                sum "__b__" [id=11654 type=int64 const=4]
+                                                  prod "__b__" [id=11655 type=int64 const=4]
+                                                    neg "__b__" [id=11656 type=int64 const=4]
+                                                      jux "__b__" [id=11657 type=int64 const=4]
+                                                        pow "__b__" [id=11658 type=int64 const=4]
+                                                          expr "4" [id=11587 type=int64 const=4]
+                                                            cmp "4" [id=11588 type=int64 const=4]
+                                                              sum "4" [id=11589 type=int64 const=4]
+                                                                prod "4" [id=11590 type=int64 const=4]
+                                                                  neg "4" [id=11591 type=int64 const=4]
+                                                                    jux "4" [id=11592 type=int64 const=4]
+                                                                      pow "4" [id=11593 type=int64 const=4]
+                                                                        atom "4" [id=11594 type=int64 const=4]
+                                            expr "__c__" [id=11663 type=__wb_fn_3]
+                                              cmp "__c__" [id=11664 type=__wb_fn_3]
+                                                sum "__c__" [id=11665 type=__wb_fn_3]
+                                                  prod "__c__" [id=11666 type=__wb_fn_3]
+                                                    neg "__c__" [id=11667 type=__wb_fn_3]
+                                                      jux "__c__" [id=11668 type=__wb_fn_3]
+                                                        pow "__c__" [id=11669 type=__wb_fn_3]
+                                                          expr "__f" [id=11693 type=__wb_fn_3]
+                                                            cmp "__f" [id=11694 type=__wb_fn_3]
+                                                              sum "__f" [id=11695 type=__wb_fn_3]
+                                                                prod "__f" [id=11696 type=__wb_fn_3]
+                                                                  neg "__f" [id=11697 type=__wb_fn_3]
+                                                                    jux "__f" [id=11698 type=__wb_fn_3]
+                                                                      pow "__f" [id=11699 type=__wb_fn_3]
+                                                                        atom "__f" [id=11700 type=__wb_fn_3]
+                                            expr "__d__" [id=11674 type=int64]
+                                              cmp "__d__" [id=11675 type=int64]
+                                                sum "__d__" [id=11676 type=int64]
+                                                  prod "__d__" [id=11677 type=int64]
+                                                    neg "__d__" [id=11678 type=int64]
+                                                      jux "__d__" [id=11679 type=int64]
+                                                        pow "__d__" [id=11680 type=int64]
+                                                          expr "__f(__lo)" [id=11723 type=int64]
+                                                            expr "__f" [id=11702 type=__wb_fn_3]
+                                                              cmp "__f" [id=11703 type=__wb_fn_3]
+                                                                sum "__f" [id=11704 type=__wb_fn_3]
+                                                                  prod "__f" [id=11705 type=__wb_fn_3]
+                                                                    neg "__f" [id=11706 type=__wb_fn_3]
+                                                                      jux "__f" [id=11707 type=__wb_fn_3]
+                                                                        pow "__f" [id=11708 type=__wb_fn_3]
+                                                                          atom "__f" [id=11709 type=__wb_fn_3]
+                                                              expr "__lo" [id=11711 type=int64 const=1]
+                                                                cmp "__lo" [id=11712 type=int64 const=1]
+                                                                  sum "__lo" [id=11713 type=int64 const=1]
+                                                                    prod "__lo" [id=11714 type=int64 const=1]
+                                                                      neg "__lo" [id=11715 type=int64 const=1]
+                                                                        jux "__lo" [id=11716 type=int64 const=1]
+                                                                          pow "__lo" [id=11717 type=int64 const=1]
+                                                                            atom "__lo" [id=11718 type=int64 const=1]
+=== Expanded SyntaxObj ===
+program "" {}
+  stmt "m = { v: 1, m: 1, s: 0, kg: 0 }" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+    = "=" {3}
+    atom "1" {3}
+      [0-9]+ "1" {3}
+  stmt "s = { v: 1, m: 0, s: 1, kg: 0 }" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "s" {3}
+    = "=" {3}
+    atom "1" {3}
+      [0-9]+ "1" {3}
+  stmt "kg = { v: 1, m: 0, s: 0, kg: 1 }" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "kg" {3}
+    = "=" {3}
+    atom "1" {3}
+      [0-9]+ "1" {3}
+  stmt "km = 1000 m" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "km" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,54}
+      let "let" {2,54}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,54}
+      = "=" {2,54}
+      atom "1000" {3}
+        [0-9]+ "1000" {3}
+      in "in" {2,54}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,54}
+        let "let" {2,54}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,54}
+        = "=" {2,54}
+        atom "m" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+        in "in" {2,54}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,54}
+          atom "(__wb_t1__)" {2,54}
+            ( "(" {2,54}
+            atom "__qa" {2,54}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,54}
+            ) ")" {2,54}
+          * "*" {2,54}
+          atom "(__wb_t2__)" {2,54}
+            ( "(" {2,54}
+            atom "__qb" {2,54}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,54}
+            ) ")" {2,54}
+  stmt "cm = 0.01 m" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "cm" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,55}
+      let "let" {2,55}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,55}
+      = "=" {2,55}
+      atom "0.01" {3}
+        [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "0.01" {3}
+      in "in" {2,55}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,55}
+        let "let" {2,55}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,55}
+        = "=" {2,55}
+        atom "m" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+        in "in" {2,55}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,55}
+          atom "(__wb_t1__)" {2,55}
+            ( "(" {2,55}
+            atom "__qa" {2,55}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,55}
+            ) ")" {2,55}
+          * "*" {2,55}
+          atom "(__wb_t2__)" {2,55}
+            ( "(" {2,55}
+            atom "__qb" {2,55}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,55}
+            ) ")" {2,55}
+  stmt "mm = 0.001 m" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "mm" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,56}
+      let "let" {2,56}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,56}
+      = "=" {2,56}
+      atom "0.001" {3}
+        [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "0.001" {3}
+      in "in" {2,56}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,56}
+        let "let" {2,56}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,56}
+        = "=" {2,56}
+        atom "m" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+        in "in" {2,56}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,56}
+          atom "(__wb_t1__)" {2,56}
+            ( "(" {2,56}
+            atom "__qa" {2,56}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,56}
+            ) ")" {2,56}
+          * "*" {2,56}
+          atom "(__wb_t2__)" {2,56}
+            ( "(" {2,56}
+            atom "__qb" {2,56}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,56}
+            ) ")" {2,56}
+  stmt "minute = 60 s" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "minute" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,57}
+      let "let" {2,57}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,57}
+      = "=" {2,57}
+      atom "60" {3}
+        [0-9]+ "60" {3}
+      in "in" {2,57}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,57}
+        let "let" {2,57}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,57}
+        = "=" {2,57}
+        atom "s" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "s" {3}
+        in "in" {2,57}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,57}
+          atom "(__wb_t1__)" {2,57}
+            ( "(" {2,57}
+            atom "__qa" {2,57}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,57}
+            ) ")" {2,57}
+          * "*" {2,57}
+          atom "(__wb_t2__)" {2,57}
+            ( "(" {2,57}
+            atom "__qb" {2,57}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,57}
+            ) ")" {2,57}
+  stmt "hour = 3600 s" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "hour" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,58}
+      let "let" {2,58}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,58}
+      = "=" {2,58}
+      atom "3600" {3}
+        [0-9]+ "3600" {3}
+      in "in" {2,58}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,58}
+        let "let" {2,58}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,58}
+        = "=" {2,58}
+        atom "s" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "s" {3}
+        in "in" {2,58}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,58}
+          atom "(__wb_t1__)" {2,58}
+            ( "(" {2,58}
+            atom "__qa" {2,58}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,58}
+            ) ")" {2,58}
+          * "*" {2,58}
+          atom "(__wb_t2__)" {2,58}
+            ( "(" {2,58}
+            atom "__qb" {2,58}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,58}
+            ) ")" {2,58}
+  stmt "g_unit = 0.001 kg" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "g_unit" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,59}
+      let "let" {2,59}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,59}
+      = "=" {2,59}
+      atom "0.001" {3}
+        [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "0.001" {3}
+      in "in" {2,59}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,59}
+        let "let" {2,59}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,59}
+        = "=" {2,59}
+        atom "kg" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "kg" {3}
+        in "in" {2,59}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,59}
+          atom "(__wb_t1__)" {2,59}
+            ( "(" {2,59}
+            atom "__qa" {2,59}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,59}
+            ) ")" {2,59}
+          * "*" {2,59}
+          atom "(__wb_t2__)" {2,59}
+            ( "(" {2,59}
+            atom "__qb" {2,59}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,59}
+            ) ")" {2,59}
+  stmt "N = kg m / s^2" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "N" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,60}
+      let "let" {2,60}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,60}
+      = "=" {2,60}
+      expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,61}
+        let "let" {2,61}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,61}
+        = "=" {2,61}
+        atom "kg" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "kg" {3}
+        in "in" {2,61}
+        expr "let __qb = __wb_t2__ in __wb_t3__" {2,61}
+          let "let" {2,61}
+          [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,61}
+          = "=" {2,61}
+          atom "m" {3}
+            [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+          in "in" {2,61}
+          fmul "(__wb_t1__) * (__wb_t2__)" {2,61}
+            atom "(__wb_t1__)" {2,61}
+              ( "(" {2,61}
+              atom "__qa" {2,61}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,61}
+              ) ")" {2,61}
+            * "*" {2,61}
+            atom "(__wb_t2__)" {2,61}
+              ( "(" {2,61}
+              atom "__qb" {2,61}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,61}
+              ) ")" {2,61}
+      in "in" {2,60}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,60}
+        let "let" {2,60}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,60}
+        = "=" {2,60}
+        expr "let __t = __b__ in __body__" {2,62}
+          let "let" {2,62}
+          [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,62}
+          = "=" {2,62}
+          atom "s" {3}
+            [a-zA-Z_][a-zA-Z0-9_]* "s" {3}
+          in "in" {2,62}
+          expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,79}
+            let "let" {2,79}
+            [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,79}
+            = "=" {2,79}
+            atom "__t" {2,62}
+              [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,62}
+            in "in" {2,79}
+            expr "let __qb = __wb_t2__ in __wb_t3__" {2,79}
+              let "let" {2,79}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,79}
+              = "=" {2,79}
+              atom "__t" {2,62}
+                [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,62}
+              in "in" {2,79}
+              fmul "(__wb_t1__) * (__wb_t2__)" {2,79}
+                atom "(__wb_t1__)" {2,79}
+                  ( "(" {2,79}
+                  atom "__qa" {2,79}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,79}
+                  ) ")" {2,79}
+                * "*" {2,79}
+                atom "(__wb_t2__)" {2,79}
+                  ( "(" {2,79}
+                  atom "__qb" {2,79}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,79}
+                  ) ")" {2,79}
+        in "in" {2,60}
+        fdiv "(__wb_t1__) / (__wb_t2__)" {2,60}
+          atom "(__wb_t1__)" {2,60}
+            ( "(" {2,60}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,60}
+              atom "(__wb_t1__)" {2,60}
+                ( "(" {2,60}
+                atom "1.0" {2,60}
+                  [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {2,60}
+                ) ")" {2,60}
+              * "*" {2,60}
+              atom "(__wb_t2__)" {2,60}
+                ( "(" {2,60}
+                atom "__qa" {2,60}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,60}
+                ) ")" {2,60}
+            ) ")" {2,60}
+          / "/" {2,60}
+          atom "(__wb_t2__)" {2,60}
+            ( "(" {2,60}
+            atom "__qb" {2,60}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,60}
+            ) ")" {2,60}
+  stmt "J = N m" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "J" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,63}
+      let "let" {2,63}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,63}
+      = "=" {2,63}
+      atom "N" {3}
+        [a-zA-Z_][a-zA-Z0-9_]* "N" {3}
+      in "in" {2,63}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,63}
+        let "let" {2,63}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,63}
+        = "=" {2,63}
+        atom "m" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "m" {3}
+        in "in" {2,63}
+        fmul "(__wb_t1__) * (__wb_t2__)" {2,63}
+          atom "(__wb_t1__)" {2,63}
+            ( "(" {2,63}
+            atom "__qa" {2,63}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,63}
+            ) ")" {2,63}
+          * "*" {2,63}
+          atom "(__wb_t2__)" {2,63}
+            ( "(" {2,63}
+            atom "__qb" {2,63}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,63}
+            ) ")" {2,63}
+  stmt "W = J / s" {3}
+    [a-zA-Z_][a-zA-Z0-9_]* "W" {3}
+    = "=" {3}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,64}
+      let "let" {2,64}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,64}
+      = "=" {2,64}
+      atom "J" {3}
+        [a-zA-Z_][a-zA-Z0-9_]* "J" {3}
+      in "in" {2,64}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,64}
+        let "let" {2,64}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,64}
+        = "=" {2,64}
+        atom "s" {3}
+          [a-zA-Z_][a-zA-Z0-9_]* "s" {3}
+        in "in" {2,64}
+        fdiv "(__wb_t1__) / (__wb_t2__)" {2,64}
+          atom "(__wb_t1__)" {2,64}
+            ( "(" {2,64}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,64}
+              atom "(__wb_t1__)" {2,64}
+                ( "(" {2,64}
+                atom "1.0" {2,64}
+                  [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {2,64}
+                ) ")" {2,64}
+              * "*" {2,64}
+              atom "(__wb_t2__)" {2,64}
+                ( "(" {2,64}
+                atom "__qa" {2,64}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,64}
+                ) ")" {2,64}
+            ) ")" {2,64}
+          / "/" {2,64}
+          atom "(__wb_t2__)" {2,64}
+            ( "(" {2,64}
+            atom "__qb" {2,64}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,64}
+            ) ")" {2,64}
+  import_alias "" {}
+    ident "J" {1}
+    ident "J" {3}
+  import_alias "" {}
+    ident "N" {1}
+    ident "N" {3}
+  import_alias "" {}
+    ident "W" {1}
+    ident "W" {3}
+  import_alias "" {}
+    ident "cm" {1}
+    ident "cm" {3}
+  import_alias "" {}
+    ident "g_unit" {1}
+    ident "g_unit" {3}
+  import_alias "" {}
+    ident "hour" {1}
+    ident "hour" {3}
+  import_alias "" {}
+    ident "kg" {1}
+    ident "kg" {3}
+  import_alias "" {}
+    ident "km" {1}
+    ident "km" {3}
+  import_alias "" {}
+    ident "m" {1}
+    ident "m" {3}
+  import_alias "" {}
+    ident "minute" {1}
+    ident "minute" {3}
+  import_alias "" {}
+    ident "mm" {1}
+    ident "mm" {3}
+  import_alias "" {}
+    ident "s" {1}
+    ident "s" {3}
+  module "" {}
+    stmt "g = 9.81 m / s^2" {1}
+      [a-zA-Z_][a-zA-Z0-9_]* "g" {1}
+      = "=" {1}
+      expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,65}
+        let "let" {2,65}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,65}
+        = "=" {2,65}
+        expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,66}
+          let "let" {2,66}
+          [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,66}
+          = "=" {2,66}
+          atom "9.81" {1}
+            [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "9.81" {1}
+          in "in" {2,66}
+          expr "let __qb = __wb_t2__ in __wb_t3__" {2,66}
+            let "let" {2,66}
+            [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,66}
+            = "=" {2,66}
+            atom "m" {1}
+              [a-zA-Z_][a-zA-Z0-9_]* "m" {1}
+            in "in" {2,66}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,66}
+              atom "(__wb_t1__)" {2,66}
+                ( "(" {2,66}
+                atom "__qa" {2,66}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,66}
+                ) ")" {2,66}
+              * "*" {2,66}
+              atom "(__wb_t2__)" {2,66}
+                ( "(" {2,66}
+                atom "__qb" {2,66}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,66}
+                ) ")" {2,66}
+        in "in" {2,65}
+        expr "let __qb = __wb_t2__ in __wb_t3__" {2,65}
+          let "let" {2,65}
+          [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,65}
+          = "=" {2,65}
+          expr "let __t = __b__ in __body__" {2,67}
+            let "let" {2,67}
+            [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,67}
+            = "=" {2,67}
+            atom "s" {1}
+              [a-zA-Z_][a-zA-Z0-9_]* "s" {1}
+            in "in" {2,67}
+            expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,80}
+              let "let" {2,80}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,80}
+              = "=" {2,80}
+              atom "__t" {2,67}
+                [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,67}
+              in "in" {2,80}
+              expr "let __qb = __wb_t2__ in __wb_t3__" {2,80}
+                let "let" {2,80}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,80}
+                = "=" {2,80}
+                atom "__t" {2,67}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,67}
+                in "in" {2,80}
+                fmul "(__wb_t1__) * (__wb_t2__)" {2,80}
+                  atom "(__wb_t1__)" {2,80}
+                    ( "(" {2,80}
+                    atom "__qa" {2,80}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,80}
+                    ) ")" {2,80}
+                  * "*" {2,80}
+                  atom "(__wb_t2__)" {2,80}
+                    ( "(" {2,80}
+                    atom "__qb" {2,80}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,80}
+                    ) ")" {2,80}
+          in "in" {2,65}
+          fdiv "(__wb_t1__) / (__wb_t2__)" {2,65}
+            atom "(__wb_t1__)" {2,65}
+              ( "(" {2,65}
+              fmul "(__wb_t1__) * (__wb_t2__)" {2,65}
+                atom "(__wb_t1__)" {2,65}
+                  ( "(" {2,65}
+                  atom "1.0" {2,65}
+                    [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {2,65}
+                  ) ")" {2,65}
+                * "*" {2,65}
+                atom "(__wb_t2__)" {2,65}
+                  ( "(" {2,65}
+                  atom "__qa" {2,65}
+                    [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,65}
+                  ) ")" {2,65}
+              ) ")" {2,65}
+            / "/" {2,65}
+            atom "(__wb_t2__)" {2,65}
+              ( "(" {2,65}
+              atom "__qb" {2,65}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,65}
+              ) ")" {2,65}
+    stmt "fall_time(h) = sqrt(2h / g)" {1}
+      [a-zA-Z_][a-zA-Z0-9_]* "fall_time" {1}
+      fun_rhs "(h) = sqrt(2h / g)" {1}
+        ( "(" {1}
+        params "h" {1,28}
+          [a-zA-Z_][a-zA-Z0-9_]* "h" {1,28}
+          params__16 "" {1,28}
+        ) ")" {1}
+        = "=" {1}
+        expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,68}
+          let "let" {2,68}
+          [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,68}
+          = "=" {2,68}
+          atom "(2h / g)" {1,28}
+            ( "(" {1,28}
+            expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,69}
+              let "let" {2,69}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,69}
+              = "=" {2,69}
+              expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,70}
+                let "let" {2,70}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,70}
+                = "=" {2,70}
+                atom "2" {1,28}
+                  [0-9]+ "2" {1,28}
+                in "in" {2,70}
+                expr "let __qb = __wb_t2__ in __wb_t3__" {2,70}
+                  let "let" {2,70}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,70}
+                  = "=" {2,70}
+                  atom "h" {1,28}
+                    [a-zA-Z_][a-zA-Z0-9_]* "h" {1,28}
+                  in "in" {2,70}
+                  fmul "(__wb_t1__) * (__wb_t2__)" {2,70}
+                    atom "(__wb_t1__)" {2,70}
+                      ( "(" {2,70}
+                      atom "__qa" {2,70}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,70}
+                      ) ")" {2,70}
+                    * "*" {2,70}
+                    atom "(__wb_t2__)" {2,70}
+                      ( "(" {2,70}
+                      atom "__qb" {2,70}
+                        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,70}
+                      ) ")" {2,70}
+              in "in" {2,69}
+              expr "let __qb = __wb_t2__ in __wb_t3__" {2,69}
+                let "let" {2,69}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,69}
+                = "=" {2,69}
+                atom "g" {1,28}
+                  [a-zA-Z_][a-zA-Z0-9_]* "g" {1,28}
+                in "in" {2,69}
+                fdiv "(__wb_t1__) / (__wb_t2__)" {2,69}
+                  atom "(__wb_t1__)" {2,69}
+                    ( "(" {2,69}
+                    fmul "(__wb_t1__) * (__wb_t2__)" {2,69}
+                      atom "(__wb_t1__)" {2,69}
+                        ( "(" {2,69}
+                        atom "1.0" {2,69}
+                          [0-9]+\\.[0-9]+([eE][\\-+]?[0-9]+)? "1.0" {2,69}
+                        ) ")" {2,69}
+                      * "*" {2,69}
+                      atom "(__wb_t2__)" {2,69}
+                        ( "(" {2,69}
+                        atom "__qa" {2,69}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,69}
+                        ) ")" {2,69}
+                    ) ")" {2,69}
+                  / "/" {2,69}
+                  atom "(__wb_t2__)" {2,69}
+                    ( "(" {2,69}
+                    atom "__qb" {2,69}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,69}
+                    ) ")" {2,69}
+            ) ")" {1,28}
+          in "in" {2,68}
+          expr "let __qb = __wb_t2__ in __wb_t3__" {2,68}
+            let "let" {2,68}
+            [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,68}
+            = "=" {2,68}
+            atom "0" {2,68}
+              [0-9]+ "0" {2,68}
+            in "in" {2,68}
+            expr "c_sqrt(__qa.v)" {2,68}
+              atom "c_sqrt" {2,68}
+                [a-zA-Z_][a-zA-Z0-9_]* "c_sqrt" {2,68}
+              __call_args "__qa.v" {2,68}
+                ( "(" {2,68}
+                atom "__qa" {2,68}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,68}
+                ) ")" {2,68}
+    stmt "speed(t) = g t" {1}
+      [a-zA-Z_][a-zA-Z0-9_]* "speed" {1}
+      fun_rhs "(t) = g t" {1}
+        ( "(" {1}
+        params "t" {1,34}
+          [a-zA-Z_][a-zA-Z0-9_]* "t" {1,34}
+          params__16 "" {1,34}
+        ) ")" {1}
+        = "=" {1}
+        expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,71}
+          let "let" {2,71}
+          [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,71}
+          = "=" {2,71}
+          atom "g" {1,34}
+            [a-zA-Z_][a-zA-Z0-9_]* "g" {1,34}
+          in "in" {2,71}
+          expr "let __qb = __wb_t2__ in __wb_t3__" {2,71}
+            let "let" {2,71}
+            [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,71}
+            = "=" {2,71}
+            atom "t" {1,34}
+              [a-zA-Z_][a-zA-Z0-9_]* "t" {1,34}
+            in "in" {2,71}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,71}
+              atom "(__wb_t1__)" {2,71}
+                ( "(" {2,71}
+                atom "__qa" {2,71}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,71}
+                ) ")" {2,71}
+              * "*" {2,71}
+              atom "(__wb_t2__)" {2,71}
+                ( "(" {2,71}
+                atom "__qb" {2,71}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,71}
+                ) ")" {2,71}
+    stmt "t = fall_time(20 m)" {1}
+      [a-zA-Z_][a-zA-Z0-9_]* "t" {1}
+      = "=" {1}
+      expr "fall_time((20 m))" {1}
+        atom "fall_time" {1}
+          [a-zA-Z_][a-zA-Z0-9_]* "fall_time" {1}
+        __call_args "(20 m)" {1}
+          ( "(" {1}
+          atom "(20 m)" {1}
+            ( "(" {1}
+            expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,72}
+              let "let" {2,72}
+              [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,72}
+              = "=" {2,72}
+              atom "20" {1}
+                [0-9]+ "20" {1}
+              in "in" {2,72}
+              expr "let __qb = __wb_t2__ in __wb_t3__" {2,72}
+                let "let" {2,72}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,72}
+                = "=" {2,72}
+                atom "m" {1}
+                  [a-zA-Z_][a-zA-Z0-9_]* "m" {1}
+                in "in" {2,72}
+                fmul "(__wb_t1__) * (__wb_t2__)" {2,72}
+                  atom "(__wb_t1__)" {2,72}
+                    ( "(" {2,72}
+                    atom "__qa" {2,72}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,72}
+                    ) ")" {2,72}
+                  * "*" {2,72}
+                  atom "(__wb_t2__)" {2,72}
+                    ( "(" {2,72}
+                    atom "__qb" {2,72}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,72}
+                    ) ")" {2,72}
+            ) ")" {1}
+          ) ")" {1}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,98}
+      let "let" {2,98}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,98}
+      = "=" {2,98}
+      atom "(t)" {1}
+        ( "(" {1}
+        atom "t" {1}
+          [a-zA-Z_][a-zA-Z0-9_]* "t" {1}
+        ) ")" {1}
+      in "in" {2,98}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,98}
+        let "let" {2,98}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,98}
+        = "=" {2,98}
+        atom "0" {2,98}
+          [0-9]+ "0" {2,98}
+        in "in" {2,98}
+        expr "let __u = __P__ in __F__" {2,98}
+          let "let" {2,98}
+          [a-zA-Z_][a-zA-Z0-9_]* "__u" {2,98}
+          = "=" {2,98}
+          expr "print(__qa.v)" {2,98}
+            atom "print" {2,98}
+              [a-zA-Z_][a-zA-Z0-9_]* "print" {2,98}
+            __call_args "__qa.v" {2,98}
+              ( "(" {2,98}
+              atom "__qa" {2,98}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,98}
+              ) ")" {2,98}
+          in "in" {2,98}
+          expr "println(" s")" {2,98}
+            atom "println" {2,98}
+              [a-zA-Z_][a-zA-Z0-9_]* "println" {2,98}
+            __call_args "" s"" {2,98}
+              ( "(" {2,98}
+              atom "" s"" {2,98}
+                \"([^\"\\\\]|\\\\[^])*\" "" s"" {2,98}
+              ) ")" {2,98}
+    expr "let __qa = __wb_t1__ in let __qb = __wb_t2__ in __wb_t3__" {2,99}
+      let "let" {2,99}
+      [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,99}
+      = "=" {2,99}
+      atom "(speed t)" {1}
+        ( "(" {1}
+        expr "speed(t)" {1}
+          atom "speed" {1}
+            [a-zA-Z_][a-zA-Z0-9_]* "speed" {1}
+          __call_args "t" {1}
+            ( "(" {1}
+            atom "t" {1}
+              [a-zA-Z_][a-zA-Z0-9_]* "t" {1}
+            ) ")" {1}
+        ) ")" {1}
+      in "in" {2,99}
+      expr "let __qb = __wb_t2__ in __wb_t3__" {2,99}
+        let "let" {2,99}
+        [a-zA-Z_][a-zA-Z0-9_]* "__qb" {2,99}
+        = "=" {2,99}
+        atom "0" {2,99}
+          [0-9]+ "0" {2,99}
+        in "in" {2,99}
+        expr "let __u = __P__ in __F__" {2,99}
+          let "let" {2,99}
+          [a-zA-Z_][a-zA-Z0-9_]* "__u" {2,99}
+          = "=" {2,99}
+          expr "print(__qa.v)" {2,99}
+            atom "print" {2,99}
+              [a-zA-Z_][a-zA-Z0-9_]* "print" {2,99}
+            __call_args "__qa.v" {2,99}
+              ( "(" {2,99}
+              atom "__qa" {2,99}
+                [a-zA-Z_][a-zA-Z0-9_]* "__qa" {2,99}
+              ) ")" {2,99}
+          in "in" {2,99}
+          expr "println(" m/s")" {2,99}
+            atom "println" {2,99}
+              [a-zA-Z_][a-zA-Z0-9_]* "println" {2,99}
+            __call_args "" m/s"" {2,99}
+              ( "(" {2,99}
+              atom "" m/s"" {2,99}
+                \"([^\"\\\\]|\\\\[^])*\" "" m/s"" {2,99}
+              ) ")" {2,99}
+    expr "let __lo = __L__ in let __f = __F__ in __call__" {2,49}
+      let "let" {2,49}
+      [a-zA-Z_][a-zA-Z0-9_]* "__lo" {2,49,50}
+      = "=" {2,49}
+      atom "1" {1}
+        [0-9]+ "1" {1}
+      in "in" {2,49}
+      expr "let __f = __F__ in __call__" {2,49,50}
+        let "let" {2,49,50}
+        [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,49,50,53}
+        = "=" {2,49,50}
+        expr "fn(__i__) => __b__" {2,49,50}
+          fn "fn" {2,49,50}
+          ( "(" {2,49,50}
+          params "__i__" {2,49,50,51}
+            [a-zA-Z_][a-zA-Z0-9_]* "i" {1,50,51}
+            params__16 "" {2,49,50,51}
+          ) ")" {2,49,50}
+          => "=>" {2,49,50}
+          expr "let __t = __b__ in __body__" {2,77}
+            let "let" {2,77}
+            [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,77}
+            = "=" {2,77}
+            atom "i" {1,50,51}
+              [a-zA-Z_][a-zA-Z0-9_]* "i" {1,50,51}
+            in "in" {2,77}
+            fmul "(__wb_t1__) * (__wb_t2__)" {2,86}
+              atom "(__wb_t1__)" {2,86}
+                ( "(" {2,86}
+                atom "__t" {2,77}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,77}
+                ) ")" {2,86}
+              * "*" {2,86}
+              atom "(__wb_t2__)" {2,86}
+                ( "(" {2,86}
+                atom "__t" {2,77}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__t" {2,77}
+                ) ")" {2,86}
+        in "in" {2,49,50}
+        expr "let __f = __F__ in __body__" {2,78}
+          let "let" {2,78}
+          [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,78}
+          = "=" {2,78}
+          atom "__f" {2,49,50,53}
+            [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,49,50,53}
+          in "in" {2,78}
+          fadd "(__wb_t1__) + (__wb_t2__)" {2,87}
+            atom "(__wb_t1__)" {2,87}
+              ( "(" {2,87}
+              expr "__f(1)" {2,78}
+                atom "__f" {2,78}
+                  [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,78}
+                __call_args "1" {2,78}
+                  ( "(" {2,78}
+                  atom "1" {2,78}
+                    [0-9]+ "1" {2,78}
+                  ) ")" {2,78}
+              ) ")" {2,87}
+            + "+" {2,87}
+            atom "(__wb_t2__)" {2,87}
+              ( "(" {2,87}
+              fadd "(__wb_t1__) + (__wb_t2__)" {2,88}
+                atom "(__wb_t1__)" {2,88}
+                  ( "(" {2,88}
+                  expr "__f(2)" {2,78}
+                    atom "__f" {2,78}
+                      [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,78}
+                    __call_args "2" {2,78}
+                      ( "(" {2,78}
+                      atom "2" {2,78}
+                        [0-9]+ "2" {2,78}
+                      ) ")" {2,78}
+                  ) ")" {2,88}
+                + "+" {2,88}
+                atom "(__wb_t2__)" {2,88}
+                  ( "(" {2,88}
+                  fadd "(__wb_t1__) + (__wb_t2__)" {2,89}
+                    atom "(__wb_t1__)" {2,89}
+                      ( "(" {2,89}
+                      expr "__f(3)" {2,78}
+                        atom "__f" {2,78}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,78}
+                        __call_args "3" {2,78}
+                          ( "(" {2,78}
+                          atom "3" {2,78}
+                            [0-9]+ "3" {2,78}
+                          ) ")" {2,78}
+                      ) ")" {2,89}
+                    + "+" {2,89}
+                    atom "(__wb_t2__)" {2,89}
+                      ( "(" {2,89}
+                      expr "__f(4)" {2,78}
+                        atom "__f" {2,78}
+                          [a-zA-Z_][a-zA-Z0-9_]* "__f" {2,78}
+                        __call_args "4" {2,78}
+                          ( "(" {2,78}
+                          atom "4" {2,78}
+                            [0-9]+ "4" {2,78}
+                          ) ")" {2,78}
+                      ) ")" {2,89}
+                  ) ")" {2,88}
+              ) ")" {2,87}
+2.019275109384609 s
+19.809088823063014 m/s
+30
+exit 0

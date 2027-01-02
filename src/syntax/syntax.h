@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -55,8 +56,45 @@ class ExpansionObserver {
                                const char *reason = "") = 0;
 };
 
+// (The parser's nodes hold them too: parse/str.h.)
+using parse::Str;
+
+// A set of lexical / macro-introduction scopes (Racket sets-of-scopes
+// model), interned: each distinct set exists once, and adding or flipping
+// a scope is memoized, so the copies of a large subtree that expansion makes
+// share their sets and compare them by pointer.
+class ScopeSet {
+ public:
+  ScopeSet();
+  void add(ScopeId s);
+  void flip(ScopeId s);
+  bool contains(ScopeId s) const;
+  bool is_subset_of(const ScopeSet &other) const;
+
+  size_t size() const;
+  bool empty() const;
+  std::span<const ScopeId> raw() const;
+
+  bool operator==(const ScopeSet &other) const { return rep_ == other.rep_; }
+
+  struct Rep;
+
+ private:
+  const Rep *rep_;
+};
+
 class ScopeAllocator {
  public:
+  // FO-15: the scopes each expansion's unhygienic names start from, by its
+  // introduction scope, with its macro's definition scope. Stored on the
+  // allocator that issued `intro` so nested compilations using a separate
+  // allocator never clobber it and fresh evaluations start clean.
+  struct UnhygienicSite {
+    ScopeId def_scope = 0;
+    int phase = 0;
+    ScopeSet scopes;
+  };
+
   ScopeId fresh(ScopeKind kind = ScopeKind::Other) {
     ScopeId id = ++next_id_;
     if (observer_) observer_->scope_allocated(id, kind);
@@ -65,37 +103,18 @@ class ScopeAllocator {
   ExpansionObserver *observer() const { return observer_; }
   void set_observer(ExpansionObserver *o) { observer_ = o; }
 
+  const UnhygienicSite *unhygienic_site(ScopeId intro) const {
+    auto it = unhygienic_sites_.find(intro);
+    return it == unhygienic_sites_.end() ? nullptr : &it->second;
+  }
+  void record_unhygienic_site(ScopeId intro, ScopeId def_scope, int phase, const ScopeSet &scopes) {
+    unhygienic_sites_[intro] = UnhygienicSite{def_scope, phase, scopes};
+  }
+
  private:
   ScopeId next_id_ = 0;
   ExpansionObserver *observer_ = nullptr;
-};
-
-// (The parser's nodes hold them too: parse/str.h.)
-using parse::Str;
-
-// A set of lexical / macro-introduction scopes (Racket sets-of-scopes
-// model), interned: each distinct set exists once, and adding, removing or
-// flipping a scope is memoized, so the copies of a large subtree that
-// expansion makes share their sets and compare them by pointer.
-class ScopeSet {
- public:
-  ScopeSet();
-  void add(ScopeId s);
-  void remove(ScopeId s);
-  void flip(ScopeId s);
-  bool contains(ScopeId s) const;
-  bool is_subset_of(const ScopeSet &other) const;
-
-  size_t size() const;
-  bool empty() const;
-  const std::vector<ScopeId> &raw() const;
-
-  bool operator==(const ScopeSet &other) const { return rep_ == other.rep_; }
-
-  struct Rep;
-
- private:
-  const Rep *rep_;
+  std::unordered_map<ScopeId, UnhygienicSite> unhygienic_sites_;
 };
 
 // Hygienic syntax tree node carrying source span, grammar symbol, ScopeSet,
@@ -188,7 +207,7 @@ struct SyntaxObj : public gc {
   // nodes lacking an origin get this one (with `call`'s own provenance as the
   // enclosing steps), nodes without a `file` get `call`'s, and template nodes
   // (`synthetic`, or without a position) get `call`'s range.
-  SyntaxObj *with_origin(std::string macro_name, const SyntaxObj *call) const;
+  SyntaxObj *with_origin(Str macro_name, const SyntaxObj *call) const;
   // Marks this subtree as template-introduced (in place).
   void mark_synthetic();
   // Sets `file` on this subtree (in place).
@@ -231,6 +250,9 @@ class BindingEnv {
     T value;
   };
 
+  BindingEnv() = default;
+  explicit BindingEnv(const BindingEnv *parent) : parent_(parent) {}
+
   void bind(std::string name, ScopeSet scopes, T value) {
     auto &entries = table_[std::move(name)];
     for (auto &e : entries) {
@@ -245,36 +267,46 @@ class BindingEnv {
   // Calls `f(name)` for each name with a binding visible from `use_scopes`.
   template <class F>
   void for_each_visible(const ScopeSet &use_scopes, F &&f) const {
-    for (const auto &[name, entries] : table_) {
-      for (const auto &e : entries) {
-        if (e.scopes.is_subset_of(use_scopes)) {
-          f(name);
-          break;
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      for (const auto &[name, entries] : cur->table_) {
+        for (const auto &e : entries) {
+          if (e.scopes.is_subset_of(use_scopes)) {
+            f(name);
+            break;
+          }
         }
       }
     }
   }
 
   std::optional<T> resolve(const std::string &name, const ScopeSet &use_scopes) const {
-    auto it = table_.find(name);
-    if (it == table_.end()) return std::nullopt;
-
     const Entry *best = nullptr;
-    bool ambiguous = false;
-    for (const auto &entry : it->second) {
-      if (!entry.scopes.is_subset_of(use_scopes)) continue;
-      if (!best || entry.scopes.size() > best->scopes.size()) {
-        best = &entry;
-        ambiguous = false;
-      } else if (entry.scopes.size() == best->scopes.size() && !(entry.scopes == best->scopes)) {
-        ambiguous = true;
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      auto it = cur->table_.find(name);
+      if (it == cur->table_.end()) continue;
+      for (const auto &entry : it->second) {
+        if (!entry.scopes.is_subset_of(use_scopes)) continue;
+        if (!best || entry.scopes.size() > best->scopes.size()) {
+          best = &entry;
+        }
       }
     }
-    if (!best || ambiguous) return std::nullopt;
+    if (!best) return std::nullopt;
+    // Flatt's sets-of-scopes rule: the winning binding's scope set must be a
+    // superset of every other matching candidate's scope set.
+    for (const BindingEnv *cur = this; cur; cur = cur->parent_) {
+      auto it = cur->table_.find(name);
+      if (it == cur->table_.end()) continue;
+      for (const auto &entry : it->second) {
+        if (!entry.scopes.is_subset_of(use_scopes)) continue;
+        if (!entry.scopes.is_subset_of(best->scopes)) return std::nullopt;
+      }
+    }
     return best->value;
   }
 
  private:
+  const BindingEnv *parent_ = nullptr;
   std::unordered_map<std::string, std::vector<Entry>> table_;
 };
 

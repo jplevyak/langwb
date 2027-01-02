@@ -1,26 +1,34 @@
 #include "syntax/syntax.h"
+#include "parse/malloc_alloc.h"
 
 #include <unordered_set>
 
 namespace langwb::syntax {
 
+using ScopeVec = std::vector<ScopeId, MallocAlloc<ScopeId>>;
+using MemoMap = std::unordered_map<ScopeId, const ScopeSet::Rep *, std::hash<ScopeId>,
+                                   std::equal_to<ScopeId>,
+                                   MallocAlloc<std::pair<const ScopeId, const ScopeSet::Rep *>>>;
+
 struct ScopeSet::Rep {
-  std::vector<ScopeId> ids;
-  mutable std::unordered_map<ScopeId, const Rep *> add_memo, remove_memo, flip_memo;
+  ScopeVec ids;
+  mutable MemoMap add_memo, flip_memo;
 };
 
 namespace {
 struct RepHash {
-  size_t operator()(const std::vector<ScopeId> &v) const {
+  size_t operator()(const ScopeVec &v) const {
     size_t h = v.size();
     for (ScopeId s : v) h = h * 1000003u ^ s;
     return h;
   }
 };
-const ScopeSet::Rep *intern_scopes(std::vector<ScopeId> ids) {
-  static auto *table = new std::unordered_map<std::vector<ScopeId>, ScopeSet::Rep *, RepHash>();
+using ScopeTable = std::unordered_map<ScopeVec, ScopeSet::Rep *, RepHash, std::equal_to<ScopeVec>,
+                                      MallocAlloc<std::pair<const ScopeVec, ScopeSet::Rep *>>>;
+const ScopeSet::Rep *intern_scopes(ScopeVec ids) {
+  static ScopeTable *table = malloc_new<ScopeTable>();
   if (auto it = table->find(ids); it != table->end()) return it->second;
-  auto *rep = new ScopeSet::Rep{ids, {}, {}, {}};
+  auto *rep = malloc_new<ScopeSet::Rep>(ScopeSet::Rep{ids, {}, {}});
   table->emplace(std::move(ids), rep);
   return rep;
 }
@@ -38,23 +46,9 @@ void ScopeSet::add(ScopeId s) {
     rep_ = it->second;
     return;
   }
-  std::vector<ScopeId> ids = rep_->ids;
+  ScopeVec ids = rep_->ids;
   auto it = std::lower_bound(ids.begin(), ids.end(), s);
   if (it == ids.end() || *it != s) ids.insert(it, s);
-  const Rep *next = intern_scopes(std::move(ids));
-  memo.emplace(s, next);
-  rep_ = next;
-}
-
-void ScopeSet::remove(ScopeId s) {
-  auto &memo = rep_->remove_memo;
-  if (auto it = memo.find(s); it != memo.end()) {
-    rep_ = it->second;
-    return;
-  }
-  std::vector<ScopeId> ids = rep_->ids;
-  auto it = std::lower_bound(ids.begin(), ids.end(), s);
-  if (it != ids.end() && *it == s) ids.erase(it);
   const Rep *next = intern_scopes(std::move(ids));
   memo.emplace(s, next);
   rep_ = next;
@@ -66,7 +60,7 @@ void ScopeSet::flip(ScopeId s) {
     rep_ = it->second;
     return;
   }
-  std::vector<ScopeId> ids = rep_->ids;
+  ScopeVec ids = rep_->ids;
   auto it = std::lower_bound(ids.begin(), ids.end(), s);
   if (it != ids.end() && *it == s) {
     ids.erase(it);
@@ -83,14 +77,15 @@ bool ScopeSet::contains(ScopeId s) const {
 }
 
 bool ScopeSet::is_subset_of(const ScopeSet &other) const {
-  if (rep_ == other.rep_) return true;
+  if (rep_ == other.rep_ || rep_->ids.empty()) return true;
+  if (rep_->ids.size() > other.rep_->ids.size()) return false;
   return std::includes(other.rep_->ids.begin(), other.rep_->ids.end(), rep_->ids.begin(),
                        rep_->ids.end());
 }
 
 size_t ScopeSet::size() const { return rep_->ids.size(); }
 bool ScopeSet::empty() const { return rep_->ids.empty(); }
-const std::vector<ScopeId> &ScopeSet::raw() const { return rep_->ids; }
+std::span<const ScopeId> ScopeSet::raw() const { return rep_->ids; }
 
 uint64_t SyntaxObj::next_node_id() {
   static uint64_t counter = 0;
@@ -206,7 +201,7 @@ SyntaxObj *SyntaxObj::with_scopes(const ScopeSet &s) const {
   return stx;
 }
 
-SyntaxObj *SyntaxObj::with_origin(std::string macro_name, const SyntaxObj *call) const {
+SyntaxObj *SyntaxObj::with_origin(Str macro_name, const SyntaxObj *call) const {
   auto *stx = copy_shallow(this);
   if (stx->origin_macro.empty()) {
     stx->origin_macro = macro_name;

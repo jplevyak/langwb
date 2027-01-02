@@ -427,11 +427,21 @@ analysis_macro fast_pow =>
   let e = syntax_argument(c, 1) in
   if analysis_is_constant_int64(e) then
     let n = analysis_constant_int64(e) in
-    if n == 0 then syntax_int64(1)
-    else if n < 0 then pow_call(b, e)
-    else if n > 16 then pow_call(b, e)
+    if n == 0 then
+      if has_unit(b) then
+        syntax_replace(syntax_parse("expr", "let __t = __b__ in { v: 1.0, m: 0, s: 0, kg: 0 }"), "__b__", b)
+      else
+        syntax_replace(syntax_parse("expr", "let __t = __b__ in 1"), "__b__", b)
+    else if n < 0 then
+      if has_unit(b) then syntax_error(e, "a quantity's exponent must be a non-negative integer constant (0..16)")
+      else pow_call(b, e)
+    else if n > 16 then
+      if has_unit(b) then syntax_error(e, "a quantity's exponent must be at most 16")
+      else pow_call(b, e)
     else syntax_replace(syntax_replace(syntax_parse("expr", "let __t = __b__ in __body__"), "__b__", b),
                         "__body__", pow_chain("__t", n))
+  else if has_unit(b) then
+    syntax_error(e, "a quantity's exponent must be a constant integer (0..16)")
   else pow_call(b, e);
 form_macro power =>
   let f = syntax_form() in
@@ -450,12 +460,28 @@ form_macro power =>
 for_syntax sum_terms => fn(k, hi) =>
   let t = syntax_call(syntax_parse("expr", "__f"), syntax_int64(k)) in
   if k == hi then t else call2("qplus", t, sum_terms(k + 1, hi));
-for_syntax sum_loop => fn(lo, hi, f) =>
+for_syntax sum_zero => fn(w, call_f) =>
+  if has_unit(w) then
+    if analysis_field_is_constant_int64(w, "m") != 0 then
+      if analysis_field_is_constant_int64(w, "s") != 0 then
+        if analysis_field_is_constant_int64(w, "kg") != 0 then
+          syntax_replace(syntax_replace(syntax_replace(
+            p("{ v: 0.0, m: __M__, s: __S__, kg: __K__ }"),
+            "__M__", syntax_int64(analysis_field_constant_int64(w, "m"))),
+            "__S__", syntax_int64(analysis_field_constant_int64(w, "s"))),
+            "__K__", syntax_int64(analysis_field_constant_int64(w, "kg")))
+        else call2("qtimes", p("0"), call_f(0))
+      else call2("qtimes", p("0"), call_f(0))
+    else call2("qtimes", p("0"), call_f(0))
+  else if analysis_has_type(w, "float64") then p("0.0")
+  else if analysis_has_type(w, "int64") then syntax_int64(0)
+  else call2("qtimes", p("0"), call_f(0));
+for_syntax sum_loop => fn(lo, hi, f, w) =>
   let tmpl = syntax_parse("sloop",
     "let __f = __F__ in let __hi = __H__ in let __i = __L__ in let __acc = __ACC0__ in let __w = while __i <= __hi do let __s = __acc := __STEP__ in __i := __INC__ in __acc") in
   let call_f = fn(u) => syntax_call(syntax_parse("expr", "__f"), syntax_parse("expr", "__i")) in
   syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(syntax_replace(tmpl,
-    "__F__", f), "__H__", hi), "__L__", lo), "__ACC0__", call2("qtimes", p("0"), call_f(0))),
+    "__F__", f), "__H__", hi), "__L__", lo), "__ACC0__", sum_zero(w, call_f)),
     "__STEP__", call2("qplus", p("__acc"), call_f(1))), "__INC__", cadd(p("__i"), p("1")));
 # Its type is the witness's (the body at `lo`).
 prim fast_sum pure transfer => transfer_result_argument(3);
@@ -464,16 +490,17 @@ analysis_macro fast_sum =>
   let lo = syntax_argument(c, 0) in
   let hi = syntax_argument(c, 1) in
   let f = syntax_argument(c, 2) in
+  let w = syntax_argument(c, 3) in
   if analysis_is_constant_int64(lo) then
     if analysis_is_constant_int64(hi) then
       let a = analysis_constant_int64(lo) in
       let b = analysis_constant_int64(hi) in
       if b < a then syntax_int64(0)
-      else if b - a > 15 then sum_loop(lo, hi, f)
+      else if b - a > 15 then sum_loop(lo, hi, f, w)
       else syntax_replace(syntax_replace(syntax_parse("expr", "let __f = __F__ in __body__"), "__F__", f),
                           "__body__", sum_terms(a, b))
-    else sum_loop(lo, hi, f)
-  else sum_loop(lo, hi, f);
+    else sum_loop(lo, hi, f, w)
+  else sum_loop(lo, hi, f, w);
 # The fourth argument, `__f(__lo)`, is a witness that `fast_sum` drops: it
 # makes the analyses before the analysis stage (Tier 3's) call the body, which
 # `fast_sum` alone does not, so a juxtaposition in the body is decided by
