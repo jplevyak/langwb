@@ -124,6 +124,9 @@ class Workbench {
   // Loads a `#lang <name>` language module file along `lang_search_paths_`
   // (supporting nested `#lang` inheritance) and applies all of its declarations.
   bool load_lang(std::string_view lang_name, int depth = 0);
+  // Imports a Phase-1 syntax/macro module (`import_syntax "path";`) into this
+  // workbench without resetting its interface or language identity.
+  bool load_syntax_module(std::string_view spec, int depth = 0);
   // Step 15 M2: writes what programs in `lang_name` see (`--print-interface`):
   // each provided name, its kind and the language's name for it.
   bool print_interface(std::string_view lang_name, FILE *out);
@@ -569,6 +572,8 @@ class Workbench {
   // `using syntax x` in an MLite module, where x.lang is `#lang mlite`,
   // adds only x's own declarations.
   std::unordered_set<std::string> loaded_langs_;
+  // Canonical paths already loaded via `import_syntax` (diamond-safe).
+  std::unordered_set<std::string> imported_syntax_files_;
   // The same paths in the order they finished loading: the last is the
   // language the workbench's modules are written in.
   std::vector<std::string> loaded_lang_order_;

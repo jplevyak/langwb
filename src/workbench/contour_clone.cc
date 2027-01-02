@@ -1,4 +1,5 @@
 #include "workbench/workbench.h"
+#include "ifa_bridge/meta_abi.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -413,6 +414,28 @@ ValueSplitPlan plan_value_splits(const ifa_bridge::FnContourInfo &finfo,
   plan.should_split = plan.clones.size() >= 2 ||
                       (!plan.clones.empty() && plan.redirects.size() < finfo.call_sites.size());
   return plan;
+}
+
+// Hoists any module-level helper definitions emitted during the analysis stage
+// (`analysis_emit_definition`) into an enclosing mutually-recursive `Seq` node.
+syntax::SyntaxObj *prepend_emitted_definitions(syntax::SyntaxObj *root, bool *out_emitted = nullptr) {
+  auto defs = ifa_bridge::take_pending_emitted_definitions();
+  if (defs.empty()) return root;
+  if (out_emitted) *out_emitted = true;
+  auto *seq = new syntax::SyntaxObj();
+  seq->node_id = syntax::SyntaxObj::next_node_id();
+  seq->symbol = "analysis_emitted_seq";
+  seq->core = parse::CoreRuleMeta{.kind = parse::CoreFormKind::Seq};
+  seq->children.reserve(defs.size() + 1);
+  for (syntax::SyntaxObj *d : defs) {
+    while (d && !d->is_terminal && d->core.kind == parse::CoreFormKind::None &&
+           d->children.size() == 1) {
+      d = d->children[0];
+    }
+    if (d) seq->children.push_back(d);
+  }
+  seq->children.push_back(root);
+  return seq;
 }
 
 }  // namespace
@@ -2229,6 +2252,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, /*allow_demand_reanalyze=*/false);
       auto demands = attrs.end_demand_recording();
       if (!expanded) return false;
+      expanded = prepend_emitted_definitions(expanded);
 
       // An analysis macro demanded a compile-time constant that was not yet
       // known. Clone functions called with distinct constant argument tuples
@@ -2275,6 +2299,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
         r1.deferred = r1.rewrites = 0;
         expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
         if (!expanded) return false;
+        expanded = prepend_emitted_definitions(expanded);
       }
       if (!r1.final && round + 1 < kMaxFixpointRounds) {
         if (r1.deferred > 0 || (r1.asked_final && r1.rewrites > 0)) {
@@ -2287,6 +2312,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
           r1.deferred = r1.rewrites = 0;
           expanded = expand_analysis_stage_contour_aware(cur, gram, scopes, attrs, false);
           if (!expanded) return false;
+          expanded = prepend_emitted_definitions(expanded);
         }
       }
       final_stx = expanded;
@@ -2326,6 +2352,7 @@ bool Workbench::prepare_staged_syntax(syntax::SyntaxObj *stx0, const parse::Dyna
       r1.final = true;
       final_stx = analysis_stage_.apply_node_hooks(final_stx, gram, scopes, &attrs, &grammar_def_);
       if (!final_stx) return false;
+      final_stx = prepend_emitted_definitions(final_stx);
       unique_ids(final_stx);
     }
     if (final_stx && r1.check_output && static_checks_.count("output")) {

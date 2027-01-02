@@ -343,11 +343,45 @@ extern "C" int64_t _CG_stx_annotate(int64_t h, const char *key, int64_t val) {
 // a check or an analysis macro: Own's `drop` declarations). One per
 // compilation (`ScopedCompileTimeStore`); a nested one (a language being
 // loaded) has its own.
+extern "C" int64_t _CG_wb_cons_tagged(int64_t tag, int64_t h, int64_t t);
+
+namespace {
+char *gc_dup_string(const std::string &s) {
+  char *buf = static_cast<char *>(GC_MALLOC_ATOMIC(s.size() + 1));
+  std::memcpy(buf, s.data(), s.size());
+  buf[s.size()] = '\0';
+  return buf;
+}
+
+int64_t make_sorted_string_list(std::vector<std::string> items) {
+  std::sort(items.begin(), items.end());
+  int64_t list = 0;
+  for (size_t i = items.size(); i-- > 0;) {
+    char *copy = gc_dup_string(items[i]);
+    list = _CG_wb_cons_tagged(2 /* WB_TAG_STR */,
+                              static_cast<int64_t>(reinterpret_cast<uintptr_t>(copy)), list);
+  }
+  return list;
+}
+}  // namespace
+
 namespace langwb::ifa_bridge {
 namespace {
 std::vector<std::unordered_map<std::string, int64_t>> g_compile_time_stores;
 // Syntax by name (Step 22): each node in a cell the collector sees.
 std::vector<std::unordered_map<std::string, langwb::syntax::SyntaxObj **>> g_compile_time_syntax;
+// Strings by name (Phase 4): eliminates storing strings as quoted syntax nodes.
+std::vector<std::unordered_map<std::string, std::string>> g_compile_time_strings;
+// Native Phase-1 maps and sets (Phase 4), 1-based handles scoped per compilation.
+struct CtMap {
+  std::unordered_map<std::string, int64_t> ints;
+  std::unordered_map<std::string, std::string> strs;
+};
+std::vector<std::vector<CtMap>> g_compile_time_maps;
+std::vector<std::vector<std::unordered_set<std::string>>> g_compile_time_sets;
+// Module-level definitions emitted by analysis macros/hooks (Phase 4).
+std::vector<std::vector<langwb::syntax::SyntaxObj **>> g_pending_emitted_defs;
+std::vector<std::unordered_set<std::string>> g_emitted_def_keys;
 // The types named by `analysis_separate_contents`, per compilation.
 std::vector<std::unordered_set<std::string>> g_separate_contents;
 }
@@ -366,14 +400,37 @@ void report_compile_time_failure(const char *msg) {
 bool separate_contents(const std::string &type) {
   return !g_separate_contents.empty() && g_separate_contents.back().count(type) != 0;
 }
+std::vector<syntax::SyntaxObj *> take_pending_emitted_definitions() {
+  std::vector<syntax::SyntaxObj *> out;
+  if (g_pending_emitted_defs.empty()) return out;
+  auto &pending = g_pending_emitted_defs.back();
+  out.reserve(pending.size());
+  for (auto **cell : pending) {
+    if (cell && *cell) out.push_back(*cell);
+    if (cell) GC_FREE(cell);
+  }
+  pending.clear();
+  return out;
+}
 ScopedCompileTimeStore::ScopedCompileTimeStore() {
   g_compile_time_stores.emplace_back();
   g_compile_time_syntax.emplace_back();
+  g_compile_time_strings.emplace_back();
+  g_compile_time_maps.emplace_back();
+  g_compile_time_sets.emplace_back();
+  g_pending_emitted_defs.emplace_back();
+  g_emitted_def_keys.emplace_back();
   g_separate_contents.emplace_back();
 }
 ScopedCompileTimeStore::~ScopedCompileTimeStore() {
   for (auto &kv : g_compile_time_syntax.back()) GC_FREE(kv.second);
+  for (auto **cell : g_pending_emitted_defs.back()) GC_FREE(cell);
   g_compile_time_syntax.pop_back();
+  g_compile_time_strings.pop_back();
+  g_compile_time_maps.pop_back();
+  g_compile_time_sets.pop_back();
+  g_pending_emitted_defs.pop_back();
+  g_emitted_def_keys.pop_back();
   g_separate_contents.pop_back();
   g_compile_time_stores.pop_back();
 }
@@ -430,6 +487,184 @@ extern "C" int64_t _CG_ct_get(const char *key) {
   auto &m = g_compile_time_stores.back();
   auto it = m.find(key);
   return it != m.end() ? it->second : 0;
+}
+
+extern "C" int64_t _CG_ct_set_str(const char *key, const char *val) {
+  using langwb::ifa_bridge::g_compile_time_strings;
+  if (!key || g_compile_time_strings.empty()) return 0;
+  g_compile_time_strings.back()[key] = val ? val : "";
+  return 0;
+}
+
+extern "C" const char *_CG_ct_get_str(const char *key) {
+  using langwb::ifa_bridge::g_compile_time_strings;
+  if (!key || g_compile_time_strings.empty()) return gc_dup_string("");
+  auto &m = g_compile_time_strings.back();
+  auto it = m.find(key);
+  return gc_dup_string(it != m.end() ? it->second : std::string());
+}
+
+extern "C" int64_t _CG_ct_has_str(const char *key) {
+  using langwb::ifa_bridge::g_compile_time_strings;
+  if (!key || g_compile_time_strings.empty()) return 0;
+  return g_compile_time_strings.back().count(key) ? 1 : 0;
+}
+
+namespace {
+langwb::ifa_bridge::CtMap *lookup_ct_map(int64_t handle) {
+  using langwb::ifa_bridge::g_compile_time_maps;
+  if (g_compile_time_maps.empty() || handle <= 0) return nullptr;
+  auto &v = g_compile_time_maps.back();
+  if (static_cast<size_t>(handle) > v.size()) return nullptr;
+  return &v[static_cast<size_t>(handle - 1)];
+}
+
+std::unordered_set<std::string> *lookup_ct_set(int64_t handle) {
+  using langwb::ifa_bridge::g_compile_time_sets;
+  if (g_compile_time_sets.empty() || handle <= 0) return nullptr;
+  auto &v = g_compile_time_sets.back();
+  if (static_cast<size_t>(handle) > v.size()) return nullptr;
+  return &v[static_cast<size_t>(handle - 1)];
+}
+}  // namespace
+
+extern "C" int64_t _CG_ct_map_new() {
+  using langwb::ifa_bridge::g_compile_time_maps;
+  if (g_compile_time_maps.empty()) return 0;
+  g_compile_time_maps.back().emplace_back();
+  return static_cast<int64_t>(g_compile_time_maps.back().size());
+}
+
+extern "C" int64_t _CG_ct_map_set(int64_t h, const char *key, int64_t val) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return 0;
+  m->ints[key] = val;
+  return val;
+}
+
+extern "C" int64_t _CG_ct_map_get(int64_t h, const char *key, int64_t def) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return def;
+  auto it = m->ints.find(key);
+  return it != m->ints.end() ? it->second : def;
+}
+
+extern "C" int64_t _CG_ct_map_has(int64_t h, const char *key) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return 0;
+  return (m->ints.count(key) || m->strs.count(key)) ? 1 : 0;
+}
+
+extern "C" int64_t _CG_ct_map_remove(int64_t h, const char *key) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return 0;
+  size_t n = m->ints.erase(key) + m->strs.erase(key);
+  return n > 0 ? 1 : 0;
+}
+
+extern "C" int64_t _CG_ct_map_size(int64_t h) {
+  auto *m = lookup_ct_map(h);
+  if (!m) return 0;
+  size_t count = m->ints.size();
+  for (const auto &[k, _] : m->strs) {
+    if (!m->ints.count(k)) ++count;
+  }
+  return static_cast<int64_t>(count);
+}
+
+extern "C" int64_t _CG_ct_map_set_str(int64_t h, const char *key, const char *val) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return 0;
+  m->strs[key] = val ? val : "";
+  return 0;
+}
+
+extern "C" const char *_CG_ct_map_get_str(int64_t h, const char *key) {
+  auto *m = lookup_ct_map(h);
+  if (!m || !key) return gc_dup_string("");
+  auto it = m->strs.find(key);
+  return gc_dup_string(it != m->strs.end() ? it->second : std::string());
+}
+
+extern "C" int64_t _CG_ct_map_keys(int64_t h) {
+  auto *m = lookup_ct_map(h);
+  if (!m) return 0;
+  std::unordered_set<std::string> seen;
+  std::vector<std::string> keys;
+  for (const auto &[k, _] : m->ints) {
+    if (seen.insert(k).second) keys.push_back(k);
+  }
+  for (const auto &[k, _] : m->strs) {
+    if (seen.insert(k).second) keys.push_back(k);
+  }
+  return make_sorted_string_list(std::move(keys));
+}
+
+extern "C" int64_t _CG_ct_set_new() {
+  using langwb::ifa_bridge::g_compile_time_sets;
+  if (g_compile_time_sets.empty()) return 0;
+  g_compile_time_sets.back().emplace_back();
+  return static_cast<int64_t>(g_compile_time_sets.back().size());
+}
+
+extern "C" int64_t _CG_ct_set_add(int64_t h, const char *elem) {
+  auto *s = lookup_ct_set(h);
+  if (!s || !elem) return 0;
+  return s->insert(elem).second ? 1 : 0;
+}
+
+extern "C" int64_t _CG_ct_set_has(int64_t h, const char *elem) {
+  auto *s = lookup_ct_set(h);
+  if (!s || !elem) return 0;
+  return s->count(elem) ? 1 : 0;
+}
+
+extern "C" int64_t _CG_ct_set_remove(int64_t h, const char *elem) {
+  auto *s = lookup_ct_set(h);
+  if (!s || !elem) return 0;
+  return s->erase(elem) > 0 ? 1 : 0;
+}
+
+extern "C" int64_t _CG_ct_set_size(int64_t h) {
+  auto *s = lookup_ct_set(h);
+  return s ? static_cast<int64_t>(s->size()) : 0;
+}
+
+extern "C" int64_t _CG_ct_set_elements(int64_t h) {
+  auto *s = lookup_ct_set(h);
+  if (!s) return 0;
+  std::vector<std::string> elems(s->begin(), s->end());
+  return make_sorted_string_list(std::move(elems));
+}
+
+// Phase 4: emit a module-level helper definition once per unique `key` during
+// an analysis macro or analysis hook. Applies the active macro's exit flips so
+// scopes match a directly returned expansion.
+extern "C" int64_t _CG_attr_emit_def(const char *key, int64_t h) {
+  using langwb::ifa_bridge::g_emitted_def_keys;
+  using langwb::ifa_bridge::g_pending_emitted_defs;
+  if (!key || !*key || !g_meta_session || g_emitted_def_keys.empty()) return 0;
+  if (g_emitted_def_keys.back().count(key)) return 0;
+  langwb::syntax::SyntaxObj *def = g_meta_session->lookup(h);
+  if (!def) return 0;
+  // Flip only `def_scope` (not this call site's `intro_scope`) so the emitted
+  // helper belongs to the defining language/module and is hygienically visible
+  // to every expansion of that language's macros across the module.
+  if (const auto *ctx = g_meta_session->macro_ctx) {
+    if (ctx->def_scope() != 0) def = def->flip_scope(ctx->def_scope());
+  }
+  g_emitted_def_keys.back().insert(key);
+  auto **cell = static_cast<langwb::syntax::SyntaxObj **>(
+      GC_MALLOC_UNCOLLECTABLE(sizeof(langwb::syntax::SyntaxObj *)));
+  *cell = def;
+  g_pending_emitted_defs.back().push_back(cell);
+  return 1;
+}
+
+extern "C" int64_t _CG_attr_has_def(const char *key) {
+  using langwb::ifa_bridge::g_emitted_def_keys;
+  if (!key || g_emitted_def_keys.empty()) return 0;
+  return g_emitted_def_keys.back().count(key) ? 1 : 0;
 }
 
 extern "C" int64_t _CG_stx_get_prop(int64_t h, const char *key) {
@@ -2127,6 +2362,44 @@ void register_meta_abi_prims(PrimRegistry &reg) {
   reg_i64("ct_separate_contents", false);
   reg_i64("ct_set_syntax", false);
   reg_i64("ct_get_syntax", false);
+  reg_i64("ct_set_str", false);
+  reg_i64("ct_has_str", false);
+  for (const char *name : {"ct_get_str", "ct_map_get_str"}) {
+    reg.register_prim(name, PrimitiveHandler{
+                                .transfer =
+                                    [](PNode *pn, EntrySet *es) {
+                                      prim_emit_result(pn, es, make_abstract_type(sym_string));
+                                    },
+                                .is_functional = false,
+                                .is_visible = true,
+                            });
+  }
+  for (const char *name : {"ct_map_keys", "ct_set_elements"}) {
+    reg.register_prim(name, PrimitiveHandler{
+                                .transfer =
+                                    [](PNode *pn, EntrySet *es) {
+                                      prim_emit_result(pn, es,
+                                                       make_abstract_type(
+                                                           langwb::ifa_bridge::wb_list_type_sym()));
+                                    },
+                                .is_functional = false,
+                                .is_visible = true,
+                            });
+  }
+  reg_i64("ct_map_new", false);
+  reg_i64("ct_map_set", false);
+  reg_i64("ct_map_get", false);
+  reg_i64("ct_map_has", false);
+  reg_i64("ct_map_remove", false);
+  reg_i64("ct_map_size", false);
+  reg_i64("ct_map_set_str", false);
+  reg_i64("ct_set_new", false);
+  reg_i64("ct_set_add", false);
+  reg_i64("ct_set_has", false);
+  reg_i64("ct_set_remove", false);
+  reg_i64("ct_set_size", false);
+  reg_i64("attr_emit_def", false);
+  reg_i64("attr_has_def", false);
   reg_i64("stx_get_prop", true);
   reg_i64("stx_has_prop", true);
   reg_i64("stx_local_expand", false);

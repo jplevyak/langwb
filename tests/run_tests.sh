@@ -9551,6 +9551,143 @@ then PASS=$((PASS + 1)); else
 got="$(python3 -I tests/closure_random.py --langwb "$LANGWB" --seed 1 --programs 12 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [phase3_closure_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 
+# Phase 4: Phase-1 metalanguage upgrades (string_index/split, bool_not, ct_string/map/set,
+# import_syntax diamond composition, analysis_emit_definition) & uniform runtime drop-fn slot.
+expect_stdout phase4_string_index_split_bool_not \
+  'let parts = string_split("a::b::c", "::") in let empty = string_split("", ",") in { println(string_index("a::b::c", "::", 0)); println(string_index("a::b::c", "::", 2)); println(string_index("a::b::c", "z", 0)); println(parts); println(list_len(empty)); println(bool_not(true)); println(bool_not(false)); list_len(parts) }' \
+  "$(printf '1\n4\n-1\n["a", "b", "c"]\n0\nfalse\ntrue\n3')"
+
+expect_eval phase4_ct_string_map_set \
+  'macro p4_ds =>
+     let m = compile_time_map_new() in
+     let s = compile_time_set_new() in {
+       compile_time_set_string("greet", "hi");
+       compile_time_map_set(m, "b", 20);
+       compile_time_map_set(m, "a", 10);
+       compile_time_map_set_string(m, "a", "alpha");
+       compile_time_set_add(s, "z");
+       compile_time_set_add(s, "a");
+       compile_time_set_add(s, "z");
+       compile_time_set_remove(s, "z");
+       let ok = compile_time_has_string("greet") && string_equal(compile_time_get_string("greet"), "hi")
+                && compile_time_map_has(m, "a") && string_equal(compile_time_map_get_string(m, "a"), "alpha")
+                && compile_time_map_size(m) == 2 && compile_time_set_size(s) == 1
+                && compile_time_set_has(s, "a") && bool_not(compile_time_set_has(s, "z"))
+                && string_equal(head_str(compile_time_map_keys(m)), "a")
+                && string_equal(head_str(compile_time_set_elements(s)), "a") in
+       let sum = compile_time_map_get(m, "a", 0) + compile_time_map_get(m, "b", 0) + compile_time_map_get(m, "missing", 12) in
+       syntax_int64(if ok then sum else 0)
+     };
+   p4_ds()' 42
+
+expect_error phase4_ct_map_phase_gated 'compile_time_map_new()' "is a compile-time function"
+expect_error phase4_emit_def_phase_gated 'analysis_has_definition("k")' "is a compile-time function"
+
+p4_syn="$AOT_TMP_DIR/p4_import_syntax"
+mkdir -p "$p4_syn"
+cat > "$p4_syn/common.lang" <<'LANG'
+for_syntax p4_scale => fn(n) => n * 10;
+LANG
+cat > "$p4_syn/part_a.lang" <<'LANG'
+import_syntax "common.lang";
+macro ten_x => syntax_int64(p4_scale(string_to_int64(syntax_text(syntax_argument(syntax_form(), 0)))));
+LANG
+cat > "$p4_syn/part_b.lang" <<'LANG'
+import_syntax "common.lang";
+macro plus_scale => syntax_int64(p4_scale(string_to_int64(syntax_text(syntax_argument(syntax_form(), 0)))) + 2);
+LANG
+cat > "$p4_syn/composed.lang" <<'LANG'
+import_syntax "part_a.lang";
+import_syntax "part_b.lang";
+provide ten_x, plus_scale;
+LANG
+printf '#lang composed\nten_x(3) + plus_scale(1)\n' > "$p4_syn/prog.ml"
+p4_syn_out="$(LANGWB_LANG_PATH="$p4_syn" "$LANGWB" "$p4_syn/prog.ml" 2>&1 || true)"
+if [[ "$p4_syn_out" == "42" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase4_import_syntax_diamond]: got '$p4_syn_out'" >&2; FAIL=$((FAIL + 1)); fi
+
+p4_emit="$AOT_TMP_DIR/p4_emit_def"
+mkdir -p "$p4_emit"
+cat > "$p4_emit/p4emit.lang" <<'LANG'
+analysis_macro emit_twice =>
+  let e = syntax_argument(syntax_form(), 0) in {
+    if bool_not(analysis_has_definition("twice_h")) then {
+      compile_time_set("emit_count", compile_time_get("emit_count") + 1);
+      analysis_emit_definition("twice_h", syntax_parse("stmt", "def __h = fn(x) => x + x"))
+    } else 0;
+    syntax_template("expr", "__h($1)", e)
+  };
+analysis_macro emit_parity =>
+  let e = syntax_argument(syntax_form(), 0) in {
+    if bool_not(analysis_has_definition("p4_even")) then {
+      analysis_emit_definition("p4_even", syntax_parse("stmt", "def __p4_even = fn(n) => if n == 0 then 1 else __p4_odd(n - 1)"));
+      analysis_emit_definition("p4_odd", syntax_parse("stmt", "def __p4_odd = fn(n) => if n == 0 then 0 else __p4_even(n - 1)"))
+    } else 0;
+    syntax_template("expr", "__p4_even($1)", e)
+  };
+provide emit_twice, emit_parity;
+LANG
+printf '#lang p4emit\nlet __h = 999 in emit_twice(10) + emit_twice(11) + emit_parity(6) - emit_parity(5) - 1\n' > "$p4_emit/prog.ml"
+p4_emit_out="$(LANGWB_LANG_PATH="$p4_emit" "$LANGWB" "$p4_emit/prog.ml" 2>&1 || true)"
+if [[ "$p4_emit_out" == "42" ]]; then PASS=$((PASS + 1)); else
+  echo "FAIL [phase4_analysis_emit_def_hygiene_mutual]: got '$p4_emit_out'" >&2; FAIL=$((FAIL + 1)); fi
+
+expect_stdout phase4_drop_fn_slot_jit \
+  'type Box = Box(v);
+   {
+     def drop_a = fn(c) => { println(100 + closure_capture(c, 0).v); 0 };
+     def drop_b = fn(c) => { println(200 + closure_capture(c, 0).v + closure_capture(c, 1).v); 0 };
+     let x = Box(7) in let y = Box(3) in let z = Box(4) in
+     let f1 = object_set_drop_fn(fn(k) => k + x.v, drop_a) in
+     let f2 = object_set_drop_fn(fn(k) => k + y.v + z.v, drop_b) in
+     let f1_ref = object_retain(f1) in {
+       println(f1(1)); println(f2(2));
+       println(object_drop(f1_ref)); println(object_drop(f1)); println(object_drop(f2)); 0
+     }
+   }' "$(printf '8\n9\n0\n107\n1\n207\n1\n0')"
+
+p4_nc="$AOT_TMP_DIR/p4_drop_nc"
+mkdir -p "$p4_nc"
+printf 'no collector;\n' > "$p4_nc/p4nc.lang"
+cat > "$p4_nc/prog.ml" <<'PROG'
+#lang p4nc
+type Box = Box(v);
+type Holder = Holder(f);
+{
+  def drop_a = fn(c) => let b = closure_capture(c, 0) in { println(100 + b.v); object_drop(b); 0 };
+  def drop_b = fn(c) => let b1 = closure_capture(c, 0) in let b2 = closure_capture(c, 1) in { println(200 + b1.v + b2.v); object_drop(b1); object_drop(b2); 0 };
+  def make_cb = fn(kind, n) =>
+    if kind == 0 then
+      let b = Box(n) in object_set_drop_fn(fn(k) => k + b.v, drop_a)
+    else
+      let b1 = Box(n) in let b2 = Box(n + 1) in object_set_drop_fn(fn(k) => k + b1.v + b2.v, drop_b);
+  let h1 = Holder(make_cb(0, 5)) in
+  let h2 = Holder(make_cb(1, 10)) in {
+    println((h1.f)(1));
+    println((h2.f)(2));
+    object_drop(h1.f);
+    object_drop(h2.f);
+    object_drop(h1);
+    object_drop(h2);
+    0
+  }
+}
+PROG
+if LANGWB_LANG_PATH="$p4_nc" "$LANGWB" build "$p4_nc/prog.ml" -o "$p4_nc/prog" >/dev/null 2>&1; then
+  p4_nc_out="$(LANGWB_FREE_SCRIBBLE=1 LANGWB_ALLOC_STATS=1 "$p4_nc/prog" 2>&1 || true)"
+  p4_nc_nums="$(printf '%s\n' "$p4_nc_out" | grep -E '^-?[0-9]+$' | tr '\n' ' ')"
+  if [[ "$p4_nc_nums" == "6 23 105 221 0 " ]] &&
+     printf '%s\n' "$p4_nc_out" | grep -q 'alloc record .* not_freed=0' &&
+     printf '%s\n' "$p4_nc_out" | grep -q 'alloc partial .* not_freed=0' &&
+     ! printf '%s\n' "$p4_nc_out" | grep -q 'freed_twice'; then
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: out='$p4_nc_out'" >&2; FAIL=$((FAIL + 1))
+  fi
+else
+  echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: build failed" >&2; FAIL=$((FAIL + 1))
+fi
+
 wait_for_tests
 
 rm -rf "$STG"

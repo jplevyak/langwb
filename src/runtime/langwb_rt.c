@@ -140,11 +140,13 @@ static void wb_table_free(void *p) {
 // so `_CG_wb_free` frees only a block's start (not a constant, a global or
 // a stack object) and the stats know each block's kind. Kept with the
 // collector too while counting (`LANGWB_ALLOC_STATS=1`).
+typedef int64_t (*wb_drop_fn)(void *);
 typedef struct {
   void *p;  // 0 empty, 1 removed
   uint32_t size;
   uint32_t kind;
-  uint64_t extra;  // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
+  uint64_t extra;      // holders beyond the first (Step 19 M3: `_CG_wb_retain`)
+  wb_drop_fn drop_fn;  // optional per-object destructor (Phase 4)
 } wb_block;
 // The table is in parts, each with its own lock, by the block's address: tasks
 // on threads rarely wait for each other's (with one lock, four that only made
@@ -219,6 +221,7 @@ static wb_block *wb_blocks_add_held(wb_part *t, void *p, size_t size, int kind) 
   b->size = (uint32_t)size;
   b->kind = (uint32_t)kind;
   b->extra = 0;
+  b->drop_fn = NULL;
   return b;
 }
 static void wb_blocks_add(void *p, size_t size, int kind) {
@@ -624,6 +627,51 @@ int64_t _CG_wb_str_to_int(const char *s) {
   return (int64_t)strtoll(s, NULL, 10);
 }
 
+int64_t _CG_wb_str_index(const char *s, const char *needle, int64_t start) {
+  if (!s || !needle) return -1;
+  size_t slen = strlen(s);
+  if (start < 0) start = 0;
+  if ((size_t)start > slen) return -1;
+  size_t nlen = strlen(needle);
+  if (nlen == 0) return start;
+  const char *found = strstr(s + start, needle);
+  return found ? (int64_t)(found - s) : -1;
+}
+
+int64_t _CG_wb_str_split(const char *s, const char *sep) {
+  if (!s || !*s) return 0;
+  size_t slen = strlen(s);
+  size_t sep_len = sep ? strlen(sep) : 0;
+  if (sep_len == 0) {
+    char *copy = (char *)wb_alloc_atomic(slen + 1, WB_KIND_STRING);
+    memcpy(copy, s, slen + 1);
+    return _CG_wb_cons_tagged(WB_TAG_STR, (int64_t)(uintptr_t)copy, 0);
+  }
+  WbCons *head = NULL;
+  WbCons *tail = NULL;
+  const char *cur = s;
+  for (;;) {
+    const char *hit = strstr(cur, sep);
+    size_t part_len = hit ? (size_t)(hit - cur) : strlen(cur);
+    char *part = (char *)wb_alloc_atomic(part_len + 1, WB_KIND_STRING);
+    if (part_len > 0) memcpy(part, cur, part_len);
+    part[part_len] = '\0';
+    WbCons *cell = (WbCons *)wb_alloc(sizeof(WbCons), WB_KIND_CONS);
+    cell->elem_tag = WB_TAG_STR;
+    cell->head = (int64_t)(uintptr_t)part;
+    cell->tail = NULL;
+    if (!head) {
+      head = tail = cell;
+    } else {
+      tail->tail = cell;
+      tail = cell;
+    }
+    if (!hit) break;
+    cur = hit + sep_len;
+  }
+  return (int64_t)(uintptr_t)head;
+}
+
 /* A C function with `bool` in its signature, for the tests of `prim`
  * signatures with `bool` (Step 14 C2): no standard C function has one. */
 bool _CG_wb_test_bool_not(bool b) { return !b; }
@@ -750,6 +798,48 @@ int64_t _CG_wb_release(void *p) {
 int64_t _CG_wb_free(void *o);
 // Releases a value that holds nothing (a string), freeing it if last.
 int64_t _CG_wb_unref(void *p) { return _CG_wb_release(p) ? _CG_wb_free(p) : 0; }
+
+// Phase 4: uniform runtime drop-function slot on tracked heap objects (works in
+// both `no collector;` and GC modes). Always returns 0 so `object_set_drop_fn`
+// can use an opaque runtime branch to drive IFA analysis of `fn(o)`.
+int64_t _CG_wb_set_drop_fn(void *o, void *fn) {
+  if (!o) return 0;
+  wb_part *t = wb_part_of(o);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, o);
+#ifndef WB_NO_COLLECTOR
+  if (!b && wb_is_heap(o)) b = wb_blocks_add_held(t, o, GC_size(o), 0);
+#endif
+  if (b && b->kind != WB_KIND_GLOBAL) b->drop_fn = (wb_drop_fn)fn;
+  wb_part_give(t);
+  return 0;
+}
+
+// Releases one holder of `o`; when it was the last holder, invokes its attached
+// drop function (if any) once outside the shard lock and frees `o`.
+int64_t _CG_wb_drop_with_fn(void *o) {
+  if (!o) return 0;
+  wb_part *t = wb_part_of(o);
+  wb_part_take(t);
+  wb_block *b = wb_block_in(t, o);
+  int global = b && b->kind == WB_KIND_GLOBAL;
+  if (global) {
+    wb_part_give(t);
+    return 0;
+  }
+  if (b && b->extra > 0) {
+    --b->extra;
+    wb_part_give(t);
+    return 0;
+  }
+  wb_drop_fn fn = b ? b->drop_fn : NULL;
+  if (b) b->drop_fn = NULL;
+  int should_free = (b != NULL) || wb_is_heap(o);
+  wb_part_give(t);
+  if (fn) fn(o);
+  if (should_free) _CG_wb_free(o);
+  return should_free ? 1 : 0;
+}
 
 static int wb_acc_has(void *o);
 static void wb_mutex_forget(void *o);

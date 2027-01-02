@@ -740,6 +740,36 @@ Sym *lower_expr(const syntax::SyntaxObj *node, Code **code, const Env &env, Lowe
           attach_loc(fld_send, node, res);
           return record(res);
         }
+        if (fn_name == "object_set_drop_fn" && arg_nodes.size() == 2) {
+          Sym *obj = lower_expr(arg_nodes[0], code, env, lctx);
+          Sym *drop_fn = lower_expr(arg_nodes[1], code, env, lctx);
+          if (!obj || !drop_fn) return nullptr;
+          // Attach `drop_fn` to `obj`'s runtime block; `_CG_wb_set_drop_fn`
+          // returns an opaque non-constant int64 (always 0 at run time) so IFA
+          // analyzes `drop_fn(obj)` with `obj`'s exact concrete type and emits
+          // `drop_fn` with the right signature without invoking it here.
+          Sym *flag = new_local(lctx);
+          Code *set_send = if1_send(if1, code, 4, 1, sym_primitive,
+                                    if1_make_symbol(if1, "__wb_set_drop_fn"), obj, drop_fn, flag);
+          attach_loc(set_send, node, flag);
+          Code *cond_code = nullptr;
+          Sym *cond = new_local(lctx);
+          Sym *zero = if1_const(if1, sym_int64, "0");
+          if1_send(if1, &cond_code, 4, 1, sym_primitive, if1_make_symbol(if1, "wb_ne"), flag, zero,
+                   cond);
+          Code *then_code = nullptr;
+          Sym *then_res = new_local(lctx);
+          Code *call = if1_send1(if1, &then_code);
+          attach_loc(call, node, then_res);
+          if1_add_send_arg(if1, call, drop_fn);
+          if1_add_send_arg(if1, call, obj);
+          if1_add_send_result(if1, call, then_res);
+          Sym *if_res = new_local(lctx);
+          Code *if_node =
+              if1_if(if1, code, cond_code, cond, then_code, then_res, nullptr, zero, if_res);
+          attach_loc(if_node, node, if_res);
+          return record(obj);
+        }
         if (!env.resolve(fn_id->text, fn_id->scopes) && lctx.prims) {
           if (const AdtVariant *v = lctx.prims->find_variant(fn_name);
               v && v->visible_to(fn_id->scopes)) {

@@ -283,21 +283,30 @@ grammar) must match. The last slot may be variadic (`$xs...`, or `$xs <sep>
 ...` with a separator). The template is written in the language's own
 syntax, or as a string.
 
-### 5.4 `for_syntax`: compile-time helpers
+### 5.4 `for_syntax` and `import_syntax`: compile-time helpers & syntax modules
 
 ```text
 for_syntax name => e;
+import_syntax "path.lang";
+import_syntax name;
 ```
 
-Binds `name` for compile-time code: every macro, check, hook and transfer
-body (and other helpers) can use it. Helpers can call each other in any
-order (they may be mutually recursive), and a macro, check or hook may use
-a helper declared below it: its helpers are gathered at its first use. A
-`prim`'s transfer body is compiled where it is declared, so it sees only
-the helpers above it. Declaring a helper again under the same name
-redefines it for what is declared after; a macro declared before keeps the
-helper it saw. A helper whose value is a function is usually written
-`for_syntax f => fn(a, b) => …;`.
+`for_syntax` binds `name` for compile-time code: every macro, check, hook
+and transfer body (and other helpers) can use it. Helpers can call each
+other in any order (they may be mutually recursive), and a macro, check or
+hook may use a helper declared below it: its helpers are gathered at its
+first use. A `prim`'s transfer body is compiled where it is declared, so
+it sees only the helpers above it. Declaring a helper again under the same
+name redefines it for what is declared after; a macro declared before
+keeps the helper it saw. A helper whose value is a function is usually
+written `for_syntax f => fn(a, b) => …;`.
+
+`import_syntax` loads another file's declarations (`for_syntax`, macros,
+rules, `prim`, `check`, `hook`, `type`, nested `import_syntax`) directly
+into the current language or workbench without resetting its `provide`
+interface or `#lang` identity. Paths resolve relative to the importing
+file first and then along `LANGWB_LANG_PATH`; importing the same canonical
+file more than once is a no-op (diamond-safe).
 
 ### 5.5 `hook`: interposing on core forms
 
@@ -612,6 +621,9 @@ function*).
 | `syntax_annotate(n, k, v)` | sets property `k` on `n` itself, so a later stage sees it: a check (which runs on the analysis stage's first tree, before its macros rewrite it) can leave what it found for an analysis macro or hook, which reads it with `syntax_property` (Step 17 M4). A key `hover:<text>` adds `<text>` to what hover says of the node (Step 24) |
 | `compile_time_set(key, v)`, `compile_time_get(key)` | the compilation's compile-time store: integers by name that one compile-time function leaves for another (a declaration's macro for a check); `0` when unset. Each compilation has its own (Step 17 M4) |
 | `compile_time_set_syntax(key, n)`, `compile_time_get_syntax(key)` | the same store for a node; `0` when unset. A handle is good for one call only, so an integer can't carry it (Step 22) |
+| `compile_time_set_string(key, s)`, `compile_time_get_string(key)`, `compile_time_has_string(key)` | the compilation's string store (`""` when unset; `compile_time_has_string` returns `bool`) |
+| `compile_time_map_new()`, `compile_time_map_set(m, k, v)`, `compile_time_map_get(m, k, def)`, `compile_time_map_set_string(m, k, s)`, `compile_time_map_get_string(m, k)`, `compile_time_map_has(m, k)`, `compile_time_map_remove(m, k)`, `compile_time_map_size(m)`, `compile_time_map_keys(m)` | per-compilation hash maps (string keys, `int64` and `string` values, deterministic sorted key list) passed by `int64` handle |
+| `compile_time_set_new()`, `compile_time_set_add(s, e)`, `compile_time_set_has(s, e)`, `compile_time_set_remove(s, e)`, `compile_time_set_size(s)`, `compile_time_set_elements(s)` | per-compilation string sets (`add`/`has`/`remove` return `bool`; `elements` returns a sorted list of strings) |
 | `analysis_separate_contents(type)` | asks the analysis to keep apart, by what they hold, the objects that may hold a `type` (a constructor's name) at any depth, so `Some(Tx(1))` isn't merged with `Some(3)`. For a declaration's macro, which runs before the analysis; for the whole compilation. A language that asks nothing is unaffected (Step 22, Own's `must`) |
 | `compile_time_environment(name)` | the environment variable `name`, or `""`, as the program is compiled: a language's switch (Own's `OWN_ORACLE`) |
 | `syntax_expand(n)` | `n`, expanded now (local expansion) |
@@ -628,6 +640,7 @@ being expanded), unless it says otherwise.
 | Function | Returns |
 |---|---|
 | `analysis_is_constant_int64(e)`, `analysis_constant_int64(e)` | `e` is one `int64` constant; its value |
+| `analysis_emit_definition(key, def_stx)`, `analysis_has_definition(key)` | emits a shared module-level helper definition once per unique `key` (hoisted into an enclosing mutually-recursive `Seq` block with the defining language's scope, avoiding per-site inline glue duplication) |
 | `analysis_is_constant_float64(e)`, `analysis_constant_float64(e)` | the same for `float64` |
 | `analysis_is_constant_bool(e)`, `analysis_constant_bool(e)` | the same for `bool` |
 | `analysis_has_type(e, t)` | `e` has exactly one type, `t` (`"int64"`, `"float64"`, `"string"`, …) |
@@ -709,7 +722,9 @@ all of them).
 | Primitive | |
 |---|---|
 | `print(x)`, `println(x)` | print a value (`println` adds a newline) |
-| `string_concat(a, b)`, `string_length(s)`, `string_equal(a, b)`, `string_slice(s, i, j)` | strings (`string_slice` clamps its bounds) |
+| `string_concat(a, b)`, `string_length(s)`, `string_equal(a, b)`, `string_slice(s, i, j)`, `string_index(s, needle, start)`, `string_split(s, sep)` | strings (`string_slice` clamps its bounds; `string_index` returns `-1` if not found; `string_split` returns a list of strings) |
+| `bool_not(b)` | pure boolean negation (`!b`, folds boolean constants in IFA) |
+| `object_set_drop_fn(o, fn)`, `object_drop(o)`, `object_retain(o)` | uniform runtime destructor slot & reference counting on heap objects (closures, records, etc.; works in both GC and `no collector;` modes without static `closure_is` type switches). `object_set_drop_fn` attaches `fn` to `o`, drives IFA analysis of `fn(o)` without calling it, and returns `o`; `object_drop` releases one holder and, on the last holder, invokes `fn(o)` once and frees `o` |
 | `int64_to_string(n)`, `string_to_int64(s)` | conversions (`string_to_int64` reads a leading integer, else `0`) |
 | `same_constant(a, b, v)` | `v`, and a type error unless the analysis finds `a` and `b` the same `int64` constant |
 | `equal(a, b)`, `not_equal(a, b)` | what `==` and `!=` lower to |

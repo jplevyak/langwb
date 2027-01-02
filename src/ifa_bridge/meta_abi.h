@@ -63,6 +63,10 @@ void report_compile_time_failure(const char *msg);
 // objects that may hold a `type` are kept apart by what they hold.
 bool separate_contents(const std::string &type);
 
+// Drains any module-level helper definitions emitted during the current
+// analysis round or hook pass via `analysis_emit_definition(key, def_stx)`.
+std::vector<syntax::SyntaxObj *> take_pending_emitted_definitions();
+
 class ScopedMetaSession {
  public:
   explicit ScopedMetaSession(MetaSession *session);
