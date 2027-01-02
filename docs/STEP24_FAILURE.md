@@ -1413,14 +1413,32 @@ whichever it saw last, and stopped if that differed from the one before, unless 
 order was built. Now a function with no size is passed over, and the closure's pointer is the field's size in either
 order. Found by hand: `own_stored_random.py` wrote no closure that captures nothing. It does with `--plain`.
 
-**FV-105 (open): a closure leaks where a branch gives it or one that captures nothing** (found by `--plain`; older than
+**FV-105 (fixed): a closure leaked where a branch gives it or one that captures nothing** (found by `--plain`; older than
 FV-104's fix):
 
 ```text
 fn go(n) { let f = |k| k + n; let h = if n > 1 { f } else { |k| k * 8 }; println(h(2)); 0 }
 ```
 
-`f` is never freed (32 bytes a call), whichever branch is taken. With `|k| k * n` in the other branch it is.
+`f` was never freed (32 bytes a call), whichever branch was taken. A variable given by a branch takes a count if each
+branch gives a closure made there or a named one (`own_up_mix`), and one written there that captures nothing was neither.
+It owns nothing and is never counted, so it goes with those made there. So does the end of a `match` that no arm
+takes: `match o { A => f, B => |k| k * n }` leaked in the same way.
+
+**FV-106 (fixed): a closure leaked when its variable has the name of a field** that the function reads or sets:
+
+```text
+type R = R(f, n);
+fn go(n) { let f = |k| k + n; let r = R(f, 1); println((r.f)(2)); 0 }
+```
+
+`own_only_lent` took the `f` of `r.f` for the variable, used in a way it doesn't know, so nothing freed it; any other name
+was right. FV-86's fault, in a place it missed. So are `own_u_vset` and `own_u_vshares` (undo), fixed too. The tester's
+`--names` names variables so.
+
+**Still open,** found by `--plain`: about 1 in 10 of its programs leak some 50 bytes. In 11 of 18 as much leaks when those
+closures capture something. The other 7 give one from a list, or by a function that picks one of two
+(`lu(|k| k * 7, l1)`, then `pk(nth(&l2, 1), .., c)`).
 
 ### Risks
 

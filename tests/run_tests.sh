@@ -9123,11 +9123,26 @@ _own24_leaks() {
   if [[ -n "${got[0]}" && -n "${got[1]}" && "$per" == "$2" && -z "$twice" && -z "$wrong" ]]; then PASS=$((PASS + 1)); else
     echo "FAIL [s24_leak_$1]: expected $2 bytes a turn, got $per (${got[*]})$twice; $wrong" >&2; FAIL=$((FAIL + 1)); fi
 }
+# `br_*`: a variable, or a closure made in the other branch, which may capture nothing (FV-105).
+# `fname*`: a variable named as a field is (FV-106).
 # `drop*`, `call_*`: `drop` of a closure, and functions that call one and then drop or store it (FV-99).
 # (`ring_h6`: a closure nothing calls, in a list. It was 0, as LLVM removed it, until FV-101.)
 # `boxed*`: one that closures have (FV-102); the last two may be running when it is, so they leak.
 # `turn_*`: a variable given another closure (FV-100). `nth_past*`: one of a list, or one made (FV-101).
 while IFS='|' read -r name want prog; do run_test_async _own24_leaks "$name" "$want" "$prog"; done <<'OWN'
+br_plain|0|fn go(n) { let f = |k| k + n; let h = if n > 5 { f } else { |k| k * 8 }; h(2) }
+br_plain_used|0|fn go(n) { let f = |k| k + n; let h = if n > 5 { f } else { |k| k * 8 }; h(2) + f(1) }
+br_plain_made|0|fn mk(n) { |k| k + n } fn go(n) { let f = mk(n); let h = if n > 5 { f } else { |k| k * 8 }; h(2) }
+br_plain_three|0|fn go(n) { let f = |k| k + n; let h = if n > 9 { |k| k } else { if n > 5 { f } else { |k| k * 8 } }; h(2) }
+br_plain_held|0|fn go(n) { let f = |k| k + n; let h = if n > 5 { f } else { |k| k * 8 }; let c = |k| h(k) + 1; c(2) + f(2) }
+br_plain_set|0|fn go(n) { let f = |k| k + n; let h = if n > 5 { f } else { |k| k * 8 }; let s = h(1); h = |k| k - n; s = s + h(2); h = f; s + h(2) }
+br_plain_str|0|fn go(n) { let t = str_concat("a", "b"); let f = |k| str_len(t) + k; let h = if n > 5 { f } else { |k| k * 8 }; h(2) }
+br_match|0|type O = A | B; fn go(n) { let f = |k| k + n; let o = if n > 5 { A } else { B }; let h = match o { A => f, B => |k| k * n }; h(2) }
+br_match_plain|0|type O = A(x) | B; fn go(n) { let f = |k| k + n; let o = if n > 5 { A(3) } else { B }; let h = match o { A(x) => f, B => |k| k * 8 }; h(2) + f(2) }
+fname|0|type R = R(f, n); fn go(n) { let f = |k| k + n; let r = R(f, 1); (r.f)(2) }
+fname_branch|0|type R = R(f, n); fn go(n) { let f = |k| k + n; let r = R(if n > 5 { f } else { |k| k * 8 }, 1); (r.f)(2) }
+fname_other|0|type R = R(f, n); fn go(n) { let f = |k| k + n; let r = R(|k| k * n, 1); (r.f)(2) + f(1) }
+fname_set|0|type R = R(f, n); fn go(n) { let f = |k| k + n; let r = R(|k| k * n, 1); r.f = |k| k; (r.f)(2) + f(1) }
 drop|0|fn mk(n) { |k| k + n } fn go(n) { let g = mk(n); let s = g(1); drop(g); s }
 drop_made|0|fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { eat(mk(n)) + eat(|k| k * n) }
 drop_used_after|0|fn mk(n) { |k| k + n } fn eat(f) { let s = f(1); drop(f); s } fn go(n) { let g = mk(n); eat(g) + eat(g) + g(2) }
@@ -9356,8 +9371,8 @@ made_hb1|16|type R = R(f, n); type B = B(r, n); type File = File(k); drop File(k
 mix_haa1|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn ap(f, n) { f(n) } fn go(n) { let a = P(|k| k * 3 + n, 2).a; println(P(R(mt(4), 3), 1).a.f(2)); 0 }
 mix_haa2|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn ap(f, n) { f(n) } fn go(n) { let a = P(|k| k * 3 + n, 2); println((a.a)(1)); let b = P(R(mt(4), 3), 1); println((b.a.f)(2)); 0 }
 mix_haa3|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn ap(f, n) { f(n) } fn go(n) { let c = shared(mt(n)); let d = shared(R(mt(4), 8)); println(get(c)(1)); println(get(d).f(2)); 0 }
-mix_haa5|16|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn ap(f, n) { f(n) } fn go(n) { let r = R(mt(n), 2); let a = P(|k| k * 3 + n, r.f).b; println(a(1)); let b = P(mr(r.f, 3), 1).a.f; println(b(1)); 0 }
-mix_gia4|16|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 }  fn mr(f, n) { R(f, n) } fn go(n) { let r = R(mt(n), 2); let a = P(|k| k * 3 + n, r.f).b; println(a(1)); let g = replace(r.f, on(P(mr(r.f, 3), 1).a.f)); println(g(1)); println(r.f(2)); 0 }
+mix_haa5|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 } fn mr(f, n) { R(f, n) } fn ap(f, n) { f(n) } fn go(n) { let r = R(mt(n), 2); let a = P(|k| k * 3 + n, r.f).b; println(a(1)); let b = P(mr(r.f, 3), 1).a.f; println(b(1)); 0 }
+mix_gia4|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 }  fn mr(f, n) { R(f, n) } fn go(n) { let r = R(mt(n), 2); let a = P(|k| k * 3 + n, r.f).b; println(a(1)); let g = replace(r.f, on(P(mr(r.f, 3), 1).a.f)); println(g(1)); println(r.f(2)); 0 }
 mix_gia7|16|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 }  fn mr(f, n) { R(f, n) } fn go(n) { let r = R(mt(n), 2); let a = P(|k| k * 3 + n, 2).a; r.f = on(P(R(mt(4), 3), 1).a.f); println(r.f(2)); 0 }
 mix_gib5|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn on(f) { |k| f(k) + 1 }  fn mr(f, n) { R(f, n) } fn go(n) { let a = P(|k| k * 3 + n, 2).a; let g = P(R(mt(4), 3), 1).a.f; println(g(2)); 0 }
 mix_hba1|0|type P = P(a, b); type R = R(f, n); fn mt(n) { |k| k + n } fn go(n) { let p = P(|k| k * 3 + n, mt(n)); println((p.b)(1)); let q = P(R(mt(n), 3), 1); println((q.a.f)(1)); 0 }
@@ -9670,6 +9685,9 @@ list|3 7 0|type List = Nil | Cons(h, t); fn pr(l) { match l { Nil => 0, Cons(h, 
 OWN
 got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --plain --turns --call-all --seed 31 --programs 50 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --plain]: $got" >&2; FAIL=$((FAIL + 1)); }
+# ... and with variables named as fields are (FV-106): none leaks.
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --names --seed 11 --programs 24 --no-leaks --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_stored_random --names]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

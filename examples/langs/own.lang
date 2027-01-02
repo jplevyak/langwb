@@ -3755,6 +3755,7 @@ for_syntax own_parts_reach => fn(t, k, set, seen) =>
   else own_parts_reach(t, k + 1, set, seen);
 for_syntax own_only_lent_from => fn(n, i, id) =>
   if i >= syntax_child_count(n) then true
+  else if own_field_name_at(n, i) then own_only_lent_from(n, i + 1, id)
   else if own_only_lent(syntax_child(n, i), id) then own_only_lent_from(n, i + 1, id)
   else false;
 # Whether the function `call` calls may use up its argument `i`, a closure, in
@@ -3832,7 +3833,10 @@ for_syntax own_up_mix => fn(e) =>
      if (if a == 0 then true else b == 0) then 0 else if a > b then a else b)
   else if syntax_core_form_is(u, "seq") then (if syntax_child_count(u) == 0 then 0 else own_up_mix(syntax_child(u, syntax_child_count(u) - 1)))
   else if (if syntax_core_form_is(u, "let") then true else syntax_core_form_is(u, "letrec")) then own_up_mix(syntax_core_child(u, "body"))
-  else if own_is_lambda(u) then (if own_lent_closure(u) then 1 else 0)
+  # (One that captures nothing is never counted, nor freed, FV-105.)
+  else if own_is_lambda(u) then (if own_lent_closure(u) then 1 else if own_set_plain(own_node_set(u, 0, "")) then 1 else 0)
+  # (A `match` that no arm takes gives nothing.)
+  else if own_is_no_return(u) then 1
   else if own_clo_new(u) then 1 else 0;
 # Whether `e`, a variable at the end of a branch or a block, is given with a count taken.
 for_syntax own_tail_counted => fn(e) =>
@@ -4650,7 +4654,7 @@ for_syntax own_u_vset => fn(n, x, acc) =>
   if syntax_is_identifier(n) then (if syntax_free_identifiers_equal(n, x) then own_u_add(acc, own_node_set(n, 0, "")) else acc)
   else own_u_vset_from(n, 0, x, own_u_add(acc, let v = own_u_gives(n, x) in if v == 0 then "" else own_node_set(v, 0, "")));
 for_syntax own_u_vset_from => fn(n, i, x, acc) =>
-  if i >= syntax_child_count(n) then acc else own_u_vset_from(n, i + 1, x, own_u_vset(syntax_child(n, i), x, acc));
+  if i >= syntax_child_count(n) then acc else own_u_vset_from(n, i + 1, x, if own_field_name_at(n, i) then acc else own_u_vset(syntax_child(n, i), x, acc));
 for_syntax own_u_add => fn(acc, set) =>
   if string_length(set) == 0 then acc else own_u_add(own_add_word(acc, own_first(set, " "), " "), own_rest(set, " "));
 # What `n`, a `let` or an assignment of `x`, gives it.
@@ -4667,7 +4671,7 @@ for_syntax own_u_vshares => fn(n, x) =>
 for_syntax own_u_unwritten => fn(v) => if analysis_field_count(v) <= 0 then true else analysis_is_unwritten(v);
 for_syntax own_u_vshares_from => fn(n, i, x) =>
   if i >= syntax_child_count(n) then true
-  else if own_u_vshares(syntax_child(n, i), x) == false then false
+  else if (if own_field_name_at(n, i) then false else own_u_vshares(syntax_child(n, i), x) == false) then false
   else own_u_vshares_from(n, i + 1, x);
 # The fields call `c` writes, of the records it may be given ("T.f U.g").
 for_syntax own_u_writes => fn(c, i, cells, acc) =>

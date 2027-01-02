@@ -15,6 +15,7 @@ left at the end is called, since one nothing calls has no type, and leaks.
 made where it is read (`mr(mk(1), 2).f`), which is dropped at once. A pair's field then holds
 a record in some values and a closure in others.
 `--plain`: about half of the closures written in place capture nothing (FV-104).
+`--names`: the first variables that hold closures are named as fields are (FV-106).
 With `--tasks`, some of it runs in tasks, and is run with threads as well.
 """
 import argparse
@@ -486,6 +487,11 @@ class Gen:
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
     text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used, a.turns, a.plain).program(a.tasks)
+    if a.names:
+        h, g = text.split('\nfn go(')
+        for v, w in zip(re.findall(r'let (g\d+) =', g), 'fab'):
+            g = re.sub(rf'\b{v}\b', w, g)
+        text = f'{h}\nfn go({g}'
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -532,6 +538,7 @@ def main():
     ap.add_argument('--used', action='store_true', help='functions that call a closure, then drop or store it')
     ap.add_argument('--turns', action='store_true', help='as --used, and variables given other closures')
     ap.add_argument('--plain', action='store_true', help='some closures capture nothing')
+    ap.add_argument('--names', action='store_true', help='some variables are named as fields are')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()
