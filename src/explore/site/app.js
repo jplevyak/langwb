@@ -259,6 +259,7 @@ async function source(moduleId) {
           <td>${a.live == null ? '' : a.live ? 'yes' : '<b>no</b>'}</td><td class="mono">${esc(JSON.parse(a.targets || '[]').join(' | '))}</td></tr>`).join('')}</table>`
         : '<p class="muted">No attributes recorded for this node.</p>'}
       ${paramModesHtml(mod.param_modes || [], r => r.syntax_id === n.s, true)}
+      ${effectsHtml(mod.effects || [], r => r.syntax_id === n.s)}
       ${ifaceHtml}`;
   };
   code.addEventListener('click', e => {
@@ -267,7 +268,13 @@ async function source(moduleId) {
     const line = +row.dataset.line;
     let col = 0;
     const sel2 = window.getSelection();
-    if (sel2 && sel2.anchorNode && row.contains(sel2.anchorNode) && sel2.anchorNode.parentElement.classList.contains('t')) col = sel2.anchorOffset;
+    const tEl = row.querySelector('.t');
+    if (sel2 && sel2.anchorNode && tEl && tEl.contains(sel2.anchorNode)) {
+      const r = document.createRange();
+      r.selectNodeContents(tEl);
+      r.setEnd(sel2.anchorNode, sel2.anchorOffset);
+      col = r.toString().length;
+    }
     const hits = nodes.filter(n => covers(n, line, col));
     if (hits.length) showNode(hits.reduce((a, b) => size(b) < size(a) ? b : a));
   });
@@ -277,6 +284,18 @@ async function source(moduleId) {
     ${paramModesHtml(mod.param_modes || [], () => true, false)}
     ${mod.grammar.length ? `<h3>Grammar rules declared here</h3><table><tr><th>form</th><th>op</th><th>production</th><th>rule</th></tr>${mod.grammar.map(g =>
       `<tr><td>${g.form_index}</td><td>${esc(g.op)}</td><td class="mono">${esc(g.production)}</td><td class="mono">${esc(g.rhs)}</td></tr>`).join('')}</table>` : ''}`;
+}
+
+function effectsHtml(rows, pick) {
+  rows = rows.filter(pick);
+  if (!rows.length) return '';
+  const run = Math.max(...rows.map(r => r.run_id));
+  rows = rows.filter(r => r.run_id === run);
+  const loc = (l, c) => l > 0 ? `${l}:${c}` : '';
+  return `<h3>Effects</h3><table><tr><th>kind</th><th>type</th><th>group</th><th>site</th><th>made</th><th>via</th></tr>${rows.map(r =>
+    `<tr><td><span class="badge">${esc(r.kind)}</span></td><td class="mono">${esc(r.type)}</td><td class="num">${esc(r.grp)}</td>
+      <td class="mono">${esc(loc(r.site_line, r.site_col))}</td><td class="mono">${esc(loc(r.made_line, r.made_col))}</td>
+      <td class="mono">${esc(loc(r.via_line, r.via_col))}</td></tr>`).join('')}</table>`;
 }
 
 // Step 17 M2 (W6): what each function does with each parameter (read,

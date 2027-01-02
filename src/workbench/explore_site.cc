@@ -1,5 +1,6 @@
 #include "workbench/explore_site.h"
 
+#include <algorithm>
 #include <charconv>
 #include <map>
 #include <unordered_map>
@@ -69,15 +70,14 @@ std::string lines_json(const std::vector<std::string> &lines) {
   return out;
 }
 
-// Inserts `text` right after the first `needle` that follows `after` in `doc`.
-bool insert_after(std::string &doc, const std::string &after, const std::string &needle,
-                  const std::string &text) {
+// Finds the insertion offset right after the first `needle` that follows `after`.
+std::optional<size_t> find_insert_pos(const std::string &doc, const std::string &after,
+                                      const std::string &needle) {
   size_t a = doc.find(after);
-  if (a == std::string::npos) return false;
+  if (a == std::string::npos) return std::nullopt;
   size_t n = doc.find(needle, a);
-  if (n == std::string::npos) return false;
-  doc.insert(n + needle.size(), text);
-  return true;
+  if (n == std::string::npos) return std::nullopt;
+  return n + needle.size();
 }
 
 }  // namespace
@@ -306,9 +306,23 @@ std::optional<std::string> ExploreSite::run_page(int64_t id) {
                  files += (files.empty() ? "\n      " : ",\n      ") +
                           std::string("{\"path\": ") + quoted(r.text(1)) + ", \"lines\": [" + lines_json(lines) + "]}";
                });
-  insert_after(doc, "\"phase3_ifa\"", "\"passes\": [\n", passes);
-  insert_after(doc, "\"phase1_source\"", "\"files\": [", files);
-  insert_after(doc, "\"phase1_source\"", "\"lines\": [", entry_lines);
+  // Locate all insertion points in the skeleton `doc` before mutating it, then
+  // splice from highest offset to lowest so source text containing `"lines": [`
+  // or `"files": [` can never shift or hijack a subsequent insertion.
+  struct Splice {
+    size_t pos;
+    const std::string *text;
+  };
+  std::vector<Splice> splices;
+  if (auto p = find_insert_pos(doc, "\"phase3_ifa\"", "\"passes\": [\n"))
+    splices.push_back({*p, &passes});
+  if (auto p = find_insert_pos(doc, "\"phase1_source\"", "\"files\": ["))
+    splices.push_back({*p, &files});
+  if (auto p = find_insert_pos(doc, "\"phase1_source\"", "\"lines\": ["))
+    splices.push_back({*p, &entry_lines});
+  std::sort(splices.begin(), splices.end(),
+            [](const Splice &a, const Splice &b) { return a.pos > b.pos; });
+  for (const Splice &sp : splices) doc.insert(sp.pos, *sp.text);
   std::string title = "run " + std::to_string(id) + ": " + purpose;
   IfaExplorerPage look;
   look.brand = "langwb explore";

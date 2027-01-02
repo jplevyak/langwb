@@ -380,13 +380,6 @@ class AnalysisAttrs {
     return true;
   }
 
-  bool is_monomorphic(const syntax::SyntaxObj *stx) const {
-    const NodeAttr *a = get(stx);
-    return a && a->is_monomorphic;
-  }
-
-  size_t size() const { return attrs_.size(); }
-
   // RAII guard activating a specific contour index and/or formal-parameter
   // constant overrides for per-contour analysis-stage specialization.
   class ScopedView {
@@ -427,7 +420,6 @@ class AnalysisAttrs {
     if (auto it = attrs_.find(node_id); it != attrs_.end()) it->second.param_modes = std::move(modes);
   }
   const std::unordered_map<uint64_t, uint64_t> &all_ref_binders() const { return ref_to_binder_; }
-  int fn_info_count() const { return static_cast<int>(fn_infos_.size()); }
 
   std::unordered_set<uint64_t> end_demand_recording() const {
     record_const_demands_ = false;

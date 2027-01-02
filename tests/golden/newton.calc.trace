@@ -1,0 +1,137 @@
+begin
+module 0 examples/calc/newton.calc lang=calc scope=1 source_bytes=538
+module 1 examples/langs/calc.lang lang=- scope=0 source_bytes=35804
+  form 1 decl 16:0 "prim pow pure c_call "pow" (float64, flo..."
+  form 1 decl 17:0 "prim c_sqrt pure c_call "sqrt" (float64)..."
+  form 1 decl 18:0 "prim sin pure c_call "sin" (float64) -> ..."
+  form 1 decl 19:0 "prim cos pure c_call "cos" (float64) -> ..."
+  form 1 decl 20:0 "prim exp pure c_call "exp" (float64) -> ..."
+  form 1 decl 21:0 "prim ln pure c_call "log" (float64) -> f..."
+  form 1 decl 32:0 "for_syntax is_tuple => fn(n) => ..."
+  form 1 decl 38:0 "for_syntax is_number => fn(n) => ..."
+  form 1 decl 64:0 "for_syntax tkind => fn(k) => ..."
+run 0 prim-transfer qtimes ok passes=2
+  form 1 decl 72:0 "prim qtimes pure transfer => ..."
+run 1 prim-transfer qdiv ok passes=2
+  form 1 decl 91:0 "prim qdiv pure transfer => ..."
+run 2 prim-transfer qplus ok passes=2
+  form 1 decl 103:0 "prim qplus pure transfer => ..."
+run 3 prim-transfer qminus ok passes=2
+  form 1 decl 114:0 "prim qminus pure transfer => ..."
+run 4 prim-transfer sqrt ok passes=2
+  form 1 decl 125:0 "prim sqrt pure transfer => ..."
+run 5 prim-transfer dot ok passes=2
+  form 1 decl 132:0 "prim dot pure transfer => ..."
+  form 1 decl 144:0 "for_syntax p => fn(t) => syntax_parse("e..."
+  form 1 decl 145:0 "for_syntax cmul => fn(a, b) => syntax_te..."
+  form 1 decl 146:0 "for_syntax cadd => fn(a, b) => syntax_te..."
+  form 1 decl 147:0 "for_syntax csub => fn(a, b) => syntax_te..."
+  form 1 decl 148:0 "for_syntax cdiv => fn(a, b) => syntax_te..."
+  form 1 decl 149:0 "for_syntax idiv => fn(a, b) => syntax_te..."
+  form 1 decl 150:0 "for_syntax call1 => fn(name, a) => synta..."
+  form 1 decl 151:0 "for_syntax call2 => fn(name, a, b) => sy..."
+  form 1 decl 154:0 "for_syntax op2 => fn(name, sym, a, b) => ..."
+  form 1 decl 157:0 "for_syntax same => fn(a, b) => call2("sa..."
+  form 1 decl 158:0 "for_syntax has_unit => fn(e) => analysis..."
+  form 1 decl 159:0 "for_syntax qrec => fn(v, m, s, kg) => sy..."
+  form 1 decl 160:0 "for_syntax bind2 => fn(a, b, body) => sy..."
+  form 1 decl 162:0 "for_syntax exps => fn(op) => ..."
+  form 1 decl 166:0 "for_syntax half => fn(f) => idiv(syntax_..."
+  form 1 decl 172:0 "for_syntax is_vec => fn(e) => analysis_h..."
+  form 1 decl 173:0 "for_syntax is_mat => fn(e) => analysis_h..."
+  form 1 decl 174:0 "for_syntax is_3d => fn(e) => if analysis..."
+  form 1 decl 175:0 "for_syntax fld => fn(base, n) => p(strin..."
+  form 1 decl 176:0 "for_syntax vrec => fn(v3, f) => ..."
+  form 1 decl 181:0 "for_syntax row => fn(n) => if string_equ..."
+  form 1 decl 182:0 "for_syntax dims => fn(e) => if is_3d(e) ..."
+  form 1 decl 185:0 "for_syntax same_dims => fn(c, a, b, verb..."
+  form 1 decl 194:0 "for_syntax unwrap1 => fn(n) => ..."
+  form 1 decl 198:0 "for_syntax same_tree => fn(a0, b0) => ..."
+  form 1 decl 206:0 "for_syntax same_children => fn(a, b, i) ..."
+  form 1 decl 211:0 "for_syntax shares => fn(a, b) => ..."
+  form 1 decl 213:0 "analysis_macro qtimes => ..."
+  form 1 decl 232:0 "analysis_macro qdiv => ..."
+  form 1 decl 245:0 "for_syntax unit_term => fn(name, e) => ..."
+  form 1 decl 247:0 "for_syntax unit_join => fn(x, y) => ..."
+  form 1 decl 251:0 "for_syntax unit_side => fn(m, s, kg, sig..."
+  form 1 decl 255:0 "for_syntax unit_text => fn(m, s, kg) => ..."
+  form 1 decl 262:0 "for_syntax exp_known => fn(e) => ..."
+  form 1 decl 266:0 "for_syntax unit_of => fn(e) => ..."
+  form 1 decl 274:0 "for_syntax q_addsub => fn(c, a, b, op, v..."
+  form 1 decl 285:0 "analysis_macro qplus => ..."
+  form 1 decl 295:0 "analysis_macro qminus => ..."
+  form 1 decl 305:0 "analysis_macro sqrt => ..."
+  form 1 decl 312:0 "analysis_macro dot => ..."
+run 6 prim-transfer even_exp ok passes=2
+  form 1 decl 324:0 "prim even_exp pure transfer => transfer_..."
+  form 1 decl 325:0 "analysis_macro even_exp => ..."
+run 7 prim-transfer qprint ok passes=2
+  form 1 decl 337:0 "prim qprint transfer => transfer_result_..."
+run 8 prim-transfer qprintln ok passes=2
+  form 1 decl 338:0 "prim qprintln transfer => transfer_resul..."
+  form 1 decl 339:0 "for_syntax seq => fn(a, b) => syntax_rep..."
+  form 1 decl 340:0 "for_syntax str => fn(t) => p(string_conc..."
+  form 1 decl 341:0 "for_syntax show => fn(c, x, fin) => ..."
+  form 1 decl 360:0 "analysis_macro qprint => let c = syntax_..."
+  form 1 decl 361:0 "analysis_macro qprintln => let c = synta..."
+  form 1 decl 363:0 "form_macro times => let f = syntax_form(..."
+  form 1 decl 364:0 "form_macro plus => let f = syntax_form()..."
+  form 1 decl 365:0 "form_macro minus => let f = syntax_form(..."
+  form 1 decl 369:0 "for_syntax names_operation => fn(n) => ..."
+  form 1 decl 379:0 "form_macro jmul => ..."
+  form 1 decl 391:0 "form_macro jcall => ..."
+  form 1 decl 399:0 "form_macro divide => let f = syntax_form..."
+  form 1 decl 405:0 "for_syntax pow_chain => fn(t, n) => ..."
+  form 1 decl 407:0 "for_syntax pow_call => fn(b, e) => ..."
+run 9 prim-transfer fast_pow ok passes=2
+  form 1 decl 414:0 "prim fast_pow pure transfer => ..."
+  form 1 decl 424:0 "analysis_macro fast_pow => ..."
+  form 1 decl 446:0 "form_macro power => ..."
+  form 1 decl 460:0 "for_syntax sum_terms => fn(k, hi) => ..."
+  form 1 decl 463:0 "for_syntax sum_zero => fn(w, call_f) => ..."
+  form 1 decl 479:0 "for_syntax sum_loop => fn(lo, hi, f, w) ..."
+run 10 prim-transfer fast_sum ok passes=2
+  form 1 decl 487:0 "prim fast_sum pure transfer => transfer_..."
+  form 1 decl 488:0 "analysis_macro fast_sum => ..."
+  form 1 decl 508:0 "form_macro summation => ..."
+  form 1 decl 523:0 "form_macro negate => call2("qtimes", csu..."
+  form 1 decl 532:0 "for_syntax field_value => fn(fs, name, n..."
+  form 1 decl 536:0 "hook analysis_record => ..."
+  form 1 decl 542:0 "hook analysis_field => ..."
+  form 1 decl 565:0 grammar=72 "grammar { ..."
+  form 1 decl 639:0 "syntax_ext matrix { ..."
+  form 1 decl 652:0 "provide qprint as print, qprintln as pri..."
+  form 1 decl 653:0 "allow declarations import, export;"
+end module 1 ok forms=90
+  form 0 lang 1:0 -> module 1 "#lang calc"
+run 11 form-macro-jit jcall ok passes=2
+run 12 form-macro-jit minus ok passes=2
+run 13 form-macro-jit divide ok passes=2
+run 14 form-macro-jit jmul ok passes=2
+  form 0 stmt 9:0 cst=stmt/276 syntax_stage=stmt/289 "newton(f, df, x, n) = if n == 0 then x e..."
+run 15 form-macro-jit power ok passes=2
+  form 0 stmt 10:0 cst=stmt/33 syntax_stage=stmt/83 "sq2(x) = x^2 - 2"
+  form 0 stmt 11:0 cst=stmt/34 syntax_stage=stmt/50 "dsq2(x) = 2x"
+  form 0 stmt 13:0 cst=stmt/117 syntax_stage=stmt/53 "r = newton(sq2, dsq2, 1.0, 6)"
+  form 0 stmt 14:0 cst=stmt/45 syntax_stage=stmt/28 "println(r)"
+  form 0 stmt 15:0 cst=stmt/25 syntax_stage=stmt/54 "r r"
+syntax_stage module/558
+run 16 amb-batch 0:0 ok passes=2
+amb-probe alt=0 valid run=16
+amb-probe alt=0 valid run=16
+run 17 amb-probe 10642:0 ok passes=2
+amb-probe alt=0 valid run=17
+run 18 amb-probe 10642:1 failed passes=3
+amb-probe alt=1 invalid run=18
+run 19 syntax_stage ok passes=2
+run 20 analysis-macro-jit qminus ok passes=2
+run 21 analysis-macro-jit qdiv ok passes=2
+run 22 analysis-macro-jit fast_pow ok passes=2
+run 23 analysis-macro-jit qtimes ok passes=3
+run 24 analysis-macro-jit qprintln ok passes=2
+run 25 analysis-round 1 ok passes=2
+run 26 analysis-hooks ok passes=2
+final module/197
+run 27 final ok passes=2
+end module 0 ok forms=7
+end ok modules=2

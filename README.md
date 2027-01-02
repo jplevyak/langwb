@@ -5,7 +5,7 @@
 - **[DParser](dparser/)** — scannerless GLR parsing with in-memory grammar compilation and binary table linking (`mkdparse_from_string` → `write_binary_tables_to_string` → `read_binary_tables_from_string`).
 - **[IFA](ifa/)** — whole-program iterative flow analysis, type-directed cloning/monomorphisation, optimization, and C / LLVM / ORCv2 LLJIT code generation.
 
-To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](docs/TUTORIAL.md), which builds MLite in nine steps. Every command, declaration, core form, compile-time function, primitive and environment variable is listed in the reference manual, [docs/REFERENCE_MANUAL.md](docs/REFERENCE_MANUAL.md). For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–13), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
+To learn by building a language, start with the tutorial, [docs/TUTORIAL.md](docs/TUTORIAL.md), which builds MLite in nine steps. Every command, declaration, core form, compile-time function, primitive and environment variable is listed in the reference manual, [docs/REFERENCE_MANUAL.md](docs/REFERENCE_MANUAL.md). For the full architectural overview and design decisions, see [docs/SKETCH.md](docs/SKETCH.md), for completed milestones and next steps (Steps 12–24), see [docs/ROADMAP.md](docs/ROADMAP.md), and for the Step 11 dogfood language (MLite) and its friction log, see [docs/STEP11_DOGFOOD_LANG.md](docs/STEP11_DOGFOOD_LANG.md).
 
 ---
 
@@ -107,11 +107,13 @@ make push-dparser   # git subtree push --prefix=dparser dparser-remote main
 - `:attrs <expr>` — dump IFA's inferred `AnalysisAttrs` (types, constants, record fields)
 - `:quit` / `:q` — exit
 
-### Grammar Table Cache
+### Grammar Table & Meta-Module Disk Caches
 Compiled grammar tables are cached in `$XDG_CACHE_HOME/langwb/grammars` (or
-`~/.cache/langwb/grammars`): one file per grammar, rebuilt when `langwb` is.
-`LANGWB_GRAMMAR_CACHE=<dir>` moves it, and `LANGWB_GRAMMAR_CACHE=off`
-disables it.
+`~/.cache/langwb/grammars`), and compiled Phase-1 macro/check/hook object files
+are cached in `$XDG_CACHE_HOME/langwb/meta` (or `~/.cache/langwb/meta`): each
+is rebuilt automatically when the `langwb` binary changes.
+`LANGWB_GRAMMAR_CACHE=<dir>` and `LANGWB_META_CACHE=<dir>` move them, and
+setting either to `off` disables it.
 
 ### Debug Environment Variables
 - `LANGWB_TRACE=1` — print each smoke test case as it runs
@@ -227,7 +229,7 @@ println(newton(sq2, dsq2, 1.0, 6));   # 1.414213562373095
 ```
 Calc (Step 16, [docs/STEP16_CALC.md](docs/STEP16_CALC.md)) is written the way math is written on paper: `2x` and `g t` are products, `f x` and `sin x^2` are calls. The grammar cannot tell `g t` from `f x`, so it gives both readings (a GLR `Amb`); the language's macros drop readings that cannot be right (`2 x` is never a call) and IFA decides the rest: a reading is valid when the program type-checks. `/` is real division (`1/2` is `0.5`); `^` with a small constant exponent is multiplied out by the analysis stage, and is libm's `pow` otherwise; `sum(i, 1, n, body)` is written out when its bounds are known ([`poly.calc`](examples/calc/poly.calc)). Units are ordinary values from [`std/units.calc`](examples/calc/std/units.calc): `9.81 m / s^2` is a quantity, `println(t)` prints `2.019275109384609 s`, and adding seconds to metres per second fails at compile time with `cannot add s and m/s` ([`kinematics.calc`](examples/calc/kinematics.calc)). Vectors and matrices are records from [`std/vec.calc`](examples/calc/std/vec.calc): `2 v` scales, `R v` rotates, and adding a 2-D vector to a 3-D one fails at compile time ([`vectors.calc`](examples/calc/vectors.calc)). `./langwb explore examples/calc/kinematics.calc` shows each juxtaposition and the probe that settled it. **[docs/CALC.md](docs/CALC.md)** is the guide: writing Calc, and how its `.lang` works.
 
-Own (Step 17, [docs/STEP17_OWNERSHIP.md](docs/STEP17_OWNERSHIP.md)) has Rust's ownership and borrowing but no type or ownership declarations: programs move, `copy` or lend (`&x`, `&mut x`, or implicitly) a value at each use, and the workbench infers from the whole program, per contour, whether each function reads, writes or keeps each parameter (hover shows it, with the reason). A use after a move, a borrow stored or returned (other than a borrow of a parameter), a value used while lent mutably, or a closure that outlives what it borrows is a compile-time error with a note at its cause ([`stack_bad.own`](examples/own/stack_bad.own)). A type's `drop` runs once when its owner's scope ends ([`files.own`](examples/own/files.own)), and `OWN_ORACLE=1` checks that at run time. **[docs/OWN.md](docs/OWN.md)** is the guide.
+Own (Steps 17–24, [docs/STEP17_OWNERSHIP.md](docs/STEP17_OWNERSHIP.md)–[docs/STEP24_FAILURE.md](docs/STEP24_FAILURE.md)) has Rust's ownership and borrowing with no type or ownership declarations: programs move, `copy` or lend (`&x`, `&mut x`, or implicitly) a value at each use, and the workbench infers from the whole program, per contour, whether each function reads, writes or keeps each parameter (hover shows it, with the reason). A use after a move, a borrow stored or returned (other than a borrow of a parameter), a value used while lent mutably, or a closure that outlives what it borrows is a compile-time error with a note at its cause ([`stack_bad.own`](examples/own/stack_bad.own)). A type's `drop` runs once when its owner's scope ends ([`files.own`](examples/own/files.own)), and `OWN_ORACLE=1` checks that at run time. Own also infers unwritten-value sharing without `Rc`, race-free `scope`/`spawn` tasks over `shared` cells and `mutex`es (with inferred lock-order deadlock checking and optional `OWN_THREADS=1` pthreads), `no collector;` deterministic deallocation/reference counting, branch-narrowed integer ranges (rejecting always-zero divisors), opt-in `must ... by ...` linear values, nested patterns, and Verse-style `try`/`fail`/`?` undoable transactions. **[docs/OWN.md](docs/OWN.md)** is the guide.
 
 ---
 
@@ -260,28 +262,32 @@ langwb/
 ├── docs/
 │   ├── TUTORIAL.md            # Build a language: MLite in nine steps
 │   ├── REFERENCE_MANUAL.md    # Reference: commands, declarations, core forms, compile-time API, primitives
+│   ├── CALC.md                # Calc language guide (juxtaposition GLR disambiguation, units, vectors)
+│   ├── OWN.md                 # Own language guide (inferred ownership, borrows, tasks, no-collector, undo)
+│   ├── EXPLORER.md            # `langwb explore`, the compilation explorer: guide and reference
 │   ├── SKETCH.md              # Architecture & resolved design decisions
-│   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–13)
-│   ├── STEP11_DOGFOOD_LANG.md # Step 11 dogfood language (MLite) & friction log
-│   ├── EXPLORER.md            # `langwb explore`, the compilation explorer: guide and reference (options, pages, record schema)
-│   ├── STEP13_EXPLORER.md     # Step 13 design: the compilation record and explorer
-│   ├── STEP14_ANALYSIS_ATTRIBUTES.md # Step 14 proposal: call targets, liveness, frequency, purity; Meta-ABI gaps
-│   ├── STEP15_LANGUAGE_INTERFACE.md # Step 15 proposal: what a language's programs can name and declare
-│   └── STEP12_DIAGNOSTICS.md  # Step 12 plan: diagnostics in the language author's terms
+│   ├── ROADMAP.md             # Completed milestones & next steps (Steps 12–24)
+│   └── STEP11..STEP24_*.md    # Per-step design notes & friction logs (MLite, Diagnostics, Modules, Explorer,
+│                              # Attributes, Interface, Calc, Own, Concurrency, No-Collector, Lock Order,
+│                              # Ranges, Must-Use, Patterns, Failure/Undo)
 ├── dparser/                   # git subtree (scannerless GLR parser)
 ├── ifa/                       # git subtree (iterative flow analysis + C/LLVM/LLJIT)
 ├── src/
-│   ├── parse/                 # DynamicGrammar, CstNode, GrammarDef IR, GrammarCache
+│   ├── diag/                  # Structured diagnostics, source ranges, note provenance
+│   ├── parse/                 # DynamicGrammar, CstNode, GrammarDef IR, GrammarCache, disk cache, Str
 │   ├── syntax/                # SyntaxObj, ScopeSet, ScopeAllocator, BindingEnv, syntax properties
 │   ├── macro/                 # MacroContext, hygienic MacroExpander, local_expand, interposition hooks
-│   ├── ifa_bridge/            # WbCallbacks, PrimRegistry, ADTs, Meta-ABI, AnalysisAttrs, IF1 lowering & LLJIT
-│   ├── runtime/               # Unified C runtime (langwb_rt.c -> liblangwb_rt.a) for JIT & AOT
-│   ├── workbench/             # Workbench runtime (minilang, #lang/import loader, comptime, contour cloning, LSP)
+│   ├── ifa_bridge/            # PrimRegistry, Meta-ABI, resolve, IF1 lowering, post-analyses, attrs, emit, LLJIT
+│   ├── runtime/               # Unified C runtime (langwb_rt.c -> liblangwb_rt.a / liblangwb_rt_nc.a)
+│   ├── explore/               # SQLite compilation record DB, HTTP explorer server, embedded UI assets
+│   ├── workbench/             # Workbench runtime, EvalContext, contour cloning, explorer site, LSP
 │   └── cli/                   # CLI driver, AOT build, file runner, REPL, LSP, smoke test suite
 ├── examples/
-│   ├── langs/                 # Zero-C++ #lang language modules (prelude, mydsl, scaled, racket_demo, mlite)
+│   ├── langs/                 # Zero-C++ #lang modules (prelude, mydsl, scaled, racket_demo, mlite, calc, own)
 │   ├── minilang/              # Runnable minilang & #lang example programs
 │   ├── mlite/                 # MLite target programs (+ .expected) and stdlib (std/)
+│   ├── calc/                  # Calc examples (newton, kinematics, poly, vectors) and stdlib (std/)
+│   ├── own/                   # Own examples (ownership, borrows, drops, tasks, locks, must-use, try/fail)
 │   └── tutorial/              # docs/TUTORIAL.md's steps: step<N>.lang, programs, .expected
 └── tests/
 ```

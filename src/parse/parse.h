@@ -192,11 +192,11 @@ class DynamicGrammar {
   bool compile(std::string_view grammar_src, std::vector<std::string> reserved = {});
   bool is_reserved(std::string_view word) const { return reserved_.contains(word); }
   void set_rule_meta(std::string prod_name, int rule_index, CoreRuleMeta meta);
-  CoreRuleMeta lookup_rule_meta(const std::string &prod_name, int rule_index) const;
+  CoreRuleMeta lookup_rule_meta(std::string_view prod_name, int rule_index) const;
   // The text of rule `rule_index` of `prod_name` (its right-hand side and
   // modifier), for explaining the parser's choices; "" when unknown.
   void set_rule_text(std::string prod_name, int rule_index, std::string text);
-  std::string rule_text(const std::string &prod_name, int rule_index) const;
+  std::string rule_text(std::string_view prod_name, int rule_index) const;
 
   // DParser's message when `compile` failed (e.g. "unresolved identifier: 'x'").
   const std::string &last_error() const { return last_error_; }
@@ -211,8 +211,6 @@ class DynamicGrammar {
 
  private:
   BinaryTables *tables_ = nullptr;
-  std::unordered_map<std::string, std::vector<CoreRuleMeta>> rule_meta_;
-  std::unordered_map<std::string, std::vector<std::string>> rule_text_;
   struct SvHash {
     using is_transparent = void;
     size_t operator()(std::string_view sv) const noexcept {
@@ -223,16 +221,18 @@ class DynamicGrammar {
     using is_transparent = void;
     bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
   };
+  std::unordered_map<std::string, std::vector<CoreRuleMeta>, SvHash, SvEq> rule_meta_;
+  std::unordered_map<std::string, std::vector<std::string>, SvHash, SvEq> rule_text_;
   std::string last_error_;
   std::unordered_set<std::string, SvHash, SvEq> reserved_;
   bool compile_tables(std::string &grammar_src);
   bool load_tables(unsigned char *buf, unsigned int buf_len);
   static int reject_reserved(void *new_ps, void **children, int n_children, int pn_offset,
                              D_Parser *parser);
-  std::string syntax_error_suffix(const std::string &src, const char *err_pos) const;
+  std::string syntax_error_suffix(std::string_view src, const char *err_pos) const;
   // After a failed parse: whether it succeeds (past `err_pos`) with no word
   // reserved, and if so the first reserved word it read as an identifier.
-  bool blame_reserved(std::string &copy, int start_state, bool partial, const char *err_pos,
+  bool blame_reserved(std::string_view src, int start_state, bool partial, const char *err_pos,
                       int *line, int *col, std::string *word) const;
 };
 

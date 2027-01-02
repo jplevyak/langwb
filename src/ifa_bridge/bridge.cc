@@ -662,8 +662,8 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
   return true;
 }
 
-static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_result,
-                                 PrimRegistry *prims, CompileInfo *out_info, bool in_process) {
+bool compile_and_jit_i64(const syntax::SyntaxObj *root, int64_t *out_result, PrimRegistry *prims,
+                         CompileInfo *out_info) {
   if (!root || !out_result) return false;
   if (out_info) *out_info = CompileInfo{};
 
@@ -696,45 +696,19 @@ static bool compile_and_jit_impl(const syntax::SyntaxObj *root, int64_t *out_res
   char arg0[] = "langwb";
   char *argv[] = {arg0, nullptr};
   int64_t result = 0;
-  bool ok = false;
-
-  if (in_process) {
-    LLVMJitModule *mod = llvm_jit_compile_persistent();
-    bool saved_mode = g_in_process_mode;
-    bool saved_has = g_in_process_has_result;
-    int64_t saved_res = g_in_process_result;
-    g_in_process_mode = true;
-    g_in_process_has_result = false;
-    g_in_process_result = 0;
-    int status = mod ? run_compile_time([&] { return llvm_jit_call_persistent(mod, 1, argv); }) : 1;
-    if (mod) llvm_jit_free_persistent(mod);
-    ok = (status == 0 && g_in_process_has_result);
-    result = g_in_process_result;
-    g_in_process_mode = saved_mode;
-    g_in_process_has_result = saved_has;
-    g_in_process_result = saved_res;
-  } else {
-    int fds[2];
-    if (::pipe(fds) != 0) return false;
-    g_jit_result_fd = fds[1];
-    ProgramMemory memory(PrimRegistry::active());
-    int status = llvm_jit_execute(1, argv);
-    g_jit_result_fd = -1;
-    ::close(fds[1]);
-    bool got = read_exact_fd(fds[0], &result, sizeof(result));
-    ::close(fds[0]);
-    ok = (status == 0 && got);
-    report_program_end(status);
-  }
-
-  if (!ok) return false;
+  int fds[2];
+  if (::pipe(fds) != 0) return false;
+  g_jit_result_fd = fds[1];
+  ProgramMemory memory(PrimRegistry::active());
+  int status = llvm_jit_execute(1, argv);
+  g_jit_result_fd = -1;
+  ::close(fds[1]);
+  bool got = read_exact_fd(fds[0], &result, sizeof(result));
+  ::close(fds[0]);
+  report_program_end(status);
+  if (status != 0 || !got) return false;
   *out_result = result;
   return true;
-}
-
-bool compile_and_jit_i64(const syntax::SyntaxObj *root, int64_t *out_result, PrimRegistry *prims,
-                         CompileInfo *out_info) {
-  return compile_and_jit_impl(root, out_result, prims, out_info, false);
 }
 
 bool compile_and_jit_value(const syntax::SyntaxObj *root, EvalValue *out_value,
@@ -863,11 +837,6 @@ bool compile_to_llvm_ir(const syntax::SyntaxObj *root, const std::string &out_ll
     }
   }
   return true;
-}
-
-bool compile_and_run_in_process_i64(const syntax::SyntaxObj *root, int64_t *out_result,
-                                    PrimRegistry *prims, CompileInfo *out_info) {
-  return compile_and_jit_impl(root, out_result, prims, out_info, true);
 }
 
 // Persistent compiled Phase-1 meta-module disk cache.
@@ -1107,25 +1076,6 @@ bool run_persistent_i64(const std::shared_ptr<LLVMJitModule> &mod, int64_t *out_
   g_in_process_result = saved_res;
   if (ok && out_result) *out_result = res;
   return ok;
-}
-
-bool compile_and_jit_i64(const parse::CstNode *root, int64_t *out_result, PrimRegistry *prims,
-                         CompileInfo *out_info) {
-  return compile_and_jit_i64(syntax::SyntaxObj::from_cst(root), out_result, prims, out_info);
-}
-
-bool compile_staged_i64(syntax::SyntaxObj *root, const parse::DynamicGrammar &gram,
-                        syntax::ScopeAllocator &scopes, const macro::MacroExpander &syntax_macros,
-                        const macro::MacroExpander &analysis_macros, PrimRegistry *prims,
-                        int64_t *out_result, CompileInfo *out_info) {
-  if (!root || !out_result) return false;
-  syntax::SyntaxObj *stx0 = syntax_macros.expand(root, gram, scopes);
-  if (!stx0) return false;
-  AnalysisAttrs attrs;
-  if (!analyze_syntax(stx0, prims, &attrs)) return false;
-  syntax::SyntaxObj *stx1 = analysis_macros.expand(stx0, gram, scopes, &attrs);
-  if (!stx1) return false;
-  return compile_and_jit_i64(stx1, out_result, prims, out_info);
 }
 
 bool last_program_no_collector() { return g_last_no_collector; }

@@ -8,11 +8,13 @@ LANGWB="${1:-./langwb}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-wall() {  # seconds for one run, best of 3
+wall() {  # seconds for one run, best of 3 (portable across macOS and Linux)
   local best="" t
   for _ in 1 2 3; do
-    /usr/bin/time -o "$TMP/time" -f %e "$@" </dev/null >/dev/null 2>/dev/null || true
-    t=$(tail -1 "$TMP/time")
+    t="$(python3 -c 'import subprocess, sys, time
+t0 = time.monotonic()
+subprocess.run(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print(f"{time.monotonic() - t0:.2f}")' "$@")"
     if [[ -z "$best" ]] || awk -v a="$t" -v b="$best" 'BEGIN { exit !(a < b) }'; then best="$t"; fi
   done
   echo "$best"
@@ -20,7 +22,9 @@ wall() {  # seconds for one run, best of 3
 
 echo "| Example | Wall s | IFA runs (labels) | IFA ms | Max passes | GC collections / ms / heap MB / allocated MB | Wall s, 1 GB initial heap | Wall s, recording | JSON total / largest KB | JSON write ms |"
 echo "|---|---|---|---|---|---|---|---|---|---|"
-for f in examples/minilang/*.ml examples/mlite/*.mlite; do
+for f in examples/minilang/*.ml examples/mlite/*.mlite \
+         examples/calc/newton.calc examples/calc/kinematics.calc \
+         examples/own/files.own examples/own/counter.own; do
   w=$(wall "$LANGWB" "$f")
   LANGWB_IFA_RUNS=1 "$LANGWB" "$f" </dev/null 2>"$TMP/runs" >/dev/null || true
   runs=$(grep -c '^ifa-run ' "$TMP/runs" || true)

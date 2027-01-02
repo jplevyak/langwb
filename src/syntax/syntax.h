@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -72,7 +73,7 @@ class ScopeSet {
 
   size_t size() const;
   bool empty() const;
-  const std::vector<ScopeId> &raw() const;
+  std::span<const ScopeId> raw() const;
 
   bool operator==(const ScopeSet &other) const { return rep_ == other.rep_; }
 

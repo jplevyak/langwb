@@ -66,7 +66,7 @@ See [SKETCH.md](SKETCH.md) for architectural design decisions, [STEP11_DOGFOOD_L
 
 ## Next Steps
 
-Step 11's dogfood language (MLite) produced the friction log that drives Steps 12–13 (with module semantics split out as Step 12.5), and Step 16's (Calc) adds to Step 14's. Steps 12 through 19 (with 12.5) are done. Items under *Deferred* wait for a concrete need or profiling data.
+Step 11's dogfood language (MLite) produced the friction log that drives Steps 12–13 (with module semantics split out as Step 12.5), and Step 16's (Calc) adds to Step 14's. Steps 12 through 24 (with 12.5) are done. Items under *Deferred* wait for a concrete need or profiling data.
 
 ### Step 12 — Diagnostics in the Language Author's Terms
 Plan, baseline, and milestones: [STEP12_DIAGNOSTICS.md](STEP12_DIAGNOSTICS.md). **Done** (M0–M4): structured diagnostics with one rendering path, guest-term type errors and macro provenance notes, `stx_describe`, `const` bindings, `reserve`d keywords, grammar-priority warnings, and an LSP that evaluates each document in a forked worker with a timeout.
