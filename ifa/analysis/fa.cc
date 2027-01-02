@@ -4636,9 +4636,16 @@ static void resume_walk(EntrySet *es, PNode *p) {
 }
 
 // The IF nodes of `f` that test `v`. Vars belong to one Fun and do not
-// change during analysis, so this is built once per Fun.
+// change during analysis, so this is built once per Fun, and afresh for each
+// analysis: Funs hash by id, and a process that analyzes many programs has one
+// of each id from every analysis, more than a set can place.
 static Vec<PNode *> *ifs_testing(Fun *f, Var *v) {
   static Map<Fun *, Map<Var *, Vec<PNode *> *> *> by_fun;
+  static FA *by_fun_fa = 0;
+  if (by_fun_fa != fa) {
+    by_fun.clear();
+    by_fun_fa = fa;
+  }
   Map<Var *, Vec<PNode *> *> *m = by_fun.get(f);
   if (!m) {
     by_fun.put(f, (m = new Map<Var *, Vec<PNode *> *>));
@@ -14020,7 +14027,13 @@ static void collect_violation_imprecisions(Vec<ATypeViolation *> &violations, Ve
   // refused. What the cap is FOR is the violation no split can narrow:
   // softrender's int/float rows (a genuine merge, ifa/156) re-split every
   // pass to the pass limit without it, at {int64, float64} each time.
+  // (For one analysis: Vars hash by id, and the next has one of each id again.)
   static Map<Var *, int> last_span;
+  static FA *last_span_fa = 0;
+  if (last_span_fa != fa) {
+    last_span.clear();
+    last_span_fa = fa;
+  }
   for (AVar *av : imprecisions) {
     int span = av->out && av->out->type ? av->out->type->sorted.n : 0;
     int prev = last_span.get(av->var);

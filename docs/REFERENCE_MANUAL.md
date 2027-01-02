@@ -651,7 +651,7 @@ being expanded), unless it says otherwise.
 | `analysis_type_field_count(e, i)` | type `i`'s field count when it is a record or variant, else `-1` |
 | `analysis_record_field_count(t)` | record type `t`'s field count (by name, across the program), `-1` if `t` is not a record |
 | `analysis_record_field_type_count(t, k)`, `analysis_record_field_type_name(t, k, j)` | the types field `k` of record type `t` may hold, across the program |
-| `analysis_record_field_is_unwritten(t, k)` | whether nothing in the program writes, after construction, any record that field `k` of type `t` may hold, nor what one reaches (Step 24) |
+| `analysis_record_field_is_unwritten(t, k)` | whether nothing in the program writes, after construction, any record that field `k` of type `t` may hold, nor what one reaches (Step 24). Of a closure type, what its capture `k` may hold |
 | `analysis_field_is_constant_int64(e, f)`, `analysis_field_constant_int64(e, f)` | field `f` is one `int64` constant in every record `e` may be |
 | `analysis_contour_count(e)` | how many contours the node has (merged over all copies) |
 | `analysis_contour_is_constant_int64(e, i)`, `analysis_contour_constant_int64(e, i)` | the same as above, in contour `i` |
@@ -801,6 +801,7 @@ else a language binds itself, with `prim … c_call`.
 | `LANGWB_DEBUG_PURITY=1` | Print each function's purity verdict and its reason (§7.2). |
 | `OWN_ORACLE=1` | Own only ([OWN.md](OWN.md)): compile with run-time checks of the drops, moves and borrows (the oracle). It frees as without it, with or without the collector. |
 | `OWN_FREE=0` | Own only: a drop doesn't free the value (the collector reclaims it, as before FO-50). |
+| `OWN_COUNT=1` | Own only, when it compiles: a closure that owns nothing is counted by one rule, as a string is, and has a function that lets go of what it captured (Step 25 M1; off unless set). |
 | `LANGWB_FREE_SCRIBBLE=1` | A freed block (Own's drops, FO-50) is filled with `0xdb` first, so a use after its free reads garbage. For tests. |
 | `LANGWB_ALLOC_STATS=1` | A program built with `langwb build` prints, at exit, the bytes it allocated and the bytes its drops freed (`alloc bytes=… freed_by_drops=… (N blocks) not_freed=… collections=…`), then a line per kind of object (`alloc record  blocks=… bytes=… freed=… (N blocks) not_freed=…`: `record`, `closure`, `partial`, `clone`, `global`, `coro`, `cons`, `string`). With the collector off (`GC_DONT_GC=1`) or with none (`no collector;`), `not_freed` is what the program leaks, plus what is live at exit (globals are, always). Not under the JIT, which shares langwb's heap. |
 | `GC_DONT_GC=1` | The collector never collects (Boehm's own variable): memory comes back only through explicit frees, such as Own's drops. |

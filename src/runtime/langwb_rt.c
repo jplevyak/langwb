@@ -780,6 +780,8 @@ int64_t _CG_wb_retain(void *p) {
   wb_part_give(t);
   return (int64_t)(uintptr_t)p;
 }
+// Whether two values are one object (a local function that captures itself: Own).
+int64_t _CG_wb_same(void *a, void *b) { return a == b; }
 // One holder lets go: 1 when it was the last (its glue then drops what it
 // holds and frees it), else 0 (another holds it, or it is static).
 int64_t _CG_wb_release(void *p) {

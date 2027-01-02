@@ -1601,11 +1601,15 @@ extern "C" int64_t _CG_attr_record_field_type_count(const char *t, int64_t k) {
   return static_cast<int64_t>((*r)[static_cast<size_t>(k)].size());
 }
 // Step 24: whether nothing writes, after construction, any record field `k` of
-// type `t` may hold, nor what one reaches (1 for a field that holds none).
+// type `t` may hold, nor what one reaches (1 for a field that holds none). Of a
+// closure type, what capture `k` may hold (Step 25).
+static const langwb::ifa_bridge::AnalysisAttrs::ClosureCaptures *closure_of(const char *t);
 extern "C" int64_t _CG_attr_record_field_is_unwritten(const char *t, int64_t k) {
   if (syntax_stage_reads_analysis("analysis_record_field_is_unwritten")) return 0;
   const auto *r = record_fields_of(t);
-  if (!r || k < 0 || static_cast<size_t>(k) >= r->size()) return 0;
+  const auto *c = r ? nullptr : closure_of(t);
+  size_t n = r ? r->size() : c ? c->types.size() : 0;
+  if (k < 0 || static_cast<size_t>(k) >= n) return 0;
   return g_meta_session->macro_ctx->attrs()->record_field_written(t, static_cast<size_t>(k)) ? 0 : 1;
 }
 extern "C" const char *_CG_attr_record_field_type_name(const char *t, int64_t k, int64_t j) {

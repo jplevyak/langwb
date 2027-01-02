@@ -1,6 +1,7 @@
 # Step 25 (plan): One Rule for Counting Closures in Own
 
-Status: a plan and a prototype (`tests/own_count_proto.py`), 2027-01-01. M0 is done. Nothing in `own.lang` has changed.
+Status: a plan and a prototype (`tests/own_count_proto.py`), 2027-01-01. M0 is done, and M1, behind `OWN_COUNT=1`
+(2027-01-02): without it, `own.lang` does what it did.
 
 ## Why
 
@@ -83,7 +84,7 @@ Each ends with the full suite, the random testers, the leak table, the table abo
 `drop_flags.own` (no more than 5% slower). `OWN_COUNT=1` turns the rule on until M4, so main stays as it is.
 
 - **M0 (done): the drop function, by kind.** See below.
-- **M1: the rule** for variables, branches, calls, results and captures (boxes too), with the first elision. Closures in
+- **M1 (done, behind the switch): the rule** for variables, branches, calls, results and captures (boxes too), with the first elision. Closures in
   fields are left to the code of today, which already takes a count for a field.
 - **M2: fields, lists, cells and `match`,** with the second elision, from what the checker knows.
 - **M3: tasks, locks, `try`, `replace`, local functions.** What the prototype doesn't cover: the riskiest part.
@@ -111,6 +112,70 @@ Why three programs aren't built:
 - "Does not decide which of its two versions" (one, with `--lend` only): it is refused with every drop function taken out
   too, so it is an older limit of `ifa` (issues/270) that the prototype's code meets. Own builds the same program. Why `ifa` makes
   the two versions wasn't looked into. **For M1:** the random testers must show no more refusals than today.
+
+### M1, as built
+
+- **How.** Own already counts strings by this rule. So with the switch on, a closure that owns nothing is a counted value, as
+  a string is (`own_rc_clo`), and what C0 to C10 decide for closures is off. What is new: a closure's drop function, and
+  the count it takes of each thing it captures (`own_rc_made`), written last, when what it captures, and in which order, is settled.
+- **More than planned.** Fields, local functions, `match` and tasks go through the same code, so most of M2 and part of M3 is
+  in. So are closures that keep a record rule 8 may share, which is then shared. Those that keep a value with a `drop` are not:
+  they are moved, as before.
+- **Rules don't change.** The checker treats such a closure as it did, so the same programs are refused with the same words.
+  Where a variable, a field or a cell may be given another closure during a call, the call holds a count of its own.
+- **New in the workbench:** `analysis_record_field_is_unwritten` also answers for a closure's captures.
+- **Checked** with the switch on: the full suite, the 20 runs of the random testers (three sets of seeds), and
+  `tests/own_count.py` (the leak table and 45 programs more), now in the suite.
+
+**Leaks.** Of the leak table's 25 programs that leak today, 20 no longer do, `mix_hea2` leaks less, and `cyc`, `mix_hda1`, `mix_hda7` and
+`mix_hda9` leak as they did. Closures that assign a captured closure (`let c = |k| { v = |j| j + n; k }`) leak today and don't now.
+
+**Speed,** with no collector, against the switch off (best of 7):
+
+| Program | |
+|---|---|
+| call one closure in a loop | 0.99 |
+| pass one down through calls | 1.00 |
+| make two and a third that holds them, call, free | 1.06 |
+| swap two variables | 0.81 |
+| call one kept in a record | 1.01 |
+| walk a list of 20 | 0.98 |
+| build a list of 20, walk it twice, free it | 1.00 |
+| `examples/own/bench/alloc_bench.own` | 0.98 |
+
+Compiling `drop_flags.own` takes 1% longer.
+
+**Left:**
+
+- `mix_hha1` leaks 24 bytes a turn, and didn't: `mk(n).a.f`, a field read through what a call gives, where it may be a
+  record or a closure. For M2.
+- A lock's variable given another closure leaks 32 bytes, as today. For M3.
+
+**Found in Own as it is,** and still there without the switch:
+
+- **FV-107:** a string read from a cell and lent to a function that sets the cell is used after it is freed
+  (`f(get(c), c)`). Right with the switch.
+- **FV-108:** a closure used up on one path only, which may hold a record or a string, is freed twice, as is one used up and
+  held, or given back. (The suite's `s24_used_up_held` and `_given_back` do it, and only look at what is printed.) Those two
+  are right with the switch.
+- **FV-109:** `match w { Box(a, _) => .. }`, where the part `_` names is a record rule 8 shares, frees that part twice:
+
+  ```text
+  type Tx = Tx(id);
+  type Box = Box(v, w);
+  fn f(t) { println(t.id); drop(t); }
+  fn main() { let v = Tx(1); f(v); println(v.id); let w = Box(Tx(2), Tx(3)); match w { Box(a, _) => { f(a); 0 } }; 0 }
+  ```
+
+  The fix is one line in `own_wild_skips`, now only with the switch.
+
+- **Not looked into:** a program that dies (a segmentation fault), with the switch or without. It uses a part of a value made
+  for the call, which seems to be freed by then, `shQ(match &Pt("a6", Str(..)) { Pt(a, b) => b })`:
+  `tests/own_wide_random.py --nested --seed 808 --programs 12 --cases 5` (program 11, case 3).
+
+**Fixed in `ifa`:** three tables by function or variable were kept from one analysis to the next in one process. They hash by
+id, and ids start again in each analysis, so after enough of them a table couldn't place one more, and grew until memory ran
+out. M1 has more rounds of analysis, so `counter.own` with a recorder met it. Test: `s25_many_analyses`.
 
 ## To decide
 

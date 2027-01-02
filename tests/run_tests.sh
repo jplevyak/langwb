@@ -10058,6 +10058,19 @@ else
   echo "FAIL [phase4_drop_fn_slot_no_collector_aot]: build failed" >&2; FAIL=$((FAIL + 1))
 fi
 
+# Step 25 M1: Own's closures by one rule (`OWN_COUNT=1`): the leak table above, and programs
+# that assign, hold and share them, with tasks and local functions.
+got="$(python3 -B -I tests/own_count.py --langwb "$LANGWB" --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [s25_count]: $got" >&2; FAIL=$((FAIL + 1)); }
+for args in "own_share_random.py --seed 511 --programs 16" "own_closure_random.py --seed 501 --programs 16"; do
+  got="$(OWN_COUNT=1 python3 -B -I tests/$args --langwb "$LANGWB" --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+    echo "FAIL [s25_count_random ${args%% *}]: $got" >&2; FAIL=$((FAIL + 1)); }
+done
+# A process that analyzes many programs: ifa's tables by function were kept from one to the next, and
+# after enough of them grew until memory ran out.
+if OWN_COUNT=1 LANGWB_RECORD_TRACE="$STG/s25.trace" "$LANGWB" examples/own/counter.own 2>&1 | tr '\n' ' ' | grep -q '^1 2 1 0 $'; then
+  PASS=$((PASS + 1)); else echo "FAIL [s25_many_analyses]" >&2; FAIL=$((FAIL + 1)); fi
+
 wait_for_tests
 
 rm -rf "$STG"

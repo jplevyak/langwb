@@ -3356,7 +3356,13 @@ PNode *cg_raiser_exc_check_if(FA *fa, PNode *prim) {
 }
 
 bool cg_fun_has_exc_check(Fun *f) {
+  // (For one analysis: Funs hash by id, and the next has one of each id again.)
   static Map<Fun *, int> memo;
+  static FA *memo_fa = 0;
+  if (memo_fa != fa) {
+    memo.clear();
+    memo_fa = fa;
+  }
   if (int r = memo.get(f)) return r == 2;
   bool has = false;
   for (PNode *p : f->fa_all_PNodes)

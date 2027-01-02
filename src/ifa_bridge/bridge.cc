@@ -503,6 +503,8 @@ bool analyze_syntax(const syntax::SyntaxObj *root, PrimRegistry *prims, Analysis
             if (!cv->out->v[j]) continue;
             std::string n = value_type_name(cv->out->v[j]);
             if (!n.empty()) row[static_cast<size_t>(k - 1)].insert(n);
+            if (sess.cs_written_deep.count(cv->out->v[j]))
+              out_attrs->add_record_field_written(name, static_cast<size_t>(k - 1));
           }
         }
         continue;
