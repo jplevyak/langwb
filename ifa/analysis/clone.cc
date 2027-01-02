@@ -1288,6 +1288,10 @@ static void determine_layouts() {
         for (CreationSet *x : *iv->out->type) if (x && x->sym->is_closure_class) carrier = true;
       for (CreationSet *x : *iv->out->type) if (x) {
         if (carrier && !x->sym->size && x->sym->is_symbol) continue;
+        // A function that captures nothing has no size: where the field may hold a
+        // closure too, the closure's pointer is the field's size, whichever comes
+        // first. (langwb FV-104: the function first was accepted, the closure not.)
+        if (!x->sym->size && x->sym->fun) continue;
         if (size && x->sym->size != size) {
           fprintf(stderr, "mismatched field members:");
           for (CreationSet *y : *iv->out->type) if (y)

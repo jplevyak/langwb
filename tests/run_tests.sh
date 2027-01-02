@@ -9654,6 +9654,22 @@ ok_fn_reads|ok|fn go(n) { let g = n; fn f(k) { g + k } scope { spawn { println(f
 OWN
 got="$(python3 -B -I tests/own_task_random.py --langwb "$LANGWB" --seed 2 --programs 40 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_task_random]: $got" >&2; FAIL=$((FAIL + 1)); }
+# FV-104: a variable, or a field, given closures that capture something and ones that capture
+# nothing, in either order.
+while IFS='|' read -r name want prog; do run_test_async _own24_prints "plain_$name" "$want" "$prog"; done <<'OWN'
+box|1 0|fn go(n) { let g = |k| k + n; let c = |k| g(k); g = |k| k; println(c(1)); 0 } fn main() { go(1); 0 }
+fnname|1 0|fn id(k) { k } fn go(n) { let g = |k| k + n; let c = |k| g(k); g = id; println(c(1)); 0 } fn main() { go(1); 0 }
+both|3 10 3 5 10 5 0|fn go(n) { let g = |k| k + n; let c = |k| g(k); println(c(1)); g = |k| k * 10; println(c(1)); g = |k| k + n; println(c(1)); 0 } fn main() { go(2); go(4); 0 }
+both2|10 3 7 0|fn go(n) { let g = |k| k * 10; let c = |k| g(k); println(c(1)); g = |k| k + n; println(c(1)); g = |k| k + 6; println(c(1)); 0 } fn main() { go(2); 0 }
+string|ab q 0|fn go(s) { let g = |k| str_concat(s, k); let c = |k| g(k); println(c("b")); g = |k| "q"; println(c("b")); 0 } fn main() { go("a"); 0 }
+three|3 9 21 0|fn go(n) { let m = n * 10; let g = |k| k + n; let c = |k| g(k); println(c(1)); g = |k| k * 9; println(c(1)); g = |k| k + m; println(c(1)); 0 } fn main() { go(2); 0 }
+swap|7 3 0|fn go(n) { let g = |k| k + n; let h = |k| k * 7; let c = |k| g(k); let d = |k| h(k); let t = g; g = h; h = t; println(c(1)); println(d(1)); 0 } fn main() { go(2); 0 }
+setin|3 7 0|fn go(n) { let g = |k| k + n; let c = |u| { g = |k| k * 7; 0 }; println(g(1)); c(0); println(g(1)); 0 } fn main() { go(2); 0 }
+cell|3 7 0|type R = R(f); fn go(n) { let c = mutex(R(|k| k + n)); lock c as r { println((r.f)(1)); r.f = |k| k * 7; println((r.f)(1)); }; 0 } fn main() { go(2); 0 }
+list|3 7 0|type List = Nil | Cons(h, t); fn pr(l) { match l { Nil => 0, Cons(h, t) => { println(h(1)); pr(t) } } } fn go(n) { pr(&Cons(|k| k + n, Cons(|k| k * 7, Nil))) } fn main() { go(2); 0 }
+OWN
+got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --plain --turns --call-all --seed 31 --programs 50 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_stored_random --plain]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs "$TEST_JOBS" 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

@@ -14,6 +14,7 @@ left at the end is called, since one nothing calls has no type, and leaks.
 `--made`: some closures are read out of a record, a pair or a copy of a cell's record
 made where it is read (`mr(mk(1), 2).f`), which is dropped at once. A pair's field then holds
 a record in some values and a closure in others.
+`--plain`: about half of the closures written in place capture nothing (FV-104).
 With `--tasks`, some of it runs in tasks, and is run with threads as well.
 """
 import argparse
@@ -62,7 +63,8 @@ fn ru(f, r) { println(f(1)); r.f = f; 0 }
 
 
 class Gen:
-    def __init__(self, r, every=False, made=False, used=False, turns=False):
+    def __init__(self, r, every=False, made=False, used=False, turns=False, plain=False):
+        self.plain = plain
         self.held = set()
         self.all, self.made, self.used, self.turns = every, made, used or turns, turns
         self.r, self.n, self.out, self.src = r, 0, [], []
@@ -108,6 +110,8 @@ class Gen:
             s = r.randint(0, 2)
             return f'pk({t}, {u}, n - {s})', g if s else f
         if k == 'lam':
+            if self.plain and r.random() < .5:
+                return f'|k| k * {a}', lambda x: x * a
             return f'|k| k * {a} + n', lambda x: x * a + 1
         if k == 'mt':
             s = r.randint(0, 1)
@@ -481,7 +485,7 @@ class Gen:
 
 def run(a, out, i):
     f = os.path.join(out, f'p{i}')
-    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used, a.turns).program(a.tasks)
+    text, want = Gen(random.Random(a.seed * 100003 + i), a.call_all, a.made, a.used, a.turns, a.plain).program(a.tasks)
     with open(f + '.own', 'w') as h:
         h.write(text)
     want = [str(x) for x in want]
@@ -527,6 +531,7 @@ def main():
     ap.add_argument('--made', action='store_true', help='read some out of records made there')
     ap.add_argument('--used', action='store_true', help='functions that call a closure, then drop or store it')
     ap.add_argument('--turns', action='store_true', help='as --used, and variables given other closures')
+    ap.add_argument('--plain', action='store_true', help='some closures capture nothing')
     ap.add_argument('--tasks', action='store_true', help='in tasks, with threads and without')
     ap.add_argument('--keep', help='a directory for the programs')
     a = ap.parse_args()

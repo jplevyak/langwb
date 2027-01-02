@@ -1400,17 +1400,27 @@ and for a string, where rule 4 missed it in nested tasks.
 - Programs accepted before are refused, if they race. And some that don't: closures kept in two records of one type aren't told
   apart, so a call of one counts as a call of the other. A cell or a mutex, or two types, is the way out.
 
-**FV-104 (open): a valid program isn't built** where one variable holds a closure that captures something and then one that
-captures nothing, and a closure or a task has the variable (it is in a box):
+**FV-104 (fixed): a valid program wasn't built** where one variable held a closure that captures something and then one
+that captures nothing, and a closure or a task had the variable (it is in a box):
 
 ```text
 fn go(n) { let g = |k| k + n; let c = |k| g(k); g = |k| k; println(c(1)); 0 }
 fail: mismatched field sizes: class 'record { _val }' field '_val' mixes 8- and 0-byte members ('__wb_fn_4')
 ```
 
-The one that captures nothing has no size, so the box's field has members of two sizes. The message names nothing in the
-program, and has no place. Probably in `ifa`'s code generation, which pyc shares. Until then: let the closure capture
-something, or don't assign one that captures nothing.
+The one that captures nothing has no size. `ifa` (`determine_layouts`, `analysis/clone.cc`) took the field's size from
+whichever it saw last, and stopped if that differed from the one before, unless the one before had none: so the other
+order was built. Now a function with no size is passed over, and the closure's pointer is the field's size in either
+order. Found by hand: `own_stored_random.py` wrote no closure that captures nothing. It does with `--plain`.
+
+**FV-105 (open): a closure leaks where a branch gives it or one that captures nothing** (found by `--plain`; older than
+FV-104's fix):
+
+```text
+fn go(n) { let f = |k| k + n; let h = if n > 1 { f } else { |k| k * 8 }; println(h(2)); 0 }
+```
+
+`f` is never freed (32 bytes a call), whichever branch is taken. With `|k| k * n` in the other branch it is.
 
 ### Risks
 
