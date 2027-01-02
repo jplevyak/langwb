@@ -9573,6 +9573,52 @@ got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --cal
   echo "FAIL [own_stored_random --turns]: $got" >&2; FAIL=$((FAIL + 1)); }
 got="$(python3 -B -I tests/own_stored_random.py --langwb "$LANGWB" --turns --call-all --seed 21 --programs 24 --no-leaks --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_stored_random --turns 21]: $got" >&2; FAIL=$((FAIL + 1)); }
+# FV-103: a variable that is copied, which a task and what may run with it use, one assigning
+# it: refused, by whichever way they have it. And programs like those with no race.
+_own24_race() {
+  local f="$STG/own24_race_$1" out rc=0
+  printf '#lang own\n%s\nfn main() { go(1); go(2); 0 }\n' "$3" > "$f.own"
+  out="$("$LANGWB" build "$f.own" -o "$f" 2>&1)" || rc=$?
+  if [[ "$2" == ok && $rc -eq 0 ]]; then PASS=$((PASS + 1))
+  elif [[ "$2" != ok && $rc -ne 0 && "$out" == *"error: "*"$2"* ]]; then PASS=$((PASS + 1)); else
+    echo "FAIL [s24_race_$1]: expected $2: rc=$rc ${out:0:300}" >&2; FAIL=$((FAIL + 1)); fi
+}
+while IFS='|' read -r name want prog; do run_test_async _own24_race "$name" "$want" "$prog"; done <<'OWN'
+parent_sets|can't assign to 'g' while the task|fn go(n) { let g = n; scope { spawn { println(g); } g = n * 2; }; 0 }
+task_sets|can't use 'g' while the task|fn go(n) { let g = n; scope { spawn { g = n * 2; } println(g); }; 0 }
+two_set|can't assign to 'g' while the task|fn go(n) { let g = n; scope { spawn { g = n * 2; } spawn { g = n * 3; } }; println(g); 0 }
+task_reads|can't use 'g' while the task|fn go(n) { let g = n; scope { spawn { g = n * 2; } spawn { println(g); } }; 0 }
+closure|can't assign to 'g' while the task|fn go(n) { let g = n; let c = |k| g + k; scope { spawn { println(c(1)); } g = n * 2; }; 0 }
+record|can't assign to 'g' while the task|type R = R(f, n); fn go(n) { let g = n; let r = R(|k| g + k, 1); scope { spawn { println((r.f)(1)); } g = n * 2; }; 0 }
+closure_sets|this may assign to 'g' while the task|fn go(n) { let g = n; let c = |k| { g = k; 0 }; scope { spawn { println(g); } c(3); }; 0 }
+lent|can't use 'g' while the task|fn ap(f) { f(1) } fn go(n) { let g = n; let c = |k| { g = k; 0 }; scope { spawn { ap(c); } println(g); }; 0 }
+param|can't assign to 'g' while the task|fn st(g) { scope { spawn { println(g); } g = 2; }; 0 } fn go(n) { st(n) }
+nested|can't assign to 'g' while the task|fn go(n) { let g = n; scope { spawn { scope { spawn { println(g); } }; } g = 2; }; 0 }
+in_closure|can't assign to 'g' while the task|fn go(n) { let g = n; let f = |k| { scope { spawn { println(g); } g = k; }; 0 }; f(3) }
+two_closures|can't assign to 'g' while the task|fn go(n) { let g = n; let c = |k| g + k; let d = |k| c(k) * 2; scope { spawn { println(d(1)); } g = n * 2; }; 0 }
+local_fn|this may assign to 'g' while the task|fn go(n) { let g = n; fn f(k) { g = k; 0 } scope { spawn { println(g); } f(3); }; 0 }
+cell|this may assign to 'g' while the task|fn go(n) { let g = n; let c = |k| { g = k; 0 }; let d = shared(c); scope { spawn { println(g); } let e = get(d); e(1); }; 0 }
+loop|can't assign to 'i' while the task|fn go(n) { let i = 0; while i < 2 { scope { spawn { println(i); } i = i + 1; }; } 0 }
+list|can't use 'g' while the task|type List = Nil | Cons(head, tail); fn hd(l) { match l { Nil => 0, Cons(h, t) => h(1) } } fn go(n) { let g = n; let l = Cons(|k| { g = k; 0 }, Nil); scope { spawn { hd(&l); } println(g); }; 0 }
+fn_closure|this may assign to 'g' while the task|fn go(n) { let g = n; let c = |k| { g = k; 0 }; fn f(k) { c(k) } let d = |k| f(k); scope { spawn { println(g); } d(3); }; 0 }
+of_closures|can't assign to 'g' while the task|fn go(n) { let g = |k| k + n; let c = |k| g(k); scope { spawn { println(c(1)); } g = |k| k * n; }; 0 }
+string_closure|this may assign to 'g' while the task|fn go(n) { let g = "a"; let c = |k| { g = "b"; 0 }; scope { spawn { println(g); } c(3); }; 0 }
+string|can't use 'g' while the task|fn go(n) { let g = "a"; scope { spawn { g = "b"; } println(g); }; 0 }
+ok_both_read|ok|fn go(n) { let g = n; g = n + 1; scope { spawn { println(g); } spawn { println(g); } println(g); }; g = 5; println(g); 0 }
+ok_two_vars|ok|fn go(n) { let g = n; let h = n; scope { spawn { g = n * 2; } spawn { h = n * 3; } }; println(g + h); 0 }
+ok_set_before|ok|fn go(n) { let g = n; scope { g = 2; spawn { println(g); } }; 0 }
+ok_task_only|ok|fn go(n) { let g = n; scope { spawn { g = 3; println(g); } println(n); }; println(g); 0 }
+ok_own|ok|fn go(n) { scope { spawn { let g = n; g = 2; println(g); } let g = 5; g = 6; println(g); }; 0 }
+ok_after|ok|fn go(n) { let g = n; let c = |k| g + k; scope { spawn { println(c(1)); } println(c(2)); }; g = 3; println(c(1)); 0 }
+ok_loop|ok|fn go(n) { let i = 0; while i < 3 { scope { spawn { println(i); } }; i = i + 1; } 0 }
+ok_field|ok|type R = R(f, n); fn go(n) { let g = n; let r = R(|k| g + k, 1); scope { spawn { println(r.n); } g = n * 2; }; println((r.f)(1)); 0 }
+ok_parent_only|ok|fn go(n) { let g = n; let c = |k| { g = k; 0 }; c(2); scope { spawn { println(n); } c(3); println(g); }; 0 }
+ok_nested|ok|fn go(n) { let g = n; let h = n; scope { spawn { g = 2; scope { spawn { println(h); } println(g); }; } }; println(g); 0 }
+ok_halves|ok|fn sum(a, b, n) { let l = 0; let r = 0; if n > 1 { scope { spawn { l = sum(a, b, n - 1); } r = sum(a, b, n - 2); }; l + r } else { n } } fn go(n) { println(sum(1, 2, n + 3)); 0 }
+ok_fn_reads|ok|fn go(n) { let g = n; fn f(k) { g + k } scope { spawn { println(f(1)); } println(f(2)); }; g = 3; println(f(1)); 0 }
+OWN
+got="$(python3 -B -I tests/own_task_random.py --langwb "$LANGWB" --seed 2 --programs 40 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
+  echo "FAIL [own_task_random]: $got" >&2; FAIL=$((FAIL + 1)); }
 # Variables named as fields are (FV-86).
 got="$(python3 -B -I tests/own_names_random.py --langwb "$LANGWB" --seed 1 --programs 24 --jobs 4 2>&1)" && PASS=$((PASS + 1)) || {
   echo "FAIL [own_names_random]: $got" >&2; FAIL=$((FAIL + 1)); }

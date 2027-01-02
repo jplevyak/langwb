@@ -462,6 +462,10 @@ par_sum_bad.own:20:33: error: can't lend 'total' mutably while the task spawned 
 par_sum_bad.own:19:4: note: spawned here: it may run until its scope ends (rule 9)
 ```
 
+A variable whose value is copied, such as a number, isn't borrowed, but it is still one
+variable: if a task or the code that may run with it assigns it, the other can't use it, nor
+call a closure that does ("can't assign to 'g' while the task spawned at 2:30 uses it (rule 9)").
+
 Values nothing writes (rule 8) are shared by every task that reads them
 ([`par_read.own`](../examples/own/par_read.own)). Tasks run one after
 another at the scope's end, the last spawned first: one valid schedule of

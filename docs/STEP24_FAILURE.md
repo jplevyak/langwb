@@ -1389,9 +1389,16 @@ another, and the last at its end, where nothing can be running it (`own_box_turn
 `own_stored_random.py --turns` writes such variables: of 60 programs (`--call-all --seed 21`) 7 leaked, 800 bytes; now 1, 32.
 **Left:** the variables the rules above leave out, parameters that closures have, and cycles.
 
-**FV-103 (open): the checker misses a race** on a captured variable that is copied (a number, or a closure that owns nothing):
-`let g = n; scope { spawn { println(g); } g = n * 2; }` is accepted, and prints one thing with threads and another without.
-With a record it is refused (rule 4). Older than this.
+**FV-103 (fixed): the checker missed a race** on a captured variable that is copied (a number, or a closure that owns nothing):
+`let g = n; scope { spawn { println(g); } g = n * 2; }` was accepted, and printed one thing with threads and another without.
+Rule 4 speaks of what is lent, and a copy isn't; but a task has the variable itself, not a copy of its value. Now if the task or
+what may run with it assigns the variable, the other can't use it (rule 9, `own_vrace`): "can't assign to 'g' while the task
+spawned at 2:30 uses it (rule 9)". Also by a closure or a local `fn` that has it, wherever that is kept, which its type tells;
+and for a string, where rule 4 missed it in nested tasks.
+
+- `own_task_random.py` works out which of its programs race. Of 60 (seed 2) 30 do, and 24 of those were accepted. Now none is.
+- Programs accepted before are refused, if they race. And some that don't: closures kept in two records of one type aren't told
+  apart, so a call of one counts as a call of the other. A cell or a mutex, or two types, is the way out.
 
 ### Risks
 

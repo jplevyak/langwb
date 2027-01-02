@@ -2563,6 +2563,7 @@ for_syntax own_conflict_report => fn(id, e) =>
   else
   let acted = own_act_text(own_nth(e, 5), ck) in
   let held = own_place_text(own_nth(e, 3)) in
+  let told = if own_is_task(id) then compile_time_set(own_vtold_key(held), compile_time_get("own_vlook")) else 0 in
   syntax_error_note(own_nth(e, 5),
     cat3(cat3("can't ", own_action(ck), own_q(acted)),
          own_action_tail(ck),
@@ -7823,6 +7824,110 @@ for_syntax own_races_h => fn(n, held) =>
   };
 for_syntax own_races_from => fn(n, i, held) =>
   if i >= syntax_child_count(n) then 0 else { own_races_h(syntax_child(n, i), held); own_races_from(n, i + 1, held) };
+# FV-103: a variable a task has isn't lent to it if its value is copied (a number, a closure
+# that owns nothing), so rule 4 says nothing of it. But the task has the variable itself, in
+# its box. So if it is assigned, by the task or by what follows its `spawn` in the scope, the
+# other can't use it: directly, or by a closure that has it, which the types find wherever it
+# is held. Asked where the variable is declared, as all closures that have it are in there.
+for_syntax own_has_task => fn(n) =>
+  if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false) then true else own_has_task_from(n, 0);
+for_syntax own_has_task_from => fn(n, i) =>
+  if i >= syntax_child_count(n) then false else if own_has_task(syntax_child(n, i)) then true else own_has_task_from(n, i + 1);
+for_syntax own_vraces => fn(n, body, ps) => { own_vraces_params(body, ps); own_vraces_lets(n) };
+for_syntax own_vraces_params => fn(body, ps) => if is_nil(ps) != 0 then 0 else { own_vrace(body, head(ps)); own_vraces_params(body, tail(ps)) };
+for_syntax own_vraces_lets => fn(n) =>
+  if (if syntax_is_identifier(n) then true else syntax_core_form_is(n, "lambda")) then 0
+  else {
+    if syntax_core_form_is(n, "let") then own_vrace(syntax_core_child(n, "body"), own_unwrap(syntax_core_child(n, "bind"))) else 0;
+    own_vraces_lets_from(n, 0)
+  };
+for_syntax own_vraces_lets_from => fn(n, i) => if i >= syntax_child_count(n) then 0 else { own_vraces_lets(syntax_child(n, i)); own_vraces_lets_from(n, i + 1) };
+for_syntax own_vrace => fn(body, id) =>
+  if (if own_assigned(body, id) == false then true else own_has_task(body) == false) then 0
+  else
+    let u = own_find_typed(body, syntax_text(id)) in
+    if (if u == 0 then true else if own_owned(u) then true else own_owns_text(own_node_set(u, 0, ""))) then 0
+    else {
+      compile_time_set("own_no_counts", 1);
+      compile_time_set("own_vnow", compile_time_get("own_vnow") + 1);
+      let has = own_vclose(body, id, false, "") in
+      let sets = own_vclose(body, id, true, "") in
+      own_vrace_tasks(body, id, has, sets);
+      compile_time_set("own_no_counts", 0);
+      0
+    };
+# The types of the closures in `body` that use `id` (`writes`: assign it), themselves or by
+# another; and the local `fn`s that do, whose calls no type shows: `own_vfn:<writes>:<name>`
+# is the number of the variable asked about. Each may use the others: until there are no more.
+for_syntax own_vfn_key => fn(writes, name) => cat3(if writes then "own_vfn:w:" else "own_vfn:r:", name, "");
+for_syntax own_vclose => fn(body, id, writes, ts) =>
+  let t1 = own_vlams(body, id, writes, ts, ts) in
+  let more = own_vfns(body, id, writes, t1) in
+  if (if more then false else string_equal(t1, ts)) then ts else own_vclose(body, id, writes, t1);
+for_syntax own_vlams => fn(n, id, writes, ts, acc) =>
+  let a = if (if syntax_core_form_is(n, "lambda") == false then true else syntax_property(n, "own_task") != 0) then acc
+          else if own_vtouch_from(n, 0, id, ts, writes) == 0 then acc
+          else (let t = analysis_closure_type_name(n) in if string_length(t) == 0 then acc else own_add_word(acc, t, " ")) in
+  own_vlams_from(n, 0, id, writes, ts, a);
+for_syntax own_vlams_from => fn(n, i, id, writes, ts, acc) =>
+  if i >= syntax_child_count(n) then acc else own_vlams_from(n, i + 1, id, writes, ts, own_vlams(syntax_child(n, i), id, writes, ts, acc));
+# (Whether there is one more.)
+for_syntax own_vfns => fn(n, id, writes, ts) =>
+  let key = if syntax_core_form_is(n, "letrec") then own_vfn_key(writes, syntax_text(own_unwrap(syntax_core_child(n, "bind")))) else "" in
+  let new = if string_length(key) == 0 then false else if compile_time_get(key) == compile_time_get("own_vnow") then false
+            else own_vtouch(syntax_core_child(n, "rhs"), id, ts, writes) != 0 in {
+    if new then compile_time_set(key, compile_time_get("own_vnow")) else 0;
+    if own_vfns_from(n, 0, id, writes, ts) then true else new
+  };
+for_syntax own_vfns_from => fn(n, i, id, writes, ts) =>
+  if i >= syntax_child_count(n) then false
+  else let a = own_vfns(syntax_child(n, i), id, writes, ts) in let b = own_vfns_from(n, i + 1, id, writes, ts) in if a then true else b;
+for_syntax own_vrace_tasks => fn(n, id, has, sets) => {
+  if (if syntax_core_form_is(n, "let") then own_is_task(own_unwrap(syntax_core_child(n, "bind"))) else false) then
+    (let x = own_unwrap(syntax_core_child(n, "bind")) in
+     let t = syntax_core_child(n, "rhs") in
+     let rest = own_task_rest(syntax_core_child(n, "body")) in
+     if rest == 0 then 0
+     else
+       let w = own_vtouch(rest, id, sets, true) in
+       let r = if w == 0 then 0 else own_vtouch(t, id, has, false) in
+       if r != 0 then own_vrace_report(x, id, w, r, true)
+       else
+         let tw = own_vtouch(t, id, sets, true) in
+         let rr = if tw == 0 then 0 else own_vtouch(rest, id, has, false) in
+         if rr != 0 then own_vrace_report(x, id, rr, tw, false) else 0)
+  else 0;
+  own_vrace_tasks_from(n, 0, id, has, sets)
+};
+for_syntax own_vrace_tasks_from => fn(n, i, id, has, sets) =>
+  if i >= syntax_child_count(n) then 0 else { own_vrace_tasks(syntax_child(n, i), id, has, sets); own_vrace_tasks_from(n, i + 1, id, has, sets) };
+# The first node of `n` that uses `id` (`writes`: assigns it), or has a closure, one of
+# types `ts`, that does; or 0. (A field is what is read of a record, not all it holds.)
+for_syntax own_vtouch => fn(n, id, ts, writes) =>
+  if (if writes then own_sets(n, id) else if syntax_is_identifier(n) then syntax_free_identifiers_equal(n, id) else false) then n
+  else if (if syntax_is_identifier(n) then compile_time_get(own_vfn_key(writes, syntax_text(n))) == compile_time_get("own_vnow") else false) then n
+  else if (if string_length(ts) == 0 then true else if own_vholder(n) == false then true else own_reaches_any(own_node_set(n, 0, ""), ts, " ", true) == false) then
+    (if (if syntax_core_form_is(n, "field") then own_vplace(own_unwrap(syntax_core_child(n, "obj"))) else false) then (if writes then 0 else own_vtouch(syntax_core_child(n, "obj"), id, "", writes))
+     else own_vtouch_from(n, 0, id, ts, writes))
+  else n;
+for_syntax own_vholder => fn(n) => if syntax_is_identifier(n) then true else if syntax_core_form_is(n, "ident") then true else syntax_core_form_is(n, "field");
+for_syntax own_vplace => fn(u) =>
+  if syntax_is_identifier(u) then true else if syntax_core_form_is(u, "field") then own_vplace(own_unwrap(syntax_core_child(u, "obj"))) else false;
+for_syntax own_vtouch_from => fn(n, i, id, ts, writes) =>
+  if i >= syntax_child_count(n) then 0
+  else if own_field_name_at(n, i) then own_vtouch_from(n, i + 1, id, ts, writes)
+  else let r = own_vtouch(syntax_child(n, i), id, ts, writes) in if r != 0 then r else own_vtouch_from(n, i + 1, id, ts, writes);
+# `at`, in the code after the `spawn` of task `x`; `by`, in the task.
+# (Not if rule 4 said it of this variable, in this look at this function.)
+for_syntax own_vtold_key => fn(name) => cat3("own_vtold:", name, "");
+for_syntax own_vrace_report => fn(x, id, at, by, writes) =>
+  if compile_time_get(own_vtold_key(syntax_text(id))) == compile_time_get("own_vlook") then 0 else {
+  syntax_note(by, cat3(if writes then "the task uses it here" else "the task may assign to it here", "", ""));
+  syntax_note(x, "spawned here: it may run until its scope ends (rule 9)");
+  syntax_note(at, "help: do this before the 'spawn' or after the scope, or keep the value in a cell or a mutex");
+  syntax_error(at, cat3(cat3(if writes then (if own_sets(at, id) then "can't assign to " else "this may assign to ") else if (if syntax_is_identifier(at) then syntax_free_identifiers_equal(at, id) else false) then "can't use " else "this may use ",
+                             own_q(syntax_text(id)), cat3(" while ", own_who(x), if writes then " uses it" else " may assign to it")), " (rule 9)", ""))
+};
 
 # ---------------------------------------------------------------------------
 # Rule 12 (Step 20, docs/STEP20_LOCK_ORDER.md): locks are taken in an order.
@@ -8064,7 +8169,9 @@ check core lambda =>
     own_cycles(body);
     if compile_time_get("own_f_any") == 0 then 0 else own_f_unasked(body);
     if compile_time_get("own_f_try") == 0 then 0 else { compile_time_set_syntax("own_u_lam", lam); own_f_tries(body, body) };
+    let look = compile_time_set("own_vlook", compile_time_get("own_vlook") + 1) in
     let m = own_consume(body, lam, 0 - 5, []) in {
+      if own_has_task(body) then own_vraces(body, body, ps) else 0;
       own_ff_mark(body);
       own_dflag_params(lam, body, ps, m, m);
       own_dassign_params(lam, body, ps, m);
